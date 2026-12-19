@@ -1,0 +1,117 @@
+name: Public CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  public:
+    name: Public checks (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    env:
+      CI: 'true'
+      DERATE_EVIDENCE_DIR: ''
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: '0'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+      CARGO_PROFILE_TEST_DEBUG: '0'
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install project dependencies
+        run: |
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+
+      - name: Install Linux desktop prerequisites
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev libudev-dev
+
+      - name: Install Playwright Chromium and verify toolchain
+        run: |
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            pnpm exec playwright install --with-deps chromium
+          else
+            pnpm exec playwright install chromium
+          fi
+          rustup update stable --no-self-update
+          rustup default stable
+          rustup toolchain install 1.88.0 --profile minimal --no-self-update
+          node --version
+          pnpm --version
+          rustc --version
+          rustc +1.88.0 -Vv
+          git --version
+          command -v ssh-keygen
+
+      - name: Build public frontend
+        run: pnpm build:tools
+
+      - name: Strict application and tool types
+        run: |
+          pnpm ts:check:tauri
+          pnpm ts:check:tools
+
+      - name: Frontend lint and readonly stylelint
+        run: |
+          pnpm lint:eslint
+          pnpm lint:style
+
+      - name: Release configuration contract
+        run: node --test build/release-config.test.cjs
+
+      - name: Public unit, component and integration tests
+        run: |
+          pnpm test:unit --maxWorkers=2 --minWorkers=1
+          pnpm test:ui --maxWorkers=1 --minWorkers=1
+          pnpm test:integration --maxWorkers=1 --minWorkers=1
+
+      - name: Browser routing, workbench and catalog maintenance
+        run: |
+          status=0
+          pnpm verify e2e --suite routing,workbench,catalog || status=$?
+          for log in .agent/verify/*/logs/e2e%3A*.log; do
+            if [[ -f "$log" ]]; then cat "$log"; fi
+          done
+          exit "$status"
+
+      - name: Rust warnings and MSRV 1.88.0 checks
+        run: |
+          cargo rustc --locked --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
+          cargo rustc --locked --manifest-path src-tauri/Cargo.toml --lib --features workbench-validation -- -D warnings
+          cargo +1.88.0 check --locked --manifest-path src-tauri/Cargo.toml --all-targets
+          cargo +1.88.0 check --locked --manifest-path src-tauri/Cargo.toml --all-targets --features workbench-validation
+          cargo +1.88.0 check --locked --manifest-path src-tauri/Cargo.toml --all-targets --no-default-features
+
+      - name: Rust desktop, validation and Catalog CLI tests
+        run: |
+          cargo test --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features workbench-validation --lib
+
+      - name: Standalone Catalog CLI without desktop features
+        run: cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features
+
+      - name: Compile public desktop and validation executables without signing or bundling
+        run: |
+          node build/release.cjs build -- --debug --no-bundle -- --locked
+          node build/release.cjs build --validation -- --debug --no-bundle -- --locked

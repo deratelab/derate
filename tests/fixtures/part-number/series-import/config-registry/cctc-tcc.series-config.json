@@ -1,0 +1,43 @@
+{
+  "schemaVersion": 1,
+  "seriesKey": "cctc-tcc",
+  "manufacturer": "CCTC (三环)",
+  "category": "mlcc",
+  "series": "TCC",
+  "runtimeBinding": {
+    "mode": "EXACT_ONLY",
+    "adapterPath": "src/data/part-number/rules/mlcc/cctc-tcc.definitions.ts",
+    "supportedLayouts": [
+      "TCC 系列 18 位完整包装码（既有 EXACT_ONLY 布局）"
+    ]
+  },
+  "fieldMappings": [
+    {
+      "sourceField": "size",
+      "specField": "size",
+      "unit": null
+    },
+    {
+      "sourceField": "capacitance",
+      "specField": "capacitance",
+      "unit": null
+    },
+    {
+      "sourceField": "tolerance",
+      "specField": "tolerance",
+      "unit": null
+    },
+    {
+      "sourceField": "voltage",
+      "specField": "voltage",
+      "unit": null
+    },
+    {
+      "sourceField": "dielectric",
+      "specField": "dielectric",
+      "unit": null
+    }
+  ],
+  "verificationPreset": "cctc-tcc-independent-oracle",
+  "templateAvailable": true
+}

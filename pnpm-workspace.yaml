@@ -1,0 +1,6 @@
+# Standalone package boundary.
+packages: []
+onlyBuiltDependencies:
+  - '@parcel/watcher'
+  - esbuild
+  - vue-demi

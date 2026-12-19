@@ -1,0 +1,963 @@
+[
+  {
+    "caseId": "text-u2-width-lowercase-henry",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "下游感值语法 /i：全角小写 uh 与 ASCII 10uh 等价，原文 display 保留",
+    "input": "１０ｕｈ 4×4",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {}
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "１０ｕｈ"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u2-width-millihenry",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角 mH 毫亨写法按既有感值语法等价读取；m/M 大小写与原文 display 保留",
+    "input": "１０ｍＨ 4×4",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {}
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "１０ｍＨ"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-2,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u2-width-inductor-core",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角数字与单位字符、全角尺寸数字按既有感值/封装语法等价读取；既有 µ 微符号保留，原文 display 不变",
+    "input": "１０µＨ ４×４",
+    "expected": {
+      "understanding": {
+        "raw": "１０µＨ ４×４",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {}
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "１０µＨ"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "４×４"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "normalizedTokens": [
+        "１０µＨ",
+        "４×４"
+      ]
+    }
+  },
+  {
+    "caseId": "text-mixed-separators-fraction-micro",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "混合分隔符、Unicode 微单位与裸电流值原样保留并作为一个 token",
+    "input": "10µH|4×4；1A",
+    "expected": {
+      "understanding": {
+        "raw": "10µH|4×4；1A",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "capability": {
+            "current": {
+              "effective": 1
+            }
+          }
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": []
+      },
+      "requestCoreValue": {
+        "value": 0.00001,
+        "precision": 12
+      },
+      "normalizedTokens": [
+        "10µH",
+        "4×4",
+        "1A"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-width-dcr-separated",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "已有电感上下文与分离 DCR 标签：全角数值按既有 DCR 能力读取为 .24Ω，原文 display 保留",
+    "input": "１０ｕＨ 4×4 DCR ２４０ｍΩ",
+    "expected": {
+      "understanding": {
+        "raw": "１０ｕＨ 4×4 DCR ２４０ｍΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "textTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "１０ｕＨ"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          },
+          {
+            "field": "dcr",
+            "source": "description",
+            "display": "２４０ｍΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-width-dcr-bound-label",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "DCR 标签与全角值同 token：只投影值片段并复用 parseDcr，标签原文在 display 保留",
+    "input": "10uH 4×4 DCR:２４０ｍΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 DCR:２４０ｍΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "textTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          },
+          {
+            "field": "dcr",
+            "source": "description",
+            "display": "DCR:２４０ｍΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-width-bare-mohm-inductor-context",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "已有电感上下文下的裸全角 mΩ 属于既有 DCR 角色，不产生电阻核心",
+    "input": "10uH 4×4 ２４０ｍΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 ２４０ｍΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "textTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          },
+          {
+            "field": "dcr",
+            "source": "description",
+            "display": "２４０ｍΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-width-dcr-no-inductance-core",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "类别词与 DCR 能力完整但缺感值：inductor + dcrLimit=.24Ω，仅 MISSING_CORE_PARAMETER 阻断",
+    "input": "电感 DCR ２４０ｍΩ",
+    "expected": {
+      "understanding": {
+        "raw": "电感 DCR ２４０ｍΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": true,
+        "blockReason": "没有类别核心参数且不能可靠回退（missingCoreParameter）",
+        "fieldOrigins": [
+          {
+            "field": "dcr",
+            "source": "description",
+            "display": "２４０ｍΩ"
+          }
+        ],
+        "diagnostics": [
+          {
+            "kind": "MISSING_CORE_PARAMETER"
+          }
+        ]
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-width-bare-mohm-no-context",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "无 DCR 角色与电感上下文的裸全角 mΩ 仍是合法电阻核心，不写入 dcrLimit",
+    "input": "２４０ｍΩ",
+    "expected": {
+      "understanding": {
+        "raw": "２４０ｍΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor"
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "２４０ｍΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 0.24,
+        "precision": 6
+      },
+      "absentRequestCapabilityFields": [
+        "dcrLimit"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-dcr-only-no-category",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "只有 DCR 标签与值时不得推断电感/电阻类别，沿既有 KEYWORD_SEARCH 语义",
+    "input": "DCR ２４０ｍΩ",
+    "expected": {
+      "understanding": {
+        "raw": "DCR ２４０ｍΩ",
+        "intent": "KEYWORD_SEARCH",
+        "category": null,
+        "request": null,
+        "blocked": false
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-width-dcr-negative-not-upgraded",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "分离 DCR 全角负值先按 DCR 角色消费，不落入电阻负核心：保留感值，仅 INVALID_FIELD(dcr)，不写入 dcrLimit",
+    "input": "10uH DCR －２４０ｍΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH DCR －２４０ｍΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "capability": {}
+        },
+        "blocked": true,
+        "diagnostics": [
+          {
+            "kind": "INVALID_FIELD",
+            "field": "dcr"
+          }
+        ],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "absentRequestCapabilityFields": [
+        "dcrLimit"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-width-dcr-garbage-not-upgraded",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "含映射字符但值片段不是完整合法原子时，不得截取子串升格为 DCR",
+    "input": "10uH DCR ２４０ｍΩx",
+    "expected": {
+      "understanding": {
+        "raw": "10uH DCR ２４０ｍΩx",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "absentRequestCapabilityFields": [
+        "dcrLimit"
+      ],
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "dcr"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-fixed-inductor-width-bare-mohm",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "固定电感类别下裸全角 mΩ 仍按 DCR 能力读取，不制造固定类别冲突",
+    "input": "10uH 4×4 ２４０ｍΩ",
+    "options": {
+      "fixedCategory": "inductor"
+    },
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "textTokens": []
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-fixed-inductor-width-dcr-no-core",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "固定电感 + 全角 DCR 仍缺感值：保持 dcrLimit 与唯一 MISSING_CORE_PARAMETER，不降级关键词",
+    "input": "电感 DCR ２４０ｍΩ",
+    "options": {
+      "fixedCategory": "inductor"
+    },
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": true,
+        "blockReason": "没有类别核心参数且不能可靠回退（missingCoreParameter）",
+        "diagnostics": [
+          {
+            "kind": "MISSING_CORE_PARAMETER"
+          }
+        ]
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-fixed-resistor-dcr-not-core",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "固定电阻下显式 DCR 值不得降级为电阻核心；无其他结构化字段时沿既有 keyword 语义",
+    "input": "DCR ２４０ｍΩ",
+    "options": {
+      "fixedCategory": "resistor"
+    },
+    "expected": {
+      "understanding": {
+        "raw": "DCR ２４０ｍΩ",
+        "intent": "KEYWORD_SEARCH",
+        "category": "resistor",
+        "request": null,
+        "blocked": false
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-fixed-resistor-core-with-dcr",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "已合法电阻核心与显式 DCR 值并存时，DCR 不升格第二个核心、不制造字段冲突；DCR 原文仅作未识别文本",
+    "input": "10kΩ DCR ２４０ｍΩ",
+    "options": {
+      "fixedCategory": "resistor"
+    },
+    "expected": {
+      "understanding": {
+        "raw": "10kΩ DCR ２４０ｍΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [
+          "２４０ｍΩ"
+        ],
+        "diagnostics": [
+          {
+            "kind": "UNVERIFIED_RESIDUAL",
+            "tokens": [
+              "２４０ｍΩ"
+            ]
+          }
+        ],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10kΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 10000,
+        "precision": 6
+      },
+      "absentRequestCapabilityFields": [
+        "dcrLimit"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-precision-bare-mohm-ascii",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "电感上下文裸 ASCII 小数 mΩ 与显式 DCR 同读 0.00025Ω，不取整数子串 25",
+    "input": "10uH 4×4 0.25mΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 0.25mΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.00025
+          }
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          },
+          {
+            "field": "dcr",
+            "source": "description",
+            "display": "0.25mΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-precision-bare-mohm-width",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "电感上下文裸全角小数 mΩ 与 ASCII/显式 DCR 同读 0.00025Ω，原文 display 保留",
+    "input": "10uH 4×4 ０．２５ｍΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 ０．２５ｍΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.00025
+          }
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          },
+          {
+            "field": "dcr",
+            "source": "description",
+            "display": "０．２５ｍΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-precision-bound-mohm",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "同行 DCR 标签的 ASCII 小数 mΩ 读取为 0.00025Ω，与裸上下文同值",
+    "input": "10uH 4×4 DCR:0.25mΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 DCR:0.25mΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.00025
+          }
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          },
+          {
+            "field": "dcr",
+            "source": "description",
+            "display": "DCR:0.25mΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-precision-separated-mohm",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "分离 DCR 标签的 ASCII 小数 mΩ 读取为 0.00025Ω，与同行/裸上下文同值",
+    "input": "10uH 4×4 DCR 0.25mΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 DCR 0.25mΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.00025
+          }
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          },
+          {
+            "field": "dcr",
+            "source": "description",
+            "display": "0.25mΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "text-u4a-negative-bound-dcr",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "同行 DCR 负值不得取绝对值或截取子串：保留感值、原文与 INVALID_FIELD(dcr)，不赋正 dcrLimit",
+    "input": "10uH 4×4 DCR:-240mΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 DCR:-240mΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {}
+        },
+        "blocked": true,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "absentRequestCapabilityFields": [
+        "dcrLimit"
+      ],
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "dcr"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-negative-separated-dcr",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "分离 DCR 负值先按 DCR 角色消费，不落入电阻负核心：保留感值，仅 INVALID_FIELD(dcr)",
+    "input": "10uH 4×4 DCR -240mΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 DCR -240mΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {}
+        },
+        "blocked": true,
+        "diagnostics": [
+          {
+            "kind": "INVALID_FIELD",
+            "field": "dcr"
+          }
+        ],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "absentRequestCapabilityFields": [
+        "dcrLimit"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-mixed-junk-bound-dcr",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "显式 DCR 的混合宽度垃圾值不得走通用电阻分类：保留独立感值，INVALID_FIELD(dcr) 阻断",
+    "input": "10uH 4×4 DCR:２40mΩjunk",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 DCR:２40mΩjunk",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {}
+        },
+        "blocked": true,
+        "diagnostics": [
+          {
+            "kind": "INVALID_FIELD",
+            "field": "dcr"
+          }
+        ],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "absentRequestCapabilityFields": [
+        "dcrLimit"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-dcr-value-conflict",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "两个合法但不同的显式 DCR 值仍报 FIELD_CONFLICT(dcr)，不因角色优先而静默取首个或末个",
+    "input": "10uH 4×4 DCR 240mΩ DCR 300mΩ",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 DCR 240mΩ DCR 300mΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": true
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "FIELD_CONFLICT",
+          "field": "dcr"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-precision-bare-mohm-no-context",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "无电感上下文且无 DCR 标签的裸小数 mΩ 仍是合法电阻核心 0.00025Ω，不写 dcrLimit",
+    "input": "0.25mΩ",
+    "expected": {
+      "understanding": {
+        "raw": "0.25mΩ",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor"
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "0.25mΩ"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 0.00025,
+        "precision": 12
+      },
+      "absentRequestCapabilityFields": [
+        "dcrLimit"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u4a-dcr-prefix-unknown-token",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "DCR 开头的未知标识不是 DCR 字段：DCRX 保留为未验证残余，不阻断、不写 capability",
+    "input": "10uH 4×4 DCRX",
+    "expected": {
+      "understanding": {
+        "raw": "10uH 4×4 DCRX",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "inductor",
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {}
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [
+          "DCRX"
+        ],
+        "diagnostics": [
+          {
+            "kind": "UNVERIFIED_RESIDUAL",
+            "tokens": [
+              "DCRX"
+            ]
+          }
+        ],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10uH"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "4×4"
+          }
+        ]
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "absentRequestCapabilityFields": [
+        "dcrLimit"
+      ]
+    }
+  }
+]

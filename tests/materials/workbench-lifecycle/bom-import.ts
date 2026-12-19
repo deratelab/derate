@@ -1,0 +1,393 @@
+import { it, expect, vi } from 'vitest'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { getMaterialService } from '@/features/materials/application-service'
+import { parseImport, type ImportedSheet } from '@/features/materials/files/parser'
+import { materialSessionView } from '@/views/tools/part-number/sessionView'
+import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
+import { mocks, completedView, mountPage, deferred } from './workbench'
+import { importHistoryForOutput, openOutput } from './output-drawer'
+
+export function bomImportCases(): void {
+  it('BOM paste submits each non-empty physical line verbatim with its original line number', async () => {
+    mocks.computation.run.mockImplementation(async (run: { id: string }) => ({
+      ...completedView(),
+      id: run.id
+    }))
+    const page = await mountPage()
+    await page.get('[data-testid="material-tab-bom"]').trigger('click')
+    await flushPromises()
+    await page
+      .find('textarea[aria-label="BOM 文本输入"]')
+      .setValue('  1kΩ 0603 ±1%  \n\n10kΩ 0603 ±1%\n\t680Ω 0603 ±1%\t')
+    await page
+      .findAll('button')
+      .find((button) => button.text() === '批量匹配')!
+      .trigger('click')
+    const rows = () => getMaterialService().workspace.current.rows
+    await vi.waitFor(() => expect(rows()).toHaveLength(3))
+    expect(rows().map((row) => row.source.rowNumber)).toEqual([1, 3, 4])
+    const texts = rows().map((row) => (row.source.input as { input: { text: string } }).input.text)
+    expect(texts).toEqual(['  1kΩ 0603 ±1%  ', '10kΩ 0603 ±1%', '\t680Ω 0603 ±1%\t'])
+    expect(rows().map((row) => row.source.origin)).toEqual(['paste', 'paste', 'paste'])
+  })
+
+  it.each([
+    { label: '智能选型输入', isBom: false, chord: { ctrlKey: true } },
+    { label: 'BOM 文本输入', isBom: true, chord: { metaKey: true } }
+  ])('submits $label once via the textarea shortcut and respects IME and active work', async ({ label, isBom, chord }) => {
+    const gate = deferred<void>()
+    mocks.computation.run.mockImplementation(async (run: { id: string }) => {
+      await gate.promise
+      return { ...completedView(), id: run.id }
+    })
+    const page = await mountPage()
+    if (isBom) {
+      await page.get('[data-testid="material-tab-bom"]').trigger('click')
+      await flushPromises()
+    }
+    const textarea = page.get(`textarea[aria-label="${label}"]`)
+    await textarea.setValue('10kΩ 0603 ±1%')
+    const enter = (options?: KeyboardEventInit) => {
+      const event = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true, ...options })
+      textarea.element.dispatchEvent(event)
+      return event
+    }
+    expect(enter().defaultPrevented).toBe(false)
+    expect(enter({ ...chord, isComposing: true }).defaultPrevented).toBe(false)
+    enter({ ...chord, repeat: true })
+    await flushPromises()
+    expect(mocks.computation.run).not.toHaveBeenCalled()
+
+    expect(enter(chord).defaultPrevented).toBe(true)
+    enter(chord)
+    await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(1))
+    enter(chord)
+    await flushPromises()
+    expect(getMaterialService().workspace.current.rows).toHaveLength(1)
+    expect(mocks.computation.run).toHaveBeenCalledTimes(1)
+    gate.resolve()
+    await flushPromises()
+  })
+
+  it('restores the historical selection import entry in the BOM view', async () => {
+    const page = await mountPage()
+    await page.get('[data-testid="material-tab-bom"]').trigger('click')
+    await flushPromises()
+    const button = page.findAll('button').find((item) => item.text() === '导入选型结果')!
+    expect(button).toBeTruthy()
+    const sheet: ImportedSheet = {
+      header: ['类别', '料号'],
+      columnCount: 2,
+      diagnostics: [],
+      rows: [
+        {
+          rowNumber: 2,
+          cells: [
+            { column: 0, name: '类别', rawValue: '电阻', display: '电阻', empty: false },
+            {
+              column: 1,
+              name: '料号',
+              rawValue: 'GR0603F100KT5G00',
+              display: 'GR0603F100KT5G00',
+              empty: false
+            }
+          ]
+        }
+      ]
+    }
+    const service = getMaterialService()
+    const choose = vi.spyOn(service.files, 'choose').mockResolvedValue({
+      artifact: { name: 'selection.csv', format: 'csv', sha256: 'a'.repeat(64) },
+      sheet
+    })
+    await button.trigger('click')
+    await vi.waitFor(() => expect(service.workspace.current.rows).toHaveLength(1))
+    expect(choose).toHaveBeenCalledTimes(1)
+    const row = service.workspace.current.rows[0]
+    expect(row.selection?.trust).toBe('history-only')
+    expect(row.selection?.fact.source).toBe('history-only')
+    await vi.waitFor(() => expect(page.text()).toContain('历史记录'))
+  })
+
+  it('unregisters a file listener whose async registration completes after unmount', async () => {
+    let finish!: (release: () => void) => void
+    const release = vi.fn()
+    mocks.listen.mockImplementationOnce(() => new Promise<() => void>((resolve) => { finish = resolve }))
+    const page = await mountPage()
+    await vi.waitFor(() => expect(finish).toBeTypeOf('function'))
+    page.unmount()
+    const reads = mocks.invoke.mock.calls.filter(([command]) => command === 'catalog_summary').length
+    finish(release)
+    await flushPromises()
+    expect(release).toHaveBeenCalledTimes(1)
+    expect(mocks.invoke.mock.calls.filter(([command]) => command === 'catalog_summary')).toHaveLength(reads)
+  })
+
+  const fileResult = async () => ({
+    artifact: { name: 'input.csv', format: 'csv' as const, sha256: 'a'.repeat(64) },
+    sheet: await parseImport(new TextEncoder().encode('描述,数量\r\n电阻 1kΩ,0012'), 'csv')
+  })
+  async function openBomFiles(page: VueWrapper) {
+    await page.get('[data-testid="material-tab-bom"]').trigger('click')
+    await flushPromises()
+    return page.findComponent({ name: 'BomMatchPanel' })
+  }
+  it('shows XLS conversion guidance without adding BOM rows or hiding the retry', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const choose = vi.spyOn(service.files, 'choose')
+      .mockRejectedValueOnce(new Error('file-xls-unsupported'))
+      .mockResolvedValueOnce(await fileResult())
+    bom.vm.$emit('import-file', null)
+    await flushPromises()
+    expect(page.text()).toContain('不支持旧版 .xls 文件，请先转存为 .xlsx 或 .csv。')
+    expect(service.workspace.current.rows).toHaveLength(0)
+    bom.vm.$emit('import-file', null)
+    await flushPromises()
+    expect(page.text()).toContain('已导入 1 行')
+    expect(page.text()).not.toContain('不支持旧版 .xls 文件，请先转存为 .xlsx 或 .csv。')
+    choose.mockRestore()
+  })
+
+  it('clears a failed import on success and reports picker cancellation without changing rows', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const choose = vi.spyOn(service.files, 'choose').mockRejectedValueOnce(new Error('file-delimited-invalid'))
+      .mockResolvedValueOnce(await fileResult()).mockResolvedValueOnce(null)
+    bom.vm.$emit('import-file', null)
+    await flushPromises()
+    expect(page.text()).toContain('file-delimited-invalid')
+    expect(service.workspace.current.rows).toHaveLength(0)
+    bom.vm.$emit('import-file', null)
+    await flushPromises()
+    expect(page.text()).toContain('已导入 1 行')
+    expect(page.text()).not.toContain('file-delimited-invalid')
+    const before = service.workspace.current
+    bom.vm.$emit('import-file', null)
+    await flushPromises()
+    expect(page.text()).toContain('已取消导入')
+    expect(page.text()).not.toContain('已导入 1 行')
+    expect(service.workspace.current).toEqual(before)
+    choose.mockRestore()
+  })
+
+  it.each(['success', 'error', 'cancel'] as const)('keeps the new import feedback after late %s across navigation', async outcome => {
+    const first = await mountPage()
+    const bom = await openBomFiles(first)
+    const service = getMaterialService()
+    const old = deferred<Awaited<ReturnType<typeof fileResult>> | null>()
+    const choose = vi.spyOn(service.files, 'choose').mockReturnValueOnce(old.promise).mockResolvedValueOnce(null)
+    bom.vm.$emit('import-file', null)
+    await flushPromises()
+    first.unmount()
+    const returned = await mountPage()
+    const currentBom = await openBomFiles(returned)
+    currentBom.vm.$emit('import-file', null)
+    await flushPromises()
+    expect(returned.text()).toContain('已取消导入')
+    if (outcome === 'error') old.reject(new Error('late-import-error'))
+    else old.resolve(outcome === 'cancel' ? null : await fileResult())
+    await flushPromises()
+    expect(returned.text()).toContain('已取消导入')
+    expect(returned.text()).not.toContain('late-import-error')
+    expect(returned.text()).not.toContain('已导入 1 行')
+    expect(service.workspace.current.rows).toHaveLength(outcome === 'success' ? 1 : 0)
+    choose.mockRestore()
+  })
+
+  it('finishes an unsuperseded file import and its feedback through a page rebuild', async () => {
+    const first = await mountPage()
+    const bom = await openBomFiles(first)
+    const service = getMaterialService()
+    const old = deferred<Awaited<ReturnType<typeof fileResult>> | null>()
+    const choose = vi.spyOn(service.files, 'choose').mockReturnValueOnce(old.promise)
+    bom.vm.$emit('import-file', null)
+    await flushPromises()
+    first.unmount()
+    const returned = await mountPage()
+    await openBomFiles(returned)
+    old.resolve(await fileResult())
+    await flushPromises()
+    expect(returned.text()).toContain('已导入 1 行')
+    expect(service.workspace.current.rows).toHaveLength(1)
+    choose.mockRestore()
+  })
+
+  it('suppresses stale file feedback after another action while retaining the authorized import', async () => {
+    await importHistoryForOutput()
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const old = deferred<Awaited<ReturnType<typeof fileResult>> | null>()
+    const choose = vi.spyOn(service.files, 'choose').mockReturnValueOnce(old.promise)
+    bom.vm.$emit('import-file', null)
+    await flushPromises()
+    const panel = await openOutput(page)
+    panel.vm.$emit('update:visibleColumns', ['rowNumber', 'partNumber', 'actions'])
+    await flushPromises()
+    const newer = materialSessionView(service.workspace).notice.value
+    old.resolve(await fileResult())
+    await flushPromises()
+    expect(materialSessionView(service.workspace).notice.value).toBe(newer)
+    expect(materialSessionView(service.workspace).bomNotice.value).toBe('')
+    expect(service.workspace.current.rows).toHaveLength(9)
+    choose.mockRestore()
+  })
+
+  it('does not import or publish a delayed picker result after the session was cleared', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const old = deferred<Awaited<ReturnType<typeof fileResult>> | null>()
+    const choose = vi.spyOn(service.files, 'choose').mockReturnValueOnce(old.promise)
+    bom.vm.$emit('import-file', null)
+    await flushPromises()
+    await service.application.clear()
+    old.resolve(await fileResult())
+    await flushPromises()
+    expect(service.workspace.current.rows).toHaveLength(0)
+    expect(materialSessionView(service.workspace).bomNotice.value).toBe('')
+    choose.mockRestore()
+  })
+
+  it('discards a pending drop token result after clearing the session', async () => {
+    const page = await mountPage()
+    await openBomFiles(page)
+    const service = getMaterialService()
+    const pending = deferred<Awaited<ReturnType<typeof fileResult>>>()
+    const consume = vi.spyOn(service.files, 'consume').mockReturnValueOnce(pending.promise)
+    const importSheet = vi.spyOn(service.application, 'importSheet')
+    try {
+      const listener = mocks.listen.mock.calls[0][1] as (event: { payload: { token: string } }) => void
+      listener({ payload: { token: 'pending-drop' } })
+      await flushPromises()
+      expect(consume).toHaveBeenCalledTimes(1)
+      expect(consume.mock.calls[0][0]).toBe('pending-drop')
+      await service.application.clear()
+      pending.resolve(await fileResult())
+      await flushPromises()
+      expect(importSheet).not.toHaveBeenCalled()
+      expect(service.workspace.current.rows).toHaveLength(0)
+      expect(materialSessionView(service.workspace).bomNotice.value).toBe('')
+    } finally {
+      importSheet.mockRestore()
+      consume.mockRestore()
+    }
+  })
+
+  it('clears old file feedback when the native drop reports a current import failure', async () => {
+    const page = await mountPage()
+    await openBomFiles(page)
+    const view = materialSessionView(getMaterialService().workspace)
+    view.bomNotice.value = 'old-import-success'
+    view.bomError.value = 'old-import-failure'
+    view.notice.value = 'old-export-success'
+    const listener = mocks.listen.mock.calls[0][1] as (event: { payload: { error: string } }) => void
+    listener({ payload: { error: 'drop-file-limit' } })
+    await flushPromises()
+    expect(page.text()).toContain('drop-file-limit')
+    expect(page.text()).not.toContain('old-import')
+    expect(page.text()).not.toContain('old-export')
+  })
+
+  it('reports incomplete mixed BOM work and retries without duplicating physical rows', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const view = materialSessionView(service.workspace)
+    const choose = vi.spyOn(service.files, 'choose').mockResolvedValueOnce(await fileResult())
+    const autoApply = vi.spyOn(service.application, 'autoApply')
+    const settings = useDesktopSettingsStoreWithOut()
+    const oldRevision = settings.recommendationRevision
+    try {
+      bom.vm.$emit('import-file', null)
+      await vi.waitFor(() => expect(view.bomNotice.value).toContain('已导入 1 行'))
+      const imported = service.workspace.current.rows[0]
+      const raw = '  1kΩ 0603 ±1%  '
+      await page.get('textarea[aria-label="BOM 文本输入"]').setValue(raw + '\n\n' + raw)
+      const submit = page.findAll('button').find(button => button.text() === '批量匹配')!
+      let first = true
+      mocks.computation.run.mockImplementation(async run => {
+        if (first) {
+          first = false
+          settings.recommendationRevision = oldRevision + 1
+        }
+        return {
+          ...completedView(),
+          id: run.id,
+          complete: run.input.kind === 'bom' && run.input.input.context === 'FULL_BOM_ROW'
+        }
+      })
+      await submit.trigger('click')
+      await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(3))
+      await vi.waitFor(() => expect(view.activeActions.value).toBe(0))
+
+      const rows = service.workspace.current.rows
+      expect(rows.map(row => [row.entry, row.source.rowNumber, row.lastRun?.state])).toEqual([
+        ['import', 2, 'partial'], ['bom', 1, 'completed'], ['bom', 3, 'completed']
+      ])
+      expect(rows[0].id).toBe(imported.id)
+      expect(new Set(rows.map(row => row.id)).size).toBe(3)
+      expect(rows.slice(1).map(row => row.source.input)).toEqual([
+        { kind: 'bom', input: { context: 'FULL_BOM_ROW', text: raw } },
+        { kind: 'bom', input: { context: 'FULL_BOM_ROW', text: raw } }
+      ])
+      expect(rows[0].selection).toBeNull()
+      const notice = bom.get('.bom-notice').text()
+      expect(notice).toContain('BOM 匹配未全部完成')
+      expect(notice).toContain('完成 2、部分完成 1、受阻 0、失败 0、取消 0、未处理 0')
+      expect(autoApply).not.toHaveBeenCalled()
+      expect(rows.map(row => row.lastRun?.summary.recommendationRevision)).toEqual([
+        oldRevision, oldRevision, oldRevision
+      ])
+      expect(bom.findAll('.bom-status').map(status => status.text())).toEqual([
+        '部分完成', '已判定', '已判定'
+      ])
+
+      mocks.computation.run.mockImplementation(async run => ({ ...completedView(), id: run.id }))
+      await submit.trigger('click')
+      await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(6))
+      await vi.waitFor(() => expect(view.activeActions.value).toBe(0))
+      expect(service.workspace.current.rows.map(row => row.id)).toEqual(rows.map(row => row.id))
+      expect(service.workspace.current.rows.map(row => row.lastRun?.state)).toEqual([
+        'completed', 'completed', 'completed'
+      ])
+      expect(service.workspace.current.rows.map(row => row.lastRun?.summary.recommendationRevision)).toEqual([
+        oldRevision + 1, oldRevision + 1, oldRevision + 1
+      ])
+      expect(bom.get('.bom-notice').text()).toContain('已完成 2 行文本与 1 行导入 BOM 匹配')
+    } finally {
+      settings.recommendationRevision = oldRevision
+      autoApply.mockRestore()
+      choose.mockRestore()
+    }
+  })
+
+  it('keeps the current file cancel feedback when an older BOM batch finishes its business work', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const gate = deferred<void>()
+    mocks.computation.run.mockImplementationOnce(async run => {
+      await gate.promise
+      return { ...completedView(), id: run.id }
+    })
+    const choose = vi.spyOn(service.files, 'choose').mockResolvedValueOnce(null)
+    await page.find('textarea[aria-label="BOM 文本输入"]').setValue('电阻 1kΩ')
+    await page.findAll('button').find(button => button.text() === '批量匹配')!.trigger('click')
+    await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(1))
+    // The real upload control stays available while the batch is running.
+    await page.find('.bom-upload[role="button"]').trigger('click')
+    await flushPromises()
+    expect(bom.text()).toContain('已取消导入')
+    gate.resolve()
+    await vi.waitFor(() => expect(service.workspace.current.rows).toHaveLength(1))
+    await vi.waitFor(() => expect(materialSessionView(service.workspace).activeActions.value).toBe(0))
+    expect(bom.text()).toContain('已取消导入')
+    expect(bom.text()).not.toContain('已完成 1 行 BOM')
+    expect(materialSessionView(service.workspace).bomError.value).toBe('')
+    choose.mockRestore()
+  })
+}

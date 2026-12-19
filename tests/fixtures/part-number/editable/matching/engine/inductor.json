@@ -1,0 +1,763 @@
+[
+  {
+    "caseId": "engine-smart-inductor-valid-empty-pool",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "Smart 自动类别：电感描述得到有效请求但无事实集，空池仍 complete",
+    "consumer": "search-semantics",
+    "factSet": "none",
+    "input": {
+      "kind": "smart",
+      "text": "10uH 4x4 1A"
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 0.00001,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor"
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 0,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0
+      }
+    }
+  },
+  {
+    "caseId": "engine-form-inductor-library-match",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "专业表单电感：字段直构请求命中受控参考库，包封原件保留，不经过 tokenizer",
+    "consumer": "search-semantics",
+    "factSet": "searchSeriesInductor",
+    "input": {
+      "kind": "form",
+      "input": {
+        "category": "inductor",
+        "fields": {
+          "inductance": "10uH",
+          "package": "2.5×2.0mm",
+          "dcr": "",
+          "tolerance": "",
+          "current": "",
+          "raw": ""
+        }
+      }
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 0.00001,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "2.5×2.0"
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 1,
+        "availableCount": 1,
+        "evaluatedCount": 2
+      },
+      "decisions": [
+        {
+          "partNumber": "VLS252010HBX-100M",
+          "source": "bundled-unverified",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false,
+          "relevance": "strong",
+          "category": "inductor",
+          "eligibleForVerifiedSelection": false
+        }
+      ],
+      "order": [
+        {
+          "partNumber": "VLS252010HBX-100M",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-u2-width-text-inductor",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "Engine 文本入口：全角感值/尺寸按既有规格原子等价理解，请求与 ASCII 同值，blocked=false",
+    "consumer": "search-semantics",
+    "factSet": "searchInductor",
+    "input": {
+      "kind": "text",
+      "category": "inductor",
+      "text": "１０µＨ ４×４"
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {}
+        },
+        "blocked": false
+      }
+    }
+  },
+  {
+    "caseId": "engine-form-inductor-core-negative-blocked",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "专业表单负核心感值在真实 Engine 中 blocked、无候选；已装事实集下 0 候选不是空库偶然结果",
+    "consumer": "search-semantics",
+    "factSet": "searchSeriesInductor",
+    "input": {
+      "kind": "form",
+      "input": {
+        "category": "inductor",
+        "fields": {
+          "inductance": "-10uH",
+          "package": "2.5×2.0mm",
+          "dcr": "240mΩ",
+          "tolerance": "±20%",
+          "current": "1A",
+          "raw": "ignored 4.7uH 5x5"
+        }
+      }
+    },
+    "expected": {
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "2.5×2.0",
+          "capability": {
+            "tolerance": "±20%",
+            "current": {
+              "effective": 1
+            }
+          }
+        },
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "diagnostics": [
+          {
+            "code": "INVALID_FORM_FIELD",
+            "field": "inductance",
+            "raw": "-10uH"
+          }
+        ]
+      },
+      "absentPartNumbers": [
+        "VLS252010HBX-100M",
+        "LQH32PN100MGR0"
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-ascii-dcr-control",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "ASCII 对照：DCR 能力参与比较，240mΩ 兼容、300mΩ 仅参考，候选顺序固定",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrInductor",
+    "input": {
+      "kind": "smart",
+      "text": "10uH 4×4 DCR 240mΩ"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "10uH",
+        "4×4",
+        "DCR",
+        "240mΩ"
+      ],
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 2,
+        "availableCount": 2,
+        "opaqueCount": 0,
+        "evaluatedCount": 2,
+        "inputEvidence": {
+          "intent": "DESCRIPTION_SPEC"
+        }
+      },
+      "decisions": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-240",
+          "source": "bundled-unverified",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-300",
+          "source": "bundled-unverified",
+          "compatible": false,
+          "disposition": "reference",
+          "automaticApplication": false
+        }
+      ],
+      "order": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-240",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-300",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-width-dcr",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "Smart 自动类别：全角感值/尺寸与 DCR 值得到与 ASCII 对照相同的 DCR 能力、候选与顺序",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrInductor",
+    "input": {
+      "kind": "smart",
+      "text": "１０ｕＨ 4×4 DCR ２４０ｍΩ"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "１０ｕＨ",
+        "4×4",
+        "DCR",
+        "２４０ｍΩ"
+      ],
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 2,
+        "availableCount": 2,
+        "opaqueCount": 0,
+        "evaluatedCount": 2,
+        "inputEvidence": {
+          "intent": "DESCRIPTION_SPEC"
+        }
+      },
+      "decisions": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-240",
+          "source": "bundled-unverified",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-300",
+          "source": "bundled-unverified",
+          "compatible": false,
+          "disposition": "reference",
+          "automaticApplication": false
+        }
+      ],
+      "order": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-240",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-300",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-fixed-width-dcr",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "固定 Smart 电感：全角 DCR 不制造跨类冲突，DCR 能力与候选顺序同 ASCII",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrInductor",
+    "input": {
+      "kind": "smart",
+      "text": "１０ｕＨ 4×4 DCR ２４０ｍΩ",
+      "category": "inductor"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "１０ｕＨ",
+        "4×4",
+        "DCR",
+        "２４０ｍΩ"
+      ],
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 2,
+        "availableCount": 2,
+        "opaqueCount": 0,
+        "evaluatedCount": 2,
+        "inputEvidence": {
+          "intent": "DESCRIPTION_SPEC"
+        }
+      },
+      "decisions": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-240",
+          "source": "bundled-unverified",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-300",
+          "source": "bundled-unverified",
+          "compatible": false,
+          "disposition": "reference",
+          "automaticApplication": false
+        }
+      ],
+      "order": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-240",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-300",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-ascii-bare-mohm-control",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "ASCII 对照：电感上下文中的裸 mΩ 按 DCR 能力比较",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrInductor",
+    "input": {
+      "kind": "smart",
+      "text": "10uH 4×4 240mΩ"
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 2,
+        "availableCount": 2,
+        "evaluatedCount": 2
+      },
+      "decisions": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-240",
+          "source": "bundled-unverified",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-300",
+          "source": "bundled-unverified",
+          "compatible": false,
+          "disposition": "reference",
+          "automaticApplication": false
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-width-bare-mohm",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "电感上下文中的裸全角 mΩ 与 ASCII 对照同 DCR 能力、同兼容/参考结果",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrInductor",
+    "input": {
+      "kind": "smart",
+      "text": "10uH 4×4 ２４０ｍΩ"
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 2,
+        "availableCount": 2,
+        "evaluatedCount": 2
+      },
+      "decisions": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-240",
+          "source": "bundled-unverified",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-300",
+          "source": "bundled-unverified",
+          "compatible": false,
+          "disposition": "reference",
+          "automaticApplication": false
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-dcr-only-no-category",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "只有 DCR 标签与全角值：不得推断类别或生成核心请求，沿既有 KEYWORD_SEARCH",
+    "consumer": "search-semantics",
+    "factSet": "none",
+    "input": {
+      "kind": "smart",
+      "text": "DCR ２４０ｍΩ"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "DCR",
+        "２４０ｍΩ"
+      ],
+      "view": {
+        "request": null,
+        "blocked": false,
+        "complete": true,
+        "totalCount": 0,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "inputEvidence": {
+          "intent": "KEYWORD_SEARCH"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-width-dcr-no-core",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "有匹配电感事实集时缺感值仍只报 MISSING_CORE_PARAMETER，保留 dcrLimit 且不产生候选",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrInductor",
+    "input": {
+      "kind": "smart",
+      "text": "电感 DCR ２４０ｍΩ"
+    },
+    "expected": {
+      "view": {
+        "request": {
+          "category": "inductor",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "diagnostics": [
+          {
+            "kind": "MISSING_CORE_PARAMETER"
+          }
+        ],
+        "inputEvidence": {
+          "intent": "DESCRIPTION_SPEC"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "engine-text-u4a-width-dcr",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "固定 text 真实入口：全角感值/尺寸与 DCR 值得到与 ASCII 对照相同的 DCR 能力与兼容/参考结果",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrInductor",
+    "input": {
+      "kind": "text",
+      "category": "inductor",
+      "text": "１０ｕＨ 4×4 DCR ２４０ｍΩ"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "１０ｕＨ",
+        "4×4",
+        "DCR",
+        "２４０ｍΩ"
+      ],
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.24
+          }
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 2,
+        "availableCount": 2,
+        "evaluatedCount": 2,
+        "inputEvidence": {
+          "intent": "DESCRIPTION_SPEC"
+        }
+      },
+      "decisions": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-240",
+          "source": "bundled-unverified",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-300",
+          "source": "bundled-unverified",
+          "compatible": false,
+          "disposition": "reference",
+          "automaticApplication": false
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-precision-bare-mohm-ascii",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "裸小数字符 mΩ 与显式 DCR 同读 0.00025Ω：0.25mΩ 事实兼容、0.5mΩ 事实仅参考",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrPrecisionInductor",
+    "input": {
+      "kind": "smart",
+      "text": "10uH 4×4 0.25mΩ"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "10uH",
+        "4×4",
+        "0.25mΩ"
+      ],
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.00025
+          }
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 2,
+        "availableCount": 2,
+        "opaqueCount": 0,
+        "evaluatedCount": 2,
+        "inputEvidence": {
+          "intent": "DESCRIPTION_SPEC"
+        }
+      },
+      "decisions": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-025",
+          "source": "bundled-unverified",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-050",
+          "source": "bundled-unverified",
+          "compatible": false,
+          "disposition": "reference",
+          "automaticApplication": false
+        }
+      ],
+      "order": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-025",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-050",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-precision-bare-mohm-width",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "裸全角小数 mΩ 与 ASCII/显式 DCR 同读 0.00025Ω，DCR 资格与候选顺序不变",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrPrecisionInductor",
+    "input": {
+      "kind": "smart",
+      "text": "10uH 4×4 ０．２５ｍΩ"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "10uH",
+        "4×4",
+        "０．２５ｍΩ"
+      ],
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {
+            "dcrLimit": 0.00025
+          }
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 2,
+        "availableCount": 2,
+        "opaqueCount": 0,
+        "evaluatedCount": 2,
+        "inputEvidence": {
+          "intent": "DESCRIPTION_SPEC"
+        }
+      },
+      "decisions": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-025",
+          "source": "bundled-unverified",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-050",
+          "source": "bundled-unverified",
+          "compatible": false,
+          "disposition": "reference",
+          "automaticApplication": false
+        }
+      ],
+      "order": [
+        {
+          "partNumber": "U4A-L-10UH-4X4-025",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        },
+        {
+          "partNumber": "U4A-L-10UH-4X4-050",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-u4a-negative-bound-dcr",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "同行 DCR 负值不赋正能力：保留感值请求、仅 INVALID_FIELD(dcr)，blocked 且不提升资格",
+    "consumer": "search-semantics",
+    "factSet": "u4aDcrPrecisionInductor",
+    "input": {
+      "kind": "smart",
+      "text": "10uH 4×4 DCR:-240mΩ"
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "view": {
+        "request": {
+          "category": "inductor",
+          "package": "4×4",
+          "capability": {}
+        },
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 2,
+        "opaqueCount": 0,
+        "evaluatedCount": 2,
+        "inputEvidence": {
+          "intent": "DESCRIPTION_SPEC"
+        }
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "dcr"
+        }
+      ]
+    }
+  }
+]

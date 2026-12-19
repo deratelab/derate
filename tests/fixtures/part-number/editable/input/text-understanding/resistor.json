@@ -1,0 +1,1467 @@
+[
+  {
+    "caseId": "text-walsin-description",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "描述事实、来源厂家与字段来源保留",
+    "input": "WALSIN/SMD 0603 33Ω ±1% 1/10W LF",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "coreValue": 33,
+          "package": "0603",
+          "capability": {
+            "tolerance": "±1%",
+            "power": 0.1
+          }
+        },
+        "sourceManufacturer": {
+          "id": "walsin"
+        }
+      },
+      "originsAllFromDescription": true
+    }
+  },
+  {
+    "caseId": "text-source-pn-no-overwrite",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "显式描述值不被来源 PN 补缺覆盖",
+    "input": "UNIOHM/SMD 1206W4J0681T5E 1206 680Ω ±5% 1/4W LF",
+    "expected": {
+      "understanding": {
+        "request": {
+          "coreValue": 680,
+          "package": "1206",
+          "capability": {
+            "tolerance": "±5%",
+            "power": 0.25
+          }
+        }
+      },
+      "sourcePnsContaining": [
+        "1206W4J0681T5E"
+      ]
+    }
+  },
+  {
+    "caseId": "text-fixed-resistor-context",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "固定类别：结构值按电阻理解，缺核心值 blocked，不降级为关键词搜索",
+    "input": "0603 ±1%",
+    "options": {
+      "fixedCategory": "resistor"
+    },
+    "expected": {
+      "understanding": {
+        "raw": "0603 ±1%",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "categoryEvidence": {
+          "from": "fixed"
+        },
+        "request": {
+          "package": "0603",
+          "capability": {
+            "tolerance": "±1%"
+          }
+        },
+        "blocked": true,
+        "blockReason": "没有类别核心参数且不能可靠回退（missingCoreParameter）"
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "MISSING_CORE_PARAMETER"
+        }
+      ],
+      "normalizedTokens": [
+        "0603",
+        "±1%"
+      ]
+    }
+  },
+  {
+    "caseId": "text-source-pn-field-source-diff",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "描述值优先于来源 PN：显式字段保留描述值，差异记录诊断，仅缺省字段补缺",
+    "input": "GR0603F10KT5G00 1kΩ 1206 ±5%",
+    "options": {
+      "factSet": "searchMixed"
+    },
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "coreValue": 1000,
+          "package": "1206",
+          "capability": {
+            "tolerance": "±5%",
+            "power": 0.1
+          }
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description"
+          },
+          {
+            "field": "package",
+            "source": "description"
+          },
+          {
+            "field": "tolerance",
+            "source": "description"
+          },
+          {
+            "field": "power",
+            "source": "pn-fallback",
+            "partNumber": "GR0603F10KT5G00"
+          }
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "FIELD_SOURCE_DIFF",
+          "field": "value"
+        },
+        {
+          "kind": "FIELD_SOURCE_DIFF",
+          "field": "package"
+        },
+        {
+          "kind": "FIELD_SOURCE_DIFF",
+          "field": "tolerance"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "text-source-pn-fallback",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "同一受控库：来源 PN 仅为缺省字段补缺，不覆盖显式描述值",
+    "input": "GR0603F10KT5G00 10kΩ 0603",
+    "options": {
+      "factSet": "searchMixed"
+    },
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "coreValue": 10000,
+          "package": "0603",
+          "capability": {
+            "tolerance": "±1%",
+            "power": 0.1
+          }
+        },
+        "blocked": false
+      }
+    }
+  },
+  {
+    "caseId": "text-residual-unverified",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "未理解剩余词只作诊断，不进入候选硬过滤",
+    "input": "10kΩ 0603 no-such-token",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "coreValue": 10000,
+          "package": "0603"
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [
+          "no-such-token"
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "UNVERIFIED_RESIDUAL",
+          "tokens": [
+            "no-such-token"
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "text-pn-only-whole",
+    "source": "tests/materials/engine.spec.ts",
+    "note": "整串完整 PN：PN_ONLY 只读身份、request=null；Engine 接点局限另见 candidates.json",
+    "input": "GR0603F10KT5G00",
+    "expected": {
+      "understanding": {
+        "intent": "PN_ONLY",
+        "category": "resistor",
+        "categoryEvidence": {
+          "from": "partNumber"
+        },
+        "request": null,
+        "blocked": false,
+        "sourcePartNumbers": [
+          "GR0603F10KT5G00"
+        ],
+        "sourceIdentity": {
+          "partNumber": "GR0603F10KT5G00",
+          "from": "parser",
+          "category": "resistor"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "text-source-note-unverified",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "括号来源注记未验证：保留全量来源证据与诊断，不升级身份",
+    "input": "10kΩ 0603 (厂商料号: ABC123XYZ)",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "coreValue": 10000,
+          "package": "0603"
+        },
+        "blocked": false,
+        "allSourcePartNumbers": [
+          "ABC123XYZ"
+        ],
+        "unverifiedSourcePns": [
+          {
+            "raw": "(厂商料号: ABC123XYZ)",
+            "label": "厂商料号",
+            "value": "ABC123XYZ",
+            "from": "labeled-note"
+          }
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "UNVERIFIED_SOURCE_PN",
+          "value": "ABC123XYZ"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-negative-core-auto",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "Smart 自动：明确前导负核心值保留原文并阻断，不降为无诊断 keyword，不建议值进入请求",
+    "input": "-10k 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "-10k：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-negative-core-fixed",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "Smart 固定 resistor：同一负核心值诊断与无核心请求语义",
+    "input": "-10k 0603",
+    "options": {
+      "fixedCategory": "resistor"
+    },
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "-10k：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-negative-core-symbol",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "Smart 自动：带单位负核心值不得截掉负号成为正阻值",
+    "input": "-10kΩ 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "-10kΩ：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-negative-labeled",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "已绑定 value 标签的负值保留标签原文并阻断，不降为无诊断 keyword",
+    "input": "阻值=-10k",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "阻值=-10k：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-negative-labeled-package",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "value 标签负值带封装时保留封装证据，仍无有效核心值",
+    "input": "阻值=-10kΩ 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "阻值=-10kΩ：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-negative-source-pn",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "来源 PN 不使负核心描述合法；保留 PN 与负值原文，不从 PN 补核心",
+    "input": "GR0603F10KT5G00 -10kΩ 0603",
+    "options": {
+      "factSet": "searchMixed"
+    },
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true,
+        "sourcePartNumbers": [
+          "GR0603F10KT5G00"
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "-10kΩ：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-mixed-legal-and-negative",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "同行已有合法核心不得遮蔽明确非法核心；清除本次核心及 value 来源，保留合法封装",
+    "input": "10kΩ -10k 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true,
+        "fieldOrigins": [
+          {
+            "field": "package",
+            "source": "description"
+          }
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "-10k：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u2-width-resistor-core",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角阻值/封装/百分比容差按既有规格原子等价读取；原文与字段来源保留，不做全串 NFKC",
+    "input": "１０ｋΩ ０６０３ ±１％",
+    "expected": {
+      "understanding": {
+        "raw": "１０ｋΩ ０６０３ ±１％",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "coreValue": 10000,
+          "package": "0603",
+          "capability": {
+            "tolerance": "±1%"
+          }
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "１０ｋΩ"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "０６０３"
+          },
+          {
+            "field": "tolerance",
+            "source": "description",
+            "display": "±１％"
+          }
+        ]
+      },
+      "normalizedTokens": [
+        "１０ｋΩ",
+        "０６０３",
+        "±１％"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u2-width-negative-core",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "前导负号 + 全角阻值仍是明确负核心值：保留原文并阻断，不转换成正阻值",
+    "input": "-１０ｋΩ ０６０３",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true,
+        "fieldOrigins": [
+          {
+            "field": "package",
+            "source": "description",
+            "display": "０６０３"
+          }
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "-１０ｋΩ：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u2-width-fullwidth-pn",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "完整全角 PN 不归一为 ASCII、不升级为有效 PN 或规格；保留为关键词",
+    "input": "ＧＲ０６０３Ｆ１０ＫＴ５Ｇ００",
+    "expected": {
+      "understanding": {
+        "intent": "KEYWORD_SEARCH",
+        "category": null,
+        "request": null,
+        "blocked": false,
+        "sourcePartNumbers": [],
+        "allSourcePartNumbers": [],
+        "fieldOrigins": []
+      },
+      "normalizedTokens": [
+        "ＧＲ０６０３Ｆ１０ＫＴ５Ｇ００"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u2-width-spaced-unit",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角数字与单位间的既有合法空格整体保留为单一规格原子；token 原文与 span 仍取自原串",
+    "input": "１０ ｋΩ ０６０３ ±１％",
+    "expected": {
+      "understanding": {
+        "raw": "１０ ｋΩ ０６０３ ±１％",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "coreValue": 10000,
+          "package": "0603",
+          "capability": {
+            "tolerance": "±1%"
+          }
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "１０ ｋΩ"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "０６０３"
+          },
+          {
+            "field": "tolerance",
+            "source": "description",
+            "display": "±１％"
+          }
+        ]
+      },
+      "normalizedTokens": [
+        "１０ ｋΩ",
+        "０６０３",
+        "±１％"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u2-width-partial-rcode",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "不再合法的 R 码小数写法（1.2R2）不被全角映射升格为有效核心值",
+    "input": "１．２Ｒ２ ０６０３",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "normalizedTokens": [
+        "１．２Ｒ２",
+        "０６０３"
+      ],
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u2-width-uppercase-ohm",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "下游阻值语法 /i：全角大写 OHM 与 ASCII 10OHM 等价为 10Ω，不被当作 MΩ 乘数",
+    "input": "１０ＯＨＭ ０６０３",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "coreValue": 10,
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "１０ＯＨＭ"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "０６０３"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "caseId": "text-u2-width-space-ascii",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "ASCII 数字与单位间的既有合法空格同样作为单一规格原子；与全角等价，原文 display 保留",
+    "input": "10 kΩ 0603",
+    "expected": {
+      "understanding": {
+        "raw": "10 kΩ 0603",
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "coreValue": 10000,
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": [],
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "10 kΩ"
+          },
+          {
+            "field": "package",
+            "source": "description",
+            "display": "0603"
+          }
+        ]
+      },
+      "normalizedTokens": [
+        "10 kΩ",
+        "0603"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u2-sign-negative-fullwidth-value",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角负号 + 全角阻值是明确负核心值：复用 U1 INVALID_FIELD，不映射负号、不产生正值",
+    "input": "－１０ｋΩ ０６０３",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true,
+        "fieldOrigins": [
+          {
+            "field": "package",
+            "source": "description",
+            "display": "０６０３"
+          }
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "－１０ｋΩ：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u2-sign-negative-ascii-value",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角负号 + ASCII 阻值不得被子串解析成正核心值；复用 U1 诊断并阻断",
+    "input": "－10kΩ 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true,
+        "fieldOrigins": [
+          {
+            "field": "package",
+            "source": "description",
+            "display": "0603"
+          }
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "－10kΩ：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u2-sign-negative-labeled",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "value 标签 + 全角负号同样复用既有负核心诊断，保留标签原文与来源",
+    "input": "阻值=－10k",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": true,
+        "fieldOrigins": []
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "阻值=－10k：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-single-hyphen-positive",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "既有单连字符规格列保持原样：0402、10000Ω、±1%",
+    "input": "0402-10kR-1%",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "coreValue": 10000,
+          "package": "0402",
+          "capability": {
+            "tolerance": "±1%",
+            "power": 0.0625
+          }
+        },
+        "blocked": false
+      }
+    }
+  },
+  {
+    "caseId": "text-u3a-smart-invalid-rcode",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "1.2R2 不得部分读取为 1.2Ω：原文保留、INVALID_FIELD(value)、blocked、无 core",
+    "input": "1.2R2 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3a-fixed-invalid-rcode",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "固定类别文本同样拒绝 1.2R2 部分读取，blocked 且无 core",
+    "input": "1.2R2 0603",
+    "options": {
+      "fixedCategory": "resistor"
+    },
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3a-labeled-invalid-rcode",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "已绑定 value 标签的 1.2R2 也按明确非法表达式诊断，不按缺失回退",
+    "input": "阻值=1.2R2 0603",
+    "options": {
+      "fixedCategory": "resistor"
+    },
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3a-source-pn-invalid-rcode",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "同行来源 PN 不能掩盖 1.2R2：不补缺核心、不生成正常请求",
+    "input": "GR0603F10KT5G00 1.2R2 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "sourcePnsContaining": [
+        "GR0603F10KT5G00"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3a-legal-core-not-mask",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "同行合法核心 10k 不能掩盖明确非法的 1.2R2：清除本次 core 并 blocked",
+    "input": "10k 1.2R2 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3b-fullwidth-single-hyphen",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "完整已知规格列的全角单连字符组合与 ASCII 同值，保留原文 display",
+    "input": "０４０２-１０ｋＲ-１％",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "coreValue": 10000,
+          "package": "0402",
+          "capability": {
+            "tolerance": "±1%",
+            "power": 0.0625
+          }
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "０４０２-１０ｋＲ-１％"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "caseId": "text-u3b-double-hyphen-blocked",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "完整已知规格列含双连字符时含义不唯一：明确诊断、清 core、blocked，不删符号或正值化",
+    "input": "0402--10kR-1%",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3b-fullwidth-double-hyphen-blocked",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "全角双连字符完整列同样按重复分隔符歧义阻断，不静默等价为正常 ASCII 结果",
+    "input": "０４０２--１０ｋＲ-１％",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r1-zero-column-ascii",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "完整列 0402-0R-1% 是明确零欧姆：core=0、blocked=false，原文 display 保留",
+    "input": "0402-0R-1%",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "coreValue": 0,
+          "package": "0402",
+          "capability": {
+            "tolerance": "±1%",
+            "power": 0.0625
+          }
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "0402-0R-1%"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "caseId": "text-u3r1-zero-column-fullwidth",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角 0402-0R-1% 完整列同为明确零欧姆，原文 display 保留",
+    "input": "０４０２-０Ｒ-１％",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "coreValue": 0,
+          "package": "0402",
+          "capability": {
+            "tolerance": "±1%",
+            "power": 0.0625
+          }
+        },
+        "blocked": false,
+        "fieldOrigins": [
+          {
+            "field": "value",
+            "source": "description",
+            "display": "０４０２-０Ｒ-１％"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "caseId": "text-u3r1-zero-column-source-pn",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "来源 PN 不能把明确 0Ω 列补成非零核心",
+    "input": "GR0603F10KT5G00 0402-0R-1%",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "coreValue": 0,
+          "package": "0402",
+          "capability": {
+            "tolerance": "±1%",
+            "power": 0.0625
+          }
+        },
+        "blocked": false
+      },
+      "sourcePnsContaining": [
+        "GR0603F10KT5G00"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r1-invalid-core-column-ascii",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "已知三段列中的 1.2R2 与裸值同属明确非法核心：INVALID_FIELD(value)、无 core、blocked",
+    "input": "0402-1.2R2-1%",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r1-invalid-core-column-fullwidth",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角非法核心只用于列内诊断，不成为正常请求：INVALID_FIELD(value)、无 core",
+    "input": "０４０２-１．２Ｒ２-１％",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r1-invalid-core-column-source-pn",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "来源 PN 不能掩盖已知三段列中的非法核心",
+    "input": "GR0603F10KT5G00 0402-1.2R2-1%",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "sourcePnsContaining": [
+        "GR0603F10KT5G00"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r1-invalid-core-column-legal-core",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "同行合法核心不能掩盖已知三段列中的非法核心",
+    "input": "10k 0402-1.2R2-1%",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r2-mixed-width-dot-rcode",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "混合宽度小数点 1．2R2 与 1.2R2 同属明确非法核心：INVALID_FIELD(value)、无 core、blocked",
+    "input": "1．2R2 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r2-mixed-width-leading-digit",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角整数位混合宽度 １.2R2 同样拒绝部分读取，保留原文并诊断 value",
+    "input": "１.2R2 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r2-mixed-width-fraction-digit",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "全角小数位混合宽度 1.２R2 不得被旧 R 前导分支读成 0.2Ω",
+    "input": "1.２R2 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r2-mixed-width-labeled",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "绑定 value 标签的混合宽度非法核心同样诊断，不按缺失回退",
+    "input": "阻值=1．2R2 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r2-mixed-width-source-pn",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "来源 PN 不能掩盖混合宽度非法核心",
+    "input": "GR0603F10KT5G00 1．2R2 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "sourcePnsContaining": [
+        "GR0603F10KT5G00"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r2-mixed-width-legal-core",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "同行合法核心不能掩盖混合宽度非法核心",
+    "input": "10k 1．2R2 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u3r2-mixed-width-column-core",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "已知三段列的混合宽度核心段同样 INVALID_FIELD(value)，不读列值",
+    "input": "0402-1．2R2-1%",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "capability": {}
+        },
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  }
+]

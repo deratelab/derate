@@ -1,0 +1,376 @@
+[
+  {
+    "caseId": "form-mlcc-basic",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "MLCC 字段直构请求",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "100nF",
+        "package": "0603",
+        "dielectric": "X7R",
+        "voltage": "50V",
+        "tolerance": "±10%",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "mlcc",
+        "coreValue": 1e-7,
+        "package": "0603",
+        "dielectric": "X7R",
+        "capability": {
+          "voltage": 50,
+          "tolerance": "±10%"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-mlcc-no-tolerance",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "未输入精度不写入 capability.tolerance",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "100nF",
+        "package": "0603",
+        "dielectric": "X7R",
+        "voltage": "50V",
+        "tolerance": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "absentRequestCapabilityFields": [
+        "tolerance"
+      ]
+    }
+  },
+  {
+    "caseId": "form-mlcc-empty-no-request",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "MLCC 表单全空：request=null、无请求错误、无候选；来源原件保留",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "",
+        "package": "",
+        "dielectric": "",
+        "voltage": "",
+        "tolerance": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "mlcc",
+        "fields": {
+          "capacitance": "",
+          "package": "",
+          "dielectric": "",
+          "voltage": "",
+          "tolerance": "",
+          "raw": ""
+        }
+      },
+      "request": null,
+      "requestErrors": [],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-mlcc-core-negative",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心容值字段不接受显式负数：保留原始字段/raw，仅报该字段非法，不生成 coreValue",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "-100nF",
+        "package": "0603",
+        "dielectric": "X7R",
+        "voltage": "50V",
+        "tolerance": "±10%",
+        "raw": "ignored 10uF 0805"
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "mlcc",
+        "fields": {
+          "capacitance": "-100nF",
+          "package": "0603",
+          "dielectric": "X7R",
+          "voltage": "50V",
+          "tolerance": "±10%",
+          "raw": "ignored 10uF 0805"
+        }
+      },
+      "request": {
+        "category": "mlcc",
+        "package": "0603",
+        "dielectric": "X7R",
+        "capability": {
+          "voltage": 50,
+          "tolerance": "±10%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "capacitance",
+          "raw": "-100nF"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-mlcc-core-garbage",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心容值字段后的垃圾文本不得被部分匹配为有效容值",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "100nF broken",
+        "package": "0603",
+        "dielectric": "X7R",
+        "voltage": "50V",
+        "tolerance": "±10%",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "mlcc",
+        "package": "0603",
+        "dielectric": "X7R",
+        "capability": {
+          "voltage": 50,
+          "tolerance": "±10%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "capacitance",
+          "raw": "100nF broken"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-mlcc-core-duplicate",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "重复同值表达式不是单一核心值，不得取首项作为有效容值",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "100nF 100nF",
+        "package": "0603",
+        "dielectric": "X7R",
+        "voltage": "50V",
+        "tolerance": "±10%",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "mlcc",
+        "package": "0603",
+        "dielectric": "X7R",
+        "capability": {
+          "voltage": 50,
+          "tolerance": "±10%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "capacitance",
+          "raw": "100nF 100nF"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-mlcc-core-conflict",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "异值多表达式不是单一核心值，不得取首项作为有效容值",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "100nF 0.1uF",
+        "package": "0603",
+        "dielectric": "X7R",
+        "voltage": "50V",
+        "tolerance": "±10%",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "mlcc",
+        "package": "0603",
+        "dielectric": "X7R",
+        "capability": {
+          "voltage": 50,
+          "tolerance": "±10%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "capacitance",
+          "raw": "100nF 0.1uF"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-mlcc-core-unit-spacing",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "既有合法单位间空白继续作为单一核心值",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "100 nF",
+        "package": "0603",
+        "dielectric": "X7R",
+        "voltage": "50V",
+        "tolerance": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "mlcc",
+        "coreValue": 1e-7,
+        "package": "0603",
+        "dielectric": "X7R",
+        "capability": {
+          "voltage": 50
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-u2-width-mlcc-core",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心容值/封装/耐压/百分比容差字段的全角字符按既有完整原子等价解析；source.fields 与 raw 保留原字段文本",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "１００ｎＦ",
+        "package": "０６０３",
+        "dielectric": "X7R",
+        "voltage": "２５Ｖ",
+        "tolerance": "±１０％",
+        "raw": "原始 raw 10uF 0805"
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "mlcc",
+        "fields": {
+          "capacitance": "１００ｎＦ",
+          "package": "０６０３",
+          "dielectric": "X7R",
+          "voltage": "２５Ｖ",
+          "tolerance": "±１０％",
+          "raw": "原始 raw 10uF 0805"
+        }
+      },
+      "request": {
+        "category": "mlcc",
+        "coreValue": 1e-7,
+        "package": "0603",
+        "dielectric": "X7R",
+        "capability": {
+          "voltage": 25,
+          "tolerance": "±10%"
+        }
+      },
+      "requestErrors": []
+    }
+  },
+  {
+    "caseId": "form-u2-width-mlcc-precision",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "全角小数点的容值按既有 ASCII 十进制解析，精度与 ASCII 输入完全一致（100.001nF）",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "１００．００１ｎＦ",
+        "package": "０６０３",
+        "dielectric": "X7R",
+        "voltage": "",
+        "tolerance": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "mlcc",
+        "coreValue": 1.00001e-7,
+        "package": "0603",
+        "dielectric": "X7R",
+        "capability": {}
+      }
+    }
+  },
+  {
+    "caseId": "form-mlcc-overflow-core",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "超长数字导致非有限值时不是合法核心值；保留字段与错误，不产生 coreValue",
+    "input": {
+      "category": "mlcc",
+      "fields": {
+        "capacitance": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999nF",
+        "package": "0603",
+        "dielectric": "X7R",
+        "voltage": "",
+        "tolerance": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "mlcc",
+        "package": "0603",
+        "dielectric": "X7R",
+        "capability": {}
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "capacitance",
+          "raw": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999nF"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  }
+]

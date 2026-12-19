@@ -1,0 +1,521 @@
+<script setup lang="ts">
+/**
+ * 统一选型结果面板（恢复 437062ba SelectionResultPanel 的布局/交互）。
+ *
+ * 集合唯一 owner 是 WorkbenchSession：本组件只读 `document.rows.filter(row.selection)`，
+ * 通过 `businessSelectionOutput` 得到与复制/CSV/XLSX 相同的实际有效列投影。
+ * 不持有第二套 Selection 集合，不把移除误做成会话清空。
+ */
+import { computed } from 'vue'
+import { mayAuthorizeLocalCatalog } from '@/data/catalog/local-catalog-projection'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { ArrowDown, CopyDocument } from '@element-plus/icons-vue'
+import { writeTextToClipboard } from '@/utils/clipboard'
+import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
+import type { WorkbenchSnapshot } from '@/features/materials/workbench-session'
+import { businessSelectionOutput, selectionLabels } from '@/features/materials/selection-output'
+import {
+  columnAvailable,
+  defaultColumnSelection,
+  resolveEffectiveColumnKeys,
+  SELECTION_COLUMN_DEFS,
+  toggleColumnVisible,
+  type SelectionColumnDef,
+  type SelectionColumnKey
+} from '@/data/part-number/selection-columns'
+
+defineOptions({ name: 'SelectionResultPanel' })
+
+const props = defineProps<{
+  document: WorkbenchSnapshot
+  embedded?: boolean
+  visibleColumns?: SelectionColumnKey[]
+}>()
+const emit = defineEmits<{
+  (e: 'remove', rowId: string): void
+  (e: 'confirm', rowId: string): void
+  (e: 'clear'): void
+  (e: 'copy'): void
+  (e: 'update:visibleColumns', value: SelectionColumnKey[]): void
+  (e: 'export', format: 'csv' | 'xlsx'): void
+}>()
+
+const selections = computed(() => props.document.rows.filter((row) => row.selection))
+const count = computed(() => selections.value.length)
+const hasBomSnapshot = computed(() =>
+  props.document.rows.some(
+    (row) => row.selection && typeof row.source.rowNumber === 'number'
+  )
+)
+const currentColumns = computed<SelectionColumnKey[]>(() =>
+  resolveEffectiveColumnKeys(
+    props.visibleColumns ?? props.document.settings.columns ?? defaultColumnSelection(),
+    hasBomSnapshot.value
+  )
+)
+const outputColumns = computed<SelectionColumnKey[]>(() =>
+  currentColumns.value.filter((key) => key !== 'actions')
+)
+const configurableDefs = computed(() =>
+  SELECTION_COLUMN_DEFS.filter((column) => !column.fixed)
+)
+const matrix = computed(() => businessSelectionOutput(props.document))
+
+function isVisible(key: SelectionColumnKey): boolean {
+  return currentColumns.value.includes(key)
+}
+function defAvailable(def: SelectionColumnDef): boolean {
+  return columnAvailable(def, hasBomSnapshot.value)
+}
+function columnIndex(key: SelectionColumnKey): number {
+  return outputColumns.value.indexOf(key)
+}
+function cellValue(index: number, key: SelectionColumnKey): string {
+  const column = columnIndex(key)
+  if (column < 0) return ''
+  return matrix.value.rows[index]?.[column] ?? ''
+}
+
+function onColumnToggle(key: SelectionColumnKey): void {
+  const def = SELECTION_COLUMN_DEFS.find((column) => column.key === key)
+  const next = toggleColumnVisible(currentColumns.value, key, def ? defAvailable(def) : false)
+  if (next === null) {
+    ElMessage.warning({
+      message: def?.fixed
+        ? `「${def.label}」列始终显示，不能隐藏`
+        : def && !defAvailable(def)
+          ? `「${def.label}」列仅在集合含 BOM 来源行时可用`
+          : '至少需要保留一个数据列',
+      customClass: 'wb-message'
+    })
+    return
+  }
+  emit('update:visibleColumns', next)
+}
+function onRestoreDefaultColumns(): void {
+  emit('update:visibleColumns', defaultColumnSelection())
+}
+
+async function handleClear(): Promise<void> {
+  if (count.value === 0) return
+  try {
+    await ElMessageBox.confirm(
+      '确定退出全部当前活动选型？已核验选用记录按现有替换策略原样保留到历史，所用事实快照不会被删除。',
+      '清空确认',
+      {
+        customClass: 'wb-overlay',
+        type: 'warning',
+        confirmButtonText: '清空当前选型',
+        cancelButtonText: '取消'
+      }
+    )
+    emit('clear')
+  } catch {
+    // 用户取消
+  }
+}
+
+async function copyCellText(text: string, label: string): Promise<void> {
+  if (!text) return
+  const outcome = await writeTextToClipboard(text)
+  if (outcome.ok) {
+    ElMessage.success({ message: `已复制${label}`, customClass: 'wb-message' })
+    return
+  }
+  ElMessage.error({ message: '复制失败，请重试或手动复制', customClass: 'wb-message' })
+}
+
+function onExportCommand(command: string | number | object): void {
+  if (command === 'csv' || command === 'xlsx') emit('export', command)
+}
+function selectionRecommended(index: number): boolean {
+  const selection = selections.value[index]?.selection
+  return Boolean(selection?.recommended && selection.autoRecommendation?.allowed !== false)
+}
+function selectionPrefExcluded(index: number): boolean {
+  const selection = selections.value[index]?.selection
+  return Boolean(selection?.recommended && selection.autoRecommendation?.allowed === false)
+}
+function isHistory(index: number): boolean {
+  return selections.value[index]?.selection?.trust === 'history-only'
+}
+</script>
+
+<template>
+  <div
+    class="result-panel"
+    :class="{ 'result-panel--embedded': embedded }"
+    data-testid="selection-result-panel"
+  >
+    <div class="panel-header">
+      <div class="panel-title">
+        <span>选型结果</span>
+        <span class="count">{{ count }} 条</span>
+      </div>
+      <div class="panel-actions">
+        <el-popover
+          placement="bottom-end"
+          :width="220"
+          trigger="click"
+          data-testid="column-config-popover"
+        >
+          <template #reference>
+            <el-button size="small" :disabled="count === 0" data-testid="column-config-button"
+              >显示列</el-button
+            >
+          </template>
+          <div class="column-config">
+            <el-checkbox
+              v-for="def in configurableDefs"
+              :key="def.key"
+              :data-testid="`column-toggle-${def.key}`"
+              :model-value="isVisible(def.key)"
+              :disabled="!defAvailable(def)"
+              @change="onColumnToggle(def.key)"
+            >
+              {{ def.label }}
+            </el-checkbox>
+          </div>
+        </el-popover>
+        <el-button
+          size="small"
+          :disabled="count === 0"
+          data-testid="column-restore-button"
+          @click="onRestoreDefaultColumns"
+          >恢复默认</el-button
+        >
+        <el-dropdown size="small" trigger="click" @command="onExportCommand">
+          <el-button
+            size="small"
+            type="primary"
+            :disabled="count === 0"
+            data-testid="export-button"
+          >
+            导出<el-icon class="export-caret"><ArrowDown /></el-icon>
+          </el-button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item command="csv">CSV</el-dropdown-item>
+              <el-dropdown-item command="xlsx">XLSX</el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+        <el-button size="small" :disabled="count === 0" data-testid="copy-button" @click="emit('copy')"
+          >复制</el-button
+        >
+        <el-button size="small" :disabled="count === 0" @click="handleClear">清空</el-button>
+      </div>
+    </div>
+
+    <p class="result-hint" data-testid="selection-result-hint">
+      选型结果会保留各自的原始输入与来源；移除结果不会删除原始 BOM 行或确认历史。
+    </p>
+
+    <DisplaySettingsStatus />
+
+    <el-table
+      v-if="count > 0"
+      :data="selections"
+      size="small"
+      border
+      max-height="calc(100vh - 160px)"
+      class="result-table"
+      data-testid="selection-result-table"
+    >
+      <el-table-column
+        v-if="isVisible('rowNumber')"
+        label="行号"
+        width="64"
+        fixed="left"
+      >
+        <template #default="{ $index }">{{ $index + 1 }}</template>
+      </el-table-column>
+      <el-table-column v-if="isVisible('category')" label="类别" width="72">
+        <template #default="{ $index }">{{ cellValue($index, 'category') }}</template>
+      </el-table-column>
+      <el-table-column
+        v-if="isVisible('partNumber')"
+        label="料号"
+        min-width="150"
+        show-overflow-tooltip
+      >
+        <template #default="{ $index }">
+          <span v-if="cellValue($index, 'partNumber')" class="pn-copy">
+            <span class="cell-text">{{ cellValue($index, 'partNumber') }}</span>
+            <small class="selection-trust">{{ selectionLabels(selections[$index].selection!, selections[$index].entry).userSelection }} · {{ selectionLabels(selections[$index].selection!, selections[$index].entry).trust }}</small>
+            <el-button
+              link
+              size="small"
+              class="pn-copy-btn"
+              :data-testid="`pn-copy-${$index}`"
+              :aria-label="`复制料号 ${cellValue($index, 'partNumber')}`"
+              title="复制完整料号"
+              @click.stop="copyCellText(cellValue($index, 'partNumber'), '料号')"
+            >
+              <el-icon class="pn-copy-icon" aria-hidden="true"><CopyDocument /></el-icon>
+            </el-button>
+          </span>
+          <span v-else class="cell-empty">—</span>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isVisible('partDescription')"
+        label="料号描述"
+        min-width="200"
+        show-overflow-tooltip
+      >
+        <template #default="{ $index }">
+          <span class="cell-text" :data-testid="`part-description-${$index}`">{{
+            cellValue($index, 'partDescription')
+          }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isVisible('raw')"
+        label="原始描述"
+        min-width="200"
+        show-overflow-tooltip
+      >
+        <template #default="{ $index }">
+          <span class="raw-copy">
+            <span class="cell-text">{{ cellValue($index, 'raw') }}</span>
+            <el-button
+              link
+              size="small"
+              class="pn-copy-btn"
+              :data-testid="`raw-copy-${$index}`"
+              :aria-label="`复制原始描述 ${cellValue($index, 'raw')}`"
+              title="复制完整原始描述"
+              @click.stop="copyCellText(cellValue($index, 'raw'), '原始描述')"
+            >
+              <el-icon class="pn-copy-icon" aria-hidden="true"><CopyDocument /></el-icon>
+            </el-button>
+          </span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isVisible('score')" label="匹配度" width="120">
+        <template #default="{ $index }">
+          <div class="score-cell">
+            <span class="score-text">{{ cellValue($index, 'score') || '未评估' }}</span>
+            <el-tag v-if="selectionRecommended($index)" size="small" type="success">推荐</el-tag>
+            <el-tag
+              v-else-if="selectionPrefExcluded($index)"
+              size="small"
+              type="info"
+              title="未纳入自动推荐（本机偏好）"
+              >偏好未纳入</el-tag
+            >
+            <el-tag v-else-if="isHistory($index)" size="small" type="info">原始记录</el-tag>
+          </div>
+        </template>
+      </el-table-column>
+      <el-table-column
+        v-if="isVisible('manufacturer')"
+        label="厂商"
+        min-width="96"
+        show-overflow-tooltip
+      >
+        <template #default="{ $index }">{{ cellValue($index, 'manufacturer') }}</template>
+      </el-table-column>
+      <el-table-column
+        v-if="isVisible('spec')"
+        label="结构规格"
+        min-width="160"
+        show-overflow-tooltip
+      >
+        <template #default="{ $index }">
+          <span class="spec-text">{{ cellValue($index, 'spec') }}</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isVisible('qty')" label="数量" width="80">
+        <template #default="{ $index }">{{ cellValue($index, 'qty') }}</template>
+      </el-table-column>
+      <el-table-column v-if="isVisible('recommended')" label="推荐" width="80">
+        <template #default="{ $index }">
+          <el-tag v-if="selectionRecommended($index)" size="small" type="success">推荐</el-tag>
+          <el-tag
+            v-else-if="selectionPrefExcluded($index)"
+            size="small"
+            type="info"
+            title="未纳入自动推荐（本机偏好）"
+            >偏好未纳入</el-tag
+          >
+          <span v-else class="cell-empty">—</span>
+        </template>
+      </el-table-column>
+      <el-table-column v-if="isVisible('source')" label="来源" width="100">
+        <template #default="{ $index }">{{ cellValue($index, 'source') }}</template>
+      </el-table-column>
+      <el-table-column
+        v-if="isVisible('remark')"
+        label="备注"
+        min-width="140"
+        show-overflow-tooltip
+      >
+        <template #default="{ $index }">{{ cellValue($index, 'remark') }}</template>
+      </el-table-column>
+      <el-table-column
+        v-if="isVisible('bomSourceRow') && hasBomSnapshot"
+        label="来源行号"
+        width="100"
+      >
+        <template #default="{ $index }">{{ cellValue($index, 'bomSourceRow') }}</template>
+      </el-table-column>
+      <el-table-column v-if="isVisible('actions')" label="操作" width="132" fixed="right">
+        <template #default="{ $index }">
+          <el-button
+            v-if="
+              selections[$index]?.selection?.trust === 'unverified' &&
+              mayAuthorizeLocalCatalog(selections[$index]!.selection!.fact)
+            "
+            size="small"
+            type="primary"
+            link
+            :data-testid="`confirm-selection-${$index}`"
+            @click="emit('confirm', selections[$index].id)"
+            >确认</el-button
+          >
+          <el-button
+            size="small"
+            type="danger"
+            link
+            :title="
+              selections[$index]?.selection?.trust === 'catalog-verified'
+                ? '已核验选用记录将按现有替换策略原样保留到历史，所用事实快照不删除'
+                : undefined
+            "
+            @click="emit('remove', selections[$index].id)"
+            >移除</el-button
+          >
+        </template>
+      </el-table-column>
+    </el-table>
+
+    <el-empty v-else description="暂无选型结果">
+      <p class="empty-tip">在「料号解析 / 规格匹配选型 / BOM 批量匹配」中产出后加入。</p>
+    </el-empty>
+  </div>
+</template>
+
+<style scoped>
+.result-panel {
+  padding: var(--tool-card-padding);
+  margin-top: 20px;
+  background: var(--el-bg-color, #fff);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--tool-radius-card);
+}
+
+.result-panel--embedded {
+  margin-top: 0;
+}
+
+.panel-header {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  display: flex;
+  padding: 6px 0;
+  margin-bottom: 6px;
+  background: var(--el-bg-color, #fff);
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.panel-title {
+  display: flex;
+  align-items: center;
+  font-size: 15px;
+  font-weight: 600;
+  gap: 4px;
+}
+
+.panel-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.count {
+  margin-left: 4px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--el-text-color-secondary);
+}
+
+.result-hint {
+  margin: 0 0 8px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--el-text-color-secondary);
+}
+
+.column-config {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.result-table {
+  width: 100%;
+}
+
+.spec-text {
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.cell-text {
+  font-size: 12px;
+}
+
+.cell-empty {
+  color: var(--el-text-color-placeholder);
+}
+
+.pn-copy,
+.raw-copy {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.pn-copy .cell-text,
+.raw-copy .cell-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pn-copy-btn {
+  flex-shrink: 0;
+}
+
+.pn-copy-icon {
+  font-size: 13px;
+}
+
+.export-caret {
+  margin-left: 2px;
+  font-size: 12px;
+}
+
+.score-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.score-text {
+  cursor: default;
+}
+
+.empty-tip {
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+}
+</style>

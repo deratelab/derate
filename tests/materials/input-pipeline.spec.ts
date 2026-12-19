@@ -1,0 +1,681 @@
+import { describe, expect, it, vi } from 'vitest'
+import { BusinessEngine } from '@/features/materials/engine'
+import { materialRules } from '@/data/part-number/rule-core/defaults'
+import {
+  prepareBusinessText,
+  prepareBusinessBom,
+  supplementBusinessInput,
+  understandBusinessForm
+} from '@/data/part-number/input-understanding'
+import { createCatalogContext } from '@/data/part-number/catalog-context'
+import { createSpecUnderstandingCore } from '@/data/part-number/spec-understanding-core'
+import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import type { RuleRegistry } from '@/data/part-number/rule-core/types'
+import { parsedBusinessFact } from '@/data/part-number/candidate-sources'
+import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../catalog/record-fixture'
+const base = {
+  facts: [],
+  policy: createAllEnabledPolicySnapshot(),
+  preferredManufacturers: [],
+  budgetMs: 30000
+}
+const observed = () => {
+  const parse = vi.fn(materialRules.parse!)
+  return { parse, registry: { ...materialRules, parse } as RuleRegistry }
+}
+describe('catalog scope during input preparation', () => {
+  it.each(['text', 'full row', 'named fields'] as const)(
+    'reads supported facts once per %s preparation and rebuilds on the next call', mode => {
+      const fact = catalogFactFixture('resistor').fact
+      const support = vi.fn(() => fact.parameterSupport)
+      const facts = Object.freeze([{ ...fact, get parameterSupport() { return support() } }])
+      const text = '0402 56kΩ ±5% 1/16W'
+      const prepare = () => {
+        if (mode === 'text') return prepareBusinessText(text, { facts })
+        if (mode === 'full row') return prepareBusinessBom({ context: 'FULL_BOM_ROW', text }, { facts })
+        return prepareBusinessBom({
+          context: 'STRUCTURED_BOM_FIELDS',
+          fields: [{ name: '描述', value: text }, { name: '数量', value: '1200' }]
+        }, { facts })
+      }
+      for (const calls of [1, 2]) {
+        const result = prepare()
+        expect(result.blocked).toBe(false)
+        expect(result.request).toMatchObject({
+          category: 'resistor', coreValue: 56000, package: '0402',
+          capability: { tolerance: '±5%', power: 0.0625 }
+        })
+        if (mode !== 'text') expect(result.classification?.context).toBe(
+          mode === 'full row' ? 'FULL_BOM_ROW' : 'STRUCTURED_BOM_FIELDS'
+        )
+        expect(support).toHaveBeenCalledTimes(calls)
+      }
+    }
+  )
+
+  it('uses only the current supported series to distinguish a series from a target PN', () => {
+    const token = 'ABC12345'
+    const [resistor, ic] = catalogFactsFromPairs([
+      catalogPairFixture('resistor'),
+      catalogPairFixture('mcu')
+    ]).facts
+    const supported = { ...resistor, entry: { ...resistor.entry, series: token } }
+    const opaque = { ...ic, entry: { ...ic.entry, series: token } }
+    const known = Object.freeze([opaque, supported])
+    const unknown = Object.freeze([opaque])
+    for (const facts of [known, unknown, known]) {
+      const result = prepareBusinessText(token, { facts })
+      if (facts === known) {
+        expect(result.intent.targetPartNumber).toBeUndefined()
+        expect(result.sourcePns).toEqual([])
+      } else {
+        expect(result.intent).toMatchObject({ kind: 'IdentityLookupIntent', targetPartNumber: token })
+      }
+    }
+  })
+
+  it('checks input bounds before touching catalog facts', () => {
+    const fact = catalogFactFixture('resistor').fact
+    const support = vi.fn(() => fact.parameterSupport)
+    const facts = [{ ...fact, get parameterSupport() { return support() } }]
+    const text = 'x'.repeat(16385)
+    expect(() => prepareBusinessText(text, { facts })).toThrow('input-limit')
+    expect(() => prepareBusinessBom({ context: 'FULL_BOM_ROW', text }, { facts })).toThrow('input-limit')
+    expect(() => prepareBusinessBom({
+      context: 'STRUCTURED_BOM_FIELDS', fields: Array(257).fill({ name: '数量', value: '1' })
+    }, { facts })).toThrow('input-limit')
+    expect(support).not.toHaveBeenCalled()
+  })
+})
+
+describe('Intent and staged source supplementation', () => {
+  it.each([
+    ['电阻 阻值:1.2R2', 'INVALID_FIELD'],
+    ['电阻 阻值:−220mΩ', 'INVALID_FIELD'],
+    ['电阻 220mΩ 330mΩ', 'FIELD_CONFLICT'],
+    ['电容 100nF 220nF', 'FIELD_CONFLICT'],
+    ['电感 2.2uH 4.7uH', 'FIELD_CONFLICT']
+  ])('keeps invalid or contradictory values blocked in both text and full rows: %s', (text, kind) => {
+    for (const prepared of [
+      prepareBusinessText(text, { facts: [] }),
+      prepareBusinessBom({ context: 'FULL_BOM_ROW', text }, { facts: [] })
+    ]) {
+      expect(prepared.blocked).toBe(true)
+      expect(prepared.understanding.diagnostics).toContainEqual(expect.objectContaining({ kind, field: 'value' }))
+    }
+  })
+
+  it('does not take a cross-category Samsung source as a resistor package or tolerance', () => {
+    const result = supplementBusinessInput(
+      prepareBusinessText('电阻 10kΩ CL10B104KB8NNNC', { facts: [] }), materialRules
+    )
+    expect(result.understanding.diagnostics).toContainEqual(expect.objectContaining({
+      kind: 'CATEGORY_CONFLICT_SOURCE_PN', description: 'resistor', partNumber: 'mlcc'
+    }))
+    expect(result.request?.coreValue).toBe(10000)
+    expect(result.request?.package).toBeUndefined()
+    expect(result.request?.capability.tolerance).toBeUndefined()
+  })
+
+  it.each([
+    ['resistor', '精度', '±oops%', 'tolerance'],
+    ['resistor', '功率', '0W', 'power'],
+    ['resistor', '工作温度', 'hot', 'temperature'],
+    ['mlcc', '耐压', '0V', 'voltage'],
+    ['mlcc', '容值', '0nF', 'value'],
+    ['inductor', '感值', '0uH', 'value'],
+    ['inductor', 'Isat', '0A', 'saturationCurrent'],
+    ['inductor', 'Irms', '0A', 'rmsCurrent'],
+    ['inductor', 'Irated', '0A', 'ratedCurrent'],
+    ['inductor', '电流', '0A', 'current'],
+    ['inductor', 'DCR', 'bad', 'dcr']
+  ] as const)('rejects invalid %s %s without decoding a valid source PN', (category, name, value, field) => {
+    const source = {
+      resistor: 'GR0603F1KT5G00', mlcc: 'CL10B104KB8NNNC', inductor: 'SKFB160808PB2R2M'
+    }[category]
+    const { registry, parse } = observed()
+    const prepared = prepareBusinessBom({
+      context: 'STRUCTURED_BOM_FIELDS', category,
+      fields: [{ name, value }, { name: 'MPN', value: source }]
+    }, { facts: [] })
+    expect(prepared.classification?.fieldErrors).toContainEqual({ field, value, code: 'INVALID_VALUE' })
+    expect(prepared.blocked).toBe(true)
+    expect(supplementBusinessInput(prepared, registry).blocked).toBe(true)
+    expect(parse).not.toHaveBeenCalled()
+  })
+
+  it('keeps independent current limits, DCR and unrelated columns apart in a supplier BOM', () => {
+    const prepared = prepareBusinessBom({
+      context: 'STRUCTURED_BOM_FIELDS', category: 'inductor',
+      fields: [
+        { name: '感值', value: '2.2uH' }, { name: '电流', value: '1A' },
+        { name: 'Irated', value: '1.5A' }, { name: 'Isat', value: '2A' },
+        { name: 'Irms', value: '1.2A' }, { name: 'DCR', value: '80mΩ' },
+        { name: '序号', value: '0402' }, { name: '采购备注码', value: '10kΩ' }
+      ]
+    }, { facts: [] })
+    expect(prepared.blocked).toBe(false)
+    expect(prepared.classification?.ignored).toContain('0402')
+    expect(prepared.classification?.metadata.unknownColumns).toEqual(['采购备注码'])
+    expect(prepared.request).toMatchObject({
+      category: 'inductor', coreValue: 2.2e-6,
+      capability: { current: { effective: 1, rated: 1.5, saturation: 2, rms: 1.2 }, dcrLimit: 0.08 }
+    })
+    expect(prepared.request?.package).toBeUndefined()
+  })
+
+  it.each([
+    ['电阻 0Ω GR0603F1KT5G00', 'resistor', 0, '0603', '±1%'],
+    ['电容 220nF CL10B104KB8NNNC', 'mlcc', 2.2e-7, '0603', '±10%'],
+    ['电感 4.7uH SKFB160808PB2R2M', 'inductor', 4.7e-6, '1.6×0.8mm', '±20%']
+  ] as const)('fills only missing fields while preserving the explicit value in %s', (raw, category, core, pkg, tolerance) => {
+    const result = supplementBusinessInput(prepareBusinessText(raw, { facts: [] }), materialRules)
+    expect(result.blocked).toBe(false)
+    expect(result.request?.coreValue).toBeCloseTo(core, 14)
+    expect(result.understanding.diagnostics).toContainEqual(
+      expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' })
+    )
+    expect(result.request).toMatchObject({ category, package: pkg, capability: { tolerance } })
+    expect(result.request?.exactPartNumber).toBeUndefined()
+    expect(result.understanding.fieldOrigins).toContainEqual(
+      expect.objectContaining({ field: 'value', source: 'description' })
+    )
+    expect(result.understanding.fieldOrigins).toContainEqual(
+      expect.objectContaining({ field: 'package', source: 'pn-fallback', partNumber: raw.split(' ')[2] })
+    )
+  })
+
+  it.each(['GR0603F1KT5G00 AG0603F1KT5G00', 'AG0603F1KT5G00 GR0603F1KT5G00'])(
+    'retains both contributors when two series agree on a missing value: %s', sources => {
+      const result = supplementBusinessInput(prepareBusinessText('电阻 0603 ' + sources, { facts: [] }), materialRules)
+      expect(result.blocked).toBe(false)
+      expect(result.request?.coreValue).toBe(1000)
+      expect(result.understanding.fieldOrigins
+        .filter(o => o.field === 'value' && o.source === 'pn-fallback')
+        .map(o => o.partNumber).sort()).toEqual(['AG0603F1KT5G00', 'GR0603F1KT5G00'])
+    }
+  )
+
+  it.each([
+    ['220mΩ 1206', 'resistor', 0.22],
+    ['0.1µF 0603 X7R', 'mlcc', 1e-7],
+    ['4700nH', 'inductor', 4.7e-6]
+  ] as const)('preserves SI magnitude and ignores BOM metadata for %s', (text, category, si) => {
+    const inputs = [
+      prepareBusinessText(text, { facts: [] }),
+      prepareBusinessBom({
+        context: 'STRUCTURED_BOM_FIELDS',
+        fields: [
+          { name: 'quantity', value: '10000' },
+          { name: 'referenceDesignator', value: 'R0603' },
+          { name: 'description', value: text }
+        ]
+      }, { facts: [] })
+    ]
+    expect(inputs[1].classification?.ignored).toEqual(expect.arrayContaining(['10000', 'R0603']))
+    for (const value of inputs) {
+      expect(value.blocked).toBe(false)
+      expect(value.request?.category).toBe(category)
+      expect(value.request?.coreValue).toBeCloseTo(si, 14)
+      expect(value.request?.exactPartNumber).toBeUndefined()
+    }
+  })
+
+  it.each([
+    ['贴片电阻-1.1K/±1%/0201/1/20W', 1100, 0.05],
+    ['电阻,29.4Kohm,1%,0201,50mW,25V,RCO201FR-0729K4L', 29400, 0.05],
+    ['厚膜电阻_RC0201FR-073K24L_3.24KΩ_±1%_1/20W_-55-125°C_0201_消费_RoHS+HF_M00044', 3240, 0.05]
+  ])('runs the unchanged Owner input through smart/text/BOM: %s', async (text, core, power) => {
+    for (const kind of ['smart', 'text', 'bom'] as const) {
+      const { registry, parse } = observed()
+      const engine = new BusinessEngine(registry)
+      const view = await engine.run(
+        {
+          ...base,
+          id: kind,
+          input:
+            kind === 'bom' ? { kind, input: { context: 'FULL_BOM_ROW', text } } : { kind, text }
+        },
+        { aborted: false }
+      )
+      expect(view.blocked).toBe(false)
+      expect(view.request).toMatchObject({
+        category: 'resistor',
+        coreValue: core,
+        package: '0201',
+        capability: { tolerance: '±1%', power }
+      })
+      expect(view.availableCount).toBeGreaterThan(0)
+      expect(
+        engine.page(view.id, 0, 100).map((decision) => decision.fact.entry.partNumber)
+      ).toContain(core === 1100 ? 'GR0201F1K1TBG00' : core === 3240 ? 'GR0201F3K24TBG00' : 'GR0201F29K4TBG00')
+      expect(parse).not.toHaveBeenCalled()
+      if (text.startsWith('贴片'))
+        expect(view.inputEvidence.symbolRoles).toEqual([
+          { role: 'label-separator', start: 4, end: 5, category: 'resistor' }
+        ])
+      else
+        expect(
+          (view.inputEvidence.inputIntent as { sourcePartNumbers: string[] }).sourcePartNumbers
+        ).toEqual([core === 3240 ? 'RC0201FR-073K24L' : 'RCO201FR-0729K4L'])
+    }
+  })
+  it.each([
+    '29.4Kohm',
+    '29.4KOHM',
+    '29.4kohm',
+    '29.4kΩ',
+    '29.4KR',
+    '29K4',
+    '29.4K',
+    '29400Ω',
+    '29400ohm'
+  ])('consumes the whole resistance unit family: %s', (atom) => {
+    expect(prepareBusinessText('电阻 ' + atom, { facts: [] }).request?.coreValue).toBe(29400)
+  })
+  it.each(['1Mohm', '1MOHM', '1MΩ', '1M'])('keeps mega-ohm prefixes: %s', (atom) => {
+    expect(prepareBusinessText('电阻 ' + atom, { facts: [] }).request?.coreValue).toBe(1000000)
+  })
+  it.each([
+    '贴片电阻 -1.1K',
+    '贴片电阻- 1.1K',
+    '电阻--1K',
+    '电阻-1Kfoo',
+    '未知电阻-1K',
+    '电阻-1K-2K',
+    '-1.1K',
+    '阻值:-1.1K',
+    '电阻−1K',
+    '电阻–1K',
+    '电阻—1K',
+    'resistor 1K resistor-1Kfoo'
+  ])('blocks invalid symbol/role evidence: %s', (text) => {
+    const value = prepareBusinessText(text, { facts: [] })
+    expect(value.blocked, JSON.stringify(value)).toBe(true)
+    expect(value.request?.coreValue).toBeUndefined()
+  })
+  it.each([
+    ['电容-100nF', 'mlcc', 1e-7],
+    ['电感-10uH', 'inductor', 1e-5],
+    ['RESISTOR-0R', 'resistor', 0]
+  ] as const)('uses the registered adjacent label form %s', (text, category, coreValue) => {
+    const value = prepareBusinessText(text, { facts: [] })
+    expect(value.blocked).toBe(false)
+    expect(value.request?.category).toBe(category)
+    expect(value.request?.coreValue).toBeCloseTo(coreValue, 12)
+  })
+  it.each(['电容 0nF', '电容 -1nF', '电感 0uH', '电感 -10uH'])(
+    'does not rescue illegal non-resistor core: %s',
+    (text) => {
+      const { registry, parse } = observed()
+      const value = supplementBusinessInput(
+        prepareBusinessText(text + ' CL10B104KB8NNNC', { facts: [] }),
+        registry
+      )
+      expect(value.blocked).toBe(true)
+      expect(value.request?.coreValue).toBeUndefined()
+      expect(parse).not.toHaveBeenCalled()
+    }
+  )
+  it('retains unrelated hyphenated remarks as residual evidence', () => {
+    const value = prepareBusinessText('电阻 1K 备注：供货-感知科技', { facts: [] })
+    expect(value.blocked).toBe(false)
+    expect(value.request?.coreValue).toBe(1000)
+  })
+  it('keeps the complete former source case raw and skips all decodes', () => {
+    const text = 'UNIOHM/SMD 1206W4J0681T5E 1206 680Ω ±5% 1/4W LF'
+    const { registry, parse } = observed()
+    const value = supplementBusinessInput(prepareBusinessText(text, { facts: [] }), registry)
+    expect(value.intent.raw).toBe(text)
+    expect(value.sourcePns).toContain('1206W4J0681T5E')
+    expect(value.request).toMatchObject({
+      coreValue: 680,
+      package: '1206',
+      capability: { tolerance: '±5%', power: 0.25 }
+    })
+    expect(parse).not.toHaveBeenCalled()
+  })
+  it('does not decode an invalid core to discover a source category', () => {
+    const { registry, parse } = observed()
+    const value = supplementBusinessInput(
+      prepareBusinessText('TCC0603X7R104K500CT -10k 0603', { facts: [] }),
+      registry
+    )
+    expect(value.blocked).toBe(true)
+    expect(value.understanding.diagnostics).toContainEqual(
+      expect.objectContaining({ kind: 'INVALID_FIELD', field: 'value' })
+    )
+    expect(value.sourcePns).toEqual(['TCC0603X7R104K500CT'])
+    expect(parse).not.toHaveBeenCalled()
+  })
+  it.each([
+    ['1kΩ GR0603F10KT5G00', { coreValue: 1000, package: '0603', capability: { tolerance: '±1%' } }],
+    [
+      '100nF CL10B104KB8NNNC',
+      {
+        coreValue: 1e-7,
+        package: '0603',
+        dielectric: 'X7R',
+        capability: { voltage: 50, tolerance: '±10%' }
+      }
+    ],
+    [
+      '2.2uH SKFB160808PB2R2M',
+      { coreValue: 2.2e-6, package: '1.6×0.8mm', capability: { tolerance: '±20%' } }
+    ]
+  ])('supplements only allowed missing same-category fields: %s', (text, request) => {
+    const { registry, parse } = observed()
+    const first = prepareBusinessText(text, { facts: [] })
+    expect(parse).not.toHaveBeenCalled()
+    const next = supplementBusinessInput(first, registry)
+    expect(next.request).toMatchObject(request)
+    expect(next.requestVersion).toBe(2)
+    expect(parse).toHaveBeenCalledTimes(1)
+    expect(next.intent).toBe(first.intent)
+    expect(next.understanding.fieldOrigins.some((origin) => origin.source === 'pn-fallback')).toBe(
+      true
+    )
+  })
+  it('keeps conflicting source contributions and never chooses the first', () => {
+    const { registry } = observed()
+    const result = supplementBusinessInput(
+      prepareBusinessText('电阻 0603 GR0603F1KT5G00 GR0603F10KT5G00', { facts: [] }),
+      registry
+    )
+    expect(result.blocked).toBe(true)
+    expect(result.request?.coreValue).toBeUndefined()
+    expect(result.understanding.diagnostics).toContainEqual(
+      expect.objectContaining({ kind: 'PN_FALLBACK_CONFLICT', field: 'value' })
+    )
+  })
+  it('does not rescue a classified invalid field when core is missing', () => {
+    const { registry, parse } = observed()
+    const first = prepareBusinessBom(
+      {
+        context: 'STRUCTURED_BOM_FIELDS',
+        category: 'resistor',
+        fields: [
+          { name: '封装', value: '1205' },
+          { name: 'MPN', value: 'GR0603F1KT5G00' }
+        ]
+      },
+      { facts: [] }
+    )
+    const next = supplementBusinessInput(first, registry)
+    expect(next.blocked).toBe(true)
+    expect(next.request?.coreValue).toBeUndefined()
+    expect(parse).not.toHaveBeenCalled()
+  })
+  it('BOM missing-core is one forward stage and target verification reuses the same PN decode', async () => {
+    const { registry, parse } = observed()
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run(
+      {
+        ...base,
+        id: 'source-only',
+        input: { kind: 'bom', input: { context: 'FULL_BOM_ROW', text: 'RC0603FR-0710KL' } }
+      },
+      { aborted: false }
+    )
+    expect(view.blocked).toBe(false)
+    expect(view.inputEvidence.supplementation).toMatchObject({
+      stage: 'supplemented',
+      trigger: 'missing-core',
+      requestVersion: 2
+    })
+    engine.verifyTarget(view.id, 'RC0603FR-0710KL')
+    engine.verifyTarget(view.id, 'RC0603FR-0710KL')
+    expect(parse).toHaveBeenCalledTimes(1)
+  })
+  it('BOM low-score supplement retains explicit core and captured Intent', async () => {
+    const { registry, parse } = observed()
+    const reference = parsedBusinessFact(
+      materialRules.parse!({ kind: 'parse', partNumber: 'GR0603F2KT5G00' }).matches[0]
+    )
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run(
+      {
+        ...base,
+        facts: [reference],
+        id: 'low-score',
+        input: {
+          kind: 'bom',
+          input: {
+            context: 'STRUCTURED_BOM_FIELDS',
+            category: 'resistor',
+            fields: [
+              { name: 'value', value: '2kΩ' },
+              { name: 'MPN', value: 'GR0603F1KT5G00' }
+            ]
+          }
+        }
+      },
+      { aborted: false }
+    )
+    expect(view.request).toMatchObject({ coreValue: 2000, package: '0603' })
+    expect(view.inputEvidence.supplementation).toMatchObject({
+      stage: 'supplemented',
+      trigger: 'first-score-below-0.9'
+    })
+    expect(view.diagnostics).toContainEqual(
+      expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' })
+    )
+    expect(parse).toHaveBeenCalledTimes(1)
+  })
+  it('BOM no first candidate cannot trigger source decoding', async () => {
+    const { registry, parse } = observed()
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run(
+      {
+        ...base,
+        id: 'no-first',
+        input: {
+          kind: 'bom',
+          input: {
+            context: 'STRUCTURED_BOM_FIELDS',
+            fields: [
+              { name: '描述', value: '2.2uH 0603' },
+              { name: 'MPN', value: 'LQH32PN100MGR0' }
+            ]
+          }
+        }
+      },
+      { aborted: false }
+    )
+    expect(view.blocked).toBe(false)
+    expect(view.availableCount).toBe(0)
+    expect(parse).not.toHaveBeenCalled()
+  })
+  it('pure PN is decoded once after an IdentityLookupIntent', async () => {
+    const { registry, parse } = observed()
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run(
+      { ...base, id: 'pn', input: { kind: 'smart', text: 'GR0603F10KT5G00' } },
+      { aborted: false }
+    )
+    expect(view.inputEvidence.inputIntent).toMatchObject({
+      kind: 'IdentityLookupIntent',
+      targetPartNumber: 'GR0603F10KT5G00'
+    })
+    engine.verifyTarget(view.id, 'GR0603F10KT5G00')
+    expect(parse).toHaveBeenCalledTimes(1)
+  })
+  it('form preserves explicit zero without a text roundtrip', () => {
+    const result = understandBusinessForm({
+      category: 'resistor',
+      fields: {
+        resistance: '0',
+        package: '0603',
+        tolerance: '±1%',
+        power: '0.1W',
+        voltage: '',
+        raw: ''
+      }
+    })
+    expect(result.request?.coreValue).toBe(0)
+    expect(result.requestErrors).toEqual([])
+  })
+  it.each(['resistor', 'mlcc', 'inductor'] as const)(
+    'rejects non-finite %s core before a CandidateRequest reaches generation',
+    async (category) => {
+      const unit = category === 'resistor' ? 'Ω' : category === 'mlcc' ? 'F' : 'H'
+      const label = category === 'resistor' ? '电阻' : category === 'mlcc' ? '电容' : '电感'
+      for (const atom of ['9'.repeat(400) + unit, 'Infinity' + unit, 'NaN' + unit]) {
+        const { registry, parse } = observed()
+        const engine = new BusinessEngine(registry)
+        for (const kind of ['smart', 'text', 'bom'] as const) {
+          const text = label + ' ' + atom + ' 0603'
+          const view = await engine.run(
+            {
+              ...base,
+              id: category + kind + atom,
+              input:
+                kind === 'bom'
+                  ? { kind, input: { context: 'FULL_BOM_ROW', text, category } }
+                  : { kind, text, category }
+            },
+            { aborted: false }
+          )
+          expect(view.blocked).toBe(true)
+          expect(view.request?.coreValue).toBeUndefined()
+          expect(view.diagnostics).toContainEqual(
+            expect.objectContaining({ kind: 'INVALID_FIELD', field: 'value' })
+          )
+        }
+        expect(parse).not.toHaveBeenCalled()
+      }
+    }
+  )
+
+  it.each(['0', '0R', '0Ω', '0K', '0kΩ', '0Mohm', 'R000', '0K0'])(
+    'preserves the explicit zero core atom %s in text and named form',
+    (atom) => {
+      expect(prepareBusinessText('电阻 ' + atom + ' 0603', { facts: [] }).request?.coreValue).toBe(
+        0
+      )
+      expect(
+        understandBusinessForm({
+          category: 'resistor',
+          fields: {
+            resistance: atom,
+            package: '0603',
+            tolerance: '±1%',
+            power: '0.1W',
+            voltage: '',
+            raw: ''
+          }
+        }).request?.coreValue
+      ).toBe(0)
+    }
+  )
+})
+
+
+describe('percent-suffixed source and target identity boundaries', () => {
+  const partNumber = 'LABTR1206-1/2W-220mR-1%'
+
+  it('keeps a composed synthetic row through smart, text and BOM without source decoding', async () => {
+    const row = { raw: '测试样品\t电阻 1206 ±1% 1/2W 220mΩ ' + partNumber + ' 独立构造' }
+    for (const kind of ['smart', 'text', 'bom'] as const) {
+      const {registry, parse} = observed()
+      const engine = new BusinessEngine(registry)
+      const view = await engine.run({...base, id:kind, input:kind === 'bom'
+        ? {kind, input:{context:'FULL_BOM_ROW', text:row.raw}} : {kind, text:row.raw}}, {aborted:false})
+      expect(view.blocked, kind).toBe(false)
+      expect(view.request).toMatchObject({category:'resistor', coreValue:0.22, package:'1206', capability:{tolerance:'±1%', power:0.5}})
+      expect(view.inputEvidence.inputIntent).toMatchObject({kind:'SpecificationIntent', raw:row.raw, sourcePartNumbers:[partNumber]})
+      expect(view.availableCount, kind).toBeGreaterThan(0)
+      expect(parse).not.toHaveBeenCalled()
+    }
+  })
+
+  it('queries the complete unknown target once without deriving specifications from its segments', async () => {
+    const {registry, parse} = observed()
+    const prepared = prepareBusinessText(partNumber, {facts:[]})
+    expect(prepared.intent).toMatchObject({kind:'IdentityLookupIntent', targetPartNumber:partNumber, raw:partNumber})
+    expect(prepared.request).toBeNull()
+    expect(prepared.understanding.sourceIdentity).toBeNull()
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run({...base, id:'unknown-percent-target', input:{kind:'smart', text:partNumber}}, {aborted:false})
+    expect(view.request).toBeNull()
+    expect(view.availableCount).toBe(0)
+    expect(parse).toHaveBeenCalledTimes(1)
+    expect(parse).toHaveBeenCalledWith({kind:'parse', partNumber})
+  })
+})
+
+describe('shared spec understanding core source-PN boundaries', () => {
+  const resistorSource = {
+    partNumber: 'GR0603F10KT5G00',
+    manufacturer: 'GiantOhm（鼎声微电）',
+    category: 'resistor' as const,
+    series: 'GR',
+    params: [
+      { name: '阻值', value: '10kΩ', description: '' },
+      { name: '封装', value: '0603', description: '' },
+      { name: '精度', value: '±1%', description: '' }
+    ]
+  }
+  const mlccSource = {
+    partNumber: 'CL10B104KB8NNNC',
+    manufacturer: 'Samsung（三星）',
+    category: 'mlcc' as const,
+    series: 'CL',
+    params: [
+      { name: '容值', value: '100nF', description: '' },
+      { name: '封装', value: '0603', description: '' }
+    ]
+  }
+  const core = createSpecUnderstandingCore((partNumber) => {
+    if (partNumber === resistorSource.partNumber) return resistorSource
+    if (partNumber === mlccSource.partNumber) return mlccSource
+    return null
+  })
+  const emptyCatalog = createCatalogContext([])
+
+  it('isolates lexical source notes from confirmed identities across parser instances', () => {
+    const parse = vi.fn(() => resistorSource)
+    const lexical = createSpecUnderstandingCore(parse, { lexicalOnly: true })
+    const options = { catalog: emptyCatalog }
+    const text = '电阻 1kΩ (MPN:GR0603F10KT5G00) （MPN:CL10B104KB8NNNC）'
+    const expected = ['GR0603F10KT5G00', 'CL10B104KB8NNNC']
+    const readNotes = () => lexical.understandSpecInput(text, options).unverifiedSourcePns.map(note => note.value)
+
+    expect(readNotes()).toEqual(expected)
+    expect(core.understandSpecInput(resistorSource.partNumber, options)).toMatchObject({
+      intent: 'PN_ONLY',
+      sourceIdentity: { partNumber: 'GR0603F10KT5G00', category: 'resistor' }
+    })
+    expect(core.understandSpecInput(text, options).unverifiedSourcePns).toEqual([])
+    expect(readNotes()).toEqual(expected)
+    expect(parse).not.toHaveBeenCalled()
+  })
+
+  it('does not backfill missing fields inside spec-understanding-core even when lexicalOnly is omitted', () => {
+    const missingPackage = core.understandSpecInput('1kΩ GR0603F10KT5G00', { catalog: emptyCatalog })
+    expect(missingPackage.blocked).toBe(false)
+    expect(missingPackage.request).toMatchObject({ category: 'resistor', coreValue: 1000 })
+    expect(missingPackage.request?.package).toBeUndefined()
+    expect(missingPackage.request?.capability.tolerance).toBeUndefined()
+    expect(missingPackage.fieldOrigins.some((origin) => origin.source === 'pn-fallback')).toBe(false)
+
+    const missingCore = core.understandSpecInput('电阻 0603 GR0603F10KT5G00', { catalog: emptyCatalog })
+    expect(missingCore.blocked).toBe(true)
+    expect(missingCore.request?.coreValue).toBeUndefined()
+    expect(missingCore.diagnostics).toContainEqual(expect.objectContaining({ kind: 'MISSING_CORE_PARAMETER' }))
+    expect(missingCore.fieldOrigins.some((origin) => origin.source === 'pn-fallback')).toBe(false)
+  })
+
+  it('retains cross-category source PN diagnostics in spec-understanding-core', () => {
+    const result = core.understandSpecInput('1kΩ 0603 CL10B104KB8NNNC', { catalog: emptyCatalog })
+    expect(result.blocked).toBe(false)
+    expect(result.request).toMatchObject({ category: 'resistor', coreValue: 1000, package: '0603' })
+    expect(result.diagnostics).toContainEqual(
+      expect.objectContaining({
+        kind: 'CATEGORY_CONFLICT_SOURCE_PN',
+        description: 'resistor',
+        partNumber: 'mlcc'
+      })
+    )
+  })
+})

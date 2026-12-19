@@ -1,0 +1,145 @@
+[
+  {
+    "caseId": "pool-resistor-10k-0603-tolerance",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "显式 request：未输入功率，±5% 精度要求下 ±1% 仍兼容；功率不足为 reference",
+    "consumer": "search-semantics",
+    "factSet": "searchResistor",
+    "request": {
+      "category": "resistor",
+      "coreValue": 10000,
+      "package": "0603",
+      "textTokens": [],
+      "capability": {
+        "tolerance": "±5%"
+      }
+    },
+    "expected": {
+      "candidates": [
+        {
+          "partNumber": "RS-10K-0603-1-2W",
+          "source": "library",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "RS-10K-0603-5-2W",
+          "source": "library",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "RS-10K-0603-1-10W",
+          "source": "library",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        }
+      ],
+      "absentPartNumbers": [
+        "RS-1K-0603-1-10W",
+        "RS-10K-0402-1-10W"
+      ]
+    }
+  },
+  {
+    "caseId": "pool-resistor-unsupported-tolerance",
+    "source": "tests/fixtures/part-number/editable/candidates.json",
+    "note": "新增边界案例：±0.1% 无冻结生成码，显式 request 下主体命中最多为 reference",
+    "consumer": "search-semantics",
+    "factSet": "searchResistor",
+    "request": {
+      "category": "resistor",
+      "coreValue": 10000,
+      "package": "0603",
+      "textTokens": [],
+      "capability": {
+        "tolerance": "±0.1%"
+      }
+    },
+    "expected": {
+      "allDispositions": "reference",
+      "allAutomaticApplication": false
+    }
+  },
+  {
+    "caseId": "pool-resistor-missing-core",
+    "source": "tests/fixtures/part-number/editable/candidates.json",
+    "note": "新增边界案例：缺少核心值不执行规格匹配",
+    "consumer": "search-semantics",
+    "factSet": "searchResistor",
+    "request": {
+      "category": "resistor",
+      "package": "0603",
+      "textTokens": [],
+      "capability": {}
+    },
+    "expected": {
+      "missingCore": true,
+      "complete": false,
+      "totalCount": null
+    }
+  },
+  {
+    "caseId": "pool-series-ag-conflict",
+    "source": "tests/part-number/match-recommendation.spec.ts",
+    "note": "显式 request：显式 AG 系列约束下 GR 条目不返回",
+    "consumer": "match-recommendation",
+    "factSet": "matchRecommendation",
+    "request": {
+      "category": "resistor",
+      "coreValue": 10000,
+      "package": "0603",
+      "capability": {
+        "tolerance": "±1%"
+      },
+      "series": "AG",
+      "textTokens": []
+    },
+    "expected": {
+      "absentPartNumbers": [
+        "GR0603F10KT5G00"
+      ],
+      "totalCount": 0
+    }
+  },
+  {
+    "caseId": "pool-same-pn-different-manufacturers",
+    "source": "tests/fixtures/part-number/editable/candidates.json",
+    "note": "数据-only：同 PN 不同厂家必须原样进入 pool，不按 PN 去重或拒绝",
+    "consumer": "search-semantics",
+    "factSet": "duplicatePn",
+    "request": {
+      "category": "resistor",
+      "coreValue": 10000,
+      "package": "0603",
+      "textTokens": [],
+      "capability": {
+        "tolerance": "±1%"
+      }
+    },
+    "expected": {
+      "totalCount": 2,
+      "candidates": [
+        {
+          "partNumber": "DUP-10K-0603",
+          "manufacturer": "GaintOhm (鼎声)",
+          "source": "library",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        },
+        {
+          "partNumber": "DUP-10K-0603",
+          "manufacturer": "Yageo (国巨)",
+          "source": "library",
+          "compatible": true,
+          "disposition": "compatible",
+          "automaticApplication": false
+        }
+      ]
+    }
+  }
+]

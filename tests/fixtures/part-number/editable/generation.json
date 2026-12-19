@@ -1,0 +1,814 @@
+{
+  "cases": [
+    {
+      "caseId": "gr-oracle-1r",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "独立字面 oracle 1Ω",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 1
+      },
+      "expected": {
+        "candidatesExactly": [
+          "GR0603F1RT5G00"
+        ],
+        "resistanceCode": "1R",
+        "parseOk": true,
+        "parsedResistance": 1,
+        "parsedResistancePrecision": 9
+      }
+    },
+    {
+      "caseId": "gr-oracle-4r7",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "独立字面 oracle 4.7Ω",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 4.7
+      },
+      "expected": {
+        "candidatesExactly": [
+          "GR0603F4R7T5G00"
+        ],
+        "resistanceCode": "4R7",
+        "parseOk": true,
+        "parsedResistance": 4.7,
+        "parsedResistancePrecision": 9
+      }
+    },
+    {
+      "caseId": "gr-oracle-100r",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "独立字面 oracle 100Ω",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 100
+      },
+      "expected": {
+        "candidatesExactly": [
+          "GR0603F100RT5G00"
+        ],
+        "resistanceCode": "100R",
+        "parseOk": true,
+        "parsedResistance": 100,
+        "parsedResistancePrecision": 9
+      }
+    },
+    {
+      "caseId": "gr-oracle-1k",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "独立字面 oracle 1kΩ",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 1000
+      },
+      "expected": {
+        "candidatesExactly": [
+          "GR0603F1KT5G00"
+        ],
+        "resistanceCode": "1K",
+        "parseOk": true,
+        "parsedResistance": 1000,
+        "parsedResistancePrecision": 9
+      }
+    },
+    {
+      "caseId": "gr-oracle-4k7",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "独立字面 oracle 4.7kΩ",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 4700
+      },
+      "expected": {
+        "candidatesExactly": [
+          "GR0603F4K7T5G00"
+        ],
+        "resistanceCode": "4K7",
+        "parseOk": true,
+        "parsedResistance": 4700,
+        "parsedResistancePrecision": 9
+      }
+    },
+    {
+      "caseId": "gr-oracle-10k",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "独立字面 oracle 10kΩ",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 10000
+      },
+      "expected": {
+        "candidatesExactly": [
+          "GR0603F10KT5G00"
+        ],
+        "resistanceCode": "10K",
+        "parseOk": true,
+        "parsedResistance": 10000,
+        "parsedResistancePrecision": 9
+      }
+    },
+    {
+      "caseId": "gr-oracle-1m",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "独立字面 oracle 1MΩ",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 1000000
+      },
+      "expected": {
+        "candidatesExactly": [
+          "GR0603F1MT5G00"
+        ],
+        "resistanceCode": "1M",
+        "parseOk": true,
+        "parsedResistance": 1000000,
+        "parsedResistancePrecision": 9
+      }
+    },
+    {
+      "caseId": "gr-oracle-22m",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "独立字面 oracle 22MΩ",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 22000000
+      },
+      "expected": {
+        "candidatesExactly": [
+          "GR0603F22MT5G00"
+        ],
+        "resistanceCode": "22M",
+        "parseOk": true,
+        "parsedResistance": 22000000,
+        "parsedResistancePrecision": 9
+      }
+    },
+    {
+      "caseId": "gr-core-1234",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "非字面 oracle：4 位有效阻值直接编码",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 1234
+      },
+      "expected": {
+        "candidatesExactly": [
+          "GR0603F1K234T5G00"
+        ],
+        "resistanceCode": "1K234"
+      }
+    },
+    {
+      "caseId": "gr-reject-lossy-decimal",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "有损小数拒绝",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 1.23456789
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "rejectedCodes": [
+          "encoding-loss"
+        ]
+      }
+    },
+    {
+      "caseId": "gr-reject-lossy-string",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "字符串超过可编码精度",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": "1000.00000000000001"
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "rejectedCodes": [
+          "encoding-loss"
+        ]
+      }
+    },
+    {
+      "caseId": "gr-reject-float-noise",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "浮点噪音超出可编码精度",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 1000.00000001
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "rejectedCodes": [
+          "encoding-loss"
+        ]
+      }
+    },
+    {
+      "caseId": "gr-reject-too-large",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "超出编码值域",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": 100000000000
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "rejectedCodes": [
+          "encoding-loss"
+        ]
+      }
+    },
+    {
+      "caseId": "gr-reject-boolean",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "故意脏输入：boolean 原样到达 SUT 并拒绝",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": true
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "rejectedCodes": [
+          "invalid-input"
+        ]
+      }
+    },
+    {
+      "caseId": "gr-reject-array",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "故意脏输入：空数组原样到达 SUT 并拒绝",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": []
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "rejectedCodes": [
+          "invalid-input"
+        ]
+      }
+    },
+    {
+      "caseId": "gr-reject-object",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "故意脏输入：空对象原样到达 SUT 并拒绝",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": {}
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "rejectedCodes": [
+          "invalid-input"
+        ]
+      }
+    },
+    {
+      "caseId": "gr-reject-space-padded",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "故意脏输入：前后空格字符串不 trim",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": " 1 "
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "rejectedCodes": [
+          "invalid-input"
+        ]
+      }
+    },
+    {
+      "caseId": "gr-reject-hex",
+      "source": "tests/part-number/rule-core/gr.spec.ts",
+      "note": "故意脏输入：十六进制字符串",
+      "consumer": "gr-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": "0x10"
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "rejectedCodes": [
+          "invalid-input"
+        ]
+      }
+    },
+    {
+      "caseId": "gr-ag-default-zero",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "默认封装/精度 + 0Ω",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0RTAG00",
+        "firstCandidateMatch": {
+          "fieldSources": {
+            "package": "default",
+            "tolerance": "default"
+          }
+        }
+      }
+    },
+    {
+      "caseId": "gr-ag-ag0603-10k",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "AG 0603 10k ±1%",
+      "consumer": "gr-ag-api",
+      "series": "AG",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": "10000"
+      },
+      "expected": {
+        "firstPartNumber": "AG0603F10KT5G00"
+      }
+    },
+    {
+      "caseId": "gr-ag-gr1812-100k",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "1812 包装码 T4",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "package": "1812",
+        "tolerance": "±5%",
+        "resistanceOhm": "100000"
+      },
+      "expected": {
+        "firstPartNumber": "GR1812J100KT4G00"
+      }
+    },
+    {
+      "caseId": "gr-ag-gr0201-0r1",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "0201 0.1Ω ±2%",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "package": "0201",
+        "tolerance": "±2%",
+        "resistanceOhm": "0.1"
+      },
+      "expected": {
+        "firstPartNumber": "GR0201G0R1TBG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-reject-package",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "不支持的封装",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "package": "1205",
+        "resistanceOhm": 1
+      },
+      "expected": {
+        "candidatesEmpty": true
+      }
+    },
+    {
+      "caseId": "gr-ag-reject-tolerance",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "不支持的精度不得替换",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "tolerance": "±0.1%",
+        "resistanceOhm": 1
+      },
+      "expected": {
+        "candidatesEmpty": true
+      }
+    },
+    {
+      "caseId": "gr-ag-reject-series-input",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "输入 series 字段不改变 GR 入口",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "series": "AG",
+        "resistanceOhm": 1
+      },
+      "expected": {
+        "candidatesEmpty": true
+      }
+    },
+    {
+      "caseId": "gr-ag-reject-negative",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "负阻值拒绝",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": -1
+      },
+      "expected": {
+        "candidatesEmpty": true
+      }
+    },
+    {
+      "caseId": "gr-ag-reject-boolean",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "故意脏输入：boolean",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": true
+      },
+      "expected": {
+        "candidatesEmpty": true
+      }
+    },
+    {
+      "caseId": "gr-ag-reject-lossy",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "有损小数拒绝码",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "1.23456789"
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "firstRejectedCode": "encoding-loss"
+      }
+    },
+    {
+      "caseId": "gr-ag-dirty-null",
+      "source": "tests/fixtures/part-number/editable/generation.json",
+      "note": "新增脏数据案例：null 为不可强制转换值，依据“非数字输入不得伪造料号”",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": null
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "firstRejectedCode": "invalid-input"
+      }
+    },
+    {
+      "caseId": "gr-ag-boundary-integer-string",
+      "source": "tests/fixtures/part-number/editable/generation.json",
+      "note": "新增边界案例：字符串整数按精确十进制编码为 1K",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "1000"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F1KTAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-subohm-string",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "亚欧姆字符串精确编码",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0.0047"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0R0047TAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-subohm-number",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "亚欧姆 number 精确编码",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": 0.0047
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0R0047TAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-micro-ohm",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "1μΩ 边界编码",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0.000001"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0R000001TAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-half-ohm",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "0.5Ω 编码",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0.5"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0R5TAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-zero-string",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "字符串 0 是明确零欧姆",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0RTAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-zero-number",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "number 0 是明确零欧姆",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": 0
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0RTAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-inexact-1",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "不精确亚欧姆字符串拒绝",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0.10000000000000001"
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "firstRejectedCode": "encoding-loss"
+      }
+    },
+    {
+      "caseId": "gr-ag-inexact-2",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "不精确亚欧姆字符串拒绝",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0.12345600000001"
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "firstRejectedCode": "encoding-loss"
+      }
+    },
+    {
+      "caseId": "gr-ag-inexact-3",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "0.1μΩ 超出冻结精度边界",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0.0000001"
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "firstRejectedCode": "encoding-loss"
+      }
+    },
+    {
+      "caseId": "gr-ag-inexact-4",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "0.9999999Ω 超出冻结精度边界",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0.9999999"
+      },
+      "expected": {
+        "candidatesEmpty": true,
+        "firstRejectedCode": "encoding-loss"
+      }
+    },
+    {
+      "caseId": "gr-ag-normalize-trailing-zeros",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "4.7000 归一化",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "4.7000"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F4R7TAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-normalize-subohm-zeros",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "0.100000 归一化",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0.100000"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0R1TAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-normalize-scientific",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "4.7e3 科学计数",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "4.7e3"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F4K7TAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-normalize-scientific-negative",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "4.7e-3 科学计数",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "4.7e-3"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0R0047TAG00"
+      }
+    },
+    {
+      "caseId": "gr-ag-normalize-all-zero",
+      "source": "tests/part-number/rule-core/gr-ag.spec.ts",
+      "note": "0.0000 归一化为零欧姆",
+      "consumer": "gr-ag-api",
+      "series": "GR",
+      "input": {
+        "resistanceOhm": "0.0000"
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0RTAG00"
+      }
+    },
+    {
+      "caseId": "pn-cases-gr-zero",
+      "source": "tests/part-number/pn-cases.spec.ts",
+      "note": "GR/AG 字面期望：0Ω",
+      "consumer": "pn-cases-rule-core",
+      "series": "GR",
+      "input": {
+        "package": "0402",
+        "tolerance": "±1%",
+        "resistanceOhm": 0
+      },
+      "expected": {
+        "firstPartNumber": "GR0402F0RTAG00"
+      }
+    },
+    {
+      "caseId": "pn-cases-ag-200k",
+      "source": "tests/part-number/pn-cases.spec.ts",
+      "note": "AG 车规 200kΩ ±5%",
+      "consumer": "pn-cases-rule-core",
+      "series": "AG",
+      "input": {
+        "package": "0402",
+        "tolerance": "±5%",
+        "resistanceOhm": 200000
+      },
+      "expected": {
+        "firstPartNumber": "AG0402J200KTAG00"
+      }
+    },
+    {
+      "caseId": "pn-cases-gr-1812",
+      "source": "tests/part-number/pn-cases.spec.ts",
+      "note": "1812 包装码",
+      "consumer": "pn-cases-rule-core",
+      "series": "GR",
+      "input": {
+        "package": "1812",
+        "tolerance": "±5%",
+        "resistanceOhm": 100000
+      },
+      "expected": {
+        "firstPartNumber": "GR1812J100KT4G00"
+      }
+    },
+    {
+      "caseId": "pn-cases-reject-package",
+      "source": "tests/part-number/pn-cases.spec.ts",
+      "note": "非法封装不替换",
+      "consumer": "pn-cases-rule-core",
+      "series": "GR",
+      "input": {
+        "package": "1205",
+        "tolerance": "±1%",
+        "resistanceOhm": 1
+      },
+      "expected": {
+        "candidatesEmpty": true
+      }
+    },
+    {
+      "caseId": "pn-cases-reject-tolerance",
+      "source": "tests/part-number/pn-cases.spec.ts",
+      "note": "非法精度不替换",
+      "consumer": "pn-cases-rule-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±0.1%",
+        "resistanceOhm": 1
+      },
+      "expected": {
+        "candidatesEmpty": true
+      }
+    },
+    {
+      "caseId": "pn-cases-reject-lossy",
+      "source": "tests/part-number/pn-cases.spec.ts",
+      "note": "有损小数不替换",
+      "consumer": "pn-cases-rule-core",
+      "series": "GR",
+      "input": {
+        "package": "0603",
+        "tolerance": "±1%",
+        "resistanceOhm": "1.23456789"
+      },
+      "expected": {
+        "candidatesEmpty": true
+      }
+    }
+  ]
+}

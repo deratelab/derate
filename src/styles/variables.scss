@@ -1,0 +1,34 @@
+// 工具台样式变量（vite.config css additionalData 全局注入）
+$namespace: v;
+$elNamespace: el;
+
+// Element Plus 常用过渡变量（与共享后台一致）
+$transition-time-02: 0.2s;
+$transition-time-03: 0.3s;
+
+// ── 工具台设计令牌 ───────────────────────────────────────────
+// 统一圆角 / 阴影 / 间距；值在 styles/index.scss 的 :root 落地为
+// --tool-* CSS 变量，供各组件 var() 引用，暗色下沿用 EP 变量语义。
+$tool-radius-card: 8px;
+$tool-radius-control: 6px;
+$tool-shadow-card: 0 2px 12px rgba(0, 0, 0, 0.06);
+$tool-shadow-card-hover: 0 6px 20px rgba(0, 0, 0, 0.1);
+$tool-page-padding-x: 28px;
+$tool-page-padding: 24px $tool-page-padding-x;
+$tool-card-padding: 20px 24px;
+$tool-gap: 16px;
+
+// 小圆角（徽标/小控件，UI-LAYOUT-15 批次 1）
+$tool-radius-sm: 4px;
+// 紧凑卡片内边距（列表项/次级区块，UI-LAYOUT-15 批次 2）
+$tool-card-padding-compact: 12px 16px;
+// 侧栏页眉与窗口控制区共用高度
+$tool-titlebar-height: 44px;
+
+// 响应式断点（UI-LAYOUT-23）：组件内 @media 统一引用，避免魔法值散落。
+// 说明：Element Plus 栅格断点是「视口级」，未扣除 208px 侧边栏，
+// 故自定义断点按「视口」取窄一级阈值。间距档位遵循 4/8/12/16/20/24（Q3=B）。
+$bp-narrow: 1280px;
+$bp-compact: 1100px;
+// 电路计算画布内左侧固定目录断点（错开 $bp-narrow=1280px，半屏 ≤1080px 收起为页头内联抽屉）
+$bp-calc-nav: 1080px;

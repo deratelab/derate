@@ -1,0 +1,79 @@
+import { describe, expect, it } from 'vitest'
+import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../catalog/record-fixture'
+import { evaluateBusinessPool } from '@/data/part-number/candidate-evaluation'
+import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { recommendationState } from '@/features/materials/candidate-display'
+import {
+  candidateDetailsView,
+  candidateEvidenceOf,
+  isDefaultChecked,
+  recommendationLabel
+} from '@/views/tools/part-number/panels/businessCandidateDisplay'
+const preference = { revision: 1, allowed: true, key: null, reason: 'included' }
+const active = evaluateBusinessPool({
+  request: {
+    category: 'resistor',
+    coreValue: 100,
+    package: '0603',
+    capability: { tolerance: '±1%', power: 0.1 },
+    textTokens: []
+  },
+  facts: [catalogFactFixture('resistor').fact],
+  mode: 'spec',
+  policy: createAllEnabledPolicySnapshot(),
+  preferredManufacturers: [],
+  enumerationComplete: true
+}).page(0, 1)[0]
+describe('one recommendation state across selection projections', () => {
+  it.each([
+    ['complete', true, true, 'recommended'],
+    ['excluded', true, false, 'preference-excluded'],
+    ['partial', false, true, 'ineligible']
+  ] as const)('separates MLCC coverage, trust and preference for a %s pool', (_, enumerationComplete, allowed, expected) => {
+    // Only the nominal capacitance (60) and package (10) are submitted.
+    const pool = evaluateBusinessPool({
+      request: { category: 'mlcc', coreValue: 22e-6, package: '0603', capability: {}, textTokens: [] },
+      facts: catalogFactsFromPairs([catalogPairFixture('mlcc', 1), catalogPairFixture('mlcc')]).facts,
+      mode: 'spec', policy: createAllEnabledPolicySnapshot(), preferredManufacturers: [], enumerationComplete
+    })
+    expect(pool.availableCount).toBe(1)
+    expect(pool.rejected.hard).toBe(1)
+    const [decision] = pool.page(0, 1)
+    expect(decision.fact.entry.partNumber).toBe('TCC0603X5R226M100CT')
+    expect(decision.comparison.specMatch).toMatchObject({
+      basis: 'mlcc-fixed-100-v1', score: 0.7, submittedScore: 1, coverage: 0.7
+    })
+    expect(decision.eligibleForVerifiedSelection).toBe(enumerationComplete)
+    expect(recommendationState(decision, allowed)).toBe(expected)
+    expect(decision.automaticApplication).toBe(false)
+  })
+
+  it.each(['nrnd', 'eol', 'obsolete'] as const)(
+    'keeps %s a manual warning while list, detail and default check all exclude recommendation',
+    (status) => {
+      expect(active.eligibleForVerifiedSelection).toBe(true)
+      // A synthetic display projection only; no native receipt or signed record is altered.
+      const decision = {
+        ...active,
+        fact: {
+          ...active.fact,
+          entry: { ...active.fact.entry, catalogLifecycle: { status, sourceText: status } }
+        }
+      }
+      const row = { decision, recommendation: preference, checked: false }
+      expect(recommendationState(decision, true)).toBe('ineligible')
+      expect(recommendationLabel(row)).toBe('—')
+      expect(candidateDetailsView(decision, preference)?.recommended).toBe('未推荐')
+      expect(isDefaultChecked(row)).toBe(false)
+      expect(candidateEvidenceOf(decision)?.detail).toContain('人工选用')
+      expect(decision.eligibleForVerifiedSelection).toBe(true)
+    }
+  )
+  it('retains preference exclusion text separately from source and trust eligibility', () => {
+    const excluded = { ...preference, allowed: false }
+    const row = { decision: active, recommendation: excluded, checked: false }
+    expect(recommendationLabel(row)).toBe('偏好排除')
+    expect(candidateDetailsView(active, excluded)?.recommended).toBe('未推荐')
+    expect(isDefaultChecked(row)).toBe(false)
+  })
+})

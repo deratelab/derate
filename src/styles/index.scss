@@ -1,0 +1,57 @@
+// 工具台全局样式（精简版，不依赖共享后台样式体系）
+@use './variables.scss' as *;
+// 工作台统一视觉 token / EP 语义映射 / 组件外观（集中，不散落各页）
+@use './workbench.scss';
+@use './workbench-components.scss';
+
+html,
+body,
+#app {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+
+// Element Plus 暗黑模式跟随 html.dark
+html.dark {
+  color-scheme: dark;
+}
+
+// 工具台设计令牌：圆角 / 阴影 / 间距统一由 :root 落地，
+// 暗色下沿用 EP 变量语义，无需额外覆盖
+:root {
+  --tool-radius-card: #{$tool-radius-card};
+  --tool-radius-control: #{$tool-radius-control};
+  --tool-shadow-card: #{$tool-shadow-card};
+  --tool-shadow-card-hover: #{$tool-shadow-card-hover};
+  --tool-page-padding: #{$tool-page-padding};
+  --tool-page-padding-x: #{$tool-page-padding-x};
+  --tool-card-padding: #{$tool-card-padding};
+  --tool-gap: #{$tool-gap};
+  --tool-radius-sm: #{$tool-radius-sm};
+  --tool-card-padding-compact: #{$tool-card-padding-compact};
+  --tool-titlebar-height: #{$tool-titlebar-height};
+}
+
+// 通用滚动条样式
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--el-border-color-darker, #cdd0d6);
+  border-radius: var(--tool-radius-sm);
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}

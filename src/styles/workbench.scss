@@ -1,0 +1,296 @@
+// 工作台视觉令牌 / Element Plus 作用域映射
+//
+// 边界：
+// - 语义新令牌统一为 `--tool-wb-*`，定义在 :root / html.dark（仅本项目自有命名空间）。
+// - **EP 变量映射与组件外观不再全局生效**，只在工作台作用域内：
+//   `.tool-wb`（Shell + Sidebar + 物料内容，挂在 ToolShell 根元素）与
+//   `.wb-popper` / `.wb-overlay` / `.wb-message`（body-mounted 浮层，由调用处显式挂 class）。
+// - 应用其它页面（作用域外）保持 Element Plus 默认外观，不被物料视觉覆盖污染。
+// - 不改既有 `--tool-*` 数值、不重建 EP 交互；主题状态仍由既有 app store 的 `html.dark` 驱动。
+// - 未导入 element-plus 官方 dark css-vars：EP 亮/暗语义变量在此显式定义。
+
+@use 'sass:color' as color;
+@use './variables.scss' as *;
+@use './workbench-components.scss' as comps;
+
+// 工作台作用域选择器
+$wb-scope: '.tool-wb, .wb-popper, .wb-overlay, .wb-message';
+
+@mixin wb-ep-light {
+  --el-bg-color-page: var(--tool-wb-canvas);
+  --el-bg-color: var(--tool-wb-surface);
+  --el-bg-color-overlay: var(--tool-wb-raised);
+  --el-fill-color-blank: var(--tool-wb-surface);
+  --el-fill-color: #f0f2f5;
+  --el-fill-color-light: var(--tool-wb-hover);
+  --el-fill-color-lighter: #f5f6f8;
+  --el-fill-color-extra-light: #fafafa;
+  --el-fill-color-dark: #e6e9ee;
+  --el-fill-color-darker: #dfe3e9;
+
+  --el-text-color-primary: var(--tool-wb-text-primary);
+  --el-text-color-regular: var(--tool-wb-text-secondary);
+  --el-text-color-secondary: var(--tool-wb-text-muted);
+  --el-text-color-placeholder: var(--tool-wb-text-muted);
+  --el-text-color-disabled: #a8b0ba;
+
+  --el-border-color: var(--tool-wb-border);
+  --el-border-color-light: var(--tool-wb-border);
+  --el-border-color-lighter: var(--tool-wb-border);
+  --el-border-color-extra-light: #eef0f3;
+  --el-border-color-dark: var(--tool-wb-control-border);
+  --el-border-color-darker: var(--tool-wb-control-border);
+  --el-border-color-hover: var(--tool-wb-control-border);
+
+  --el-color-primary: #245ec7;
+  --el-color-primary-light-3: #{color.mix(#ffffff, #245ec7, 30%)};
+  --el-color-primary-light-5: #{color.mix(#ffffff, #245ec7, 50%)};
+  --el-color-primary-light-7: #{color.mix(#ffffff, #245ec7, 70%)};
+  --el-color-primary-light-8: #{color.mix(#ffffff, #245ec7, 80%)};
+  --el-color-primary-light-9: #{color.mix(#ffffff, #245ec7, 90%)};
+  --el-color-primary-dark-2: #{color.mix(#000000, #245ec7, 20%)};
+
+  --el-color-success: #206b45;
+  --el-color-success-light-3: #{color.mix(#ffffff, #206b45, 30%)};
+  --el-color-success-light-5: #{color.mix(#ffffff, #206b45, 50%)};
+  --el-color-success-light-7: #{color.mix(#ffffff, #206b45, 70%)};
+  --el-color-success-light-8: #{color.mix(#ffffff, #206b45, 80%)};
+  --el-color-success-light-9: #{color.mix(#ffffff, #206b45, 90%)};
+  --el-color-success-dark-2: #{color.mix(#000000, #206b45, 20%)};
+
+  --el-color-warning: #815b12;
+  --el-color-warning-light-3: #{color.mix(#ffffff, #815b12, 30%)};
+  --el-color-warning-light-5: #{color.mix(#ffffff, #815b12, 50%)};
+  --el-color-warning-light-7: #{color.mix(#ffffff, #815b12, 70%)};
+  --el-color-warning-light-8: #{color.mix(#ffffff, #815b12, 80%)};
+  --el-color-warning-light-9: #{color.mix(#ffffff, #815b12, 90%)};
+  --el-color-warning-dark-2: #{color.mix(#000000, #815b12, 20%)};
+
+  --el-color-danger: #b42318;
+  --el-color-danger-light-3: #{color.mix(#ffffff, #b42318, 30%)};
+  --el-color-danger-light-5: #{color.mix(#ffffff, #b42318, 50%)};
+  --el-color-danger-light-7: #{color.mix(#ffffff, #b42318, 70%)};
+  --el-color-danger-light-8: #{color.mix(#ffffff, #b42318, 80%)};
+  --el-color-danger-light-9: #{color.mix(#ffffff, #b42318, 90%)};
+  --el-color-danger-dark-2: #{color.mix(#000000, #b42318, 20%)};
+
+  --el-color-error: #b42318;
+  --el-color-error-light-3: #{color.mix(#ffffff, #b42318, 30%)};
+  --el-color-error-light-5: #{color.mix(#ffffff, #b42318, 50%)};
+  --el-color-error-light-7: #{color.mix(#ffffff, #b42318, 70%)};
+  --el-color-error-light-8: #{color.mix(#ffffff, #b42318, 80%)};
+  --el-color-error-light-9: #{color.mix(#ffffff, #b42318, 90%)};
+
+  --el-color-info: #5f6977;
+  --el-color-info-light-3: #{color.mix(#ffffff, #5f6977, 30%)};
+  --el-color-info-light-5: #{color.mix(#ffffff, #5f6977, 50%)};
+  --el-color-info-light-7: #{color.mix(#ffffff, #5f6977, 70%)};
+  --el-color-info-light-8: #{color.mix(#ffffff, #5f6977, 80%)};
+  --el-color-info-light-9: #{color.mix(#ffffff, #5f6977, 90%)};
+  --el-color-info-dark-2: #{color.mix(#000000, #5f6977, 20%)};
+
+  // 圆角/尺寸（容器 8px、控件 6px、小徽标 4px；控件高 32px）
+  --el-border-radius-base: #{$tool-radius-control};
+  --el-border-radius-small: #{$tool-radius-sm};
+  --el-border-radius-round: 20px;
+  --el-card-border-radius: #{$tool-radius-card};
+
+  // 组件语义（引用 token，暗色下动态解析）
+  --el-input-bg-color: var(--tool-wb-surface);
+  --el-input-text-color: var(--tool-wb-text-primary);
+  --el-input-border-color: var(--tool-wb-control-border);
+  --el-input-hover-border-color: var(--tool-wb-accent);
+  --el-input-focus-border-color: var(--tool-wb-accent);
+  --el-input-placeholder-color: var(--tool-wb-text-muted);
+
+  --el-table-bg-color: var(--tool-wb-surface);
+  --el-table-tr-bg-color: var(--tool-wb-surface);
+  --el-table-header-bg-color: var(--tool-wb-navigation);
+  --el-table-header-text-color: var(--tool-wb-text-secondary);
+  --el-table-text-color: var(--tool-wb-text-primary);
+  --el-table-border-color: var(--tool-wb-border);
+  --el-table-row-hover-bg-color: var(--tool-wb-hover);
+  --el-table-current-row-bg-color: var(--tool-wb-selected);
+
+  --el-drawer-bg-color: var(--tool-wb-raised);
+  --el-dialog-bg-color: var(--tool-wb-raised);
+  --el-popover-bg-color: var(--tool-wb-raised);
+  --el-card-bg-color: var(--tool-wb-surface);
+  --el-card-box-shadow: none;
+
+  --el-disabled-bg-color: var(--tool-wb-hover);
+  --el-disabled-text-color: var(--tool-wb-text-muted);
+  --el-disabled-border-color: var(--tool-wb-border);
+  --el-overlay-color-lighter: rgba(0, 0, 0, 0.4);
+
+  --el-mask-color: rgba(255, 255, 255, 0.9);
+  --el-box-shadow: var(--tool-wb-shadow-overlay);
+  --el-box-shadow-light: 0 2px 8px rgba(0, 0, 0, 0.08);
+  --el-box-shadow-lighter: 0 1px 4px rgba(0, 0, 0, 0.06);
+}
+
+@mixin wb-ep-dark {
+  --el-bg-color-page: var(--tool-wb-canvas);
+  --el-bg-color: var(--tool-wb-surface);
+  --el-bg-color-overlay: var(--tool-wb-raised);
+  --el-fill-color-blank: var(--tool-wb-surface);
+  --el-fill-color: #262b31;
+  --el-fill-color-light: var(--tool-wb-hover);
+  --el-fill-color-lighter: #242a31;
+  --el-fill-color-extra-light: #20252b;
+  --el-fill-color-dark: #313842;
+  --el-fill-color-darker: #363e49;
+
+  --el-text-color-primary: var(--tool-wb-text-primary);
+  --el-text-color-regular: var(--tool-wb-text-secondary);
+  --el-text-color-secondary: var(--tool-wb-text-muted);
+  --el-text-color-placeholder: var(--tool-wb-text-muted);
+  --el-text-color-disabled: #6b7480;
+
+  --el-border-color: var(--tool-wb-border);
+  --el-border-color-light: var(--tool-wb-border);
+  --el-border-color-lighter: var(--tool-wb-border);
+  --el-border-color-extra-light: #2b3138;
+  --el-border-color-dark: var(--tool-wb-control-border);
+  --el-border-color-darker: var(--tool-wb-control-border);
+  --el-border-color-hover: var(--tool-wb-control-border);
+
+  --el-color-primary: #8ab4ff;
+  --el-color-primary-light-3: #{color.mix(#151719, #8ab4ff, 30%)};
+  --el-color-primary-light-5: #{color.mix(#151719, #8ab4ff, 50%)};
+  --el-color-primary-light-7: #{color.mix(#151719, #8ab4ff, 70%)};
+  --el-color-primary-light-8: #{color.mix(#151719, #8ab4ff, 80%)};
+  --el-color-primary-light-9: #{color.mix(#151719, #8ab4ff, 90%)};
+  --el-color-primary-dark-2: #{color.mix(#000000, #8ab4ff, 20%)};
+
+  --el-color-success: #80d7a4;
+  --el-color-success-light-3: #{color.mix(#151719, #80d7a4, 30%)};
+  --el-color-success-light-5: #{color.mix(#151719, #80d7a4, 50%)};
+  --el-color-success-light-7: #{color.mix(#151719, #80d7a4, 70%)};
+  --el-color-success-light-8: #{color.mix(#151719, #80d7a4, 80%)};
+  --el-color-success-light-9: #{color.mix(#151719, #80d7a4, 90%)};
+  --el-color-success-dark-2: #{color.mix(#000000, #80d7a4, 20%)};
+
+  --el-color-warning: #e7c278;
+  --el-color-warning-light-3: #{color.mix(#151719, #e7c278, 30%)};
+  --el-color-warning-light-5: #{color.mix(#151719, #e7c278, 50%)};
+  --el-color-warning-light-7: #{color.mix(#151719, #e7c278, 70%)};
+  --el-color-warning-light-8: #{color.mix(#151719, #e7c278, 80%)};
+  --el-color-warning-light-9: #{color.mix(#151719, #e7c278, 90%)};
+  --el-color-warning-dark-2: #{color.mix(#000000, #e7c278, 20%)};
+
+  --el-color-danger: #ffaba3;
+  --el-color-danger-light-3: #{color.mix(#151719, #ffaba3, 30%)};
+  --el-color-danger-light-5: #{color.mix(#151719, #ffaba3, 50%)};
+  --el-color-danger-light-7: #{color.mix(#151719, #ffaba3, 70%)};
+  --el-color-danger-light-8: #{color.mix(#151719, #ffaba3, 80%)};
+  --el-color-danger-light-9: #{color.mix(#151719, #ffaba3, 90%)};
+  --el-color-danger-dark-2: #{color.mix(#000000, #ffaba3, 20%)};
+
+  --el-color-error: #ffaba3;
+  --el-color-error-light-3: #{color.mix(#151719, #ffaba3, 30%)};
+  --el-color-error-light-5: #{color.mix(#151719, #ffaba3, 50%)};
+  --el-color-error-light-7: #{color.mix(#151719, #ffaba3, 70%)};
+  --el-color-error-light-8: #{color.mix(#151719, #ffaba3, 80%)};
+  --el-color-error-light-9: #{color.mix(#151719, #ffaba3, 90%)};
+
+  --el-color-info: #9da8b6;
+  --el-color-info-light-3: #{color.mix(#151719, #9da8b6, 30%)};
+  --el-color-info-light-5: #{color.mix(#151719, #9da8b6, 50%)};
+  --el-color-info-light-7: #{color.mix(#151719, #9da8b6, 70%)};
+  --el-color-info-light-8: #{color.mix(#151719, #9da8b6, 80%)};
+  --el-color-info-light-9: #{color.mix(#151719, #9da8b6, 90%)};
+  --el-color-info-dark-2: #{color.mix(#000000, #9da8b6, 20%)};
+
+  --el-mask-color: rgba(0, 0, 0, 0.6);
+  --el-box-shadow: var(--tool-wb-shadow-overlay);
+  --el-box-shadow-light: 0 2px 8px rgba(0, 0, 0, 0.36);
+  --el-box-shadow-lighter: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+
+// ── 语义 token（全局；仅本项目命名空间，不覆盖 EP 默认） ──
+:root {
+  --tool-wb-canvas: #ffffff;
+  --tool-wb-subnav: #f8f9fb;
+  --tool-wb-navigation: #f3f4f6;
+  --tool-wb-surface: #ffffff;
+  --tool-wb-raised: #ffffff;
+  --tool-wb-border: #e2e5e9;
+  --tool-wb-control-border: #7e8997;
+  --tool-wb-text-primary: #20252b;
+  --tool-wb-text-secondary: #4b5563;
+  --tool-wb-text-muted: #5f6977;
+  --tool-wb-hover: #eceff3;
+  --tool-wb-selected: #e8effa;
+  --tool-wb-accent: #245ec7;
+  --tool-wb-accent-hover: #{color.mix(#000000, #245ec7, 12%)};
+  --tool-wb-accent-active: #{color.mix(#000000, #245ec7, 22%)};
+  --tool-wb-accent-contrast: #ffffff;
+  --tool-wb-success: #206b45;
+  --tool-wb-warning: #815b12;
+  --tool-wb-danger: #b42318;
+  --tool-wb-shadow-overlay: 0 4px 16px rgba(0, 0, 0, 0.1);
+  --tool-wb-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+html.dark {
+  --tool-wb-canvas: #1e2227;
+  --tool-wb-subnav: #181c20;
+  --tool-wb-navigation: #121519;
+  --tool-wb-surface: #1e2227;
+  --tool-wb-raised: #252a31;
+  --tool-wb-border: #343b44;
+  --tool-wb-control-border: #707e8e;
+  --tool-wb-text-primary: #e7ebef;
+  --tool-wb-text-secondary: #b9c2ce;
+  --tool-wb-text-muted: #9da8b6;
+  --tool-wb-hover: #2c333b;
+  --tool-wb-selected: #27384f;
+  --tool-wb-accent: #8ab4ff;
+  --tool-wb-accent-hover: #{color.mix(#ffffff, #8ab4ff, 12%)};
+  --tool-wb-accent-active: #{color.mix(#ffffff, #8ab4ff, 22%)};
+  --tool-wb-accent-contrast: #151719;
+  --tool-wb-success: #80d7a4;
+  --tool-wb-warning: #e7c278;
+  --tool-wb-danger: #ffaba3;
+  --tool-wb-shadow-overlay: 0 4px 16px rgba(0, 0, 0, 0.28);
+  --tool-wb-shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.24);
+}
+
+// ── 应用画布底色（应用级，不是 EP 覆盖） ──
+html,
+body,
+#app {
+  background: var(--tool-wb-canvas);
+  color: var(--tool-wb-text-primary);
+}
+
+// ── 工作台作用域：EP 语义映射 + 组件外观（亮） ──
+#{$wb-scope} {
+  @include wb-ep-light;
+  @include comps.wb-components;
+}
+
+// ── 工作台作用域：暗（特异性高于上面的亮色块；嵌套保证每个分支都限定在 html.dark 下） ──
+html.dark {
+  #{$wb-scope} {
+    @include wb-ep-dark;
+  }
+}
+
+// ── 焦点可见性（2px outline + 2px offset；通用可访问性，非 EP 覆盖） ──
+:where(a, button, [role='button'], [role='tab'], input, select, textarea, .el-input__wrapper, .el-select__wrapper, [tabindex]):focus-visible {
+  outline: 2px solid var(--tool-wb-accent);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,1007 @@
+const { switchTheme } = require('./verify-browser-workbench-settings.cjs')
+/**
+ * Workbench session shell 真实浏览器 smoke —— 使用实际 Chromium 与受管 Vite。
+ *
+ * 覆盖深链接/历史/键盘、在途任务跨工具保持、详情不重算与 File Worker 导出。
+ * IPC 为浏览器隔离 bridge；不证明原生文件授权、Catalog 接入或安装。Worker 只观测消息，
+ * 并可延后一次真实 run 的发送以稳定覆盖导航竞态；不伪造计算结果。
+ *
+ * 前置：受管 Vite（tools 模式）已在 `TAURI_VERIFY_BASE_URL` 或 127.0.0.1:5193 运行。
+ * 运行：node tools/part-number-routing/verify-browser-workbench.cjs
+ * TAURI_VERIFY_SCOPE=catalog-contract runs only the Catalog 1.0 Worker evidence smoke.
+ * TAURI_VERIFY_SCOPE=feedback runs the local feedback and diagnostics smoke.
+ * TAURI_VERIFY_SCOPE=files 跑设置/文件；desktop-tools 跑计算与串口；catalog 跑公共烟测与 Catalog。未指定时包含完整会话/Worker。
+ */
+const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+
+const BASE =
+  (process.env.TAURI_VERIFY_BASE_URL || 'http://127.0.0.1:5193') +
+  '/tools/part-number-routing/workbench.html'
+const RUN_DIR = process.env.TAURI_VERIFY_RUN_DIR || '.agent'
+const ACTION_TIMEOUT_MS = Number(process.env.TAURI_VERIFY_ACTION_TIMEOUT_MS || 240000)
+
+fs.mkdirSync(RUN_DIR, { recursive: true })
+
+const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
+
+;(async () => {
+  const { browser, executor } = await launchBrowser()
+  const receipt = {
+    browser: await browser.version(),
+    executor,
+    target: 'Workbench session and navigation',
+    cases: []
+  }
+  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  const retiredEgress = []
+  await page.route(/retired[.]example[.]test|\/v1\/(?:telemetry|feedback)(?:\/|$)/, async (route) => {
+    retiredEgress.push(route.request().url())
+    await route.abort()
+  })
+  await page.addInitScript(() => {
+    window.__partbenchTelemetryConfig = {
+      telemetryEndpoint: 'https://retired.example.test',
+      feedbackEndpoint: 'https://retired.example.test'
+    }
+  })
+  const diagnostics = []
+  const pendingRequests = new Set()
+  const fullReloads = []
+  let onPreparationReload
+  const navigationTrace = []
+  page.on('request', (request) => pendingRequests.add(request.url()))
+  page.on('requestfinished', (request) => pendingRequests.delete(request.url()))
+  page.on('requestfailed', (request) => pendingRequests.delete(request.url()))
+  page.on('pageerror', (error) => diagnostics.push(error.message))
+  page.on('response', (response) => {
+    if (
+      response.status() >= 400
+    ) {
+      diagnostics.push(`${response.status()} ${response.url()}`)
+    }
+  })
+  await page.addInitScript(() => {
+    // 只替代不可用的原生边界；不替代路由、业务输出或状态栏。
+    let resourceId = 0
+    window.__wbWindow = []
+    window.__wbSerialCalls = []
+    window.__wbSaved = []
+    window.__wbFeedbackExports = []
+    Object.defineProperty(window, '__wbSession', {
+      get() {
+        return window.__wbGetSession?.()
+      }
+    })
+    const probe = (window.__wbBusinessProbe = {
+      instances: 0,
+      terminated: 0,
+      holdNextRun: false,
+      held: null,
+      events: [],
+      release() {
+        const held = this.held
+        if (!held) throw new Error('no held business run')
+        this.held = null
+        held.deliver()
+      }
+    })
+    const NativeWorker = window.Worker
+    window.Worker = class extends NativeWorker {
+      constructor(url, options) {
+        super(url, options)
+        this.business = String(url).includes('/materials/worker')
+        if (this.business) { probe.instances++; probe.current = this }
+      }
+      postMessage(message, ...transfer) {
+        if (this.business && message?.protocol === 1) {
+          probe.events.push({ operation: message.operation, id: message.id ?? message.run?.id })
+          if (message.operation === 'page' && probe.holdNextPage) {
+            probe.holdNextPage = false
+            probe.heldPage = { deliver: () => super.postMessage(message, ...transfer) }
+            return
+          }
+          if (message.operation === 'run' && probe.holdNextRun) {
+            probe.holdNextRun = false
+            probe.held = { deliver: () => super.postMessage(message, ...transfer) }
+            return
+          }
+        }
+        return super.postMessage(message, ...transfer)
+      }
+      terminate() {
+        if (this.business) probe.terminated++
+        return super.terminate()
+      }
+    }
+    const nativeListeners = new Set()
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
+      unregisterListener: (_event, eventId) => nativeListeners.delete(eventId)
+    }
+    window.__TAURI_INTERNALS__ = {
+      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      transformCallback: () => 1,
+      unregisterCallback: () => {},
+      invoke: async (cmd, args) => {
+        if (cmd === 'plugin:app|version') return 'browser-bridge'
+        if (cmd === 'plugin:event|listen') {
+          const id = ++resourceId
+          nativeListeners.add(id)
+          return id
+        }
+        if (cmd === 'plugin:event|unlisten') return null
+        if (cmd === 'plugin:window|is_maximized') return false
+        if (['plugin:window|minimize', 'plugin:window|toggle_maximize', 'plugin:window|close',
+          'plugin:window|start_resize_dragging'].includes(cmd)) {
+          window.__wbWindow.push([cmd, args])
+          return null
+        }
+        if (cmd === 'scan_serial_ports') {
+          window.__wbSerialCalls.push(cmd)
+          return []
+        }
+        if (cmd === 'catalog_local_hold') return 'fixture-empty-lease'
+        if (cmd === 'catalog_local_release') return null
+        if (cmd === 'catalog_local_summary')
+          return {
+            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+            mounts: [], history: [], counts: {draft: 0, verified: 0, tombstone: 0}
+          }
+        if (cmd === 'material_file_export') {
+          const bytes =
+            args instanceof Uint8Array
+              ? Array.from(args)
+              : ArrayBuffer.isView(args)
+                ? Array.from(new Uint8Array(args.buffer, args.byteOffset, args.byteLength))
+                : Array.isArray(args)
+                  ? args
+                  : []
+          if (!bytes.length) throw new Error('browser-bridge: expected raw PBF1 export frame')
+          window.__wbSaved.push({ frame: bytes })
+          return true
+        }
+        if (cmd === 'close_serial_port') {
+          window.__wbSerialCalls.push(cmd)
+          return 'browser-bridge'
+        }
+        if (cmd === 'diagnostics_status') return true
+        if (cmd === 'diagnostics_snapshot') {
+          return '{"event":"spec","module":"spec","stage":"submit","outcome":"ok"}\n'
+        }
+        if (cmd === 'feedback_export') {
+          if (typeof args?.payloadJson === 'string') {
+            window.__wbFeedbackExports.push(args.payloadJson)
+          }
+          return 'exported'
+        }
+        throw new Error(`unsupported browser IPC: ${cmd}`)
+      }
+    }
+  })
+  // 深链接刷新仍由真实 Router 消费当前 URL；仅用同一 host 替代静态入口文档。
+  await page.route('**/src/features/materials/application-service.ts*', async (route) => {
+    const response = await route.fetch()
+    const body = await response.text()
+    await route.fulfill({
+      response,
+      body: body + '\nwindow.__wbGetSession = () => getMaterialService().workspace.current; window.__wbGetService = () => getMaterialService(); window.__wbGetCatalog = () => getCatalogApplication();\n'
+    })
+  })
+  await page.route('**/tools/**', async (route) => {
+    if (
+      !route.request().isNavigationRequest() ||
+      new URL(route.request().url()).pathname.endsWith('.html')
+    )
+      return route.continue()
+    const response = await route.fetch({ url: BASE })
+    await route.fulfill({ response })
+  })
+  page.setDefaultTimeout(ACTION_TIMEOUT_MS)
+  page.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS)
+  try {
+    /** 新文档加载真实壳并导航到深链接 */
+    const open = async (route) => {
+      // The application entry uses top-level await; app readiness is asserted below.
+      await page.goto(`${BASE}?route=${encodeURIComponent(route)}`, { waitUntil: 'commit' })
+      await page.waitForFunction(() => window.__wbReady === true)
+      await page.waitForSelector('.ws-sidebar')
+    }
+    const isActive = async (label) =>
+      page
+        .locator(`.ws-sidebar .ws-item[aria-label="${label}"]`)
+        .evaluate((el) => el.classList.contains('ws-item--active'))
+    /**
+     * 依赖准备（冷缓存）：Vite 首次发现懒加载 Workspace 的依赖时会发送 full-reload，
+     * 主文档重新初始化并回到原路由，导致业务导航等待超时。业务断言前先把各 Workspace
+     * 入口真实加载一遍，直到一整轮不再出现 full-reload；只等环境就绪，不改业务超时/断言。
+     */
+    page.on('framenavigated', (frame) => {
+      if (frame === page.mainFrame()) navigationTrace.push({ url: frame.url() })
+    })
+    page.on('websocket', (socket) => {
+      socket.on('framereceived', (event) => {
+        const payload =
+          typeof event.payload === 'string' ? event.payload : String(event.payload || '')
+        if (payload.includes('full-reload')) {
+          fullReloads.push(Date.now())
+          onPreparationReload?.()
+        }
+      })
+    })
+    const openWhilePreparing = async (route) => {
+      let ready
+      try {
+        ready = await Promise.race([
+          new Promise((resolve) => { onPreparationReload = () => resolve(false) }),
+          open(route).then(() => true)
+        ])
+      } finally {
+        onPreparationReload = undefined
+      }
+      if (!ready) throw new Error('Vite full-reload while preparing ' + route)
+    }
+    const prepareDependencies = async ({ filesOnly = false } = {}) => {
+      const prepDiagStart = diagnostics.length
+      const materialRoutes = [
+        '/tools/part-number/selector?view=bom',
+        '/tools/part-number/selector?view=smart',
+        '/tools/settings'
+      ]
+      const warmRoutes = filesOnly ? materialRoutes : [
+        '/tools/circuit-calc/buck',
+        '/tools/circuit-calc/boost',
+        '/tools/circuit-calc/ldo',
+        '/tools/circuit-calc/rc-snubber',
+        '/tools/circuit-calc/resistor-network',
+        '/tools/circuit-calc/class-d-lc',
+        '/tools/circuit-calc/lc-filter',
+        '/tools/communication/serial-port',
+        ...materialRoutes
+      ]
+      const previousTimeout = ACTION_TIMEOUT_MS
+      page.setDefaultTimeout(60000)
+      page.setDefaultNavigationTimeout(60000)
+      const startedAt = Date.now()
+      let prepErrors = []
+      try {
+        for (let round = 1; round <= 8; round += 1) {
+          console.log('PREPARE workbench dependency round', round)
+          const before = fullReloads.length
+          const roundDiagStart = diagnostics.length
+          const actionErrors = []
+          try {
+            for (const route of warmRoutes) {
+              console.log('PREPARE route', route)
+              await openWhilePreparing(route)
+            }
+            // 侧栏真实点击会加载与直接深链不同的入口 chunk；同样纳入预热。
+            await openWhilePreparing('/tools/part-number/selector?view=smart')
+          } catch (error) {
+            // A failed first navigation during proven dev-server reload is preparation,
+            // never a business pass. Retain the original error and retry a fresh document.
+            const justReloaded = Date.now() - (fullReloads.at(-1) || 0) < 3000
+            if (fullReloads.length === before && !(justReloaded && /net::ERR_ABORTED/.test(error.message))) throw error
+            const failed = (receipt.preparationReloadFailures ??= [])
+            failed.push({ round, fullReloads: fullReloads.length, message: error.message, diagnostics: diagnostics.slice(roundDiagStart) })
+            console.log('PREPARE retry after observed reload:', error.message)
+            // Vite dispatches the frame before browser location.reload commits. Do not let
+            // that pending navigation abort the fresh preparation URL.
+            await page.waitForTimeout(1200)
+            continue
+          }
+          for (const label of filesOnly ? [] : [WS.comm, WS.part, WS.calc, WS.part]) {
+            console.log('PREPARE sidebar', label)
+            await page
+              .getByRole('button', { name: label, exact: true })
+              .click({ timeout: 60000 })
+              .catch((error) => actionErrors.push(error.message))
+            await page.waitForTimeout(1000)
+          }
+          // 设置页与返回工具台同样走懒加载；纳入预热。
+          console.log('PREPARE settings and return')
+          await page
+            .locator('.ws-sidebar .ws-settings')
+            .click({ timeout: 60000 })
+            .catch((error) => actionErrors.push(error.message))
+          await page
+            .waitForSelector('[data-testid="desktop-settings"]', { timeout: 60000 })
+            .catch((error) => actionErrors.push(error.message))
+          await page
+            .getByRole('button', { name: '物料选型', exact: true })
+            .click({ timeout: 60000 })
+            .catch((error) => actionErrors.push(error.message))
+          await page.waitForTimeout(1000)
+          // 迟依赖（导出 xlsx / 设置页 / 计算页 / 物料工具）在业务后段才被发现；
+          // 预热阶段直接加载这些模块。冷缓存下 Vite 可能正重优化而返回 504，
+          // 因此重试到「一次加载不再产生新的页面错误」为止。
+          console.log('PREPARE real CSV and XLSX File Worker modules')
+          let modulesWarm = false
+          let importError = null
+          for (let attempt = 1; attempt <= 5 && !modulesWarm; attempt += 1) {
+            const beforeDiag = diagnostics.length
+            importError = null
+            await page
+              .evaluate((filesOnly) =>
+                Promise.all([
+                  import('/src/features/materials/selection-output.ts'),
+                  import('/src/data/part-number/selection-columns.ts'),
+                  import('/src/views/settings/DesktopSettings.vue'),
+                  import('/src/views/tools/part-number/PartSelectionTool.vue'),
+                  ...(filesOnly ? [] : [import('/src/views/tools/circuit-calc/BuckCalculator.vue')])
+                ]).then(async () => {
+                  // The File Worker loads its own module graph. Opening the file UI or
+                  // importing the renderer module cannot warm that graph; the first
+                  // export could otherwise trigger a full reload in the middle of a save.
+                  const { FileService } = await import('/src/features/materials/files/client.ts')
+                  const files = new FileService({
+                    choose: async () => null,
+                    consume: async () => { throw new Error('unexpected warm-up grant') }
+                  })
+                  for (const format of ['csv', 'xlsx']) {
+                    const result = await files.export(['描述'], [['依赖预热']], format)
+                    if (!result.bytes.length) throw new Error('File Worker warm-up returned no bytes')
+                  }
+                }),
+                filesOnly
+              )
+              .catch((error) => {
+                importError = error.message
+              })
+            await page.waitForTimeout(1000)
+            modulesWarm = importError === null && diagnostics.length === beforeDiag
+            if (importError !== null) console.log('PREPARE File Worker attempt', attempt, importError)
+          }
+          // full-reload 由依赖重优化异步触发；给一次有界静默观察，出现即再预热一轮。
+          await page.waitForTimeout(5000)
+          prepErrors = diagnostics.slice(prepDiagStart)
+          receipt.preparation = {
+            rounds: round,
+            fullReloads: fullReloads.length,
+            durationMs: Date.now() - startedAt,
+            diagnostics: [...prepErrors],
+            actionErrors,
+            importError
+          }
+          if (
+            fullReloads.length === before &&
+            modulesWarm &&
+            actionErrors.length === 0 &&
+            diagnostics.length === roundDiagStart
+          ) {
+            // 准备阶段错误已保留在 receipt；只有完整一轮无重载、无操作/导入/页面错误才开始业务断言。
+            diagnostics.length = prepDiagStart
+            return
+          }
+        }
+        receipt.preparationFailure = { fullReloads: fullReloads.length, prepErrors }
+        throw new Error(
+          'Vite dependency optimization did not settle before assertions (full-reloads=' +
+            fullReloads.length +
+            ', prepErrors=' +
+            prepErrors.length +
+            ')'
+        )
+      } finally {
+        page.setDefaultTimeout(previousTimeout)
+        page.setDefaultNavigationTimeout(previousTimeout)
+      }
+    }
+    if (process.env.TAURI_VERIFY_SCOPE === 'catalog-contract') {
+      await open('/tools/part-number/selector?view=smart')
+      await require('./verify-browser-workbench-catalog.cjs')(page, receipt)
+    } else if (process.env.TAURI_VERIFY_SCOPE === 'feedback') {
+      await open('/tools/part-number/selector?view=smart')
+      await require('./verify-browser-workbench-feedback.cjs')(page, receipt)
+      receipt.retiredEgressAttempts = retiredEgress
+      assert.deepEqual(retiredEgress, [], '启动、导航和本地反馈不得使用已废弃端点')
+    } else if (process.env.TAURI_VERIFY_SCOPE === 'desktop-tools') {
+      await prepareDependencies()
+      await require('./verify-browser-desktop-tools.cjs')(page, receipt, open)
+    } else if (process.env.TAURI_VERIFY_SCOPE === 'files') {
+      await prepareDependencies({ filesOnly: true })
+      await open('/tools/part-number/selector?view=bom')
+      await require('./verify-browser-workbench-files.cjs')(page, receipt)
+    } else {
+    await prepareDependencies()
+    console.log('READY workbench dependencies and real application shell')
+
+    for (const entry of ['/', '/tools']) {
+      await open(entry)
+      await page.waitForFunction(() => location.pathname === '/tools/part-number/selector')
+      assert.equal(await isActive(WS.part), true)
+      assert.equal(await page.getByRole('button', { name: '工具目录', exact: true }).count(), 0)
+    }
+    await open('/tools/dashboard')
+    await page.getByRole('main').getByText('页面不存在', { exact: true }).waitFor()
+    assert.equal(await isActive(WS.part), false)
+    await page.getByRole('button', { name: '返回物料选型', exact: true }).click()
+    await page.waitForFunction(() => location.pathname === '/tools/part-number/selector')
+    receipt.cases.push({ entry: 'material-default-entry-and-retired-directory-feedback', ok: true })
+
+    // Current application shell and in-memory session; no restart restoration.
+    await open('/tools/part-number/selector?view=smart')
+    await page.getByRole('heading', { name: '电子物料选型', exact: true }).waitFor()
+    const mainTabLabels = await page.locator('.ps-workspace-nav [role="tab"]').allInnerTexts()
+    assert.deepEqual(
+      mainTabLabels.map((text) => text.trim()),
+      ['智能选型', '规格匹配', 'BOM 批量匹配'],
+      '物料选型顶层入口应收敛为单排 3 项'
+    )
+    // 旧路由兼容投影（无源品类 + fn=parse / fn=bom / 重复与 IC 非法参数）且不自动触发查询
+    await open('/tools/part-number/selector?view=inductor&fn=parse')
+    assert.equal(await page.getByTestId('material-tab-smart').getAttribute('aria-selected'), 'true')
+    assert.equal(await page.getByTestId('smart-intent-parse').getAttribute('aria-checked'), 'true')
+    assert.equal(await page.getByTestId('smart-parse-cat-inductor').getAttribute('aria-checked'), 'true')
+    assert.equal(await page.evaluate(() => window.__wbSession.rows.length), 0)
+    await open('/tools/part-number/selector?view=resistor&fn=bom')
+    assert.equal(await page.getByTestId('material-tab-bom').getAttribute('aria-selected'), 'true')
+    assert.equal(await page.evaluate(() => window.__wbSession.rows.length), 0)
+    await open('/tools/part-number/selector?view=resistor&view=mlcc')
+    assert.equal(await page.getByTestId('material-tab-smart').getAttribute('aria-selected'), 'true')
+    assert.equal(await page.evaluate(() => window.__wbSession.rows.length), 0)
+    // 亮/暗双主题检查智能选型意图胶囊与规格匹配统一品类条对比度
+    for (const dark of [false, true]) {
+      await page.evaluate((d) => document.documentElement.classList.toggle('dark', d), dark)
+      const smartPillStyle = await page.getByTestId('smart-intent-auto').evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { color: s.color, bg: s.backgroundColor }
+      })
+      assert.notEqual(smartPillStyle.color, smartPillStyle.bg)
+    }
+    await page.getByTestId('material-tab-spec').click()
+    await page.getByTestId('material-view-spec').waitFor()
+    for (const dark of [false, true]) {
+      await page.evaluate((d) => document.documentElement.classList.toggle('dark', d), dark)
+      const specCatStyle = await page.getByTestId('spec-category-resistor').evaluate((el) => {
+        const s = getComputedStyle(el)
+        return { color: s.color, bg: s.backgroundColor }
+      })
+      assert.notEqual(specCatStyle.color, specCatStyle.bg)
+    }
+    await page.evaluate(() => document.documentElement.classList.remove('dark'))
+    await open('/tools/part-number/selector?view=smart')
+    await page.getByRole('heading', { name: '电子物料选型', exact: true }).waitFor()
+    assert.equal(await isActive(WS.part), true, '深链接 active 状态同步')
+    await page.reload({ waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    await page.getByRole('heading', { name: '电子物料选型', exact: true }).waitFor()
+    assert.equal(await isActive(WS.part), true, '刷新后仍在同一深链接')
+    assert.equal(await page.evaluate(() => window.__wbSession.rows.length), 0, '新页面会话为空')
+
+    await page.getByRole('button', { name: WS.calc, exact: true }).click()
+    await page.waitForFunction(() => location.pathname.includes('/tools/circuit-calc/buck'))
+    assert.equal(await isActive(WS.calc), true)
+    await page.goBack()
+    await page.waitForFunction(() => location.pathname.includes('/tools/part-number/selector'))
+    assert.equal(await isActive(WS.part), true)
+    await page.goForward()
+    await page.waitForFunction(() => location.pathname.includes('/tools/circuit-calc/buck'))
+    assert.equal(await isActive(WS.calc), true)
+    await page.keyboard.press('Control+k')
+    const toolSearch = page.getByRole('dialog', { name: '工具搜索' })
+    await toolSearch.waitFor()
+    const searchRows = toolSearch.locator('.search-item')
+    const scrollWrap = toolSearch.locator('.search-list .el-scrollbar__wrap')
+    const selectedRowColors = await toolSearch.locator('.search-item.is-active').evaluate((row) => {
+      const root = document.documentElement
+      const initiallyDark = root.classList.contains('dark')
+      const transition = row.style.transition
+      row.style.transition = 'none'
+      try {
+        return [false, true].map((dark) => {
+          root.classList.toggle('dark', dark)
+          return getComputedStyle(row).backgroundColor
+        })
+      } finally {
+        root.classList.toggle('dark', initiallyDark)
+        row.style.transition = transition
+      }
+    })
+    assert.deepEqual(selectedRowColors, ['rgb(232, 239, 250)', 'rgb(39, 56, 79)'])
+    receipt.cases.push({ entry: 'tool-search-selected-row-light-and-dark', ok: true })
+    // Test the same list in a short viewport without depending on the current number of tools.
+    await scrollWrap.evaluate((element) => { element.style.maxHeight = '160px' })
+    await searchRows.nth(1).hover()
+    await toolSearch.locator('.search-item.is-active').getByText('Buck 计算器', { exact: true }).waitFor()
+    for (let index = 2; index < await searchRows.count(); index++)
+      await page.keyboard.press('ArrowDown')
+    await toolSearch.locator('.search-item.is-active').getByText('全局设置', { exact: true }).waitFor()
+    assert.ok(await scrollWrap.evaluate((element) => {
+      const active = element.querySelector('.search-item.is-active').getBoundingClientRect()
+      const viewport = element.getBoundingClientRect()
+      return element.scrollTop > 0 && active.top >= viewport.top - 1 && active.bottom <= viewport.bottom + 1
+    }))
+    const searchInput = page.getByPlaceholder('搜索工具名称 / 描述（Ctrl+K 唤起）')
+    await searchInput.fill('串口')
+    assert.equal(await searchRows.count(), 1)
+    assert.match(await searchRows.first().innerText(), /串口调试/)
+    assert.equal(await searchRows.first().locator('kbd').count(), 0)
+    await searchInput.fill('Buck')
+    assert.equal(await searchRows.first().locator('kbd').innerText(), 'Ctrl+2')
+    receipt.cases.push({ entry: 'tool-search-filtered-shortcuts-and-keyboard-scroll', ok: true })
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => location.pathname === '/tools/circuit-calc/buck')
+    await page.keyboard.press('Control+1')
+    await page.waitForFunction(() => location.pathname === '/tools/part-number/selector')
+    assert.equal(await isActive(WS.part), true)
+    receipt.cases.push({ entry: 'deep-link-empty-session-back-forward-keyboard', ok: true })
+    console.log('PASS deep link, empty session, navigation history and keyboard')
+
+    const returnPath = await page.evaluate(() => location.pathname + location.search)
+    assert.equal(await page.locator('.ws-sidebar [aria-label="工具搜索"]').count(), 0)
+    const searchButton = page.locator('.window-titlebar [data-testid="titlebar-search"]')
+    assert.equal(await searchButton.getAttribute('aria-label'), '工具搜索')
+    assert.equal(await searchButton.getAttribute('data-tauri-drag-region'), null)
+    const dragSpacers = page.locator('.window-titlebar .titlebar-drag-spacer[data-tauri-drag-region]')
+    assert.equal(await dragSpacers.count(), 2)
+    for (const spacer of await dragSpacers.all()) {
+      const box = await spacer.boundingBox()
+      assert.ok(box && box.width >= 24, '顶栏搜索胶囊两侧应保留充足拖动空白')
+    }
+    await searchButton.press('Enter')
+    await toolSearch.waitFor()
+    await searchInput.fill('诊断')
+    assert.equal(await searchRows.count(), 1)
+    assert.match(await searchRows.first().innerText(), /诊断信息/)
+    assert.equal(await searchRows.first().locator('kbd').count(), 0)
+    await page.keyboard.press('Enter')
+    await page.waitForFunction(() => location.pathname === '/tools/settings' && location.search === '?section=diagnostics')
+    await page.getByTestId('desktop-settings').getByTestId('diagnostic-settings').waitFor()
+    await page.getByRole('button', { name: '物料选型', exact: true }).click()
+    await page.waitForFunction((path) => location.pathname + location.search === path, returnPath)
+
+    await page.setViewportSize({ width: 1120, height: 900 })
+    const sidebar = page.locator('.ws-sidebar--rail')
+    await sidebar.waitFor()
+    assert.equal(await sidebar.getByRole('button', { name: '工具搜索', exact: true }).count(), 0)
+    for (const spacer of await dragSpacers.all()) {
+      const box = await spacer.boundingBox()
+      assert.ok(box && box.width >= 24, '窄窗下顶栏搜索胶囊两侧仍保留拖动空白')
+    }
+    await searchButton.click()
+    await toolSearch.waitFor()
+    await page.keyboard.press('Escape')
+    await toolSearch.waitFor({ state: 'hidden' })
+    const calculation = sidebar.getByRole('button', { name: '电路计算', exact: true })
+    // 窄窗折叠按钮仍可正常展开完整覆盖侧栏，Escape 关闭
+    await sidebar.locator('.ws-toggle').click()
+    await page.locator('.ws-sidebar--overlay').waitFor()
+    assert.equal(await page.locator('.ws-subnav').count(), 0)
+    await page.keyboard.press('Escape')
+    await page.locator('.ws-sidebar--overlay').waitFor({ state: 'hidden' })
+    // 折叠态点击电路计算直接进入计算器画布（无二次弹出浮层）
+    await calculation.press('Enter')
+    await page.waitForFunction(() => location.pathname === '/tools/circuit-calc/buck')
+    assert.equal(await page.locator('.ws-rail-options, .ws-subnav').count(), 0)
+    const canvasNav = page.getByTestId('calculator-canvas-nav')
+    await canvasNav.waitFor()
+    assert.equal(await canvasNav.getAttribute('data-nav-mode'), 'sidebar')
+    assert.equal(await canvasNav.locator('.calc-nav-group').count(), 3)
+    assert.equal(await canvasNav.locator('.calc-nav-btn').count(), 7)
+    assert.equal(await canvasNav.getByTestId('calc-nav-class-d-lc-filter').innerText(), 'Class-D 音频 LC')
+    await canvasNav.getByTestId('calc-nav-class-d-lc-filter').click()
+    await page.waitForFunction(() => location.pathname === '/tools/circuit-calc/class-d-lc')
+    assert.equal(await page.locator('.ws-sidebar--overlay').count(), 0)
+    // 会话内切去物料选型再回电路计算 -> 直接记忆回到 Class-D
+    await sidebar.getByRole('button', { name: '物料选型', exact: true }).click()
+    await page.waitForFunction(() => location.pathname === '/tools/part-number/selector')
+    assert.equal(await page.getByTestId('calculator-canvas-nav').count(), 0)
+    await calculation.click()
+    await page.waitForFunction(() => location.pathname === '/tools/circuit-calc/class-d-lc')
+    // Ctrl+4 仍稳定进入 LC 滤波器，不受分组顺序或最近使用记忆影响
+    await page.keyboard.press('Control+4')
+    await page.waitForFunction(() => location.pathname === '/tools/circuit-calc/lc-filter')
+    // 设置往返优先恢复原路由，且设置页无左侧次级目录残留
+    await sidebar.locator('.ws-settings').click()
+    await page.getByTestId('desktop-settings').waitFor()
+    assert.equal(await page.getByTestId('calculator-canvas-nav').count(), 0)
+    await calculation.click()
+    await page.waitForFunction(() => location.pathname === '/tools/circuit-calc/lc-filter')
+    // 通过画布导航切回 Buck（便于后续跨工具在途任务断言进入 Buck）
+    await canvasNav.getByTestId('calc-nav-buck-calculator').click()
+    await page.waitForFunction(() => location.pathname === '/tools/circuit-calc/buck')
+
+    await sidebar.getByRole('button', { name: '物料选型', exact: true }).click()
+    await page.waitForFunction(() => location.pathname === '/tools/part-number/selector')
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    receipt.cases.push({ entry: 'sidebar-flat-canvas-nav-session-memory-and-ctrl4', ok: true })
+    console.log('PASS flat sidebar, calculator canvas nav, session memory and settings return')
+    await require('./verify-browser-workbench-settings.cjs')(page, receipt, open)
+
+    const smart = page.getByTestId('material-view-smart')
+    const smartInput = smart.getByRole('textbox', { name: '智能选型输入' })
+    await smart.locator('.smart-input.is-empty').waitFor()
+    assert.equal(await page.locator('.tauri-status-bar, .status-catalog, .ps-selection-summary').count(), 0)
+    assert.equal(await page.locator('.ws-footer button').count(), 1)
+    assert.equal(await page.locator('.window-titlebar[data-tauri-drag-region]').count(), 1)
+    for (const button of await page.locator('.window-titlebar .window-controls button').all()) await button.click()
+    for (const edge of await page.locator('.window-edge').all()) await edge.dispatchEvent('mousedown', { button: 0 })
+    const calls = await page.evaluate(() => window.__wbWindow)
+    assert.deepEqual(calls.slice(0, 3).map(([cmd]) => cmd), ['plugin:window|minimize', 'plugin:window|toggle_maximize', 'plugin:window|close'])
+    assert.equal(new Set(calls.slice(3).map(([, args]) => args.value)).size, 8)
+    const card = await smart.locator('.smart-input').boundingBox()
+    const canvas = await page.locator('.tool-content-scroll').boundingBox()
+    assert.ok(Math.abs(card.x + card.width / 2 - canvas.x - canvas.width / 2) <= 1)
+    assert.ok(Math.abs(card.y + card.height / 2 - canvas.y - canvas.height / 2) < 48)
+    assert.equal(await page.getByText(/当前库暂无已核验记录/).count(), 0)
+    await smartInput.fill('10k 0603 ±1%')
+    await page.evaluate(() => {
+      window.__wbBusinessProbe.holdNextRun = true
+    })
+    await smartInput.press('Control+Enter')
+    await page.waitForFunction(() => window.__wbBusinessProbe.held !== null)
+    assert.equal(await smart.locator('.smart-input.is-empty').count(), 0)
+    assert.equal(await page.evaluate(() => window.__wbSession.jobs[0].state), 'running')
+    const sessionBefore = await page.evaluate(() => ({
+      rows: window.__wbSession.rows.map((row) => row.id),
+      jobs: window.__wbSession.jobs.map((job) => job.id)
+    }))
+    assert.equal(sessionBefore.rows.length, 1)
+    assert.equal(sessionBefore.jobs.length, 1)
+    await page.getByRole('button', { name: WS.calc, exact: true }).click()
+    await page.waitForFunction(() => location.pathname.includes('/tools/circuit-calc/buck'))
+    assert.equal(await page.evaluate(() => window.__wbSession.jobs[0].state), 'running')
+    await page.evaluate(() => window.__wbBusinessProbe.release())
+    await page.waitForFunction(() => window.__wbSession.jobs[0].state === 'completed')
+    const afterRun = await page.evaluate(() => ({
+      instances: window.__wbBusinessProbe.instances,
+      terminated: window.__wbBusinessProbe.terminated,
+      runs: window.__wbBusinessProbe.events.filter((e) => e.operation === 'run').length,
+      cancellations: window.__wbBusinessProbe.events.filter((e) => e.operation === 'cancel').length,
+      releases: window.__wbBusinessProbe.events.filter((e) => e.operation === 'release').length
+    }))
+    assert.deepEqual(afterRun, {
+      instances: 1,
+      terminated: 0,
+      runs: 1,
+      cancellations: 0,
+      releases: 0
+    })
+    await page.getByRole('button', { name: WS.part, exact: true }).click()
+    await page.waitForFunction(() => location.pathname.includes('/tools/part-number/selector'))
+    await smart.getByTestId('smart-outcome').waitFor()
+    const candidateTables = smart.getByTestId('candidate-results')
+    await candidateTables.first().waitFor()
+    const candidateRows = () => candidateTables.locator('.el-table__body-wrapper tbody tr').count()
+    const rowsAfter = await candidateRows()
+    assert.ok(rowsAfter > 0, '返回可继续查看同一在途任务的实际候选')
+    assert.deepEqual(
+      await page.evaluate(() => ({
+        rows: window.__wbSession.rows.map((row) => row.id),
+        jobs: window.__wbSession.jobs.map((job) => job.id)
+      })),
+      sessionBefore,
+      '返回未丢来源行或任务身份'
+    )
+    await candidateTables.getByRole('button', { name: '详情/证据', exact: true }).first().click()
+    await page.getByTestId('details-aside').waitFor()
+    await page.getByText(/当前库暂无已核验记录/).waitFor({ timeout: 5000 })
+    assert.equal(await candidateRows(), rowsAfter)
+    const detailMessages = await page.evaluate(() => {
+      const events = window.__wbBusinessProbe.events
+      const runId = events.find((e) => e.operation === 'run').id
+      return {
+        runs: events.filter((e) => e.operation === 'run').length,
+        samePool: events
+          .filter((e) => e.operation === 'page' || e.operation === 'displayPage')
+          .every((e) => e.id === runId),
+        pages: events.filter((e) => e.operation === 'page' || e.operation === 'displayPage').length,
+        terminated: window.__wbBusinessProbe.terminated
+      }
+    })
+    assert.equal(detailMessages.runs, 1, '返回与详情不重新计算')
+    assert.equal(detailMessages.samePool, true)
+    assert.ok(detailMessages.pages > 0)
+    assert.equal(detailMessages.terminated, 0)
+    receipt.cases.push({
+      entry: 'inflight-cross-tool-owner-details-same-pool',
+      rows: rowsAfter,
+      afterRun,
+      detailMessages
+    })
+    console.log('PASS in-flight cross-tool navigation and same Worker pool')
+
+    assert.equal(await smartInput.inputValue(), '10k 0603 ±1%', '自动识别提交后输入框必须保留已提交原文')
+    const smartAddChecked = smart.locator('.smart-results-header').getByRole('button', { name: '加入选型结果', exact: true })
+    assert.equal(await smartAddChecked.isDisabled(), true, '智能选型未勾选候选时加入按钮必须禁用')
+    const disabledAddBg = await smartAddChecked.evaluate((button) => {
+      const root = document.documentElement
+      const initiallyDark = root.classList.contains('dark')
+      try {
+        return [false, true].map((dark) => {
+          root.classList.toggle('dark', dark)
+          return getComputedStyle(button).backgroundColor
+        })
+      } finally {
+        root.classList.toggle('dark', initiallyDark)
+      }
+    })
+    assert.notEqual(disabledAddBg[0], 'rgb(36, 94, 199)', '亮色禁用态不得呈现可点击实心主按钮色')
+    assert.notEqual(disabledAddBg[1], 'rgb(138, 180, 255)', '暗色禁用态不得呈现可点击实心主按钮色')
+    const firstCheckboxLabel = candidateTables.locator('label.el-checkbox').first()
+    const firstCheckboxInput = candidateTables.locator('input[type="checkbox"]').first()
+    assert.equal(await firstCheckboxInput.isChecked(), false, '初始候选复选框应为未勾选')
+    assert.equal(
+      await firstCheckboxLabel.evaluate((el) => el.classList.contains('is-checked')),
+      false,
+      '初始候选复选框不得带 is-checked 样式'
+    )
+    await firstCheckboxLabel.click()
+    assert.equal(await firstCheckboxInput.isChecked(), true, '单击复选框后 input.checked 必须立刻变为 true')
+    assert.equal(
+      await firstCheckboxLabel.evaluate((el) => el.classList.contains('is-checked')),
+      true,
+      '单击复选框后视觉态必须立刻呈现 is-checked'
+    )
+    assert.equal(await smartAddChecked.isDisabled(), false, '勾选候选后加入按钮启用')
+    await firstCheckboxLabel.click()
+    assert.equal(await firstCheckboxInput.isChecked(), false, '再次单击复选框必须恢复未勾选')
+    assert.equal(
+      await firstCheckboxLabel.evaluate((el) => el.classList.contains('is-checked')),
+      false,
+      '取消勾选后视觉态必须移除 is-checked'
+    )
+    assert.equal(await smartAddChecked.isDisabled(), true, '取消勾选后加入按钮恢复禁用')
+
+    await firstCheckboxLabel.click()
+    assert.equal(await firstCheckboxInput.isChecked(), true, '重新勾选后复选框应选中')
+    await smartAddChecked.click()
+    await page.waitForFunction(
+      () => window.__wbSession.rows.filter((row) => row.selection).length === 1
+    )
+    const selected = await page.evaluate(() => {
+      const selection = window.__wbSession.rows.find((row) => row.selection).selection
+      return {
+        pn: selection.fact.entry.partNumber,
+        source: selection.fact.source,
+        trust: selection.trust,
+        chosen: selection.userSelection
+      }
+    })
+    assert.deepEqual(
+      { source: selected.source, trust: selected.trust, chosen: selected.chosen },
+      { source: 'rule-generated', trust: 'unverified', chosen: 'selected' }
+    )
+    assert.match(await smart.locator('.status-cell').first().innerText(), /未核验/)
+    assert.equal(await page.locator('.ps-selection-summary').count(), 0)
+    const drawerToggle = page.getByTestId('selection-drawer-toggle')
+    assert.equal((await page.getByTestId('selection-drawer-count').innerText()).trim(), '1')
+    await drawerToggle.click()
+    const result = page.getByTestId('selection-result-panel')
+    await result.getByTestId('selection-result-table').waitFor()
+    assert.match(await result.getByTestId('selection-result-hint').innerText(), /保留各自的原始输入与来源.*移除结果不会删除原始 BOM 行或确认历史/)
+    await result.getByTestId('column-config-button').click()
+    const sourceColumn = page.getByTestId('column-toggle-source')
+    await sourceColumn.click()
+    assert.equal(await sourceColumn.getByRole('checkbox').isChecked(), true)
+    await result.getByTestId('column-config-button').click()
+    const table = result.getByTestId('selection-result-table')
+    const headers = (await table.locator('.el-table__header-wrapper th').allTextContents())
+      .map((value) => value.trim())
+      .filter((value) => value !== '操作')
+    const expectedHeaders = ['行号', '类别', '料号', '料号描述', '原始描述', '匹配度', '来源']
+    assert.deepEqual(headers, expectedHeaders, '显示列使用当前独立设置和同一输出矩阵')
+    const exportDocument = await page.evaluate(() => performance.timeOrigin)
+    await result.getByTestId('export-button').click()
+    await page.getByRole('menuitem', { name: 'CSV', exact: true }).click()
+    await page.waitForFunction((timeOrigin) =>
+      performance.timeOrigin !== timeOrigin ||
+      window.__wbSaved.length >= 1 ||
+      Boolean(document.querySelector('[data-testid="selection-output-error"]')),
+    exportDocument)
+    assert.equal(await page.evaluate(() => performance.timeOrigin), exportDocument,
+      'document must not reload while CSV save is pending')
+    assert.equal(await result.getByTestId('selection-output-error').count(), 0, 'CSV export must not display an error')
+    assert.equal(await page.evaluate(() => window.__wbSaved.length), 1, 'one CSV save Frame')
+    const exported = await page.evaluate(() => {
+      const bytes = Uint8Array.from(window.__wbSaved[0].frame)
+      if (bytes.length < 8 || [80, 66, 70, 49].some((byte, index) => bytes[index] !== byte))
+        throw new Error('browser-bridge: invalid PBF1 export frame')
+      const metadataLength = new DataView(bytes.buffer).getUint32(4, true)
+      const metadata = JSON.parse(new TextDecoder().decode(bytes.subarray(8, 8 + metadataLength)))
+      const body = bytes.subarray(8 + metadataLength)
+      return {
+        metadata,
+        bom: body[0] === 0xef && body[1] === 0xbb && body[2] === 0xbf,
+        text: new TextDecoder().decode(body)
+      }
+    })
+    assert.deepEqual(exported.metadata, { name: '选型清单.csv' })
+    assert.equal(exported.bom, true)
+    assert.equal(
+      exported.text.split(/\r?\n/)[0],
+      expectedHeaders.map((value) => '"' + value + '"').join(',')
+    )
+    assert.ok(exported.text.includes(selected.pn), '导出包含实际选用料号')
+    assert.match(exported.text, /规则生成.*已选用.*未核验/, '导出明确规则来源与可信状态')
+    await page.getByText('已导出 csv', { exact: true }).waitFor()
+    assert.deepEqual(diagnostics, [], '工作台无未处理浏览器错误或 HTTP 错误')
+    receipt.cases.push({
+      entry: 'no-catalog-selection-visible-columns-file-worker-export',
+      headers,
+      selected,
+      csvBytes: exported.text.length
+    })
+    console.log('PASS no-Catalog manual choice and real File Worker export')
+
+    const selectionDrawer = page.getByRole('dialog', { name: '选型结果', exact: true })
+    await selectionDrawer.locator('.el-drawer__close-btn').click()
+    await selectionDrawer.waitFor({ state: 'hidden' })
+    await page.getByTestId('details-aside').getByRole('button', { name: '关闭详情', exact: true }).click()
+    await page.setViewportSize({ width: 1120, height: 800 })
+    await page.getByRole('tab', { name: 'BOM 批量匹配', exact: true }).click()
+    await page.evaluate(async () => {
+      const { parseImport } = await import('/src/features/materials/files/parser.ts')
+      const descriptions = Array.from({ length: 101 }, (_, i) => '电阻 ' + (i + 1) + 'kΩ 0603 ±1%')
+      const bytes = new TextEncoder().encode(['描述', ...descriptions].join('\n'))
+      const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+      const sha256 = Array.from(digest, (byte) => byte.toString(16).padStart(2, '0')).join('')
+      return window.__wbGetService().application.importSheet(
+        { id: crypto.randomUUID(), name: '长表.csv', sha256, format: 'csv', evidence: {} },
+        await parseImport(bytes, 'csv')
+      )
+    })
+    await page.waitForFunction(() =>
+      document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr').length === 100
+    )
+    const workspaceScroll = page.locator('.tool-content-scroll > .el-scrollbar__wrap')
+    assert.equal(await page.locator('.ps-selection-summary').count(), 0)
+    assert.equal(await page.getByRole('button', { name: /^查看选型结果/, exact: false }).count(), 0)
+    assert.equal(await page.getByRole('button', { name: '打开选型结果', exact: true }).count(), 1)
+    for (const width of [1120, 1024]) {
+      await page.setViewportSize({ width, height: 800 })
+      for (const ratio of [0, 0.5, 1]) {
+        await workspaceScroll.evaluate((el, position) => {
+          if (el.scrollHeight <= el.clientHeight) throw new Error('Expected a scrollable long BOM')
+          el.scrollTop = (el.scrollHeight - el.clientHeight) * position
+        }, ratio)
+        const geometry = await drawerToggle.evaluate((button) => {
+          const bounds = button.getBoundingClientRect()
+          const viewport = button.closest('.tool-content-scroll > .el-scrollbar__wrap').getBoundingClientRect()
+          const icon = button.querySelector('svg').getBoundingClientRect()
+          const hit = document.elementFromPoint(icon.left + icon.width / 2, icon.top + icon.height / 2)
+          return {
+            top: bounds.top - viewport.top,
+            right: viewport.right - icon.right,
+            width: bounds.width,
+            visible: bounds.top >= viewport.top && bounds.bottom <= viewport.bottom && bounds.right <= viewport.right,
+            clickable: button.contains(hit)
+          }
+        })
+        const context = JSON.stringify({ width, ratio, ...geometry })
+        assert.ok(geometry.visible && geometry.clickable, context)
+        assert.ok(geometry.top <= 48 && geometry.right <= 96 && geometry.width <= 96, context)
+        await drawerToggle.click()
+        await selectionDrawer.waitFor()
+        await selectionDrawer.getByTestId('selection-result-table').waitFor()
+        await selectionDrawer.locator('.el-drawer__close-btn').click()
+        await selectionDrawer.waitFor({ state: 'hidden' })
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 })
+    await page.getByRole('tab', { name: '智能选型', exact: true }).click()
+    receipt.cases.push({ entry: 'selection-drawer-single-entry-in-narrow-long-bom', ok: true })
+    console.log('PASS selection drawer remains single entry in a narrow long BOM')
+
+    // catalog 范围保留公共烟测与 Catalog 场景；默认还运行完整会话/Worker 场景。
+    if (process.env.TAURI_VERIFY_SCOPE !== 'catalog') await require('./verify-browser-workbench-runtime.cjs')(page, receipt)
+    await require('./verify-browser-workbench-catalog.cjs')(page, receipt)
+    await require('./verify-browser-workbench-feedback.cjs')(page, receipt)
+    receipt.retiredEgressAttempts = retiredEgress
+    assert.deepEqual(retiredEgress, [], '启动、导航和本地反馈不得使用已废弃端点')
+
+    // Feedback intentionally ends on the Settings diagnostics route. Restore the
+    // real material workspace before exercising its keyboard shortcut and reload.
+    await page.getByRole('button', { name: '物料选型', exact: true }).click()
+    await page.getByRole('heading', { name: '电子物料选型', exact: true }).waitFor()
+    await page.getByRole('tab', { name: 'BOM 批量匹配', exact: true }).click()
+    const bomInput = page.getByTestId('material-view-bom').getByRole('textbox', { name: 'BOM 文本输入' })
+    const beforeKeyboardBom = await page.evaluate(() => window.__wbSession.rows.length)
+    await bomInput.fill('电阻 1kΩ 0603 ±1% 0.1W')
+    await bomInput.press('Control+Enter')
+    await page.waitForFunction(
+      (before) => window.__wbSession.rows.length === before + 1 &&
+        window.__wbSession.rows.at(-1).lastRun?.state === 'completed',
+      beforeKeyboardBom
+    )
+    const checkBomActions = async (expectedColor, themeName) => {
+      const read = () => page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr'))
+        const row = rows.at(-1)
+        const labels = ['重新判定', '查看候选', '自动选型']
+        return labels.map((label) => {
+          const btn = Array.from(row?.querySelectorAll('button') ?? []).find((b) => b.textContent?.trim() === label)
+          if (!btn) return null
+          const rect = btn.getBoundingClientRect()
+          return { label, color: getComputedStyle(btn).color, disabled: btn.disabled, w: rect.width, h: rect.height }
+        })
+      })
+      await page.waitForFunction((expected) => {
+        const rows = Array.from(document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr'))
+        const row = rows.at(-1)
+        return ['重新判定', '查看候选', '自动选型'].every((label) => {
+          const btn = Array.from(row?.querySelectorAll('button') ?? []).find((b) => b.textContent?.trim() === label)
+          return btn && getComputedStyle(btn).color === expected
+        })
+      }, expectedColor, { timeout: 2000 }).catch(() => {})
+      const buttons = await read()
+      for (const item of buttons) {
+        assert.ok(item && !item.disabled && item.w > 0 && item.h > 0, `BOM action button visible in ${themeName}`)
+        assert.equal(item.color, expectedColor, `BOM action button ${item.label} readable in ${themeName}`)
+      }
+    }
+    await checkBomActions('rgb(36, 94, 199)', 'light')
+    await switchTheme(page, '深色')
+    await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
+    await checkBomActions('rgb(138, 180, 255)', 'dark')
+    await switchTheme(page, '浅色')
+    await page.waitForFunction(() => !document.documentElement.classList.contains('dark'))
+    receipt.cases.push({ entry: 'material-keyboard-submit-real-smart-and-bom-worker', ok: true })
+
+    await page.reload({ waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    await page.getByRole('heading', { name: '电子物料选型', exact: true }).waitFor()
+    assert.equal(
+      await page.evaluate(() => window.__wbSession.rows.length),
+      0,
+      '新文档不恢复工作内容'
+    )
+    assert.ok(
+      await page.evaluate(() => window.__wbSession.settings.columns.includes('source')),
+      '独立显示设置保留'
+    )
+    receipt.cases.push({ entry: 'new-session-empty-independent-settings-retained', ok: true })
+    }
+    receipt.verdict = 'PASS'
+    receipt.nativeBoundary ||=
+      'Real App/router, business and file Workers; one run send delayed, never fabricated. Only native file/event/window/Catalog boundaries use isolated IPC mocks. No native file authorization, Catalog signature or installation claim.'
+    receipt.diagnostics = diagnostics
+    fs.writeFileSync(
+      path.join(RUN_DIR, 'browser-workbench-receipt.json'),
+      JSON.stringify(receipt, null, 2)
+    )
+    console.log('PASS workbench session, navigation and export;', receipt.executor, receipt.browser)
+  } catch (error) {
+    receipt.verdict = 'FAIL'
+    receipt.error = error.message
+    receipt.diagnostics = diagnostics
+    receipt.fullReloads = fullReloads.length
+    receipt.navigationTail = navigationTrace.slice(-40)
+    receipt.pendingRequests = [...pendingRequests]
+    try {
+      receipt.pageState = await page.evaluate(() => ({
+        url: location.href,
+        ready: window.__wbReady === true,
+        documentState: document.readyState,
+        title: document.title,
+        body: document.body?.innerText.slice(0, 3000),
+        scripts: [...document.scripts].map((script) => script.src)
+      }))
+    } catch (stateError) {
+      receipt.pageStateError = stateError.message
+    }
+    try {
+      receipt.overlay = await page
+        .locator('vite-error-overlay')
+        .evaluateAll((elements) =>
+          elements.map((el) => el.shadowRoot?.textContent || el.textContent)
+        )
+    } catch (overlayError) {
+      // Preserve the original harness failure if navigation already destroyed this page context.
+      receipt.overlay = []
+      receipt.overlayReadError = overlayError.message
+    }
+    fs.writeFileSync(
+      path.join(RUN_DIR, 'browser-workbench-receipt.json'),
+      JSON.stringify(receipt, null, 2)
+    )
+    throw error
+  } finally {
+    await browser.close()
+  }
+})().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

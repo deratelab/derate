@@ -1,0 +1,69 @@
+# 开发指南
+
+按修改目标定位实现与相关测试；本文件只维护开发入口，不另定义领域或测试规则。环境、启动、测试及构建命令见 [README](../README.md)，现行工程规范与权威边界见 [architecture.md](architecture.md#authority)，协作规则见 [AGENTS.md](../AGENTS.md)。
+
+当前工作内容、普通导航和独立设置的边界见[分层与职责](architecture.md#engineering-boundaries)，运行冻结与更新见[快照生命周期](architecture.md#catalog-context)。
+
+## 日常修改入口
+
+| 修改目标 | 实现入口 | 相关验证入口 |
+| --- | --- | --- |
+| 工具页面与导航 | [toolRegistry](../src/router/registry.ts)、[路由装配](../src/router/index.ts)、[工具页面](../src/views/tools/)、[工具类型](../src/types/tool.ts) | [组件测试](../tests/components/)、浏览器路由验证 |
+| 料号解析与厂家规则 | [规则入口](../src/data/part-number/rule-core/)、[编码定义](../src/data/part-number/rules/)；共享输入/品类语义位于 `src/data/part-number/` | [规则测试](../tests/part-number/rule-core/)、[品类测试](../tests/part-number/categories/)、[厂家与目录测试](../tests/part-number/manufacturers/)、[系列导入测试](../tests/part-number/series-import/)、[审计测试](../tests/part-number/audit/)、[语料测试](../tests/part-number/corpus/)、[独立料号 corpus](../tests/part-number/) |
+| 搜索、规格与 BOM 判定 | [工作台](../src/views/tools/part-number/PartSelectionTool.vue)、[应用服务](../src/features/materials/application-service.ts)、[编排](../src/features/materials/material-application.ts)、[业务 Worker](../src/features/materials/worker.ts)、[统一判定](../src/data/part-number/candidate-evaluation.ts) | materials、[输入语义测试](../tests/part-number/input/)、[匹配测试](../tests/part-number/matching/)、candidate-evaluation 和生命周期测试及最小原生冒烟 |
+| 当前内存会话与独立偏好 | [WorkbenchSession](../src/features/materials/workbench-session.ts)、[desktopSettings](../src/stores/desktopSettings.ts) | 会话/导航/清空并发与独立设置；Catalog 核验选用与运行绑定/冲突门禁；重启恢复和旧工作区兼容专属测试退出 |
+| 选型导入与导出 | [受限文件链](../src/features/materials/files/)、[原生桥接](../src/features/materials/native.ts)、[输出投影](../src/features/materials/selection-output.ts) | 文件预算、格式/公式反例、原生 picker/save dialog；旧 helper 不作正式导入入口 |
+| Catalog 导入、存储与 IPC | [Rust Catalog](../src-tauri/catalog/)、[宿主](../src-tauri/catalog/host.rs)、[前端 wire 类型](../src/data/catalog/local-catalog.ts)、[现行契约](architecture.md#catalog-ingestion-entries) | Rust [本地库测试](../src-tauri/catalog/catalog_local_tests.rs)与[七品类合成样本](../tests/catalog/native-fixture.ts)；前端 tests/catalog 覆盖分页/CAS；浏览器不代表原生联调 |
+| Catalog 维护与详情 | [Catalog owner](../src/data/catalog/application.ts)、[本地器件库设置](../src/views/settings/CatalogMaintenance.vue)、[七品类详情](../src/views/tools/part-number/panels/CatalogRecordDetails.vue) | [维护操作](#catalog-maintenance)；组件、生命周期与浏览器 workbench 验证 |
+| 串口、诊断等原生能力 | [Rust commands](../src-tauri/commands/)、[权限配置](../src-tauri/capabilities/default.json)及调用端 | Rust 测试与对应原生功能验证 |
+
+候选分组、字段关系与默认勾选的唯一契约见[架构展示规范](architecture.md#candidate-display-contract)；当前实现入口为 [candidate-display](../src/features/materials/candidate-display.ts)、[展示适配](../src/views/tools/part-number/panels/businessCandidateDisplay.ts)及上表工作台，页面不另定主／次组规则。
+
+新增工具时从 `toolRegistry` 和相邻工具实现入手；字段、品类与数据来源扩展遵循[扩展约束](architecture.md#extension-contract)，先定位解析、投影、品类判定或页面适配所在层，再选择相应实现与独立测试。
+
+<a id="catalog-maintenance"></a>
+
+## 本地器件库管理
+
+打开「设置 → 本地器件库」，也可用 Ctrl+K 或 /tools/settings?section=catalog-maintenance。普通桌面与隔离验证版默认接受 [Derate Catalog Package 1.0](catalog-package.md)。仅 main 窗口可原生选包、预览与确认。面板显示来源、版本、SHA-256、顺序、屏蔽与授权用途；旧版回退须明确确认，不清历史，旧运行保留原快照。恢复内置 Seed 不替换其他挂载。当前拒绝旧 ZIP；历史归档迁移见 [停用格式和恢复](catalog-package.md#retired-archive-formats-and-database-recovery)。
+
+普通界面已取消底部常驻状态栏，仅在「设置 → 诊断信息」展示 `元器件库 V0.0.1 · 11 条已核验` 这类中性摘要，零条已核验时显示 `离线规则可用`。设置保存与维护成功提示可关闭并在 3.5 秒后消失，维护面板卸载时关闭提示；持久化失败保留真实错误及重试入口。实现入口见上表，信任和 CAS 规则只在架构文档维护。
+
+## 料号数据维护
+
+本地厂家规则与 Catalog 1.0 解耦；桌面只匹配已入库 verified 且已授权来源，草稿不参与，摘要不代表签名。离线来源准备、差分提案和审计仍有工具消费者，其职责与用途边界见[架构规范](architecture.md#offline-tool-boundary)，不能当作第二生产事实权威。离线入口为 [系列导入维护指南](../tools/part-number-series-import/workflow/README.md)和[数据质量规则](maintenance/PART_NUMBER_DATA_QUALITY_GOVERNANCE.md)。按具体任务查阅相关规范及来源证据，不将历史阶段结论作为当前验证结果。
+
+新增来源或规则时，先确认资料支持的字段与完整 PN 范围，再补对应 fixture / corpus；已有来源原文、哈希和签名绑定不可当作普通说明文字随意更新。提交范围应包含实现实际消费的必要资料，排除本地运行产物。
+
+<a id="change-impact-checks"></a>
+
+## 修改影响定位与检查方法
+
+职责与退役边界遵循[历史证据边界](architecture.md#historical-evidence)，持续验收见[维护验收](architecture.md#test-maintenance)。以下按受影响范围使用，不要求每次修改重跑全仓检查。
+
+1. 从正式入口追踪调用与导出，结合 `rg`、TypeScript AST、route/template/自动导入、计算型 CLI/HTML 入口及 Worker 消息核对消费者；Rust 同时查看 handler、State、模块闭包和 IPC 权限。type-only 依赖、公开导出、manifest/签名引用单独核对，单次静态搜索无命中不能证明不可达。
+2. 改动注册、网络或持久化链时，检查实际 handler/Provider/Store 创建点、请求地址和默认 fallback，确认生产、测试与工具装配均使用当前入口。旧工作区恢复、Catalog 1.0 数据包校验、证据读取和现有文件导入按各自用途区分，不能合并判断。
+3. 先区分旧测试中的实现形状、已替代政策、有效业务反例、独立 oracle 与原始 fixture，再调整装配。保留有效案例和独立字面 expected，检查冷启动、CLI 与浏览器 harness 是否仍调用退役 facade。
+4. 按风险选择领域、组件、工具或原生检查；涉及依赖、插件或入口调整时，核对应用/工具类型检查、lock/allowlist、正式/隔离构建及 Rust 入口。浏览器和原生证据分别记录，不以 mock 代替实际环境；文档修改仅核对内容、链接/锚点、源码定位与 diff。
+5. 最终检查变更是否只涉及授权范围、当前入口是否可追溯到唯一职责，以及规则引用是否同步实际消费者。复用仍有效的执行证据；缺失历史对象、未执行平台和待 Owner 验收分别记录，不重绑证据或提升状态。
+
+## 验证入口的适用范围
+
+测试职责、共享装配、fixture 生命周期、独立 oracle、类型与结果规则统一见[测试规范](architecture.md#testing-contract)；整理和扩展按[维护验收](architecture.md#test-maintenance)核对。公开测试入口 `test` 及互斥执行层 `test:unit`、`test:ui`、`test:integration` 都不收集私有回放用例，即使设置了证据目录也不自动选入。
+
+根据改动选择对应测试；真实浏览器 `routing` 集中承接三品类输入与结构化文件链，`workbench` 承接导航与会话，`catalog` 承接本地器件库维护页交互。大容量专项脚本 `tools/part-number-routing/verify-browser-workbench-capacity.cjs` 可通过 `DERATE_CAPACITY_PORT` 与 `DERATE_CAPACITY_RECEIPT` 指定端口与回执路径。浏览器验证 CLI 的参数和证据位置见 [开发验证 CLI](../tools/developer-cli/README.md)。涉及串口、文件权限、安装身份或在线更新时，还需验证对应原生路径。签名打包与更新验证见 [发布与在线更新](发布与在线更新.md)。
+
+<a id="private-evidence-replay"></a>
+
+### 私有来源回放
+
+只有已获授权的维护者才应设置 `DERATE_EVIDENCE_DIR`。它必须是与工作树互不包含的本地绝对目录，不使用网络共享或符号链接。按旧仓库相对路径镜像摆放原件、指定 JSONL、历史夹具与历史治理原件，例如归档目录之下仍保留 `docs/maintenance/evidence/part-number/…` 层级；不把文件、绝对路径、发布凭据或归档报告加入公开仓。运行：
+
+```powershell
+$env:DERATE_EVIDENCE_DIR = 'X:\path\to\controlled-evidence'
+pnpm test:private
+```
+
+在 POSIX shell 用 `export DERATE_EVIDENCE_DIR=/absolute/path/to/controlled-evidence`。私有入口主动校验原件清单、回放配置/对账清单与冻结 SHA-256；缺失、链接或字节漂移均报错，不回退到公开夹具。同时按固定哈希核对外置治理索引、11 个原始工件和两份冻结决议。公开工作簿审计、BOM 与测试参考库使用独立构造的合成夹具；私有模式复核历史语料行数、原字节与原断言。合成夹具只证明公共解析与裁决契约，不提升为原件或签发依据。
+
+历史说明、签名与原始哈希不重写。旧 Python 来源准备脚本若要求原路径布局，应仅在具授权的隔离工作副本内按历史相对位置布置原件和转录，不在公开工作树还原，也不把历史过程脚本视为当前测试入口。

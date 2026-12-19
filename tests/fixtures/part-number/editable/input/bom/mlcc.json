@@ -1,0 +1,27 @@
+[
+  {
+    "caseId": "bom-mixed-description-mlcc",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "混合行按真实字段推断 MLCC",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "描述",
+          "value": "100nF"
+        },
+        {
+          "name": "数量",
+          "value": "0603"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": false,
+      "request": {
+        "category": "mlcc",
+        "coreValue": 1e-7
+      }
+    }
+  }
+]

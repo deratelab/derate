@@ -1,0 +1,29 @@
+[
+  {
+    "caseId": "gen-0402-4K7-5pct",
+    "text": "0402,4K7,±5%",
+    "expected": {
+      "partNumber": "GR0402J4K7TAG00",
+      "ohmText": "4.7kΩ",
+      "size": "0402"
+    }
+  },
+  {
+    "caseId": "gen-0402-4K7-5pct-power",
+    "text": "0402,4K7,±5%,1/16W",
+    "expected": {
+      "partNumber": "GR0402J4K7TAG00",
+      "ohmText": "4.7kΩ",
+      "size": "0402"
+    }
+  },
+  {
+    "caseId": "gen-0603-10K-1pct",
+    "text": "0603,10K,±1%",
+    "expected": {
+      "partNumber": "GR0603F10KT5G00",
+      "ohmText": "10kΩ",
+      "size": "0603"
+    }
+  }
+]

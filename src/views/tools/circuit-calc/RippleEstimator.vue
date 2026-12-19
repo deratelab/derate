@@ -1,0 +1,733 @@
+<script setup lang="ts">
+/**
+ * 开关电源快速纹波验算（保留独立纹波估算模型与逻辑计算器身份）
+ *
+ * 容值贡献 + ESR 贡献 = 总纹波；宿主拓扑锁定（Buck 页固定 Buck，Boost 页固定 Boost）；
+ * 实时计算、原子成功快照、非法输入立即撤销结果/复制/联动资格，沿用既有独立纹波预设命名空间。
+ */
+import {
+  reactive,
+  computed,
+  watch,
+  getCurrentInstance,
+  onMounted,
+  onBeforeUnmount,
+  onDeactivated
+} from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import {
+  calculateRipple,
+  formatRippleResult,
+  formatSpecFormValue,
+  recommendCapacitorVoltageV,
+  type RippleInput,
+  type RippleResult,
+  type Topology
+} from '@/utils/calculator'
+import type { CalcPresetPayload } from '@/utils/calcPreset'
+import { useCalcInputPanel, type PanelDraft } from './useCalcInputPanel'
+import CalcInputPanel, { type InputField, type UnitOption } from '@/components/tool/CalcInputPanel.vue'
+import CalcPresetMenu from '@/components/tool/CalcPresetMenu.vue'
+import CalcResultPanel from '@/components/tool/CalcResultPanel.vue'
+import CalculatorPageLayout from '@/components/tool/CalculatorPageLayout.vue'
+import BoundPartBadge from './BoundPartBadge.vue'
+import CalcLinkButton from './CalcLinkButton.vue'
+import type { CalcResultGroup } from '@/utils/calculator/common'
+import {
+  consumeCalculatorSnapshot,
+  consumeSelectionReturn,
+  startCalculatorToSelectionLinkage,
+  type LinkageNavigator
+} from '@/features/materials/calculator-linkage'
+import {
+  RIPPLE_PRESET_NAMESPACE,
+  consumeCrossTopologyRipplePreset,
+  converterSubmodeRoute,
+  createRippleSessionState,
+  defaultRippleDraftForTopology,
+  stageCrossTopologyRipplePreset
+} from './converter-mode'
+import {
+  getCalculatorSessionDraft,
+  saveCalculatorSessionDraft,
+  type CalculatorDraftKey
+} from './calculator-session-draft'
+
+defineOptions({ name: 'RippleEstimator' })
+
+const props = withDefaults(
+  defineProps<{
+    /** 锁定宿主拓扑；Buck 页固定 buck，Boost 页固定 boost */
+    topology?: Topology
+    /** 嵌入 Buck/Boost 工作台时隐藏外层页头，由宿主统一承载 */
+    embedded?: boolean
+  }>(),
+  {
+    topology: 'buck',
+    embedded: false
+  }
+)
+
+const emit = defineEmits<{
+  (e: 'switch-topology', target: Topology): void
+}>()
+
+const CALCULATOR_ID = 'ripple-estimator' as const
+const instance = getCurrentInstance()
+
+function currentNavigator(): LinkageNavigator | null {
+  const router = instance?.appContext.config.globalProperties.$router as
+    | { push?: LinkageNavigator }
+    | undefined
+  return typeof router?.push === 'function' ? (to) => router.push!(to) : null
+}
+
+const hostTopology = computed<Topology>(() => props.topology)
+const hostLabel = computed(() => (hostTopology.value === 'boost' ? 'Boost (升压)' : 'Buck (降压)'))
+const calculatorName = computed(() =>
+  hostTopology.value === 'boost' ? 'Boost 快速纹波验算' : 'Buck 快速纹波验算'
+)
+const calculatorRoute = computed(() => converterSubmodeRoute(hostTopology.value, 'ripple'))
+
+const FREQ: UnitOption[] = [
+  { label: 'Hz', scale: 1 },
+  { label: 'kHz', scale: 1e3 },
+  { label: 'MHz', scale: 1e6 }
+]
+const IND: UnitOption[] = [
+  { label: 'nH', scale: 1e-9 },
+  { label: 'μH', scale: 1e-6 },
+  { label: 'mH', scale: 1e-3 },
+  { label: 'H', scale: 1 }
+]
+const CAP: UnitOption[] = [
+  { label: 'pF', scale: 1e-12 },
+  { label: 'nF', scale: 1e-9 },
+  { label: 'μF', scale: 1e-6 },
+  { label: 'mF', scale: 1e-3 }
+]
+
+const defaults = computed(() => defaultRippleDraftForTopology(hostTopology.value))
+
+const sessionState = reactive(createRippleSessionState(props.topology))
+const ui = sessionState.ui
+const unitScales = sessionState.unitScales
+const boundParts = sessionState.boundParts
+const decoupledNotes = sessionState.decoupledNotes
+ui.topology = hostTopology.value
+
+const fields = computed<InputField[]>(() => [
+  { key: 'vin', label: '输入电压', unit: 'V', hint: hostTopology.value === 'boost' ? '5' : '12' },
+  { key: 'vout', label: '输出电压', unit: 'V', hint: hostTopology.value === 'boost' ? '12' : '3.3' },
+  { key: 'iout', label: '输出电流', unit: 'A', hint: hostTopology.value === 'boost' ? '1' : '2' },
+  { key: 'fsw', label: '开关频率', unit: 'kHz', unitOptions: FREQ, hint: '500' },
+  { key: 'l', label: '电感值', unit: 'μH', unitOptions: IND, hint: '10' },
+  { key: 'cout', label: '输出电容', unit: 'μF', unitOptions: CAP, hint: hostTopology.value === 'boost' ? '47' : '22' },
+  { key: 'esr', label: '电容 ESR', unit: 'Ω', hint: '0.01' },
+  { key: 'numCaps', label: '并联数量', unit: '个', hint: '1' }
+])
+
+/** 预设完整字段（含隐藏 topology 字段，100% 兼容既有独立纹波预设 v1 存储） */
+const topologyPresetField: InputField = {
+  key: 'topology',
+  label: '拓扑',
+  unit: '',
+  type: 'select',
+  options: [
+    { label: 'Buck (降压)', value: 'buck' },
+    { label: 'Boost (升压)', value: 'boost' }
+  ]
+}
+const presetFields = computed<InputField[]>(() => [topologyPresetField, ...fields.value])
+
+const draftKey = computed<CalculatorDraftKey>(() =>
+  hostTopology.value === 'boost' ? 'ripple-estimator:boost' : 'ripple-estimator:buck'
+)
+
+interface RippleSessionDraft extends PanelDraft {
+  boundParts: Partial<Record<'l' | 'cout', import('@/features/materials/calculator-linkage').BoundCalculatorPart>>
+  decoupledNotes: Partial<Record<'l' | 'cout', string>>
+}
+
+const {
+  inputPanel, draftValid, readDraft, onUpdateModelValue, onUpdateUnitScales, onDraftValidity,
+  presetStatus, hasPreset, canRestore, refreshPreset, savePreset, restorePreset, resetDefaults
+} = useCalcInputPanel(ui, unitScales, persistRippleDraft)
+
+let draftReady = false
+
+function persistRippleDraft() {
+  if (!draftReady) return
+  const raw = readDraft()
+  saveCalculatorSessionDraft<RippleSessionDraft>(draftKey.value, {
+    ...raw,
+    values: { ...raw.values, topology: hostTopology.value },
+    boundParts: { ...boundParts },
+    decoupledNotes: { ...decoupledNotes }
+  })
+}
+
+watch(hostTopology, (next) => {
+  ui.topology = next
+})
+
+function si(k: string): number {
+  return Number(ui[k]) * (unitScales[k] ?? 1)
+}
+
+function validateModelNumbers(): void {
+  for (const field of fields.value) {
+    const raw = ui[field.key]
+    const n = Number(raw)
+    if (raw === '' || raw === null || raw === undefined || !Number.isFinite(n)) {
+      throw new Error(`请输入有效的${field.label}`)
+    }
+    const scale = unitScales[field.key] ?? 1
+    const scaleValid = field.unitOptions
+      ? field.unitOptions.some((option) => option.scale === scale)
+      : scale === 1
+    if (!scaleValid) throw new Error(`${field.label}单位倍率非法`)
+    const siVal = n * scale
+    if (!Number.isFinite(siVal) || (n !== 0 && siVal === 0)) {
+      throw new Error(`${field.label}超出可表示范围`)
+    }
+  }
+}
+
+function assembleInput(): RippleInput {
+  return {
+    topology: hostTopology.value,
+    vin: Number(ui.vin),
+    vout: Number(ui.vout),
+    iout: Number(ui.iout),
+    fsw: si('fsw'),
+    l: si('l'),
+    cout: si('cout'),
+    esr: Number(ui.esr),
+    numCaps: Number(ui.numCaps)
+  }
+}
+
+function buildBasis(): string {
+  const parts = [`拓扑：${hostLabel.value}`]
+  for (const field of fields.value) {
+    const unit =
+      field.unitOptions?.find((item) => item.scale === (unitScales[field.key] ?? 1))?.label ??
+      field.unit
+    parts.push(`${field.label}：${String(ui[field.key])}${unit ? ' ' + unit : ''}`)
+  }
+  return parts.join('；')
+}
+
+interface RippleSnapshot {
+  input: RippleInput
+  result: RippleResult
+  groups: CalcResultGroup[]
+  basis: string
+  coutEff: number
+  esrEff: number
+}
+
+function evaluateSnapshot(): { snapshot: RippleSnapshot | null; error: string } {
+  const panelValid = inputPanel.value ? inputPanel.value.isDraftValid() : true
+  if (!draftValid.value || !panelValid) {
+    return { snapshot: null, error: '存在空值、未完成或非法数值，请修正当前输入' }
+  }
+  try {
+    validateModelNumbers()
+    const input = assembleInput()
+    const result = calculateRipple(input)
+    const groups = formatRippleResult(result)
+    const coutEff = input.cout * input.numCaps
+    const esrEff = input.esr / input.numCaps
+    return {
+      snapshot: {
+        input: { ...input },
+        result,
+        groups,
+        basis: buildBasis(),
+        coutEff,
+        esrEff
+      },
+      error: ''
+    }
+  } catch (error) {
+    return {
+      snapshot: null,
+      error: '计算失败：' + (error instanceof Error ? error.message : String(error))
+    }
+  }
+}
+
+// 唯一原子成功快照：实时派生，展示、复制、等效摘要与选型联动共用同一合法态
+const live = computed(() => evaluateSnapshot())
+const snapshot = computed(() => live.value.snapshot)
+const errorMessage = computed(() => live.value.error)
+const hasCalculated = computed(() => snapshot.value !== null)
+const results = computed(() => snapshot.value?.groups ?? [])
+const basis = computed(() => snapshot.value?.basis ?? '')
+
+const effectiveSummary = computed(() => {
+  const snap = snapshot.value
+  if (!snap) return null
+  const capText = formatSpecFormValue(snap.coutEff, 'capacitance')
+  const esrText =
+    snap.esrEff === 0
+      ? '0 Ω'
+      : snap.esrEff < 1
+        ? `${Number((snap.esrEff * 1000).toPrecision(4))} mΩ`
+        : `${Number(snap.esrEff.toPrecision(4))} Ω`
+  return {
+    numCaps: snap.input.numCaps,
+    coutEffText: capText,
+    esrEffText: esrText
+  }
+})
+
+function decoupleSlot(slot: 'l' | 'cout', reason = '已手动修改参数，解除原厂料号绑定') {
+  if (boundParts[slot]) {
+    delete boundParts[slot]
+    decoupledNotes[slot] = reason
+  }
+}
+
+function clearAllBindings(reason?: string) {
+  for (const slot of ['l', 'cout'] as const) {
+    if (reason && boundParts[slot]) {
+      decoupleSlot(slot, reason)
+    } else {
+      delete boundParts[slot]
+      delete decoupledNotes[slot]
+    }
+  }
+}
+
+function onFieldEdit(key: string) {
+  if (key === 'l') decoupleSlot('l')
+  if (key === 'cout' || key === 'esr') decoupleSlot('cout')
+}
+
+function applyModelUpdate(next: Record<string, number | string>) {
+  onUpdateModelValue({ ...next, topology: hostTopology.value })
+}
+
+function onPresetRestored() {
+  clearAllBindings('已恢复预设，解除原绑定料号')
+  persistRippleDraft()
+}
+
+function onResetDefaults() {
+  clearAllBindings()
+  persistRippleDraft()
+}
+
+/** 跨拓扑恢复旧纹波预设前先确认：取消保留当前输入，确认则切换至目标拓扑后原子恢复 */
+async function handleBeforeRestorePreset(
+  payload: CalcPresetPayload
+): Promise<boolean | 'handled'> {
+  const presetTopology = payload.values.topology
+  if (presetTopology !== 'buck' && presetTopology !== 'boost') return false
+  if (presetTopology === hostTopology.value) return true
+
+  const targetName = presetTopology === 'boost' ? 'Boost' : 'Buck'
+  try {
+    await ElMessageBox.confirm(
+      `已保存的纹波预设属于 ${targetName} 拓扑，是否切换至 ${targetName} 快速纹波验算并恢复该预设？取消将保留当前输入。`,
+      '切换拓扑并恢复预设',
+      {
+        confirmButtonText: '切换并恢复',
+        cancelButtonText: '取消',
+        type: 'warning',
+        customClass: 'wb-overlay'
+      }
+    )
+  } catch {
+    return false
+  }
+
+  const discard = stageCrossTopologyRipplePreset(presetTopology, payload)
+  const nav = currentNavigator()
+  if (nav) {
+    try {
+      // Vue Router 在导航被取消或拦截时返回失败对象。
+      if (await nav(converterSubmodeRoute(presetTopology, 'ripple'))) {
+        discard()
+        return false
+      }
+    } catch {
+      discard()
+      ElMessage.error({ message: '切换拓扑失败，未恢复预设', customClass: 'wb-message' })
+      return false
+    }
+  }
+  emit('switch-topology', presetTopology)
+  return 'handled'
+}
+
+function canCopyResult(): boolean {
+  return evaluateSnapshot().snapshot !== null
+}
+
+async function linkSlot(slot: 'l' | 'cout') {
+  // 动作回调层硬防御：再次同步校验实时有效态，不可仅依赖按钮 disabled
+  const current = evaluateSnapshot()
+  const snap = current.snapshot
+  if (!snap) return
+
+  const linkageContext = {
+    sourceTopology: hostTopology.value,
+    sourceSubmode: 'ripple' as const
+  }
+  const commonSnapshot = {
+    calculatorId: CALCULATOR_ID,
+    ...linkageContext,
+    savedAt: Date.now(),
+    conditions: { ...ui, topology: hostTopology.value },
+    chip: {},
+    parts: { unitScales: { ...unitScales } },
+    boundParts: { ...boundParts }
+  }
+
+  if (slot === 'l') {
+    const indStr = formatSpecFormValue(snap.input.l, 'inductance')
+    await startCalculatorToSelectionLinkage({
+      calculatorId: CALCULATOR_ID,
+      calculatorName: calculatorName.value,
+      calculatorRoute: calculatorRoute.value,
+      ...linkageContext,
+      slotKey: 'l',
+      slotLabel: '功率电感 L',
+      category: 'inductor',
+      formFields: { inductance: indStr },
+      expectedReverseFields: ['inductance', 'dcr', 'isat', 'irms'],
+      summaryNote: `${calculatorName.value} · 功率电感 L：${indStr}`,
+      snapshot: commonSnapshot,
+      navigator: currentNavigator()
+    })
+    return
+  }
+
+  const capStr = formatSpecFormValue(snap.input.cout, 'capacitance')
+  const recV = recommendCapacitorVoltageV(snap.input.vout, 1.5)
+  await startCalculatorToSelectionLinkage({
+    calculatorId: CALCULATOR_ID,
+    calculatorName: calculatorName.value,
+    calculatorRoute: calculatorRoute.value,
+    ...linkageContext,
+    slotKey: 'cout',
+    slotLabel: '输出电容 Cout',
+    category: 'mlcc',
+    formFields: {
+      capacitance: capStr,
+      ...(recV ? { voltage: formatSpecFormValue(recV, 'voltage') } : {})
+    },
+    expectedReverseFields: ['capacitance', 'esr', 'voltage'],
+    summaryNote: `${calculatorName.value} · 输出电容 Cout：${capStr}${recV ? ` · 建议耐压 ≥ ${recV}V` : ''}`,
+    advisoryNote: '规格匹配按标称容值精确查找；MLCC 直流偏置下的有效容值低于标称值，请留足裕量。',
+    snapshot: commonSnapshot,
+    navigator: currentNavigator()
+  })
+}
+
+function restorePendingContexts() {
+  const stagedPreset = consumeCrossTopologyRipplePreset(hostTopology.value)
+  if (stagedPreset) {
+    clearAllBindings('已恢复预设，解除原绑定料号')
+    const normalized: CalcPresetPayload = {
+      values: { ...stagedPreset.values, topology: hostTopology.value },
+      unitScales: { ...stagedPreset.unitScales }
+    }
+    if (inputPanel.value) {
+      inputPanel.value.applyExternalDraft(normalized)
+    } else {
+      onUpdateUnitScales(normalized.unitScales)
+      applyModelUpdate(normalized.values)
+    }
+    ElMessage.success({
+      message: `已切换至 ${hostTopology.value === 'boost' ? 'Boost' : 'Buck'} 快速纹波验算并恢复参数预设`,
+      customClass: 'wb-message'
+    })
+    return
+  }
+
+  const context = { topology: hostTopology.value, submode: 'ripple' as const }
+  const saved = consumeCalculatorSnapshot(CALCULATOR_ID, context)
+  let changed = false
+  let restoredRawDraft: RippleSessionDraft | null = null
+  if (saved) {
+    Object.assign(ui, saved.conditions, { topology: hostTopology.value })
+    const savedParts = saved.parts as { unitScales?: Record<string, number> }
+    if (savedParts.unitScales) Object.assign(unitScales, savedParts.unitScales)
+    clearAllBindings()
+    Object.assign(boundParts, saved.boundParts)
+    changed = true
+  } else {
+    const sessionDraft = getCalculatorSessionDraft<RippleSessionDraft>(draftKey.value)
+    if (sessionDraft) {
+      Object.assign(ui, sessionDraft.values, { topology: hostTopology.value })
+      Object.assign(unitScales, sessionDraft.unitScales)
+      clearAllBindings()
+      Object.assign(boundParts, sessionDraft.boundParts)
+      Object.assign(decoupledNotes, sessionDraft.decoupledNotes)
+      restoredRawDraft = sessionDraft
+    }
+  }
+
+  const returned = consumeSelectionReturn(CALCULATOR_ID, context)
+  if (returned) {
+    if (returned.slotKey === 'l') {
+      if (returned.patch.inductanceH !== undefined) {
+        unitScales.l = returned.patch.inductanceH >= 1e-3 ? 1e-3 : 1e-6
+        ui.l = Number((returned.patch.inductanceH / unitScales.l).toPrecision(5))
+      }
+      boundParts.l = returned.binding
+      delete decoupledNotes.l
+      changed = true
+    } else if (returned.slotKey === 'cout') {
+      if (returned.patch.capacitanceF !== undefined) {
+        unitScales.cout = returned.patch.capacitanceF >= 1e-6 ? 1e-6 : 1e-9
+        ui.cout = Number((returned.patch.capacitanceF / unitScales.cout).toPrecision(5))
+      }
+      // 仅当候选明确提供 ESR 时局部更新；缺失时保留原 ESR
+      if (returned.patch.esrOhm !== undefined) {
+        ui.esr = Number(returned.patch.esrOhm.toPrecision(4))
+      }
+      boundParts.cout = returned.binding
+      delete decoupledNotes.cout
+      changed = true
+    }
+  }
+
+  if (changed && inputPanel.value) {
+    inputPanel.value.applyExternalDraft({
+      values: { ...ui, topology: hostTopology.value },
+      unitScales: { ...unitScales }
+    })
+  } else if (restoredRawDraft && inputPanel.value) {
+    inputPanel.value.restoreRawDraft({
+      values: { ...ui, topology: hostTopology.value },
+      textFields: restoredRawDraft.textFields,
+      unitScales: { ...unitScales }
+    })
+  }
+}
+
+onMounted(() => {
+  restorePendingContexts()
+  draftReady = true
+  persistRippleDraft()
+})
+
+onDeactivated(() => {
+  persistRippleDraft()
+})
+
+onBeforeUnmount(() => {
+  persistRippleDraft()
+})
+
+defineExpose({
+  ui,
+  unitScales,
+  linkSlot,
+  canCopyResult,
+  handleBeforeRestorePreset,
+  presetStatus,
+  hasPreset,
+  canRestore,
+  refreshPreset,
+  savePreset,
+  restorePreset,
+  resetDefaults
+})
+</script>
+
+<template>
+  <component
+    :is="embedded ? 'div' : CalculatorPageLayout"
+    v-bind="
+      embedded
+        ? { class: 'ripple-embedded', 'data-testid': `ripple-workbench-${hostTopology}` }
+        : {
+            title: calculatorName,
+            subtitle: `独立纹波模型 · 容值 + ESR 贡献 · 并联电容折算（固定 ${hostLabel}）`
+          }
+    "
+  >
+    <template v-if="!embedded" #header-extra>
+      <CalcPresetMenu
+        :status="presetStatus"
+        :has-preset="hasPreset"
+        :can-restore="canRestore"
+        @open="refreshPreset"
+        @save="savePreset"
+        @restore="restorePreset"
+        @reset="resetDefaults"
+      />
+    </template>
+    <el-row :gutter="16" class="calc-grid">
+      <el-col :xs="24" :md="10" :xl="8" class="calc-input-col">
+        <div class="ripple-topology-chip" data-testid="ripple-locked-topology">
+          <span class="chip-label">锁定拓扑</span>
+          <strong>{{ hostLabel }}</strong>
+          <span class="chip-note">独立纹波模型 · 实时计算</span>
+        </div>
+        <CalcInputPanel
+          ref="inputPanel"
+          live
+          hide-presets
+          :preset-namespace="RIPPLE_PRESET_NAMESPACE"
+          :before-restore-preset="handleBeforeRestorePreset"
+          :fields="fields"
+          :preset-fields="presetFields"
+          :model-value="ui"
+          :unit-scales="unitScales"
+          :defaults="defaults"
+          @update:model-value="applyModelUpdate"
+          @update:unit-scales="onUpdateUnitScales"
+          @draft-validity="onDraftValidity"
+          @preset-restored="onPresetRestored"
+          @field-edit="onFieldEdit"
+          @reset-defaults="onResetDefaults"
+        />
+      </el-col>
+      <el-col :xs="24" :md="14" :xl="16" class="calc-result-col">
+        <template v-if="hasCalculated">
+          <div
+            v-if="effectiveSummary"
+            class="ripple-effective-bar"
+            data-testid="ripple-effective-summary"
+          >
+            <span>输出电容有效值：<strong>{{ effectiveSummary.coutEffText }}</strong>（{{ effectiveSummary.numCaps }} 只并联）</span>
+            <span>等效 ESR：<strong>{{ effectiveSummary.esrEffText }}</strong></span>
+          </div>
+          <CalcResultPanel :groups="results" :basis="basis" :can-copy="canCopyResult" />
+          <div class="ripple-linkage" aria-label="纹波元件选型联动">
+            <div class="ripple-linkage-actions">
+              <CalcLinkButton
+                variant="bar"
+                slot-label="电感 L"
+                test-id="ripple-link-l"
+                :disabled="!hasCalculated"
+                :bound-part-number="boundParts.l?.partNumber"
+                @click="linkSlot('l')"
+              />
+              <CalcLinkButton
+                variant="bar"
+                slot-label="输出电容 Cout"
+                test-id="ripple-link-cout"
+                :disabled="!hasCalculated"
+                :bound-part-number="boundParts.cout?.partNumber"
+                @click="linkSlot('cout')"
+              />
+            </div>
+            <BoundPartBadge
+              slot-key="l"
+              slot-label="电感 L"
+              :binding="boundParts.l"
+              :decoupled-note="decoupledNotes.l"
+              @clear="delete boundParts.l"
+            />
+            <BoundPartBadge
+              slot-key="cout"
+              slot-label="输出电容 Cout"
+              :binding="boundParts.cout"
+              :decoupled-note="decoupledNotes.cout"
+              @clear="delete boundParts.cout"
+            />
+          </div>
+        </template>
+        <template v-else>
+          <el-alert
+            v-if="errorMessage"
+            data-testid="calculator-validity-error"
+            type="error"
+            :closable="false"
+            show-icon
+            :title="errorMessage"
+          />
+          <el-empty
+            class="calc-empty"
+            :description="errorMessage ? '当前输入无法发布结果，请修正参数' : '请输入有效参数'"
+            :image-size="80"
+          />
+        </template>
+      </el-col>
+    </el-row>
+  </component>
+</template>
+
+<style scoped>
+.ripple-embedded {
+  max-width: 1080px;
+  margin-top: 14px;
+}
+
+.ripple-topology-chip {
+  display: flex;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--tool-radius-card, 10px);
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.ripple-topology-chip .chip-label {
+  color: var(--el-text-color-secondary);
+}
+
+.ripple-topology-chip .chip-note {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.ripple-effective-bar {
+  display: flex;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  font-size: 12.5px;
+  color: var(--el-text-color-regular);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--tool-radius-card, 10px);
+  flex-wrap: wrap;
+  gap: 6px 18px;
+}
+
+.ripple-effective-bar strong {
+  color: var(--el-text-color-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.calc-input-col {
+  position: sticky;
+  top: 16px;
+  align-self: flex-start;
+}
+
+.calc-result-col {
+  min-width: 0;
+}
+
+.calc-empty {
+  padding: 48px 0;
+}
+
+.ripple-linkage {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.ripple-linkage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+</style>

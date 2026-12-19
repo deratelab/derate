@@ -1,0 +1,338 @@
+import { computed } from 'vue'
+import type { MaterialService } from '@/features/materials/application-service'
+import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
+import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import { canonicalManufacturerName } from '@/data/part-number/manufacturer-policy'
+import { buildEntrySummary } from '@/utils/part-summary'
+import { entrySummaryFor, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
+import type { BomCandidateOption, BomRowView } from './panels/ui-run'
+import type { RuleCategory as PartCategory } from '@/data/part-number/types'
+import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
+import { type SelectionActions } from './selectionActions'
+
+export function useBomSelection(
+  { application, sessionView, busy, act, loadRun, currentRun }: SelectionActions,
+  { workspace, files, candidateRowsOf }: Pick<MaterialService, 'workspace' | 'files'> & {
+    candidateRowsOf: (decisions: readonly BusinessDecision[], rowId: string) => BusinessCandidateRow[]
+  }
+) {
+  const { document, bomCandidateOptions, bomCandidateRun, bomCandidateRowId, bomError, bomNotice } = sessionView
+
+  function bomRaw(row: (typeof document.value.rows)[number]): string {
+    if (typeof row.source.originalRaw === 'string') return row.source.originalRaw
+    const input = row.source.input as BusinessInput | undefined
+    if (input?.kind === 'bom') {
+      if (input.input.context === 'FULL_BOM_ROW') return input.input.text
+      return input.input.fields.map((field) => `${field.name}:${field.value}`).join(' ')
+    }
+    const cells = Array.isArray(row.source.cells) ? row.source.cells : []
+    return cells
+      .map((cell) =>
+        cell && typeof cell === 'object' && 'display' in cell ? String(cell.display) : ''
+      )
+      .filter(Boolean)
+      .join(' ')
+  }
+  function bomCategoryOf(row: (typeof document.value.rows)[number]): string {
+    const category = row.request?.category
+    if (category) return PART_CATEGORY_LABELS[category]
+    const input = row.source.input as BusinessInput | undefined
+    if (input?.kind === 'bom' && input.input.category)
+      return PART_CATEGORY_LABELS[input.input.category]
+    return '未识别'
+  }
+  const bomRows = computed<BomRowView[]>(() => {
+    const jobs = document.value.jobs.filter((job) => job.state === 'running')
+    return document.value.rows
+      .filter(
+        (row) =>
+          (row.entry === 'bom' || row.entry === 'import') &&
+          typeof row.source.selectionOf !== 'string'
+      )
+      .map((row, index) => {
+        const run = application.view(row.id)
+        const selection = row.selection
+        const lastRun = row.lastRun
+        const running = jobs.some((job) => job.rowIds.includes(row.id))
+        const status = running ? '判定中'
+          : lastRun?.summary.replacementOutcome === 'failed' ? '判定失败（保留上次结果）'
+          : lastRun?.summary.replacementOutcome === 'unprocessed' ? '未处理（保留上次结果）'
+          : lastRun?.state === 'partial' ? '部分完成'
+          : lastRun?.state === 'failed' ? lastRun.summary.outcome === 'failed' ? '判定失败' : '判定受阻'
+          : lastRun?.state === 'cancelled' ? '已取消'
+          : lastRun?.state === 'interrupted' ? '未处理'
+          : selection?.trust === 'catalog-verified' ? '已核验'
+          : selection?.trust === 'unverified' ? '草稿（未核验）'
+          : selection?.trust === 'history-only' ? '历史记录'
+          : lastRun?.state === 'completed' ? '已判定'
+          : '未判定'
+        return {
+          id: row.id,
+          ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
+          raw: bomRaw(row),
+          category: bomCategoryOf(row),
+          status,
+          matchedPartNumber: selection?.fact.entry.partNumber ?? '',
+          selectionIdentity: selection?.fact.identity ?? '',
+          selectionTrust: selection?.trust ?? null,
+          matchedDescription: selection ? buildEntrySummary(selection.fact.entry) : '',
+          candidateCount: run && lastRun?.id === run.id ? run.availableCount : 0,
+          hasSelection: Boolean(selection),
+          canRun: Boolean(row.source.input)
+        }
+      })
+  })
+  const bomOptionsView = computed<Record<string, BomCandidateOption[]>>(() => {
+    const result: Record<string, BomCandidateOption[]> = {}
+    for (const [rowId, rows] of Object.entries(bomCandidateOptions.value))
+      result[rowId] = rows.map((row) => ({
+        identity: row.decision.fact.identity,
+        label: `${row.decision.fact.entry.partNumber} · ${canonicalManufacturerName(
+          row.decision.fact.entry.manufacturer,
+          row.decision.fact.entry.category
+        )} · ${entrySummaryFor(row.decision) || '未提供规格'}`
+      }))
+    return result
+  })
+
+  async function loadBomOptions(ids: readonly string[]): Promise<void> {
+    const next = { ...bomCandidateOptions.value }
+    for (const id of ids) {
+      const view = application.view(id)
+      if (!view || workspace.current.rows.find((row) => row.id === id)?.lastRun?.id !== view.id) {
+        delete next[id]
+        continue
+      }
+      const decisions = view.availableCount ? await application.page(id, 0, 8) : []
+      if (workspace.current.rows.find((row) => row.id === id)?.lastRun?.id !== view.id)
+        throw new Error('session-view-superseded')
+      next[id] = candidateRowsOf(decisions, id)
+    }
+    const rowIds = new Set(workspace.current.rows.map((row) => row.id))
+    bomCandidateOptions.value = Object.fromEntries(
+      Object.entries(next).filter(([id]) => rowIds.has(id))
+    )
+  }
+
+  function requireRowRun(rowId: string): BusinessRunView {
+    const existing = application.view(rowId)
+    if (!existing || existing.blocked || workspace.current.rows.find((row) => row.id === rowId)?.lastRun?.id !== existing.id)
+      throw new Error('row-pool-not-loaded')
+    return existing
+  }
+
+  async function batchBom(text: string, category: PartCategory | null): Promise<void> {
+    if (busy.value) return
+    bomError.value = ''
+    bomNotice.value = ''
+    await act(
+      async (isCurrent, isSessionCurrent) => {
+        const imported = document.value.rows
+          .filter((row) => {
+            if (row.entry !== 'import' || typeof row.source.selectionOf === 'string') return false
+            const input = row.source.input as BusinessInput | undefined
+            return input?.kind === 'bom' && input.input.context === 'STRUCTURED_BOM_FIELDS'
+          })
+          .map((row) => row.id)
+        const { rowIds, textCount, summary, failure } = await application.runBomBatch(text, category, imported)
+        if (!isSessionCurrent()) return
+        if (!summary.complete) {
+          if (isCurrent()) {
+            bomNotice.value = summary.total === 0 ? '没有可匹配的 BOM 行'
+              : `BOM 匹配未全部完成：共 ${summary.total} 行，完成 ${summary.completed}、部分完成 ${summary.partial}、受阻 ${summary.blocked}、失败 ${summary.failed}、取消 ${summary.cancelled}、未处理 ${summary.unprocessed}`
+            if (failure) bomError.value = failure.cause instanceof Error ? failure.cause.message : String(failure.cause)
+          }
+          await loadBomOptions(rowIds)
+          return
+        }
+        let drafted = 0
+        let confirmed = 0
+        let retained = 0
+        let failed = 0
+        for (const id of rowIds) {
+          if (!isSessionCurrent()) return
+          try {
+            const result = await application.autoApply(id, 'bom-default')
+            if (result.outcome === 'drafted') drafted++
+            if (result.outcome === 'selected') confirmed++
+            if (result.outcome === 'retained') retained++
+          } catch (reason) {
+            failed++
+            if (isCurrent()) bomError.value = `${failed} 行自动选用未完成：${reason instanceof Error ? reason.message : String(reason)}`
+          }
+        }
+        await loadBomOptions(rowIds)
+        if (!isCurrent()) return
+        if (textCount && imported.length)
+          bomNotice.value = `已完成 ${textCount} 行文本与 ${imported.length} 行导入 BOM 匹配`
+        else if (textCount) bomNotice.value = `已完成 ${textCount} 行 BOM 匹配`
+        else bomNotice.value = `已完成 ${imported.length} 行导入 BOM 匹配`
+        const parts = [`自动填入草稿 ${drafted} 行`]
+        if (confirmed > 0) parts.push(`已核验应用 ${confirmed} 行`)
+        if (retained > 0) parts.push(`沿用原选型 ${retained} 行`)
+        bomNotice.value += `（${parts.join('，')}）`
+      },
+      (reason) => {
+        bomError.value = reason
+      }
+    )
+  }
+
+  type ImportSource =
+    | { kind: 'file'; category: PartCategory | null }
+    | { kind: 'drop'; token: string }
+    | { kind: 'history' }
+
+  async function importRows(source: ImportSource): Promise<void> {
+    await act(
+      async (isCurrent, isSessionCurrent) => {
+        const { signal } = new AbortController()
+        const result = source.kind === 'drop'
+          ? await files.consume(source.token, signal)
+          : await files.choose(signal)
+        if (!isSessionCurrent()) return
+        if (!result) {
+          if (isCurrent()) bomNotice.value = '已取消导入'
+          return
+        }
+        const artifact = {
+          id: crypto.randomUUID(),
+          ...result.artifact,
+          evidence: {
+            header: result.sheet.header,
+            columnCount: result.sheet.columnCount,
+            diagnostics: result.sheet.diagnostics
+          }
+        }
+        if (source.kind === 'history') {
+          const report = await application.importSelectionImport(artifact, result.sheet)
+          if (!isCurrent()) return
+          if (report.status === 'unsupported') {
+            bomNotice.value = `历史选型格式不支持：读取 0 行，未支持 ${report.unsupportedCount} 行`
+            if (report.diagnostics.length) bomError.value = report.diagnostics.join('；')
+            return
+          }
+          bomNotice.value = `历史记录：可读取 ${report.supportedCount} 行，未支持 ${report.unsupportedCount} 行；仅作历史展示，不产生新确认资格`
+          return
+        }
+        const ids = await application.importSheet(
+          artifact, result.sheet, source.kind === 'file' ? source.category ?? undefined : undefined
+        )
+        await loadBomOptions(ids)
+        if (!isCurrent()) return
+        bomNotice.value = `已导入 ${ids.length} 行，保留来源列与物理行号`
+      },
+      (reason) => (bomError.value = reason),
+      'bom'
+    )
+  }
+
+  async function runBomRow(rowId: string): Promise<void> {
+    await act(
+      async (isCurrent) => {
+        await application.runRow(rowId)
+        await loadBomOptions([rowId])
+        const run = application.view(rowId)
+        if (!isCurrent()) return
+        bomNotice.value = run?.blocked
+          ? '该行判定受阻；请查看诊断'
+          : run?.complete
+            ? `已判定 · ${run.availableCount} 条候选`
+            : `部分完成 · ${run?.availableCount ?? 0} 条候选`
+      },
+      (reason) => (bomError.value = reason)
+    )
+  }
+  async function openBomCandidates(rowId: string): Promise<void> {
+    await act(
+      async () => {
+        await requireRowRun(rowId)
+        bomCandidateRun.value = currentRun(await loadRun(rowId))
+        bomCandidateRowId.value = rowId
+        await loadBomOptions([rowId])
+      },
+      (reason) => (bomError.value = reason)
+    )
+  }
+  function closeBomCandidates(): void {
+    bomCandidateRun.value = null
+    bomCandidateRowId.value = ''
+  }
+  async function autoBomRow(rowId: string): Promise<void> {
+    await act(
+      async (isCurrent) => {
+        await requireRowRun(rowId)
+        const result = await application.autoApply(rowId)
+        if (isCurrent()) bomNotice.value =
+          result.outcome === 'selected'
+            ? '已自动选型并请求核验选用'
+            : result.outcome === 'exhausted'
+              ? '没有全部合格的自动候选'
+              : '当前行判定受阻或候选池不完整'
+        await loadBomOptions([rowId])
+      },
+      (reason) => (bomError.value = reason)
+    )
+  }
+  async function autoBomSelected(ids: string[]): Promise<void> {
+    await act(
+      async (isCurrent) => {
+        let selected = 0
+        let exhausted = 0
+        let blocked = 0
+        for (const id of ids) {
+          await requireRowRun(id)
+          const result = await application.autoApply(id)
+          if (result.outcome === 'selected') selected++
+          else if (result.outcome === 'exhausted') exhausted++
+          else blocked++
+          await loadBomOptions([id])
+        }
+        if (!isCurrent()) return
+        bomNotice.value = `自动选型：选中 ${selected}，无合格 ${exhausted}，受阻 ${blocked}`
+      },
+      (reason) => (bomError.value = reason)
+    )
+  }
+  async function applyBomCandidate(rowId: string, identity: string): Promise<void> {
+    const row = bomCandidateOptions.value[rowId]?.find(
+      (candidate) => candidate.decision.fact.identity === identity
+    )
+    if (!row) return
+    await act(
+      async (isCurrent) => {
+        await application.saveDraft(
+          rowId,
+          row.decision,
+          'BOM 行内候选选择；保留来源、原文与资格',
+          row.recommendation
+        )
+        if (!isCurrent()) return
+        bomNotice.value = '已应用 BOM 行目标（草稿）'
+      },
+      (reason) => (bomError.value = reason)
+    )
+  }
+  async function manualApplyBom(rowId: string, partNumber: string): Promise<void> {
+    await act(
+      async (isCurrent) => {
+        const found = await application.verifyAndApplySelection(
+          rowId,
+          partNumber,
+          '人工料号按目标 BOM 原始请求经当前规则判定验证并应用；保留来源与资格'
+        )
+        await loadBomOptions([rowId])
+        if (!isCurrent()) return
+        bomNotice.value = `已验证并应用 ${found.fact.entry.partNumber}（草稿；库内核验选用需另行执行）`
+      },
+      (reason) => (bomError.value = reason)
+    )
+  }
+  return {
+    bomRows, bomOptionsView, batchBom, runBomRow, openBomCandidates, closeBomCandidates,
+    autoBomRow, autoBomSelected, applyBomCandidate, manualApplyBom,
+    importBomFile: (category: PartCategory | null) => importRows({ kind: 'file', category }),
+    importBomToken: (token: string) => importRows({ kind: 'drop', token }),
+    importSelectionImport: () => importRows({ kind: 'history' })
+  }
+}

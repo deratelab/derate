@@ -1,0 +1,172 @@
+@use './variables.scss' as *;
+
+// 工作台作用域内的 EP 组件外观覆盖。
+//
+// 以 mixin 形式提供，由 workbench.scss 在 `.tool-wb / .wb-popper / .wb-overlay / .wb-message`
+// 作用域内展开；**作用域外不生效**，避免污染应用其它页面。
+// 只改外观（色/边框/圆角/密度），不改 EP 交互、定位或数据。
+@mixin wb-components {
+  // ── 按钮：默认中性；primary 用 accent 与对比字色（不机械沿用白字） ──
+  .el-button {
+    --el-button-border-color: var(--tool-wb-control-border);
+    --el-button-hover-border-color: var(--tool-wb-accent);
+    --el-button-hover-bg-color: var(--tool-wb-hover);
+    --el-button-hover-text-color: var(--tool-wb-text-primary);
+    border-radius: var(--tool-radius-control);
+    font-weight: 500;
+  }
+  .el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
+    --el-button-bg-color: var(--tool-wb-accent);
+    --el-button-border-color: var(--tool-wb-accent);
+    --el-button-text-color: var(--tool-wb-accent-contrast);
+    --el-button-hover-bg-color: var(--tool-wb-accent-hover);
+    --el-button-hover-border-color: var(--tool-wb-accent-hover);
+    --el-button-hover-text-color: var(--tool-wb-accent-contrast);
+    --el-button-active-bg-color: var(--tool-wb-accent-active);
+    --el-button-active-border-color: var(--tool-wb-accent-active);
+    --el-button-active-text-color: var(--tool-wb-accent-contrast);
+    --el-button-disabled-bg-color: var(--tool-wb-hover);
+    --el-button-disabled-border-color: var(--tool-wb-border);
+    --el-button-disabled-text-color: var(--tool-wb-text-muted);
+  }
+  .el-button.is-link,
+  .el-button.is-text {
+    --el-button-hover-bg-color: transparent;
+    --el-button-hover-border-color: transparent;
+    font-weight: 400;
+  }
+  .el-button--primary.is-link,
+  .el-button--primary.is-text {
+    --el-button-text-color: var(--tool-wb-accent);
+    --el-button-hover-link-text-color: var(--tool-wb-accent-hover);
+    --el-button-hover-text-color: var(--tool-wb-accent-hover);
+    --el-button-active-color: var(--tool-wb-accent-active);
+    --el-button-active-text-color: var(--tool-wb-accent-active);
+  }
+
+  // ── 输入 / 选择 / 文本域：统一圆角与控件高度（高度来自 EP --el-component-size=32px） ──
+  .el-input__wrapper,
+  .el-select__wrapper,
+  .el-textarea__inner {
+    border-radius: var(--tool-radius-control);
+  }
+  .el-textarea__inner {
+    border: 1px solid var(--tool-wb-control-border);
+  }
+  .el-input .el-input__inner:focus-visible,
+  .el-textarea .el-textarea__inner:focus-visible,
+  .el-select .el-select__wrapper:focus-visible {
+    outline: 2px solid var(--tool-wb-accent);
+    outline-offset: 2px;
+  }
+
+  // ── 表格：淡表头、行分隔、低对比 hover；横滚由容器负责 ──
+  .el-table {
+    --el-table-border-color: var(--tool-wb-border);
+    --el-table-header-bg-color: var(--tool-wb-navigation);
+    --el-table-row-hover-bg-color: var(--tool-wb-hover);
+  }
+  .el-table th.el-table__cell {
+    font-weight: 500;
+  }
+
+  // ── 弹层：raised 底、统一圆角与轻阴影 ──
+  .el-dialog,
+  .el-drawer,
+  .el-popover.el-popper,
+  .el-picker__popper,
+  .el-message-box {
+    border-radius: var(--tool-radius-card);
+  }
+
+  // ── 轻提示（ElMessage）：工作台专属样式 ──
+  //
+  // ElMessage 挂在 document.body 上，是 body-mounted 浮层：本类由物料工作台的调用处通过
+  // `customClass: 'wb-message'` 显式挂载，所以下面规则只命中工作台自己的提示。
+  // 应用其它页面（串口 / 电路计算 / 在线更新）不带该类，仍是 Element Plus 默认外观 ——
+  // 因此这不是全局 message 覆盖。
+  //
+  // 为什么必须改（实测 fail-first，真实 Tauri + WebView2）：
+  //   EP 默认把提示文字取 `--el-color-{success,warning,error,info}`，底色取对应 light-9，
+  //   实测对比度仅 success 2.08 / warning 2.04 / error 2.61 / info 2.80，且完全不跟随 `html.dark`
+  //   （暗色下底色仍是浅色 rgb(240,249,235) 一类），两者均低于正文 4.5:1 对比度门槛。
+  //
+  // 改法（复用工作台冻结 token，不新造色值）：底色用浮层 raised、正文用状态 token。
+  // 实测对比度：亮 success 6.46 / warning 6.11 / error 6.57 / info 6.00；
+  //              暗 success 8.37 / warning 8.52 / error 7.98 / info 6.91。
+  //
+  // 状态不靠颜色单独表达：EP 每种 type 会渲染**不同形状的 svg 图标**
+  // （success ✓圆 / warning ▲ / error ✕ / info ℹ），叠加文字文案；本块不改图标与文案。
+  //
+  // 选择器说明：message 根元素自身就是 `.wb-message`，所以这里必须用 `&.el-message`
+  // 命中自身；写成后代选择器 `.el-message` 只会在「提示里再嵌一个提示」时才生效。
+  &.el-message {
+    --el-message-bg-color: var(--tool-wb-raised);
+    --el-message-border-color: var(--tool-wb-border);
+    background-color: var(--el-message-bg-color);
+    border-color: var(--el-message-border-color);
+    box-shadow: var(--tool-wb-shadow-overlay);
+    border-radius: var(--tool-radius-card);
+  }
+  &.el-message--success {
+    --el-message-text-color: var(--tool-wb-success);
+  }
+  &.el-message--warning {
+    --el-message-text-color: var(--tool-wb-warning);
+  }
+  &.el-message--error {
+    --el-message-text-color: var(--tool-wb-danger);
+  }
+  &.el-message--info,
+  &.el-message--primary {
+    --el-message-text-color: var(--tool-wb-accent);
+  }
+  .el-drawer {
+    --el-drawer-padding-primary: 16px;
+  }
+  .el-drawer__header {
+    margin-bottom: 12px;
+    font-weight: 600;
+  }
+  // EP 的关闭按钮显式清除 outline；工作台须保留键盘焦点，不改变点击/Escape 行为。
+  .el-drawer__close-btn:focus-visible {
+    outline: 2px solid var(--tool-wb-accent);
+    outline-offset: 2px;
+  }
+
+  // ── 标签：小圆角 ──
+  .el-tag {
+    border-radius: var(--tool-radius-sm);
+  }
+
+  // ── 卡片：去模板化——无阴影，仅 1px 低对比分隔 ──
+  .el-card {
+    --el-card-box-shadow: none;
+    --el-box-shadow-light: none;
+    box-shadow: none;
+    border: 1px solid var(--tool-wb-border);
+  }
+  &.bom-target-popper {
+    min-width: 420px;
+    max-width: 560px;
+  }
+
+  &.el-notification {
+    background-color: var(--tool-wb-raised);
+    border-color: var(--tool-wb-border);
+    box-shadow: var(--tool-wb-shadow-overlay);
+    border-radius: var(--tool-radius-card);
+  }
+  &.el-notification .el-notification__title {
+    color: var(--tool-wb-text-primary);
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  &.el-notification .el-notification__content {
+    color: var(--tool-wb-text-secondary);
+    font-size: 12.5px;
+  }
+  &.el-notification .el-notification__closeBtn {
+    color: var(--tool-wb-text-muted);
+  }
+}

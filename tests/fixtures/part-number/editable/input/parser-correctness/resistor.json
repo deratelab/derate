@@ -1,0 +1,806 @@
+[
+  {
+    "slug": "rkm-4K7",
+    "group": "rkm-primary",
+    "input": "4K7",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 4700
+      }
+    },
+    "locator": "L36-42 D-1 第一组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "K 夹在数字之间作小数点",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "rkm-4M7",
+    "group": "rkm-primary",
+    "input": "4M7",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 4700000
+      }
+    },
+    "locator": "L36-42 D-1 第一组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "M 夹在数字之间作小数点并带乘数",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "rkm-10K5",
+    "group": "rkm-primary",
+    "input": "10K5",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 10500
+      }
+    },
+    "locator": "L36-42 D-1 第一组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "K 作小数点且保留数字位",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "rkm-1K5",
+    "group": "rkm-primary",
+    "input": "1K5",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 1500
+      }
+    },
+    "locator": "L36-42 D-1 第一组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "K 作小数点",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "rkm-6K8",
+    "group": "rkm-primary",
+    "input": "6K8",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 6800
+      }
+    },
+    "locator": "data-only addition 2026-11-09",
+    "source": "tests/fixtures/part-number/editable/input-cases.json",
+    "note": "新增正常案例：K 夹数字作小数点（依据 docs/architecture.md#resistor-input-boundaries）",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "rkm-4k7-lower",
+    "group": "rkm-equivalence",
+    "input": "4k7",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 4700
+      }
+    },
+    "locator": "L44-51 D-1 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "小写写法",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "rkm-4m7-lower",
+    "group": "rkm-equivalence",
+    "input": "4m7",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 4700000
+      }
+    },
+    "locator": "L44-51 D-1 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "小写写法",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "unit-4.7K",
+    "group": "rkm-equivalence",
+    "input": "4.7K",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 4700
+      }
+    },
+    "locator": "L44-51 D-1 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "带单位写法",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "unit-10K",
+    "group": "rkm-equivalence",
+    "input": "10K",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 10000
+      }
+    },
+    "locator": "L44-51 D-1 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "带单位写法",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "rcode-4R7",
+    "group": "rkm-equivalence",
+    "input": "4R7",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 4.7
+      }
+    },
+    "locator": "L44-51 D-1 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "R 作小数点",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "rcode-2R2",
+    "group": "rkm-equivalence",
+    "input": "2R2",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 2.2
+      }
+    },
+    "locator": "data-only addition 2026-11-09",
+    "source": "tests/fixtures/part-number/editable/input-cases.json",
+    "note": "新增边界案例：R 作小数点的等价写法（依据 docs/architecture.md#resistor-input-boundaries）",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "kilo-100K",
+    "group": "rkm-equivalence",
+    "input": "100K",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 100000
+      }
+    },
+    "locator": "L44-51 D-1 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "末尾 K 作乘数",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "roundtrip-0402-4K7-5pct",
+    "group": "roundtrip",
+    "input": "0402 4K7 ±5%",
+    "expectation": {
+      "kind": "EXACT_PN",
+      "pn": "GR0402J4K7TAG00",
+      "spec": {
+        "package_": "0402",
+        "resistance": 4700,
+        "tolerance": "±5%"
+      }
+    },
+    "locator": "L53-59 D-1 第三组（编解码往返）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "文本与 GR 阻值码解码往返一致",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "yageo-reel-4K7",
+    "group": "yageo-reel",
+    "input": "RC0805FR-074K7L",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 4700
+      }
+    },
+    "locator": "L61-64 D-1 第四组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "卷盘前缀 -07 不并入阻值",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "yageo-reel-10K",
+    "group": "yageo-reel",
+    "input": "RC0805FR-0710KL",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "resistance": 10000
+      }
+    },
+    "locator": "L61-64 D-1 第四组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "卷盘前缀 -07 不并入阻值",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "yageo-no-tolerance",
+    "group": "manufacturer-no-tolerance",
+    "input": "0402 4K7 1/16W YAGEO",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "0402",
+        "resistance": 4700,
+        "tolerance": ""
+      }
+    },
+    "locator": "L67-72 D-2 第一组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "厂商词不产生精度",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "yageo-no-tolerance-cn",
+    "group": "manufacturer-no-tolerance",
+    "input": "0402 4K7 1/16W YAGEO (国巨)",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "tolerance": ""
+      }
+    },
+    "locator": "L67-72 D-2 第一组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "厂商词（含中文）不产生精度",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "rosh-no-tolerance",
+    "group": "manufacturer-no-tolerance",
+    "input": "0402 4K7 ROSH",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "tolerance": ""
+      }
+    },
+    "locator": "L67-72 D-2 第一组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "ROSH 词不产生精度",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "tol-code-F",
+    "group": "tolerance-code",
+    "input": "0603 10k F",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "tolerance": "±1%"
+      }
+    },
+    "locator": "L74-80 D-2 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "独立单字母精度码 F",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "tol-code-G",
+    "group": "tolerance-code",
+    "input": "0603 10k G",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "tolerance": "±2%"
+      }
+    },
+    "locator": "L74-80 D-2 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "独立单字母精度码 G",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "tol-code-J",
+    "group": "tolerance-code",
+    "input": "0603 10k J",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "tolerance": "±5%"
+      }
+    },
+    "locator": "L74-80 D-2 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "独立单字母精度码 J",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "tol-code-K",
+    "group": "tolerance-code",
+    "input": "0603 10k K",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "tolerance": "±10%"
+      }
+    },
+    "locator": "L74-80 D-2 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "独立单字母精度码 K",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "tol-code-D",
+    "group": "tolerance-code",
+    "input": "0603 10k D",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "tolerance": "±0.5%"
+      }
+    },
+    "locator": "L74-80 D-2 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "独立单字母精度码 D",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "gr-pn-tolerance-J",
+    "group": "pn-tolerance",
+    "input": "GR0402J4KTAG00",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "tolerance": "±5%"
+      }
+    },
+    "locator": "L82-85 D-2 第三组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "料号内精度段仍识别",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "yageo-pn-tolerance-F",
+    "group": "pn-tolerance",
+    "input": "RC0805FR-074K7L",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "tolerance": "±1%"
+      }
+    },
+    "locator": "L82-85 D-2 第三组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "Yageo RC 连写精度段仍识别",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "bom-row-quantity-field",
+    "group": "bom-quantity",
+    "input": "Resistor,1000,0402,4K7,±5%,1/16W",
+    "expectation": {
+      "kind": "EXACT_PN",
+      "pn": "GR0402J4K7TAG00",
+      "spec": {
+        "package_": "0402",
+        "resistance": 4700,
+        "tolerance": "±5%"
+      }
+    },
+    "locator": "L88-94 D-3 第一组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "BOM 行前置数量字段不入选",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "invalid-size-1000",
+    "group": "invalid-size",
+    "input": "1000 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "",
+        "resistance": 10000
+      }
+    },
+    "locator": "L96-101 D-3 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "1000 不是合法封装",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "invalid-size-1205",
+    "group": "invalid-size",
+    "input": "1205 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": ""
+      }
+    },
+    "locator": "L96-101 D-3 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "1205 不是合法封装",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "invalid-size-2015",
+    "group": "invalid-size",
+    "input": "2015 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": ""
+      }
+    },
+    "locator": "L96-101 D-3 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "2015 不是合法封装",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "invalid-size-0800",
+    "group": "invalid-size",
+    "input": "0800 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": ""
+      }
+    },
+    "locator": "L96-101 D-3 第二组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "0800 不是合法封装",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-0100",
+    "group": "legal-size",
+    "input": "0100 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "0100"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 0100",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-0105",
+    "group": "legal-size",
+    "input": "0105 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "0105"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 0105",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-0201",
+    "group": "legal-size",
+    "input": "0201 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "0201"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 0201",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-0402",
+    "group": "legal-size",
+    "input": "0402 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "0402"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 0402",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-0603",
+    "group": "legal-size",
+    "input": "0603 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "0603"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 0603",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-0805",
+    "group": "legal-size",
+    "input": "0805 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "0805"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 0805",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-1206",
+    "group": "legal-size",
+    "input": "1206 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "1206"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 1206",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-1210",
+    "group": "legal-size",
+    "input": "1210 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "1210"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 1210",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-1812",
+    "group": "legal-size",
+    "input": "1812 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "1812"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 1812",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-2010",
+    "group": "legal-size",
+    "input": "2010 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "2010"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 2010",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "legal-size-2512",
+    "group": "legal-size",
+    "input": "2512 10k ±1%",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "2512"
+      }
+    },
+    "locator": "L103-107 D-3 第三组（合法封装集合）",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "合法 EIA 封装 2512",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "yageo-metric-size",
+    "group": "pn-size",
+    "input": "RC0100FR-0749R9L",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "0100"
+      }
+    },
+    "locator": "L109-112 D-3 第四组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "连写料号封装",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "uniohm-size",
+    "group": "pn-size",
+    "input": "0201WMF200KTEE",
+    "expectation": {
+      "kind": "PARSED_FIELDS",
+      "expected": {
+        "package_": "0201"
+      }
+    },
+    "locator": "L109-112 D-3 第四组",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "连写料号封装",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  },
+  {
+    "slug": "four-path-0603-10K-1pct",
+    "group": "four-path",
+    "input": "0603,10K,±1%",
+    "expectation": {
+      "kind": "EXACT_PN",
+      "pn": "GR0603F10KT5G00",
+      "spec": {
+        "package_": "0603",
+        "resistance": 10000,
+        "tolerance": "±1%"
+      }
+    },
+    "locator": "L126-130 四路径共享解析语义",
+    "source": "tests/part-number/parser-correctness.spec.ts",
+    "note": "结构化输入四路径一致",
+    "tags": [
+      "parser-correctness",
+      "confirmed-expectation"
+    ]
+  }
+]

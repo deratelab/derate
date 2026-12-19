@@ -1,0 +1,1359 @@
+{
+  "paramCases": [
+    {
+      "caseId": "resistor-rc0805-10k",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "Yageo RC 标准料号",
+      "category": "resistor",
+      "partNumber": "RC0805FR-0710K",
+      "expected": {
+        "manufacturerContains": "Yageo",
+        "params": {
+          "阻值": "10 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-gr0603-1002",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "鼎声 GR E-96 编码",
+      "category": "resistor",
+      "partNumber": "GR0603F1002TBG00",
+      "expected": {
+        "manufacturerContains": "GaintOhm",
+        "params": {
+          "阻值": "10.00 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-ag0402-200k",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "AG 车规级：编码与 GR 同构",
+      "category": "resistor",
+      "partNumber": "AG0402J200KTBG00",
+      "expected": {
+        "manufacturerContains": "GaintOhm",
+        "params": {
+          "阻值": "200 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-ag0603-10k",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "AG 车规级 0603",
+      "category": "resistor",
+      "partNumber": "AG0603F10KT5G00",
+      "expected": {
+        "manufacturerContains": "GaintOhm",
+        "params": {
+          "阻值": "10 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-gr1812-10r",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "1812 包装码 T4",
+      "category": "resistor",
+      "partNumber": "GR1812J10RT4G00",
+      "expected": {
+        "manufacturerContains": "GaintOhm",
+        "params": {
+          "阻值": "10 Ω"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-gr2010-10k",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "2010 包装码 T4",
+      "category": "resistor",
+      "partNumber": "GR2010F10KT4G00",
+      "expected": {
+        "manufacturerContains": "GaintOhm",
+        "params": {
+          "阻值": "10 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-0603wmj",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "厚声标准料号",
+      "category": "resistor",
+      "partNumber": "0603WMJ0100",
+      "expected": {
+        "manufacturerContains": "UniOhm",
+        "params": {
+          "阻值": "10 Ω"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-samsung-rc1005",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "Samsung RC1005",
+      "category": "resistor",
+      "partNumber": "RC1005F104CS",
+      "expected": {
+        "manufacturerContains": "Samsung",
+        "params": {
+          "阻值": "100.0 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-vishay-crcw",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "Vishay CRCW",
+      "category": "resistor",
+      "partNumber": "CRCW060310K0FKEA",
+      "expected": {
+        "manufacturerContains": "Vishay",
+        "params": {
+          "阻值": "10.00 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-fenghua-frc",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "风华 FRC",
+      "category": "resistor",
+      "partNumber": "FRC0603F1002B",
+      "expected": {
+        "manufacturerContains": "Fenghua",
+        "params": {
+          "阻值": "10.00 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-ralec-rtt",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "Ralec RTT",
+      "category": "resistor",
+      "partNumber": "RTT031004FTP",
+      "expected": {
+        "manufacturerContains": "Ralec",
+        "params": {
+          "阻值": "1.00 MΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-walsin-wr08",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "Walsin WR08",
+      "category": "resistor",
+      "partNumber": "WR08X104JTL",
+      "expected": {
+        "manufacturerContains": "Walsin",
+        "params": {
+          "阻值": "100.0 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-cctc-tc03",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "CCTC TC-03",
+      "category": "resistor",
+      "partNumber": "TC-03F1002A",
+      "expected": {
+        "manufacturerContains": "CCTC",
+        "params": {
+          "阻值": "10.00 kΩ"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-ag0402-full-fields",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "AG0402J200KTBG00 全字段解码",
+      "category": "resistor",
+      "partNumber": "AG0402J200KTBG00",
+      "expected": {
+        "category": "resistor",
+        "manufacturerExact": "GaintOhm (鼎声)",
+        "params": {
+          "厂商": "GaintOhm (鼎声)",
+          "系列": "AG 车规级厚膜电阻",
+          "功率": "1/16W",
+          "精度": "±5%",
+          "阻值": "200 kΩ",
+          "包装": "卷装(T/R)"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0402"
+          ]
+        },
+        "seriesExact": "AG 车规级厚膜电阻"
+      }
+    },
+    {
+      "caseId": "resistor-ag0603-full-fields",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "AG0603F10KT5G00 全字段解码",
+      "category": "resistor",
+      "partNumber": "AG0603F10KT5G00",
+      "expected": {
+        "category": "resistor",
+        "params": {
+          "功率": "1/10W",
+          "精度": "±1%",
+          "阻值": "10 kΩ"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0603"
+          ]
+        },
+        "seriesExact": "AG 车规级厚膜电阻"
+      }
+    },
+    {
+      "caseId": "resistor-gr0402-does-not-collide-ag",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "GR 料号仍命中 GR 系列",
+      "category": "resistor",
+      "partNumber": "GR0402J200KTAG00",
+      "expected": {
+        "manufacturerExact": "GaintOhm (鼎声)",
+        "seriesExact": "GR 厚膜电阻"
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-0805w8",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "厚声 0805W8 标准料号",
+      "category": "resistor",
+      "partNumber": "0805W8J0103T5E",
+      "expected": {
+        "category": "resistor",
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "1/8W",
+          "精度": "±5%",
+          "数量": "5k PCS/卷"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0805"
+          ],
+          "阻值": [
+            "10",
+            "kΩ"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-negative-power-150l",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "负乘幂阻值码 150L",
+      "category": "resistor",
+      "partNumber": "0402WGJ150LT5E",
+      "expected": {
+        "params": {
+          "功率": "1/16W"
+        },
+        "paramsContaining": {
+          "阻值": [
+            "150",
+            "mΩ"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-yageo-rc-reel-97r6",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "RC 卷盘系列",
+      "category": "resistor",
+      "partNumber": "RC0805FR-0797R6P",
+      "expected": {
+        "category": "resistor",
+        "manufacturerExact": "Yageo (国巨)",
+        "params": {
+          "精度": "±1%",
+          "阻值": "97.6 Ω",
+          "卷盘": "7 英寸卷盘"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0805"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-yageo-rc-l-suffix",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "不抢占 Yageo RC（L 后缀仍归国巨）",
+      "category": "resistor",
+      "partNumber": "RC0100FR-0749R9L",
+      "expected": {
+        "manufacturerExact": "Yageo (国巨)"
+      }
+    },
+    {
+      "caseId": "resistor-yageo-rl-series",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "YAGEO RL 系列",
+      "category": "resistor",
+      "partNumber": "RL0805FR-079R76L",
+      "expected": {
+        "manufacturerExact": "Yageo (国巨)",
+        "params": {
+          "阻值": "9.76 Ω",
+          "卷盘": "7 英寸卷盘"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0805"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms122",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS 金属模压系列映射",
+      "category": "resistor",
+      "partNumber": "MS122WF150LT4E",
+      "expected": {
+        "category": "resistor",
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "2W",
+          "精度": "±1%",
+          "数量": "4k PCS/卷"
+        },
+        "paramsContaining": {
+          "封装": [
+            "2512"
+          ],
+          "阻值": [
+            "150",
+            "mΩ"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms101",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS10 → 2010 / 1.5W",
+      "category": "resistor",
+      "partNumber": "MS101WF150MT3E",
+      "expected": {
+        "params": {
+          "功率": "1.5W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "2010"
+          ],
+          "阻值": [
+            "15",
+            "mΩ"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-liz-cr0805",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "LIZ CR 系列",
+      "category": "resistor",
+      "partNumber": "CR0805J80472G",
+      "expected": {
+        "category": "resistor",
+        "manufacturerExact": "LIZ (丽智电子)",
+        "params": {
+          "精度": "±5%",
+          "功率": "1/8W",
+          "包装": "卷盘(Reel)"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0805"
+          ],
+          "阻值": [
+            "4.7",
+            "kΩ"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-liz-cr0402-r-code",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "R 码阻值 49.9Ω",
+      "category": "resistor",
+      "partNumber": "CR0402F449R9G",
+      "expected": {
+        "params": {
+          "阻值": "49.9 Ω",
+          "功率": "1/4W"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-yageo-rc2010-zero",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "0Ω 跳线 / 凹槽卷盘 / 不显示数量",
+      "category": "resistor",
+      "partNumber": "RC2010JK-070RL",
+      "expected": {
+        "manufacturerExact": "Yageo (国巨)",
+        "params": {
+          "包装": "凹槽卷盘(Embossed T/R)",
+          "卷盘": "7 英寸卷盘",
+          "阻值": "0 Ω"
+        },
+        "paramsContaining": {
+          "封装": [
+            "2010"
+          ]
+        },
+        "paramsMissingOrEmpty": [
+          "数量"
+        ]
+      }
+    },
+    {
+      "caseId": "resistor-yageo-rc0805-0r",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "parseResCode 0R 跳线为 0 Ω",
+      "category": "resistor",
+      "partNumber": "RC0805KR-070RP",
+      "expected": {
+        "params": {
+          "阻值": "0 Ω"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms05",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS05 → 0805 / 1/2W",
+      "category": "resistor",
+      "partNumber": "MS05W2F1002T5E",
+      "expected": {
+        "params": {
+          "功率": "1/2W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0805"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms28",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS28 → 2628 / 4W",
+      "category": "resistor",
+      "partNumber": "MS284WF1002T4E",
+      "expected": {
+        "params": {
+          "功率": "4W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "2628"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms17",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS17 → 2817 / 3W",
+      "category": "resistor",
+      "partNumber": "MS173WF1002T5E",
+      "expected": {
+        "params": {
+          "功率": "3W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "2817"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms20",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS20 → 4320 / 5W",
+      "category": "resistor",
+      "partNumber": "MS205WF1002T5E",
+      "expected": {
+        "params": {
+          "功率": "5W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "4320"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms27",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS27 → 4527 / 5W",
+      "category": "resistor",
+      "partNumber": "MS275WF1002T5E",
+      "expected": {
+        "params": {
+          "功率": "5W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "4527"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms11",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS11 → 1812 / 2W",
+      "category": "resistor",
+      "partNumber": "MS112WF1002T5E",
+      "expected": {
+        "params": {
+          "功率": "2W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "1812"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-cs02",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "CS02 → 0402 / 1/8W",
+      "category": "resistor",
+      "partNumber": "CS02W8F1002T5E",
+      "expected": {
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "1/8W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0402"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-cs03",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "CS03 → 0603 / 1/5W",
+      "category": "resistor",
+      "partNumber": "CS03WAF1002T5E",
+      "expected": {
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "1/5W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0603"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-cs05",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "CS05 → 0805 / 1/4W",
+      "category": "resistor",
+      "partNumber": "CS05W4F1002T5E",
+      "expected": {
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "1/4W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0805"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-cs06",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "CS06 → 1206 / 1/3W",
+      "category": "resistor",
+      "partNumber": "CS06W4F1002T5E",
+      "expected": {
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "1/3W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "1206"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-cs07",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "CS07 → 1210 / 1/2W",
+      "category": "resistor",
+      "partNumber": "CS07W2F1002T5E",
+      "expected": {
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "1/2W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "1210"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-cs10",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "CS10 → 2010 / 3/4W",
+      "category": "resistor",
+      "partNumber": "CS1007F1002T5E",
+      "expected": {
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "3/4W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "2010"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-cs12",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "CS12 → 2512 / 1W",
+      "category": "resistor",
+      "partNumber": "CS121WF1002T5E",
+      "expected": {
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "1W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "2512"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-e24",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "E-24 0103 → 10kΩ",
+      "category": "resistor",
+      "partNumber": "0805W8J0103T5E",
+      "expected": {
+        "paramsContaining": {
+          "阻值": [
+            "10"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-e96",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "E-96 1002 → 10kΩ",
+      "category": "resistor",
+      "partNumber": "0805W8F1002T5E",
+      "expected": {
+        "paramsContaining": {
+          "阻值": [
+            "10"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-022j",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "负乘幂 022J → 2.2Ω",
+      "category": "resistor",
+      "partNumber": "0402WGJ022JT5E",
+      "expected": {
+        "params": {
+          "阻值": "2.2 Ω"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-150m",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "负乘幂 150M → 15mΩ",
+      "category": "resistor",
+      "partNumber": "0402WGJ150MT5E",
+      "expected": {
+        "paramsContaining": {
+          "阻值": [
+            "mΩ"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-0000",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "0000 → 0Ω",
+      "category": "resistor",
+      "partNumber": "0402WGJ0000T5E",
+      "expected": {
+        "params": {
+          "阻值": "0 Ω"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-unknown-tail-fullwidth",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "未知尾码兼容（全角问号）",
+      "category": "resistor",
+      "partNumber": "0201WMJ022JT？E",
+      "expected": {
+        "params": {
+          "阻值": "2.2 Ω",
+          "包装": "编带卷盘(T/R)"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-unknown-tail-stars",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "未知尾码兼容（星号）",
+      "category": "resistor",
+      "partNumber": "0201WMJ0000***",
+      "expected": {
+        "params": {
+          "阻值": "0 Ω"
+        },
+        "paramsMissingOrEmpty": [
+          "包装"
+        ]
+      }
+    },
+    {
+      "caseId": "resistor-yageo-rc0201",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "阻值组不贪婪吞 R",
+      "category": "resistor",
+      "partNumber": "RC0201FR-077K32RL",
+      "expected": {
+        "manufacturerExact": "Yageo (国巨)",
+        "params": {
+          "阻值": "7.32 kΩ",
+          "精度": "±1%",
+          "功率": "1/20W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "0201"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-1206w3",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "厚声功率码 W3",
+      "category": "resistor",
+      "partNumber": "1206W3F500MT5E",
+      "expected": {
+        "manufacturerExact": "UniOhm (厚声)",
+        "params": {
+          "功率": "1/3W"
+        },
+        "paramsContaining": {
+          "封装": [
+            "1206"
+          ],
+          "阻值": [
+            "mΩ"
+          ]
+        }
+      }
+    },
+    {
+      "caseId": "resistor-yageo-rc-2x-power",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "7W 卷盘（2×标准功率）",
+      "category": "resistor",
+      "partNumber": "RC0603FR-7W2R2L",
+      "expected": {
+        "params": {
+          "阻值": "2.2 Ω",
+          "卷盘": "7 英寸 2×功率卷盘"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms12-power-3w",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS12 低阻功率区间 3W",
+      "category": "resistor",
+      "partNumber": "MS123WF500MT4E",
+      "expected": {
+        "params": {
+          "功率": "3W"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms20-power-3w",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS20 功率区间 3W",
+      "category": "resistor",
+      "partNumber": "MS203WF500MT5E",
+      "expected": {
+        "params": {
+          "功率": "3W"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms20-power-5w",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS20 固定 5W",
+      "category": "resistor",
+      "partNumber": "MS205WF015MT5E",
+      "expected": {
+        "params": {
+          "功率": "5W"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms27-power-3w",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS27 低阻 3W",
+      "category": "resistor",
+      "partNumber": "MS273WF040MT5E",
+      "expected": {
+        "params": {
+          "功率": "3W"
+        }
+      }
+    },
+    {
+      "caseId": "resistor-uniohm-ms27-power-2m",
+      "source": "tests/part-number/resistor-rules.spec.ts",
+      "note": "MS27 2mΩ 区间 3W",
+      "category": "resistor",
+      "partNumber": "MS275WF020MT5E",
+      "expected": {
+        "params": {
+          "功率": "3W"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-murata-grm188",
+      "source": "tests/part-number/mlcc.spec.ts",
+      "note": "Murata 料号解析",
+      "category": "mlcc",
+      "partNumber": "GRM188R71H104KA01",
+      "expected": {
+        "category": "mlcc",
+        "manufacturerContains": "Murata",
+        "params": {
+          "容值": "100nF",
+          "耐压": "50V"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-samsung-cl10",
+      "source": "tests/part-number/mlcc.spec.ts",
+      "note": "Samsung 料号解析",
+      "category": "mlcc",
+      "partNumber": "CL10B104KB8NNNC",
+      "expected": {
+        "category": "mlcc",
+        "manufacturerContains": "Samsung",
+        "params": {
+          "容值": "100nF",
+          "耐压": "50V"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-tdk-c1608",
+      "source": "tests/part-number/mlcc.spec.ts",
+      "note": "TDK 料号解析（metric 1608）",
+      "category": "mlcc",
+      "partNumber": "C1608X7R1H104K080AA",
+      "expected": {
+        "category": "mlcc",
+        "manufacturerContains": "TDK",
+        "params": {
+          "容值": "100nF",
+          "耐压": "50V"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-yageo-cc0603",
+      "source": "tests/part-number/mlcc.spec.ts",
+      "note": "Yageo 料号解析",
+      "category": "mlcc",
+      "partNumber": "CC0603KRX7R9BB104",
+      "expected": {
+        "category": "mlcc",
+        "manufacturerContains": "Yageo",
+        "params": {
+          "容值": "100nF",
+          "耐压": "50V"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-grm21-thickness-letter",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "GRM21 厚度位为字母",
+      "category": "mlcc",
+      "partNumber": "GRM21BR71H104KA01",
+      "expected": {
+        "category": "mlcc",
+        "params": {
+          "容值": "100nF",
+          "耐压": "50V",
+          "介质": "X7R"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-grm31-c0g",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "GRM31 C0G 介质",
+      "category": "mlcc",
+      "partNumber": "GRM31C5C1H104JA01",
+      "expected": {
+        "category": "mlcc",
+        "params": {
+          "容值": "100nF",
+          "耐压": "50V",
+          "介质": "C0G(NP0)"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-grm21-package",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "封装/厚度按编码解码",
+      "category": "mlcc",
+      "partNumber": "GRM21BR71H104KA01",
+      "expected": {
+        "params": {
+          "封装": "0805"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-grm31-package",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "封装/厚度按编码解码",
+      "category": "mlcc",
+      "partNumber": "GRM31C5C1H104JA01",
+      "expected": {
+        "params": {
+          "封装": "1206"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-yageo-npo-101",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "Yageo NPO 字母 O 编码",
+      "category": "mlcc",
+      "partNumber": "CC0603JRNPO9BN101",
+      "expected": {
+        "category": "mlcc",
+        "params": {
+          "容值": "100pF",
+          "耐压": "50V",
+          "介质": "C0G(NP0)"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-yageo-npo-103",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "Yageo NPO 10nF",
+      "category": "mlcc",
+      "partNumber": "CC0603JRNPO9BN103",
+      "expected": {
+        "category": "mlcc",
+        "params": {
+          "容值": "10nF",
+          "耐压": "50V",
+          "介质": "C0G(NP0)"
+        }
+      }
+    },
+    {
+      "caseId": "mlcc-murata-1uf-x5r",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "Murata 1μF X5R",
+      "category": "mlcc",
+      "partNumber": "GRM188R61A105KA12",
+      "expected": {
+        "category": "mlcc",
+        "params": {
+          "容值": "1μF",
+          "耐压": "10V",
+          "介质": "X5R"
+        }
+      }
+    },
+    {
+      "caseId": "inductor-lqh100-ambiguous",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "LQH 专用解释与通用解释并存，核心值一致",
+      "category": "inductor",
+      "partNumber": "LQH32PN100MGR0",
+      "expected": {
+        "category": "inductor",
+        "manufacturerContains": "Murata",
+        "businessStatus": "ambiguous",
+        "ruleId": "murata-lqh",
+        "allMatchesParamAgree": {
+          "name": "电感量",
+          "value": "10 μH"
+        },
+        "ruleParams": {
+          "电感量": "10 μH"
+        }
+      }
+    },
+    {
+      "caseId": "inductor-lqh4r7-ambiguous",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "R 记法核心值不得静默错值",
+      "category": "inductor",
+      "partNumber": "LQH32PN4R7MGR0",
+      "expected": {
+        "category": "inductor",
+        "businessStatus": "ambiguous",
+        "ruleId": "murata-lqh",
+        "allMatchesParamAgree": {
+          "name": "电感量",
+          "value": "4.7 μH"
+        },
+        "ruleParams": {
+          "电感量": "4.7 μH"
+        },
+        "matchesSeriesContaining": [
+          "通用料号"
+        ]
+      }
+    },
+    {
+      "caseId": "inductor-tdk-vls4r7",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "TDK VLS R 记法",
+      "category": "inductor",
+      "partNumber": "VLS252010HBX-4R7M",
+      "expected": {
+        "category": "inductor",
+        "params": {
+          "电感量": "4.7 μH",
+          "封装代号": "252010"
+        }
+      }
+    },
+    {
+      "caseId": "inductor-tdk-vls100",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "TDK VLS 三位整数编码",
+      "category": "inductor",
+      "partNumber": "VLS252010HBX-100M",
+      "expected": {
+        "category": "inductor",
+        "params": {
+          "电感量": "10.0 μH"
+        }
+      }
+    },
+    {
+      "caseId": "inductor-tdk-spm",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "TDK SPM R 记法",
+      "category": "inductor",
+      "partNumber": "SPM5030T-4R7M",
+      "expected": {
+        "category": "inductor",
+        "params": {
+          "电感量": "4.7 μH"
+        }
+      }
+    },
+    {
+      "caseId": "inductor-murata-lqw",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "Murata LQW 高频电感",
+      "category": "inductor",
+      "partNumber": "LQW15AN10NJ00D",
+      "expected": {
+        "category": "inductor",
+        "seriesContains": "LQW",
+        "params": {
+          "电感量": "10 nH"
+        }
+      }
+    },
+    {
+      "caseId": "inductor-tdk-clf",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "TDK CLF 绕线功率电感",
+      "category": "inductor",
+      "partNumber": "CLF7045T-100M",
+      "expected": {
+        "category": "inductor",
+        "params": {
+          "电感量": "10.0 μH"
+        }
+      }
+    },
+    {
+      "caseId": "inductor-wurth-744042100",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "Würth WE 系列",
+      "category": "inductor",
+      "partNumber": "744042100",
+      "expected": {
+        "category": "inductor",
+        "params": {
+          "电感量": "10.0 μH"
+        }
+      }
+    },
+    {
+      "caseId": "inductor-sunlord-swpa",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "Sunlord SWPA5040",
+      "category": "inductor",
+      "partNumber": "SWPA5040S100MT",
+      "expected": {
+        "category": "inductor",
+        "params": {
+          "电感量": "10.0 μH"
+        }
+      }
+    }
+  ],
+  "businessParseCases": [
+    {
+      "caseId": "business-parse-cctc",
+      "source": "tests/part-number/rule-core/business-parser.spec.ts",
+      "note": "CCTC 料号保留两个 pattern 命中与字段",
+      "consumer": "business-parser",
+      "input": {
+        "partNumber": "TCC0603X7R104K500CT"
+      },
+      "expected": {
+        "status": "matched",
+        "patternIndexes": [
+          0,
+          4
+        ],
+        "firstMatch": {
+          "ruleId": "cctc-mlcc",
+          "category": "mlcc",
+          "skuVerified": false,
+          "provenance": "rule-parsed"
+        },
+        "parametersContaining": [
+          {
+            "name": "介质",
+            "value": "X7R"
+          },
+          {
+            "name": "耐压",
+            "value": "50V"
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "business-parse-gr-1k234",
+      "source": "tests/part-number/rule-core/business-parser.spec.ts",
+      "note": "GR 料号类别与阻值参数",
+      "consumer": "business-parser",
+      "input": {
+        "partNumber": "GR0603F1K234T5G00"
+      },
+      "expected": {
+        "status": "matched",
+        "ruleIds": [
+          "dingsheng-gr"
+        ],
+        "parametersContaining": [
+          {
+            "name": "阻值",
+            "value": "1.234 kΩ"
+          }
+        ]
+      }
+    },
+    {
+      "caseId": "business-parse-lqh100-forced-inductor",
+      "source": "tests/part-number/parser.spec.ts",
+      "note": "HEAD parser.spec：强制 category=inductor 时保留 ambiguous 与 murata-lqh 专用解释",
+      "consumer": "parser",
+      "input": {
+        "partNumber": "LQH32PN100MGR0",
+        "category": "inductor"
+      },
+      "expected": {
+        "status": "ambiguous",
+        "matchByRuleId": {
+          "ruleId": "murata-lqh",
+          "category": "inductor",
+          "manufacturerContains": "Murata",
+          "parametersContaining": [
+            {
+              "name": "电感量",
+              "value": "10 μH"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "forcedCategoryCases": [
+    {
+      "caseId": "forced-lqh4r7-as-resistor",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "电感料号强制按电阻解析仍为 null",
+      "consumer": "inductor-corpus",
+      "context": "forced-category",
+      "partNumber": "LQH32PN4R7MGR0",
+      "category": "resistor",
+      "expectedNull": true
+    },
+    {
+      "caseId": "forced-lqh4r7-as-mlcc",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "强制按 mlcc 解析电感料号为 null",
+      "consumer": "inductor-corpus",
+      "context": "forced-category",
+      "partNumber": "LQH32PN4R7MGR0",
+      "category": "mlcc",
+      "expectedNull": true
+    },
+    {
+      "caseId": "forced-lqh100-as-resistor",
+      "source": "tests/part-number/parser.spec.ts",
+      "note": "HEAD parser.spec：电感料号强制按电阻解析为 null",
+      "consumer": "parser",
+      "context": "forced-category",
+      "partNumber": "LQH32PN100MGR0",
+      "category": "resistor",
+      "expectedNull": true
+    },
+    {
+      "caseId": "forced-grm-as-inductor",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "MLCC 料号强制按 inductor 为 null",
+      "consumer": "mlcc-corpus",
+      "context": "forced-category",
+      "partNumber": "GRM188R71H104KA01",
+      "category": "inductor",
+      "expectedNull": true
+    },
+    {
+      "caseId": "forced-grm-as-resistor",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "MLCC 料号强制按 resistor 为 null",
+      "consumer": "mlcc-corpus",
+      "context": "forced-category",
+      "partNumber": "GRM188R71H104KA01",
+      "category": "resistor",
+      "expectedNull": true
+    },
+    {
+      "caseId": "forced-grm-as-mlcc",
+      "source": "tests/part-number/parser.spec.ts",
+      "note": "MLCC 料号强制按电容解析",
+      "consumer": "parser",
+      "context": "forced-category",
+      "partNumber": "GRM188R71H104KA01",
+      "category": "mlcc",
+      "expectedNull": false,
+      "expectedCategory": "mlcc"
+    },
+    {
+      "caseId": "default-xyz-not-a-part",
+      "source": "tests/part-number/parser.spec.ts",
+      "note": "HEAD parser.spec：不带 category 的未知料号返回 null",
+      "consumer": "parser",
+      "context": "auto-detect",
+      "partNumber": "XYZ-NOT-A-PART",
+      "expectedNull": true
+    },
+    {
+      "caseId": "default-zz9999zzz",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "HEAD mlcc-corpus：不带 category 的未知前缀返回 null",
+      "consumer": "mlcc-corpus",
+      "context": "auto-detect",
+      "partNumber": "ZZ9999ZZZ",
+      "expectedNull": true
+    },
+    {
+      "caseId": "default-xyz123456",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "HEAD inductor-corpus：不带 category 的未知前缀返回 null",
+      "consumer": "inductor-corpus",
+      "context": "auto-detect",
+      "partNumber": "XYZ123456",
+      "expectedNull": true
+    },
+    {
+      "caseId": "default-empty-mlcc",
+      "source": "tests/part-number/mlcc-corpus.spec.ts",
+      "note": "HEAD mlcc-corpus：不带 category 的空串返回 null",
+      "consumer": "mlcc-corpus",
+      "context": "auto-detect",
+      "partNumber": "",
+      "expectedNull": true
+    },
+    {
+      "caseId": "default-empty-inductor",
+      "source": "tests/part-number/inductor-corpus.spec.ts",
+      "note": "HEAD inductor-corpus：不带 category 的空串返回 null",
+      "consumer": "inductor-corpus",
+      "context": "auto-detect",
+      "partNumber": "",
+      "expectedNull": true
+    }
+  ]
+}

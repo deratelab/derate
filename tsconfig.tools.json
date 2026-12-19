@@ -1,0 +1,26 @@
+{
+  // 工具 TS、全部 tests/**/*.ts 与声明的严格门禁，新增测试自动纳入。
+  // 实际覆盖以 include 及导入闭包为准；CJS 仍需运行时反例，不冒充 TS 保障。
+  // 现行规范：docs/architecture.md#test-gates。
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": true,
+    "noImplicitAny": true,
+    "strictFunctionTypes": true,
+    "paths": {
+      "@/*": ["src/*"]
+    },
+    "types": ["node"]
+  },
+  "include": [
+    "tools/**/*.ts",
+    "tests/**/*.ts",
+    "types/**/*.d.ts"
+  ],
+  "exclude": [
+    "dist",
+    "dist-tools",
+    "target",
+    "node_modules"
+  ]
+}

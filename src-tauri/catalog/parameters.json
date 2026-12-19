@@ -1,0 +1,966 @@
+{
+  "resistor": [
+    {
+      "key": "physical.lengthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.widthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.heightMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pitchMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pinCount",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMinC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMaxC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingTemperatureReference",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "ambient",
+        "junction",
+        "case"
+      ]
+    },
+    {
+      "key": "specs.resistanceOhm",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.tolerancePercent",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.ratedPowerW",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.tcrPpmPerC",
+      "required": false,
+      "minimum": -1000000.0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    }
+  ],
+  "mlcc": [
+    {
+      "key": "physical.lengthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.widthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.heightMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pitchMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pinCount",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMinC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMaxC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingTemperatureReference",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "ambient",
+        "junction",
+        "case"
+      ]
+    },
+    {
+      "key": "specs.capacitanceF",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.ratedVoltageV",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.tolerancePercent",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.dielectric",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "C0G",
+        "NP0",
+        "X5R",
+        "X7R",
+        "X7S",
+        "X8R",
+        "Y5V",
+        "Z5U"
+      ]
+    }
+  ],
+  "inductor": [
+    {
+      "key": "physical.lengthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.widthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.heightMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pitchMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pinCount",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMinC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMaxC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingTemperatureReference",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "ambient",
+        "junction",
+        "case"
+      ]
+    },
+    {
+      "key": "specs.inductanceH",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.dcrOhm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.ratedCurrentA",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.saturationCurrentA",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    }
+  ],
+  "mcu": [
+    {
+      "key": "physical.lengthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.widthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.heightMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pitchMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pinCount",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMinC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMaxC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingTemperatureReference",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "ambient",
+        "junction",
+        "case"
+      ]
+    },
+    {
+      "key": "specs.coreArchitecture",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "Cortex-M0",
+        "Cortex-M0+",
+        "Cortex-M3",
+        "Cortex-M4",
+        "Cortex-M4F",
+        "RISC-V",
+        "其他"
+      ]
+    },
+    {
+      "key": "specs.flashBytes",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "specs.sramBytes",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "specs.maxFrequencyHz",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.supplyVoltageV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.gpioCount",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "specs.supplyVoltageMinV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.supplyVoltageMaxV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.adcCount",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "specs.adcChannels",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "specs.adcResolutionBits",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": true,
+      "options": []
+    }
+  ],
+  "dcdc": [
+    {
+      "key": "physical.lengthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.widthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.heightMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pitchMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pinCount",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMinC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMaxC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingTemperatureReference",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "ambient",
+        "junction",
+        "case"
+      ]
+    },
+    {
+      "key": "specs.inputVoltageMinV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.inputVoltageMaxV",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputVoltageV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputVoltageMinV",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputVoltageMaxV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputCurrentMaxA",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputCurrentTypA",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputMode",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "fixed",
+        "adjustable"
+      ]
+    },
+    {
+      "key": "specs.testInputVoltageV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.testOutputVoltageV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.testTemperatureC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.topology",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "buck",
+        "boost",
+        "buck_boost"
+      ]
+    }
+  ],
+  "ldo": [
+    {
+      "key": "physical.lengthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.widthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.heightMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pitchMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pinCount",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMinC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMaxC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingTemperatureReference",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "ambient",
+        "junction",
+        "case"
+      ]
+    },
+    {
+      "key": "specs.inputVoltageMinV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.inputVoltageMaxV",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputVoltageV",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputVoltageMinV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputVoltageMaxV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputCurrentMaxA",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputCurrentTypA",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.outputMode",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "fixed",
+        "adjustable"
+      ]
+    },
+    {
+      "key": "specs.testInputVoltageV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.testOutputVoltageV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.testTemperatureC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.dropoutTypV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.dropoutTestCurrentA",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.dropoutTestOutputVoltageV",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.dropoutTestTemperatureC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    }
+  ],
+  "charger": [
+    {
+      "key": "physical.lengthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.widthMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.heightMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pitchMm",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.pinCount",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMinC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingMaxC",
+      "required": false,
+      "minimum": -273.15,
+      "strictly_positive": false,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "physical.operatingTemperatureReference",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "ambient",
+        "junction",
+        "case"
+      ]
+    },
+    {
+      "key": "specs.batteryChemistry",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "li_ion",
+        "li_polymer",
+        "lifepo4"
+      ]
+    },
+    {
+      "key": "specs.cellCount",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": true,
+      "options": []
+    },
+    {
+      "key": "specs.chargeCurrentMaxA",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.terminationVoltageV",
+      "required": true,
+      "minimum": 0,
+      "strictly_positive": true,
+      "integer": false,
+      "options": []
+    },
+    {
+      "key": "specs.powerPath",
+      "required": false,
+      "minimum": 0,
+      "strictly_positive": false,
+      "integer": false,
+      "options": [
+        "present",
+        "absent"
+      ]
+    }
+  ]
+}

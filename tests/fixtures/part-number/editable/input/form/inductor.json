@@ -1,0 +1,533 @@
+[
+  {
+    "caseId": "form-inductor-package-two-axis",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "2.5×2.0mm 完整保留两轴小数",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "2.5×2.0mm",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "package": "2.5×2.0"
+      },
+      "requestCoreValue": {
+        "value": 0.00001,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "form-inductor-package-five-axis",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "5.0×5.0mm 完整保留两轴小数",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "5.0×5.0mm",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "package": "5.0×5.0"
+      }
+    }
+  },
+  {
+    "caseId": "form-inductor-metric-3225",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "非 mm 写法不臆造封装",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "3225",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "absentRequestFields": [
+        "package"
+      ]
+    }
+  },
+  {
+    "caseId": "form-inductor-invalid-negative",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "拒绝显式封装字段的局部匹配（负号）",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "-2.5×2.0mm",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "absentRequestFields": [
+        "package"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "package",
+          "raw": "-2.5×2.0mm"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-invalid-prefix",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "拒绝显式封装字段的局部匹配（前缀）",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "broken 2.5×2.0mm",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "absentRequestFields": [
+        "package"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "package",
+          "raw": "broken 2.5×2.0mm"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-invalid-suffix",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "拒绝显式封装字段的局部匹配（后缀）",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "2.5×2.0mm suffix",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "absentRequestFields": [
+        "package"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "package",
+          "raw": "2.5×2.0mm suffix"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-invalid-three-axis",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "拒绝显式封装字段的局部匹配（三维）",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "2.5×2.0×1.0mm",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "absentRequestFields": [
+        "package"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "package",
+          "raw": "2.5×2.0×1.0mm"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-current-conflict",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "同维电流冲突显式报错",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "",
+        "dcr": "",
+        "tolerance": "",
+        "current": "Isat:2A Isat:3A",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "requestErrors": [
+        {
+          "code": "CURRENT_DIMENSION_CONFLICT",
+          "field": "saturationCurrent",
+          "raw": "2A / 3A"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-labelled-current",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "标签电流按四维保留",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "",
+        "dcr": "",
+        "tolerance": "",
+        "current": "Isat:2A Irms:1.5A",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "capability": {
+          "current": {
+            "saturation": 2,
+            "rms": 1.5
+          }
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-inductor-core-negative",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心感值字段不接受显式负数：保留原始字段/raw 和其他合法条件，仅报该字段非法，不生成 coreValue",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "-10uH",
+        "package": "2.5×2.0mm",
+        "dcr": "240mΩ",
+        "tolerance": "±20%",
+        "current": "1A",
+        "raw": "ignored 4.7uH 5x5"
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "inductor",
+        "fields": {
+          "inductance": "-10uH",
+          "package": "2.5×2.0mm",
+          "dcr": "240mΩ",
+          "tolerance": "±20%",
+          "current": "1A",
+          "raw": "ignored 4.7uH 5x5"
+        }
+      },
+      "request": {
+        "category": "inductor",
+        "package": "2.5×2.0",
+        "capability": {
+          "tolerance": "±20%",
+          "current": {
+            "effective": 1
+          }
+        }
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "inductance",
+          "raw": "-10uH"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-core-garbage",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心感值字段后的垃圾文本不得被部分匹配为有效感值",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH broken",
+        "package": "",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "inductor"
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "inductance",
+          "raw": "10uH broken"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-core-duplicate",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "重复同值表达式不是单一核心值，不得取首项作为有效感值",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH 10uH",
+        "package": "",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "inductor"
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "inductance",
+          "raw": "10uH 10uH"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-core-conflict",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "异值多表达式不是单一核心值，不得取首项作为有效感值",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH 4.7uH",
+        "package": "",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "inductor"
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "inductance",
+          "raw": "10uH 4.7uH"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-core-mu-spacing",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "既有合法希腊 μ 与单位间空白继续作为单一核心值",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10 μH",
+        "package": "",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 0.00001,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "form-inductor-core-micro-sign",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "既有合法微符号 µ 继续作为单一核心值",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "4.7µH",
+        "package": "",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 0.0000047,
+        "precision": 12
+      }
+    }
+  },
+  {
+    "caseId": "form-u2-width-inductor-core",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心感值（既有 µ 微符号 + 全角数字/单位）、全角 mm 封装数字、百分比容差按完整原子等价解析；source.fields 保留原文",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "１０µＨ",
+        "package": "２．５×２．０ｍｍ",
+        "dcr": "",
+        "tolerance": "±２０％",
+        "current": "",
+        "raw": "原始 raw 4.7uH 5x5"
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "inductor",
+        "fields": {
+          "inductance": "１０µＨ",
+          "package": "２．５×２．０ｍｍ",
+          "dcr": "",
+          "tolerance": "±２０％",
+          "current": "",
+          "raw": "原始 raw 4.7uH 5x5"
+        }
+      },
+      "request": {
+        "category": "inductor",
+        "package": "2.5×2.0",
+        "capability": {
+          "tolerance": "±20%"
+        }
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      },
+      "requestErrors": []
+    }
+  },
+  {
+    "caseId": "form-inductor-overflow-core",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "超长数字导致非有限值时不是合法核心值；保留字段与错误，不产生 coreValue",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999uH",
+        "package": "2.5x2.0mm",
+        "dcr": "",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "inductor",
+        "package": "2.5x2.0",
+        "capability": {}
+      },
+      "absentRequestFields": [
+        "coreValue"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "inductance",
+          "raw": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999uH"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-inductor-dcr-decimal-milliohm",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "专业表单 DCR 角色明确：0.25mΩ 读取为 0.00025Ω，不取整数子串 25",
+    "input": {
+      "category": "inductor",
+      "fields": {
+        "inductance": "10uH",
+        "package": "2.5×2.0mm",
+        "dcr": "0.25mΩ",
+        "tolerance": "",
+        "current": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "inductor",
+        "package": "2.5×2.0",
+        "capability": {
+          "dcrLimit": 0.00025
+        }
+      },
+      "requestCoreValue": {
+        "value": 1e-5,
+        "precision": 12
+      }
+    }
+  }
+]

@@ -1,0 +1,13 @@
+<!doctype html><html><head><meta charset="utf-8"><title>Derate routing browser verification</title></head><body><div id="app"></div><script type="module">
+import { createApp } from 'vue';
+import '@/plugins/unocss';
+import '@/styles/index.scss';
+import Tool from '@/views/tools/part-number/PartSelectionTool.vue';
+import { setupStore } from '@/stores';
+import { setupElementPlus } from '@/plugins/elementPlus';
+const search=new URL(location.href).search;
+history.replaceState(null,'','/tools/part-number/selector'+search);
+const {setupToolRouter}=await import('/src/router/index.ts');
+const app=createApp(Tool);setupStore(app);setupElementPlus(app);const router=setupToolRouter(app);await router.isReady();app.mount('#app');
+window.__routingReady=true;
+</script></body></html>

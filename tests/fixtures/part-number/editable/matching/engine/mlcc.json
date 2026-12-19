@@ -1,0 +1,200 @@
+[
+  {
+    "caseId": "engine-smart-mlcc-description",
+    "source": "tests/materials/engine.spec.ts",
+    "note": "Smart 自动类别：MLCC 描述走 CCTC 有界生成；人工预期，非事实批准",
+    "consumer": "search-semantics",
+    "factSet": "none",
+    "input": {
+      "kind": "smart",
+      "text": "100nF 0603 X7R 25V"
+    },
+    "expected": {
+      "view": {
+        "request": {
+          "category": "mlcc",
+          "coreValue": 1e-7,
+          "package": "0603",
+          "dielectric": "X7R",
+          "capability": {
+            "voltage": 25
+          }
+        },
+        "blocked": false,
+        "complete": true,
+        "inputEvidence": {
+          "intent": "DESCRIPTION_SPEC",
+          "categoryEvidence": {
+            "from": "description"
+          }
+        }
+      },
+      "generatedPartNumbersContaining": [
+        "TCC0603X7R104K500CT"
+      ],
+      "generatedAllAutomaticApplication": false
+    }
+  },
+  {
+    "caseId": "engine-form-mlcc-empty-no-pool",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "MLCC 表单全空：request=null、blocked、无 pool；来源原件保留",
+    "consumer": "search-semantics",
+    "factSet": "none",
+    "input": {
+      "kind": "form",
+      "input": {
+        "category": "mlcc",
+        "fields": {
+          "capacitance": "",
+          "package": "",
+          "dielectric": "",
+          "voltage": "",
+          "tolerance": "",
+          "raw": ""
+        }
+      }
+    },
+    "expected": {
+      "view": {
+        "request": null,
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "diagnostics": [],
+        "inputEvidence": {
+          "kind": "structured-form",
+          "category": "mlcc",
+          "fields": {
+            "capacitance": "",
+            "package": "",
+            "dielectric": "",
+            "voltage": "",
+            "tolerance": "",
+            "raw": ""
+          }
+        }
+      }
+    }
+  },
+  {
+    "caseId": "engine-form-mlcc-generated",
+    "source": "tests/materials/engine.spec.ts",
+    "note": "专业表单 MLCC 直构请求走 CCTC 有界生成，生成候选不可自动应用",
+    "consumer": "search-semantics",
+    "factSet": "none",
+    "input": {
+      "kind": "form",
+      "input": {
+        "category": "mlcc",
+        "fields": {
+          "capacitance": "100nF",
+          "package": "0603",
+          "dielectric": "X7R",
+          "voltage": "50V",
+          "tolerance": "",
+          "raw": ""
+        }
+      }
+    },
+    "expected": {
+      "view": {
+        "request": {
+          "category": "mlcc",
+          "coreValue": 1e-7,
+          "package": "0603",
+          "dielectric": "X7R",
+          "capability": {
+            "voltage": 50
+          }
+        },
+        "blocked": false,
+        "complete": true
+      },
+      "generatedPartNumbersContaining": [
+        "TCC0603X7R104K500CT"
+      ],
+      "generatedAllAutomaticApplication": false
+    }
+  },
+  {
+    "caseId": "engine-u2-width-text-mlcc",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "Engine 文本入口：全角容值/封装/耐压按既有规格原子等价理解，请求与 ASCII 同值，blocked=false",
+    "consumer": "search-semantics",
+    "factSet": "searchMlcc",
+    "input": {
+      "kind": "text",
+      "category": "mlcc",
+      "text": "１００ｎＦ ０６０３ X7R ２５Ｖ"
+    },
+    "expected": {
+      "view": {
+        "request": {
+          "category": "mlcc",
+          "coreValue": 1e-7,
+          "package": "0603",
+          "dielectric": "X7R",
+          "capability": {
+            "voltage": 25
+          }
+        },
+        "blocked": false
+      }
+    }
+  },
+  {
+    "caseId": "engine-form-mlcc-core-negative-blocked",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "专业表单负核心容值在真实 Engine 中 blocked、无候选；其他合法条件保留且无 coreValue",
+    "consumer": "search-semantics",
+    "factSet": "searchMlcc",
+    "input": {
+      "kind": "form",
+      "input": {
+        "category": "mlcc",
+        "fields": {
+          "capacitance": "-100nF",
+          "package": "0603",
+          "dielectric": "X7R",
+          "voltage": "50V",
+          "tolerance": "±10%",
+          "raw": "ignored 10uF 0805"
+        }
+      }
+    },
+    "expected": {
+      "view": {
+        "request": {
+          "category": "mlcc",
+          "package": "0603",
+          "dielectric": "X7R",
+          "capability": {
+            "voltage": 50,
+            "tolerance": "±10%"
+          }
+        },
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "diagnostics": [
+          {
+            "code": "INVALID_FORM_FIELD",
+            "field": "capacitance",
+            "raw": "-100nF"
+          }
+        ]
+      },
+      "absentPartNumbers": [
+        "CAP-100N-0603-X7R-50V",
+        "CAP-100N-0603-X7R-16V"
+      ]
+    }
+  }
+]

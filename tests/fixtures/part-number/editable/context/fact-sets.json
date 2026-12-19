@@ -1,0 +1,674 @@
+{
+  "factSets": {
+    "searchResistor": [
+      {
+        "partNumber": "RS-10K-0603-1-2W",
+        "manufacturer": "GaintOhm (鼎声)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/2W"
+        },
+        "keywords": [
+          "10k",
+          "0603",
+          "low-noise",
+          "shielded"
+        ]
+      },
+      {
+        "partNumber": "RS-10K-0603-5-2W",
+        "manufacturer": "Yageo (国巨)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±5%",
+          "size": "0603",
+          "power": "1/2W"
+        },
+        "keywords": [
+          "10k",
+          "0603",
+          "low-noise"
+        ]
+      },
+      {
+        "partNumber": "RS-10K-0603-1-10W",
+        "manufacturer": "UniOhm (厚声)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/10W"
+        },
+        "keywords": [
+          "10k",
+          "0603",
+          "low-noise",
+          "shielded"
+        ]
+      },
+      {
+        "partNumber": "RS-1K-0603-1-10W",
+        "manufacturer": "CCTC (三环)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "1kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/10W"
+        },
+        "keywords": [
+          "1k",
+          "0603"
+        ]
+      },
+      {
+        "partNumber": "RS-10K-0402-1-10W",
+        "manufacturer": "UniOhm (厚声)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0402",
+          "power": "1/16W"
+        },
+        "keywords": [
+          "10k",
+          "0402"
+        ]
+      },
+      {
+        "partNumber": "RS-10K-1206-A-2W",
+        "manufacturer": "Fenghua (风华高科)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "1206",
+          "power": "1/2W"
+        },
+        "keywords": [
+          "10k",
+          "1206"
+        ]
+      },
+      {
+        "partNumber": "RS-10K-1206-B-2W",
+        "manufacturer": "GaintOhm (鼎声)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "1206",
+          "power": "1/2W"
+        },
+        "keywords": [
+          "10k",
+          "1206"
+        ]
+      }
+    ],
+    "searchRelevance": [
+      {
+        "partNumber": "RS-STRONG-OTHER",
+        "manufacturer": "Yageo (国巨)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/2W"
+        },
+        "keywords": [
+          "10k",
+          "0603",
+          "low-noise",
+          "shielded"
+        ]
+      },
+      {
+        "partNumber": "RS-PARTIAL-GS",
+        "manufacturer": "GaintOhm (鼎声)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/2W"
+        },
+        "keywords": [
+          "10k",
+          "0603",
+          "low-noise"
+        ]
+      }
+    ],
+    "searchInductor": [
+      {
+        "partNumber": "IND-10UH-4X4-0.8A",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "dcr": "250mΩ",
+          "ratedCurrent": "0.8A",
+          "saturationCurrent": "1.0A",
+          "rmsCurrent": "0.8A"
+        },
+        "keywords": [
+          "10uH",
+          "4x4",
+          "shielded"
+        ]
+      },
+      {
+        "partNumber": "IND-4R7UH-4X4-2A",
+        "manufacturer": "Murata",
+        "category": "inductor",
+        "specs": {
+          "inductance": "4.7μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "dcr": "120mΩ",
+          "ratedCurrent": "2A"
+        },
+        "keywords": [
+          "4.7uH",
+          "4x4"
+        ]
+      }
+    ],
+    "searchMlcc": [
+      {
+        "partNumber": "CAP-100N-0603-X7R-16V",
+        "manufacturer": "Samsung (三星)",
+        "category": "mlcc",
+        "specs": {
+          "capacitance": "100nF",
+          "voltage": "16V",
+          "size": "0603",
+          "dielectric": "X7R",
+          "tolerance": "±10%"
+        },
+        "keywords": [
+          "100nF",
+          "0603",
+          "X7R"
+        ]
+      },
+      {
+        "partNumber": "CAP-100N-0603-X7R-50V",
+        "manufacturer": "Samsung (三星)",
+        "category": "mlcc",
+        "specs": {
+          "capacitance": "100nF",
+          "voltage": "50V",
+          "size": "0603",
+          "dielectric": "X7R",
+          "tolerance": "±10%"
+        },
+        "keywords": [
+          "100nF",
+          "0603",
+          "X7R"
+        ]
+      },
+      {
+        "partNumber": "CAP-100N-0603-C0G-50V",
+        "manufacturer": "TDK",
+        "category": "mlcc",
+        "specs": {
+          "capacitance": "100nF",
+          "voltage": "50V",
+          "size": "0603",
+          "dielectric": "C0G",
+          "tolerance": "±5%"
+        },
+        "keywords": [
+          "100nF",
+          "0603",
+          "C0G"
+        ]
+      }
+    ],
+    "searchMixed": [
+      {
+        "partNumber": "GR0603F10KT5G00",
+        "manufacturer": "GaintOhm (鼎声)",
+        "category": "resistor",
+        "series": "GR 厚膜",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/10W"
+        }
+      },
+      {
+        "partNumber": "LQH32PN100MGR0",
+        "manufacturer": "Murata",
+        "category": "inductor",
+        "series": "LQH32P",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "3225 (1210)",
+          "ratedCurrent": "0.85A"
+        }
+      }
+    ],
+    "searchSeriesInductor": [
+      {
+        "partNumber": "LQH32PN100MGR0",
+        "manufacturer": "Murata",
+        "category": "inductor",
+        "series": "LQH32P",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "3225 (1210)",
+          "dcr": "240mΩ",
+          "ratedCurrent": "0.85A"
+        },
+        "keywords": [
+          "10uH",
+          "3225",
+          "1210"
+        ]
+      },
+      {
+        "partNumber": "VLS252010HBX-100M",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "series": "VLS252010",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "2.5×2.0mm",
+          "dcr": "420mΩ",
+          "ratedCurrent": "0.65A"
+        },
+        "keywords": [
+          "10uH",
+          "2520"
+        ]
+      }
+    ],
+    "searchSeriesMlcc": [
+      {
+        "partNumber": "GRM188R71H104KA93",
+        "manufacturer": "Murata (村田)",
+        "category": "mlcc",
+        "series": "GRM",
+        "specs": {
+          "capacitance": "100nF",
+          "voltage": "50V",
+          "size": "0603",
+          "dielectric": "X7R",
+          "tolerance": "±10%"
+        },
+        "keywords": [
+          "100nF",
+          "0603",
+          "X7R"
+        ]
+      },
+      {
+        "partNumber": "CL10B104KB8NNNC",
+        "manufacturer": "Samsung (三星)",
+        "category": "mlcc",
+        "series": "CL",
+        "specs": {
+          "capacitance": "100nF",
+          "voltage": "50V",
+          "size": "0603",
+          "dielectric": "X7R",
+          "tolerance": "±10%"
+        },
+        "keywords": [
+          "100nF",
+          "0603",
+          "X7R"
+        ]
+      }
+    ],
+    "matchRecommendation": [
+      {
+        "partNumber": "GR0603F10KT5G00",
+        "manufacturer": "GaintOhm (鼎声)",
+        "category": "resistor",
+        "series": "GR 厚膜",
+        "description": "GR0603F10KT5G00 10kΩ ±1% 0603 1/10W",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/10W"
+        }
+      },
+      {
+        "partNumber": "RS-10K-0603-5-2W",
+        "manufacturer": "Yageo (国巨)",
+        "category": "resistor",
+        "description": "RS-10K-0603-5-2W 10kΩ ±5% 0603 1/2W",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±5%",
+          "size": "0603",
+          "power": "1/2W"
+        }
+      },
+      {
+        "partNumber": "RS-10K-0603-1-NOPOWER",
+        "manufacturer": "UniOhm (厚声)",
+        "category": "resistor",
+        "description": "RS-10K-0603-1-NOPOWER 10kΩ ±1% 0603",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603"
+        }
+      },
+      {
+        "partNumber": "GR0805F10KT5G00",
+        "manufacturer": "GaintOhm (鼎声)",
+        "category": "resistor",
+        "description": "GR0805F10KT5G00 10kΩ ±1% 0805",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0805"
+        }
+      },
+      {
+        "partNumber": "MR-A-COMPATIBLE",
+        "manufacturer": "GaintOhm (鼎声)",
+        "category": "resistor",
+        "description": "MR-A-COMPATIBLE 10kΩ ±1% 0603 1/2W",
+        "keywords": [
+          "low-noise"
+        ],
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/2W"
+        }
+      },
+      {
+        "partNumber": "MR-B-REFERENCE",
+        "manufacturer": "Yageo (国巨)",
+        "category": "resistor",
+        "description": "MR-B-REFERENCE 10kΩ ±1% 0603 1/10W",
+        "keywords": [
+          "low-noise",
+          "shielded"
+        ],
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/10W"
+        }
+      },
+      {
+        "partNumber": "IND-FULL",
+        "manufacturer": "Murata",
+        "category": "inductor",
+        "description": "IND-FULL 10μH ±20% 4x4 1.2A 1.4A 0.9A -40~125℃ ±80 ppm/℃",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "ratedCurrent": "1.2A",
+          "saturationCurrent": "1.4A",
+          "rmsCurrent": "0.9A",
+          "operatingTemperature": "-40~125℃",
+          "tcr": "±80 ppm/℃"
+        }
+      },
+      {
+        "partNumber": "IND-RATED",
+        "manufacturer": "Murata",
+        "category": "inductor",
+        "description": "IND-RATED 10μH ±20% 4x4 1.2A",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "ratedCurrent": "1.2A"
+        }
+      },
+      {
+        "partNumber": "IND-ISAT",
+        "manufacturer": "Murata",
+        "category": "inductor",
+        "description": "IND-ISAT 10μH ±20% 4x4 2A -55~150℃",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "saturationCurrent": "2A",
+          "operatingTemperature": "-55~150℃"
+        }
+      },
+      {
+        "partNumber": "IND-RMSONLY",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "description": "IND-RMSONLY 10μH ±20% 4x4 1.1A",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "rmsCurrent": "1.1A"
+        }
+      },
+      {
+        "partNumber": "IND-SATRMS",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "description": "IND-SATRMS 10μH ±20% 4x4 2A 1.1A",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "saturationCurrent": "2A",
+          "rmsCurrent": "1.1A"
+        }
+      },
+      {
+        "partNumber": "IND-TESTEMP",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "description": "IND-TESTEMP 10μH ±20% 4x4 1.2A 125℃",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "ratedCurrent": "1.2A",
+          "temperature": "125℃"
+        }
+      },
+      {
+        "partNumber": "IND-TCR-CODE",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "description": "IND-TCR-CODE 10μH ±20% 4x4 1.2A M",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "ratedCurrent": "1.2A",
+          "tcr": "M"
+        }
+      },
+      {
+        "partNumber": "IND-4R7",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "description": "IND-4R7 4.7μH ±20% 4x4 2A",
+        "specs": {
+          "inductance": "4.7μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "ratedCurrent": "2A"
+        }
+      },
+      {
+        "partNumber": "CAP-16V",
+        "manufacturer": "Murata (村田)",
+        "category": "mlcc",
+        "description": "CAP-16V 100nF 16V 0603 X7R ±10%",
+        "specs": {
+          "capacitance": "100nF",
+          "voltage": "16V",
+          "size": "0603",
+          "dielectric": "X7R",
+          "tolerance": "±10%"
+        }
+      },
+      {
+        "partNumber": "CAP-C0G-50V",
+        "manufacturer": "Murata (村田)",
+        "category": "mlcc",
+        "description": "CAP-C0G-50V 100nF 50V 0603 C0G ±10%",
+        "specs": {
+          "capacitance": "100nF",
+          "voltage": "50V",
+          "size": "0603",
+          "dielectric": "C0G",
+          "tolerance": "±10%"
+        }
+      }
+    ],
+    "duplicatePn": [
+      {
+        "partNumber": "DUP-10K-0603",
+        "manufacturer": "GaintOhm (鼎声)",
+        "category": "resistor",
+        "series": "",
+        "description": "",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/2W"
+        }
+      },
+      {
+        "partNumber": "DUP-10K-0603",
+        "manufacturer": "Yageo (国巨)",
+        "category": "resistor",
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/2W"
+        }
+      }
+    ],
+    "searchKeywordTriCategory": [
+      {
+        "partNumber": "KWD-R-10K",
+        "manufacturer": "GaintOhm (鼎声)",
+        "category": "resistor",
+        "description": "sharedkeyword 10kΩ 0603",
+        "keywords": [
+          "sharedkeyword"
+        ],
+        "specs": {
+          "resistance": "10kΩ",
+          "tolerance": "±1%",
+          "size": "0603",
+          "power": "1/10W"
+        }
+      },
+      {
+        "partNumber": "KWD-C-100N",
+        "manufacturer": "Murata (村田)",
+        "category": "mlcc",
+        "description": "sharedkeyword 100nF 0603",
+        "keywords": [
+          "sharedkeyword"
+        ],
+        "specs": {
+          "capacitance": "100nF",
+          "voltage": "50V",
+          "size": "0603",
+          "dielectric": "X7R",
+          "tolerance": "±10%"
+        }
+      },
+      {
+        "partNumber": "KWD-L-10U",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "description": "sharedkeyword 10μH 4x4",
+        "keywords": [
+          "sharedkeyword"
+        ],
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "ratedCurrent": "1A"
+        }
+      }
+    ],
+    "u4aDcrInductor": [
+      {
+        "partNumber": "U4A-L-10UH-4X4-240",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "dcr": "240mΩ"
+        }
+      },
+      {
+        "partNumber": "U4A-L-10UH-4X4-300",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "dcr": "300mΩ"
+        }
+      }
+    ],
+    "u4aDcrPrecisionInductor": [
+      {
+        "partNumber": "U4A-L-10UH-4X4-025",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "dcr": "0.25mΩ"
+        }
+      },
+      {
+        "partNumber": "U4A-L-10UH-4X4-050",
+        "manufacturer": "TDK",
+        "category": "inductor",
+        "specs": {
+          "inductance": "10μH",
+          "tolerance": "±20%",
+          "size": "4x4",
+          "dcr": "0.5mΩ"
+        }
+      }
+    ]
+  }
+}

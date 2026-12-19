@@ -1,0 +1,772 @@
+<script setup lang="ts">
+import { computed, getCurrentInstance, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
+import CalculatorPageLayout from '@/components/tool/CalculatorPageLayout.vue'
+import CalcPresetMenu from '@/components/tool/CalcPresetMenu.vue'
+import type { InputField } from '@/components/tool/CalcInputPanel.vue'
+import BoundPartBadge from './BoundPartBadge.vue'
+import CalcLinkButton from './CalcLinkButton.vue'
+import {
+  classDFilters,
+  classDResponse,
+  referenceClassDParts,
+  type ClassDTopology
+} from '@/utils/calculator/class-d-filter'
+import { formatSpecFormValue } from '@/utils/calculator/e-series'
+import { numOrRaw, readFormPreset, reportPresetSave } from './formPreset'
+import { classifyNumber } from '@/utils/calculator/numeric-draft'
+import { formatLcResponseFrequency } from '@/utils/calculator/lc-filter'
+import { resolveCalcPresetNamespace } from '@/utils/calcPreset'
+import { useCalcPreset } from '@/composables/useCalcPreset'
+import {
+  consumeCalculatorSnapshot,
+  consumeSelectionReturn,
+  startCalculatorToSelectionLinkage,
+  type BoundCalculatorPart,
+  type LinkageNavigator
+} from '@/features/materials/calculator-linkage'
+import {
+  getCalculatorSessionDraft,
+  saveCalculatorSessionDraft
+} from './calculator-session-draft'
+import ClassDNetwork from './ClassDNetwork.vue'
+import ClassDResponsePlot from './ClassDResponsePlot.vue'
+
+const CALCULATOR_ID = 'class-d-lc-filter' as const
+const CALCULATOR_ROUTE = '/tools/circuit-calc/class-d-lc'
+const instance = getCurrentInstance()
+
+function currentRoute(): { name?: unknown; path?: string } | null {
+  return (
+    (instance?.appContext.config.globalProperties.$route as
+      | { name?: unknown; path?: string }
+      | undefined) ?? null
+  )
+}
+
+function currentNavigator(): LinkageNavigator | null {
+  const router = instance?.appContext.config.globalProperties.$router as
+    | { push?: LinkageNavigator }
+    | undefined
+  return typeof router?.push === 'function' ? (to) => router.push!(to) : null
+}
+
+type ClassDSlotKey = 'l' | 'cbtl' | 'cg'
+const boundParts = reactive<Partial<Record<ClassDSlotKey, BoundCalculatorPart>>>({})
+const decoupledNotes = reactive<Partial<Record<ClassDSlotKey, string>>>({})
+
+function decoupleSlot(slot: ClassDSlotKey, reason = '已手动修改参数，解除原厂料号绑定') {
+  if (boundParts[slot]) {
+    delete boundParts[slot]
+    decoupledNotes[slot] = reason
+  }
+}
+
+const defaultDesign = { load: '4', frequency: '40', q: '0.707' }
+const defaultParts = { l: '10', cg: '0.703', cbtl: '0.68' }
+const defaultLoads = ['2', '3', '4', '6', '8']
+
+const topology = ref<ClassDTopology>('differential')
+const mode = computed(() => classDFilters[topology.value])
+const design = reactive({ ...defaultDesign })
+const parts = reactive({ ...defaultParts })
+const loads = ref([...defaultLoads])
+
+const presetFields: InputField[] = [
+  {
+    key: 'topology',
+    label: '输出滤波接法',
+    unit: '',
+    type: 'select',
+    options: Object.entries(classDFilters).map(([value, item]) => ({ label: item.name, value }))
+  },
+  { key: 'load', label: '设计负载', unit: 'Ω' },
+  { key: 'frequency', label: '目标特征频率 f₀', unit: 'kHz' },
+  { key: 'q', label: '目标 Q', unit: '' },
+  { key: 'l', label: '实际电感 L', unit: 'µH' },
+  { key: 'cg', label: '对地电容 Cg', unit: 'µF' },
+  { key: 'cbtl', label: '跨线电容 C_BTL', unit: 'µF' }
+]
+
+const presetNamespace = computed(() => resolveCalcPresetNamespace(currentRoute(), CALCULATOR_ROUTE))
+
+function presetDraft() {
+  return {
+    values: {
+      topology: topology.value,
+      load: numOrRaw(design.load),
+      frequency: numOrRaw(design.frequency),
+      q: numOrRaw(design.q),
+      l: numOrRaw(parts.l),
+      cg: numOrRaw(parts.cg),
+      cbtl: numOrRaw(parts.cbtl)
+    },
+    unitScales: {}
+  }
+}
+
+const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } = useCalcPreset(
+  () => presetNamespace.value,
+  presetDraft,
+  () => presetFields
+)
+
+function clearAllBindings(): void {
+  for (const key of ['l', 'cbtl', 'cg'] as const) {
+    delete boundParts[key]
+    delete decoupledNotes[key]
+  }
+}
+
+interface ClassDSessionDraft {
+  topology: ClassDTopology
+  design: typeof defaultDesign
+  parts: typeof defaultParts
+  loads: string[]
+  boundParts: Partial<Record<ClassDSlotKey, BoundCalculatorPart>>
+  decoupledNotes: Partial<Record<ClassDSlotKey, string>>
+}
+
+let draftReady = false
+
+function persistClassDDraft(): void {
+  if (!draftReady) return
+  saveCalculatorSessionDraft<ClassDSessionDraft>(CALCULATOR_ID, {
+    topology: topology.value,
+    design: { ...design },
+    parts: { ...parts },
+    loads: [...loads.value],
+    boundParts: { ...boundParts },
+    decoupledNotes: { ...decoupledNotes }
+  })
+}
+
+function savePreset(): void {
+  reportPresetSave(writePreset(), '参数预设已保存', { customClass: 'wb-message' })
+}
+
+function restorePreset(): void {
+  const payload = readFormPreset(readPreset(), 'wb-message')
+  if (!payload) return
+  const v = payload.values
+  topology.value = (v.topology as ClassDTopology) || 'differential'
+  design.load = String(v.load)
+  design.frequency = String(v.frequency)
+  design.q = String(v.q)
+  parts.l = String(v.l)
+  parts.cg = String(v.cg)
+  parts.cbtl = String(v.cbtl)
+  clearAllBindings()
+  persistClassDDraft()
+  ElMessage.success({ message: '已恢复参数预设', customClass: 'wb-message' })
+}
+
+function resetDefaults(): void {
+  topology.value = 'differential'
+  Object.assign(design, defaultDesign)
+  Object.assign(parts, defaultParts)
+  loads.value = [...defaultLoads]
+  clearAllBindings()
+  persistClassDDraft()
+}
+
+function number(raw: string, label: string, scale = 1) {
+  const value = Number(raw) * scale
+  if (classifyNumber(raw) !== 'complete' || !Number.isFinite(value) || value <= 0)
+    throw new Error(label + '须为可表示的正数')
+  return value
+}
+function evaluate<T>(fn: () => T) {
+  try {
+    return { result: fn(), error: '' }
+  } catch (e) {
+    return { result: null, error: e instanceof Error ? e.message : String(e) }
+  }
+}
+function display(n: number) {
+  const rounded = Number(n.toPrecision(5))
+  return Number.isFinite(rounded) ? String(rounded) : n.toExponential(4)
+}
+function micro(si: number) {
+  const value = si / 1e-6
+  if (!Number.isFinite(value)) throw new Error('参考元件值超出显示单位范围')
+  return value
+}
+const reference = computed(() =>
+  evaluate(() => {
+    const r = referenceClassDParts(
+      topology.value,
+      number(design.load, '设计负载'),
+      number(design.frequency, '目标频率', 1000),
+      number(design.q, '目标 Q')
+    )
+    return {
+      l: micro(r.l),
+      cg: r.cg === null ? null : micro(r.cg),
+      cbtl: r.cbtl === null ? null : micro(r.cbtl)
+    }
+  })
+)
+function adopt() {
+  const r = reference.value.result
+  if (!r) return
+  parts.l = String(r.l)
+  decoupleSlot('l', '已采用设计参考值，解除原绑定料号')
+  if (r.cg !== null) {
+    parts.cg = String(r.cg)
+    decoupleSlot('cg', '已采用设计参考值，解除原绑定料号')
+  }
+  if (r.cbtl !== null) {
+    parts.cbtl = String(r.cbtl)
+    decoupleSlot('cbtl', '已采用设计参考值，解除原绑定料号')
+  }
+}
+
+async function linkSlot(slot: ClassDSlotKey) {
+  if (!actual.value.result) return
+  const valSi =
+    slot === 'l'
+      ? Number(parts.l) * 1e-6
+      : slot === 'cbtl'
+        ? Number(parts.cbtl) * 1e-6
+        : Number(parts.cg) * 1e-6
+  if (!Number.isFinite(valSi) || valSi <= 0) return
+  const formatted = formatSpecFormValue(valSi, slot === 'l' ? 'inductance' : 'capacitance')
+  const label = slot === 'l' ? '输出滤波电感 L' : slot === 'cbtl' ? '跨线电容 C_BTL' : '对地电容 Cg'
+  await startCalculatorToSelectionLinkage({
+    calculatorId: CALCULATOR_ID,
+    calculatorName: 'Class-D 音频 LC',
+    calculatorRoute: CALCULATOR_ROUTE,
+    slotKey: slot,
+    slotLabel: label,
+    category: slot === 'l' ? 'inductor' : 'mlcc',
+    formFields: slot === 'l' ? { inductance: formatted } : { capacitance: formatted },
+    expectedReverseFields:
+      slot === 'l' ? ['inductance', 'dcr', 'isat', 'irms'] : ['capacitance', 'esr', 'voltage'],
+    summaryNote: `${label}：${formatted}`,
+    advisoryNote:
+      slot !== 'l'
+        ? '音频滤波电容建议关注介质失真（C0G/薄膜）与直流偏置效应；规格匹配按标称容值查找。'
+        : undefined,
+    snapshot: {
+      calculatorId: CALCULATOR_ID,
+      savedAt: Date.now(),
+      conditions: { topology: topology.value, design: { ...design }, loads: [...loads.value] },
+      chip: {},
+      parts: { ...parts },
+      boundParts: { ...boundParts }
+    },
+    navigator: currentNavigator()
+  })
+}
+
+const initialSnapshot = consumeCalculatorSnapshot(CALCULATOR_ID)
+if (initialSnapshot) {
+  const cond = initialSnapshot.conditions as {
+    topology?: ClassDTopology
+    design?: typeof design
+    loads?: string[]
+  }
+  if (cond.topology) topology.value = cond.topology
+  if (cond.design) Object.assign(design, cond.design)
+  if (Array.isArray(cond.loads)) loads.value = [...cond.loads]
+  Object.assign(parts, initialSnapshot.parts)
+  clearAllBindings()
+  Object.assign(boundParts, initialSnapshot.boundParts)
+} else {
+  const sessionDraft = getCalculatorSessionDraft<ClassDSessionDraft>(CALCULATOR_ID)
+  if (sessionDraft) {
+    topology.value = sessionDraft.topology
+    Object.assign(design, sessionDraft.design)
+    Object.assign(parts, sessionDraft.parts)
+    loads.value = [...sessionDraft.loads]
+    clearAllBindings()
+    Object.assign(boundParts, sessionDraft.boundParts)
+    Object.assign(decoupledNotes, sessionDraft.decoupledNotes)
+  }
+}
+const initialReturned = consumeSelectionReturn(CALCULATOR_ID)
+if (initialReturned) {
+  const slot = initialReturned.slotKey as ClassDSlotKey
+  if (slot === 'l' && initialReturned.patch.inductanceH !== undefined) {
+    parts.l = String(Number((initialReturned.patch.inductanceH / 1e-6).toPrecision(5)))
+  } else if ((slot === 'cbtl' || slot === 'cg') && initialReturned.patch.capacitanceF !== undefined) {
+    parts[slot] = String(Number((initialReturned.patch.capacitanceF / 1e-6).toPrecision(5)))
+  }
+  boundParts[slot] = initialReturned.binding
+  delete decoupledNotes[slot]
+}
+draftReady = true
+persistClassDDraft()
+
+watch(
+  [topology, design, parts, loads, boundParts, decoupledNotes],
+  () => {
+    persistClassDDraft()
+  },
+  { deep: true }
+)
+
+onBeforeUnmount(() => {
+  persistClassDDraft()
+})
+function response(load: number) {
+  return classDResponse(
+    topology.value,
+    number(parts.l, '每臂电感', 1e-6),
+    mode.value.cg ? number(parts.cg, '每只 Cg', 1e-6) : 0,
+    mode.value.cbtl ? number(parts.cbtl, '跨线电容', 1e-6) : 0,
+    load
+  )
+}
+const actual = computed(() => evaluate(() => response(number(design.load, '设计负载'))))
+const comparison = computed(() =>
+  evaluate(() => {
+    const unique = new Set(
+      loads.value.flatMap((v, i) => (v.trim() ? [number(v, '比较负载 ' + (i + 1))] : []))
+    )
+    return [...unique].map(response)
+  })
+)
+const formatDb = (db: number) =>
+  (Math.abs(db) > 0 && Math.abs(db) < 0.0005 ? db.toExponential(2) : db.toFixed(3)) + ' dB'
+const error = computed(() =>
+  [
+    ...new Set([reference.value.error, actual.value.error, comparison.value.error].filter(Boolean))
+  ].join('。')
+)
+</script>
+<template>
+  <CalculatorPageLayout title="Class-D 音频 LC">
+    <template #header-extra>
+      <CalcPresetMenu
+        :status="presetStatus"
+        :has-preset="hasPreset"
+        :can-restore="canRestore"
+        @open="refreshPreset"
+        @save="savePreset"
+        @restore="restorePreset"
+        @reset="resetDefaults"
+      />
+    </template>
+    <div class="designer">
+      <section class="surface design" aria-label="滤波设计条件">
+        <label
+          >输出滤波接法<select v-model="topology" aria-label="输出滤波接法"
+            ><option v-for="(m, key) in classDFilters" :key="key" :value="key">{{
+              m.name
+            }}</option></select
+          ></label
+        >
+        <label
+          >设计负载<span class="field"
+            ><input v-model="design.load" aria-label="设计负载" inputmode="decimal" /><span
+              >Ω</span
+            ></span
+          ></label
+        >
+        <label
+          >目标特征频率 f₀<span class="field"
+            ><input v-model="design.frequency" aria-label="目标特征频率" inputmode="decimal" /><span
+              >kHz</span
+            ></span
+          ></label
+        >
+        <label
+          >目标 Q<span class="field"
+            ><input v-model="design.q" aria-label="目标 Q" inputmode="decimal" /></span
+        ></label>
+      </section>
+      <section class="surface network" aria-label="实际输出网络">
+        <div class="circuit">
+          <h3>输出网络</h3>
+          <div class="network-viewport">
+            <ClassDNetwork :topology="topology" />
+          </div>
+        </div>
+        <div class="selection">
+          <h3>实际选值</h3>
+          <label
+            >{{ mode.bridge ? '每臂电感 L' : '电感 L'
+            }}<span class="field"
+              ><input
+                v-model="parts.l"
+                aria-label="实际电感"
+                inputmode="decimal"
+                @input="decoupleSlot('l')"
+              /><span
+                >µH</span
+              ></span
+            ></label
+          >
+          <label v-if="mode.cbtl"
+            >跨线电容 C<sub>BTL</sub
+            ><span class="field"
+              ><input
+                v-model="parts.cbtl"
+                aria-label="实际跨线电容"
+                inputmode="decimal"
+                @input="decoupleSlot('cbtl')"
+              /><span
+                >µF</span
+              ></span
+            ></label
+          >
+          <label v-if="mode.cg"
+            >每只对地电容 Cg<span class="field"
+              ><input
+                v-model="parts.cg"
+                aria-label="实际对地电容"
+                inputmode="decimal"
+                @input="decoupleSlot('cg')"
+              /><span
+                >µF</span
+              ></span
+            ></label
+          >
+          <div class="classd-links">
+            <CalcLinkButton
+              variant="bar"
+              slot-label="电感 L"
+              test-id="classd-link-l"
+              :disabled="!actual.result"
+              :bound-part-number="boundParts.l?.partNumber"
+              @click="linkSlot('l')"
+            />
+            <CalcLinkButton
+              v-if="mode.cbtl"
+              variant="bar"
+              slot-label="电容 C_BTL"
+              test-id="classd-link-cbtl"
+              :disabled="!actual.result"
+              :bound-part-number="boundParts.cbtl?.partNumber"
+              @click="linkSlot('cbtl')"
+            />
+            <CalcLinkButton
+              v-if="mode.cg"
+              variant="bar"
+              slot-label="电容 Cg"
+              test-id="classd-link-cg"
+              :disabled="!actual.result"
+              :bound-part-number="boundParts.cg?.partNumber"
+              @click="linkSlot('cg')"
+            />
+          </div>
+          <BoundPartBadge slot-key="l" slot-label="电感 L" :binding="boundParts.l" :decoupled-note="decoupledNotes.l" @clear="delete boundParts.l" />
+          <BoundPartBadge v-if="mode.cbtl" slot-key="cbtl" slot-label="电容 C_BTL" :binding="boundParts.cbtl" :decoupled-note="decoupledNotes.cbtl" @clear="delete boundParts.cbtl" />
+          <BoundPartBadge v-if="mode.cg" slot-key="cg" slot-label="电容 Cg" :binding="boundParts.cg" :decoupled-note="decoupledNotes.cg" @clear="delete boundParts.cg" />
+        </div>
+        <div class="reference" aria-label="设计参考"
+          ><span>设计参考</span>
+          <template v-if="reference.result">
+            <strong>L {{ display(reference.result.l) }} µH</strong>
+            <strong v-if="reference.result.cbtl !== null"
+              >C<sub>BTL</sub> {{ display(reference.result.cbtl) }} µF</strong
+            >
+            <strong v-if="reference.result.cg !== null"
+              >Cg {{ display(reference.result.cg) }} µF</strong
+            >
+            <button type="button" @click="adopt">采用参考值</button> </template
+          ><span v-else>—</span>
+        </div>
+      </section>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
+      <dl class="surface metrics" aria-label="实际元件在设计负载下的响应">
+        <div
+          ><dt>实际特征频率 f₀</dt
+          ><dd data-result="natural-frequency">{{
+            actual.result ? formatLcResponseFrequency(actual.result.naturalFrequency) : '—'
+          }}</dd></div
+        >
+        <div
+          ><dt>实际 Q</dt
+          ><dd data-result="q">{{ actual.result ? display(actual.result.q) : '—' }}</dd></div
+        >
+        <div
+          ><dt>半功率频率</dt
+          ><dd data-result="half-power">{{
+            actual.result ? formatLcResponseFrequency(actual.result.cutoffFrequency) : '—'
+          }}</dd></div
+        >
+        <div
+          ><dt>20 kHz 增益</dt
+          ><dd data-result="gain-at-20khz">{{
+            actual.result ? formatDb(actual.result.gainAt20kHz) : '—'
+          }}</dd></div
+        >
+      </dl>
+      <section class="surface chart">
+        <ClassDResponsePlot :responses="comparison.result ?? []" />
+        <fieldset
+          ><legend>比较负载（Ω）</legend
+          ><input
+            v-for="(_, i) in loads"
+            :key="i"
+            v-model="loads[i]"
+            :aria-label="'比较负载 ' + (i + 1)"
+            inputmode="decimal"
+            placeholder="可留空"
+        /></fieldset>
+      </section>
+      <details class="surface notes"
+        ><summary>模型与各负载读数</summary>
+        <table v-if="comparison.result?.length"
+          ><thead
+            ><tr><th>负载</th><th>Q</th><th>半功率频率</th><th>20 kHz</th></tr></thead
+          >
+          <tbody
+            ><tr v-for="r in comparison.result" :key="r.load"
+              ><td>{{ r.load }} Ω</td><td>{{ display(r.q) }}</td
+              ><td>{{ formatLcResponseFrequency(r.cutoffFrequency) }}</td
+              ><td>{{ formatDb(r.gainAt20kHz) }}</td></tr
+            ></tbody
+          >
+        </table>
+        <p
+          >{{
+            mode.bridge
+              ? '曲线表示两输出之间的差模电压增益。对称桥接每臂按半个扬声器阻值计算。'
+              : '曲线表示输出对地的电压增益，负载为扬声器标称阻值。'
+          }}
+          半功率点相对低频增益为 −3.0103
+          dB。模型使用理想元件和纯阻负载，实际扬声器阻抗随频率而变。</p
+        >
+        <p v-if="topology === 'hybrid'"
+          >混合接法沿用参考工作簿的分配：每只 Cg 为跨线电容的 0.2 倍。实际选值可独立调整。</p
+        >
+      </details>
+    </div>
+  </CalculatorPageLayout>
+</template>
+<style scoped>
+.designer {
+  display: grid;
+  gap: 10px;
+  max-width: 1080px;
+  margin-top: 12px;
+  color: var(--el-text-color-primary);
+  container: class-d / inline-size;
+}
+
+.surface {
+  min-width: 0;
+  margin: 0;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: 10px;
+}
+
+.classd-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.design,
+.selection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+  align-items: end;
+}
+
+.design,
+.chart,
+.notes {
+  padding: 12px 16px;
+}
+
+label {
+  display: block;
+  min-width: 0;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.design label {
+  flex: 1 1 105px;
+}
+
+.design label:first-child {
+  flex: 1.5 1 150px;
+}
+
+.field,
+select,
+fieldset input {
+  display: flex;
+  margin-top: 4px;
+  background: var(--el-fill-color-blank);
+  border: 1px solid var(--el-border-color);
+  border-radius: 6px;
+  box-sizing: border-box;
+  align-items: center;
+}
+
+.field input,
+select,
+fieldset input {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 8px;
+  font: inherit;
+  font-size: 14px;
+  color: var(--el-text-color-primary);
+}
+
+.field input {
+  background: transparent;
+  border: 0;
+  outline: 0;
+}
+
+.field:focus-within {
+  outline: 1px solid var(--el-color-primary);
+}
+
+.field span {
+  padding-right: 7px;
+  color: var(--el-text-color-secondary);
+}
+
+.network {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+}
+
+.circuit,
+.selection {
+  min-width: 0;
+  padding: 12px 16px;
+}
+
+.network-viewport {
+  overflow-x: auto;
+}
+
+.selection {
+  border-left: 1px solid var(--el-border-color-light);
+  align-content: center;
+}
+
+.selection h3 {
+  width: 100%;
+}
+
+.selection label {
+  flex: 1 1 95px;
+  max-width: 155px;
+}
+
+h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.reference {
+  display: flex;
+  padding: 6px 16px;
+  font-size: 12px;
+  border-top: 1px solid var(--el-border-color-light);
+  grid-column: 1/-1;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+}
+
+.reference button {
+  padding: 4px 8px;
+  color: var(--el-color-primary);
+  cursor: pointer;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color);
+  border-radius: 4px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.metrics div {
+  padding: 10px 14px;
+}
+
+dt {
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+dd {
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart fieldset {
+  display: flex;
+  padding: 4px 0 0;
+  margin: 12px 0 0;
+  border: 0;
+  border-top: 1px solid var(--el-border-color-light);
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+fieldset legend,
+.notes,
+.error {
+  font-size: 13px;
+}
+
+fieldset input {
+  width: 65px;
+}
+
+.notes summary {
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.notes p {
+  line-height: 1.55;
+  color: var(--el-text-color-regular);
+}
+
+table {
+  width: 100%;
+  margin-top: 8px;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+th,
+td {
+  padding: 5px 2px;
+  text-align: left;
+  border-bottom: 1px solid var(--el-border-color-light);
+}
+
+.error {
+  margin: 0;
+  color: var(--el-color-danger);
+}
+
+@container class-d (max-width:630px) {
+  .network {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .selection {
+    border-top: 1px solid var(--el-border-color-light);
+    border-left: 0;
+  }
+
+  .metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+</style>

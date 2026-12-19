@@ -1,0 +1,22 @@
+root = true
+
+# 仓库级默认：源码与配置统一 UTF-8 / LF，与 .gitattributes 的 * text=auto eol=lf 对齐
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+
+[*.{js,ts,vue}]
+indent_style = space
+indent_size = 2
+max_line_length = 100
+
+[*.rs]
+indent_style = space
+indent_size = 4
+max_line_length = 100
+
+# 仅 md 文件适用以下规则
+[*.md]
+max_line_length = off
+trim_trailing_whitespace = false

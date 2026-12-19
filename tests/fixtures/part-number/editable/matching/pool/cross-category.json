@@ -1,0 +1,21 @@
+[
+  {
+    "caseId": "pool-exact-pn-cross-category",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "显式 request：跨类别精确料号不得返回",
+    "consumer": "search-semantics",
+    "factSet": "searchMixed",
+    "request": {
+      "category": "resistor",
+      "exactPartNumber": "LQH32PN100MGR0",
+      "textTokens": [],
+      "capability": {}
+    },
+    "expected": {
+      "absentPartNumbers": [
+        "LQH32PN100MGR0"
+      ],
+      "totalCount": 0
+    }
+  }
+]

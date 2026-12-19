@@ -1,0 +1,450 @@
+[
+  {
+    "caseId": "engine-smart-keyword-tri-category",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "Smart 无类别关键词搜索三品类；request=null 但搜索成功，候选顺序为人工预期",
+    "consumer": "search-semantics",
+    "factSet": "searchKeywordTriCategory",
+    "input": {
+      "kind": "smart",
+      "text": "sharedkeyword"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "sharedkeyword"
+      ],
+      "view": {
+        "request": null,
+        "blocked": false,
+        "complete": true,
+        "totalCount": 3,
+        "availableCount": 3,
+        "opaqueCount": 0,
+        "evaluatedCount": 3,
+        "inputEvidence": {
+          "scope": "existing-three-categories",
+          "textTokens": [
+            "sharedkeyword"
+          ]
+        }
+      },
+      "order": [
+        {
+          "partNumber": "KWD-C-100N",
+          "source": "bundled-unverified",
+          "category": "mlcc"
+        },
+        {
+          "partNumber": "KWD-L-10U",
+          "source": "bundled-unverified",
+          "category": "inductor"
+        },
+        {
+          "partNumber": "KWD-R-10K",
+          "source": "bundled-unverified",
+          "category": "resistor"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-text-fixed-keyword-category",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "固定类别关键词：无类别证据时按调用方类别检索，仅该品类候选",
+    "consumer": "search-semantics",
+    "factSet": "searchKeywordTriCategory",
+    "input": {
+      "kind": "text",
+      "text": "sharedkeyword",
+      "category": "mlcc"
+    },
+    "expected": {
+      "view": {
+        "request": {
+          "category": "mlcc",
+          "textTokens": [
+            "sharedkeyword"
+          ],
+          "capability": {}
+        },
+        "blocked": false,
+        "complete": true,
+        "totalCount": 1,
+        "availableCount": 1,
+        "evaluatedCount": 3,
+        "inputEvidence": {
+          "intent": "KEYWORD_SEARCH",
+          "categoryEvidence": {
+            "from": "fixed"
+          }
+        }
+      },
+      "order": [
+        {
+          "partNumber": "KWD-C-100N",
+          "source": "bundled-unverified",
+          "category": "mlcc"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-keyword-raw-token-diff",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "Engine keyword 检索 tokens 取原文空白切分（含逗号），不是 normalizeQueryTokens 结果",
+    "consumer": "search-semantics",
+    "factSet": "searchRelevance",
+    "input": {
+      "kind": "smart",
+      "text": "low-noise,shielded"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "low-noise",
+        "shielded"
+      ],
+      "view": {
+        "request": null,
+        "blocked": false,
+        "complete": true,
+        "totalCount": 0,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 2,
+        "inputEvidence": {
+          "scope": "existing-three-categories",
+          "textTokens": [
+            "low-noise,shielded"
+          ]
+        }
+      }
+    }
+  },
+  {
+    "caseId": "engine-smart-ambiguous-category-keyword",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "跨类核心参数歧义保留诊断并成功关键词搜索，不选首条类别",
+    "consumer": "search-semantics",
+    "factSet": "searchRelevance",
+    "input": {
+      "kind": "smart",
+      "text": "10k 100nF"
+    },
+    "expected": {
+      "normalizedTokens": [
+        "10k",
+        "100nF"
+      ],
+      "view": {
+        "request": null,
+        "blocked": false,
+        "complete": true,
+        "totalCount": 2,
+        "availableCount": 2,
+        "evaluatedCount": 2,
+        "inputEvidence": {
+          "scope": "existing-three-categories",
+          "textTokens": [
+            "10k",
+            "100nF"
+          ]
+        }
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "AMBIGUOUS_CATEGORY"
+        }
+      ],
+      "order": [
+        {
+          "partNumber": "RS-PARTIAL-GS",
+          "source": "bundled-unverified",
+          "category": "resistor"
+        },
+        {
+          "partNumber": "RS-STRONG-OTHER",
+          "source": "bundled-unverified",
+          "category": "resistor"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-blank-input",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "空白文本原样到 SUT：blocked、request=null、无 pool 均可观测",
+    "consumer": "search-semantics",
+    "factSet": "none",
+    "input": {
+      "kind": "smart",
+      "text": ""
+    },
+    "expected": {
+      "view": {
+        "request": null,
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "diagnostics": [],
+        "inputEvidence": {
+          "intent": "KEYWORD_SEARCH"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "engine-text-fixed-category-conflict-blocked",
+    "source": "tests/fixtures/part-number/editable/candidates.json",
+    "note": "固定类别冲突：理解层 blocked 不得被 Engine keyword 分支重置；request=null 且不返回任何品类关键词候选",
+    "consumer": "search-semantics",
+    "factSet": "searchKeywordTriCategory",
+    "input": {
+      "kind": "text",
+      "text": "100nF 0603 X7R 25V",
+      "category": "resistor"
+    },
+    "expected": {
+      "view": {
+        "request": null,
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "inputEvidence": {
+          "intent": "KEYWORD_SEARCH",
+          "categoryEvidence": {
+            "from": "description"
+          }
+        }
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "FIXED_CATEGORY_CONFLICT"
+        }
+      ],
+      "absentPartNumbers": [
+        "KWD-R-10K",
+        "KWD-C-100N",
+        "KWD-L-10U"
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-fixed-category-conflict-blocked",
+    "source": "tests/fixtures/part-number/editable/candidates.json",
+    "note": "Smart 固定类别冲突：与 text 同源，理解层 blocked 不得被 Engine keyword 分支重置",
+    "consumer": "search-semantics",
+    "factSet": "searchKeywordTriCategory",
+    "input": {
+      "kind": "smart",
+      "text": "100nF 0603 X7R 25V",
+      "category": "resistor"
+    },
+    "expected": {
+      "view": {
+        "request": null,
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "inputEvidence": {
+          "intent": "KEYWORD_SEARCH",
+          "categoryEvidence": {
+            "from": "description"
+          }
+        }
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "FIXED_CATEGORY_CONFLICT"
+        }
+      ],
+      "absentPartNumbers": [
+        "KWD-R-10K",
+        "KWD-C-100N",
+        "KWD-L-10U"
+      ]
+    }
+  },
+  {
+    "caseId": "engine-text-unsupported-ntc-blocked",
+    "source": "tests/fixtures/part-number/editable/candidates.json",
+    "note": "NTC 特殊器件：理解层 UNSUPPORTED_DEVICE_TYPE 已阻断，Engine 不得降级为关键词搜索并返回无关品类候选",
+    "consumer": "search-semantics",
+    "factSet": "searchKeywordTriCategory",
+    "input": {
+      "kind": "text",
+      "text": "NTC 10k 0603"
+    },
+    "expected": {
+      "view": {
+        "request": null,
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "inputEvidence": {
+          "intent": "KEYWORD_SEARCH",
+          "categoryEvidence": {
+            "from": "none"
+          }
+        }
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "UNSUPPORTED_DEVICE_TYPE"
+        }
+      ],
+      "absentPartNumbers": [
+        "KWD-R-10K",
+        "KWD-C-100N",
+        "KWD-L-10U"
+      ]
+    }
+  },
+  {
+    "caseId": "engine-smart-unsupported-ntc-blocked",
+    "source": "tests/fixtures/part-number/editable/candidates.json",
+    "note": "Smart NTC 特殊器件：与 text 同源，理解层阻断不得被 Engine keyword 分支重置为候选",
+    "consumer": "search-semantics",
+    "factSet": "searchKeywordTriCategory",
+    "input": {
+      "kind": "smart",
+      "text": "NTC 10k 0603"
+    },
+    "expected": {
+      "view": {
+        "request": null,
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "inputEvidence": {
+          "intent": "KEYWORD_SEARCH",
+          "categoryEvidence": {
+            "from": "none"
+          }
+        }
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "UNSUPPORTED_DEVICE_TYPE"
+        }
+      ],
+      "absentPartNumbers": [
+        "KWD-R-10K",
+        "KWD-C-100N",
+        "KWD-L-10U"
+      ]
+    }
+  },
+  {
+    "caseId": "engine-u1s-cross-pn-negative-blocked",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "跨品类来源 PN 下明确负阻值：blocked、无核心、受控 MLCC facts 下无候选",
+    "consumer": "search-semantics",
+    "factSet": "searchMlcc",
+    "input": {
+      "kind": "smart",
+      "text": "TCC0603X7R104K500CT -10k 0603"
+    },
+    "expected": {
+      "view": {
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "diagnostics": [
+          {
+            "kind": "INVALID_FIELD",
+            "field": "value",
+            "detail": "-10k：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+          }
+        ]
+      },
+      "absentPartNumbers": [
+        "CAP-100N-0603-X7R-50V",
+        "CAP-100N-0603-X7R-16V"
+      ]
+    }
+  },
+  {
+    "caseId": "engine-u2-width-fullwidth-pn",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "完整全角 PN 不归一为 ASCII、不成为有效 PN：Smart 关键词搜索且不产生候选身份",
+    "consumer": "search-semantics",
+    "factSet": "none",
+    "input": {
+      "kind": "smart",
+      "text": "ＧＲ０６０３Ｆ１０ＫＴ５Ｇ００"
+    },
+    "expected": {
+      "view": {
+        "request": null,
+        "blocked": false,
+        "inputEvidence": {
+          "intent": "KEYWORD_SEARCH"
+        }
+      },
+      "absentPartNumbers": [
+        "GR0603F10KT5G00"
+      ]
+    }
+  },
+  {
+    "caseId": "engine-u1s-cross-legal-negative-blocked",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "合法 MLCC 核心 + 明确负阻值：清除核心后 blocked，受控 facts 下无候选",
+    "consumer": "search-semantics",
+    "factSet": "searchMlcc",
+    "input": {
+      "kind": "smart",
+      "text": "100nF X7R 0603 -10k"
+    },
+    "expected": {
+      "view": {
+        "request": {
+          "category": "mlcc",
+          "package": "0603",
+          "dielectric": "X7R",
+          "capability": {}
+        },
+        "blocked": true,
+        "complete": false,
+        "totalCount": null,
+        "availableCount": 0,
+        "opaqueCount": 0,
+        "evaluatedCount": 0,
+        "diagnostics": [
+          {
+            "kind": "INVALID_FIELD",
+            "field": "value",
+            "detail": "-10k：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+          }
+        ]
+      },
+      "absentPartNumbers": [
+        "CAP-100N-0603-X7R-50V",
+        "CAP-100N-0603-X7R-16V"
+      ]
+    }
+  }
+]

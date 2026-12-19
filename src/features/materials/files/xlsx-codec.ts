@@ -1,0 +1,150 @@
+/** Loaded only by the XLSX operations of the disposable file worker. */
+import type { CellValue } from 'exceljs'
+import ExcelJS from 'virtual:derate-workbook'
+import { format as excelDisplay } from 'ssf'
+import { encodeXlsxText, hasXlsxEscape } from './xlsx-text'
+import { FILE_LIMITS, checkShape, checkText, type ExportedTable, type ImportedSheet, type SourceCell, type SourceRow } from './contract'
+
+const errorCodes = {
+  '#NULL!': 0,
+  '#DIV/0!': 7,
+  '#VALUE!': 15,
+  '#REF!': 23,
+  '#NAME?': 29,
+  '#NUM!': 36,
+  '#N/A': 42,
+  '#GETTING_DATA': 43
+} as const
+
+function hasEscapedText(value: CellValue): boolean {
+  if (typeof value === 'string') return hasXlsxEscape(value)
+  if (value && typeof value === 'object') {
+    if ('hyperlink' in value) return hasXlsxEscape(value.text)
+    if ('richText' in value) return hasXlsxEscape(value.richText.map((item) => item.text).join(''))
+  }
+  return false
+}
+
+function displayCell(
+  value: CellValue,
+  numberFormat: string | undefined,
+  date1904: boolean
+): Pick<SourceCell, 'rawValue' | 'display'> {
+  if (value === null || value === undefined) return { rawValue: null, display: '' }
+  if (typeof value === 'object' && !(value instanceof Date)) {
+    if ('error' in value) return { rawValue: errorCodes[value.error], display: checkText(value.error) }
+    if ('hyperlink' in value) return displayCell(value.text, numberFormat, date1904)
+    if ('richText' in value) {
+      return displayCell(value.richText.map((item) => item.text).join(''), numberFormat, date1904)
+    }
+    throw new Error('file-cell-type-unsupported')
+  }
+  // ExcelJS exposes formatted serials as Date; downstream matching expects the
+  // original Excel-epoch number, independently of the display format.
+  const rawValue = value instanceof Date
+    ? (value.getTime() + (25_569 - (date1904 ? 1_462 : 0)) * 86_400_000) / 86_400_000
+    : typeof value === 'string'
+      ? value.replace(/\r\n/g, '\n')
+      : value
+  if (typeof rawValue === 'number' && !Number.isFinite(rawValue)) {
+    throw new Error('file-cell-value-invalid')
+  }
+  if (typeof rawValue === 'string') checkText(rawValue)
+  let display: string
+  try {
+    display = excelDisplay(numberFormat || 'General', rawValue, { date1904 })
+  } catch {
+    // Unsupported local/custom presentation must not change imported raw values.
+    display = excelDisplay('General', rawValue)
+  }
+  return { rawValue, display: checkText(display) }
+}
+
+export async function readWorkbook(bytes: Uint8Array): Promise<ImportedSheet> {
+  // A named .xlsx file must actually contain an OOXML ZIP; never accept CSV or
+  // legacy binary files as an implicit fallback. Native has already preflighted
+  // entry counts, expansion and XML before sending the byte frame to the worker.
+  if (bytes[0] !== 0x50 || bytes[1] !== 0x4b || bytes[2] !== 0x03 || bytes[3] !== 0x04) {
+    throw new Error('xlsx-container-invalid')
+  }
+  const workbook = new ExcelJS.Workbook()
+  try {
+    await workbook.xlsx.load(bytes.slice().buffer)
+  } catch {
+    throw new Error('xlsx-container-invalid')
+  }
+  const sheet = workbook.worksheets[0]
+  if (!sheet) throw new Error('xlsx-container-invalid')
+  checkShape(sheet.rowCount, sheet.columnCount)
+
+  let firstRow = Infinity, firstCol = Infinity, lastRow = 0, lastCol = 0
+  const needsCacheMetadata = new Set<string>()
+  sheet.eachRow((row, r) => {
+    row.eachCell((cell, c) => {
+      if (cell.isMerged && cell.master.address !== cell.address) return
+      const formula = cell.formula
+      const value = formula ? cell.result : cell.value
+      if (value instanceof Date || (formula && value == null) || hasEscapedText(value)) {
+        needsCacheMetadata.add(cell.address)
+      }
+      firstRow = Math.min(firstRow, r)
+      firstCol = Math.min(firstCol, c)
+      lastRow = Math.max(lastRow, r)
+      lastCol = Math.max(lastCol, c)
+    })
+  })
+  if (lastRow === 0) return { header: [], columnCount: 0, rows: [], diagnostics: [] }
+  checkShape(lastRow, lastCol)
+  let recovered: ReadonlyMap<string, number | string> | undefined
+  if (needsCacheMetadata.size) {
+    const { recoverScalarCaches } = await import('./xlsx-cache-metadata')
+    recovered = recoverScalarCaches(bytes, sheet.id, needsCacheMetadata)
+  }
+  const diagnostics = new Set<string>()
+  const columnCount = lastCol - firstCol + 1
+  const date1904 = workbook.properties.date1904 === true
+  function readCell(row: number, col: number, name = ''): SourceCell {
+    const column = col - firstCol
+    const cell = sheet.getCell(row, col)
+    if ((cell.isMerged && cell.master.address !== cell.address) || cell.value == null) {
+      return { column, name, rawValue: null, display: '', empty: true }
+    }
+    const formula = cell.formula
+    // An absent cache is an empty cell; never calculate a formula or treat an
+    // empty cache as numeric zero. Explicit cached 0/false/'' stay distinct.
+    const value = recovered?.get(cell.address) ?? (formula ? cell.result : cell.value)
+    if (formula && value == null) {
+      return { column, name, rawValue: null, display: '', empty: true }
+    }
+    if (formula) diagnostics.add('formula-cached-value-only')
+    const { rawValue, display } = displayCell(value, cell.numFmt, date1904)
+    return {
+      column,
+      name,
+      rawValue,
+      display,
+      empty: false,
+      ...(formula ? { formula: checkText(formula) } : {})
+    }
+  }
+  const header = Array.from({ length: columnCount }, (_, i) => readCell(firstRow, firstCol + i).display)
+  const rows: SourceRow[] = []
+  for (let r = firstRow + 1; r <= lastRow; r++) {
+    rows.push({
+      rowNumber: r,
+      cells: header.map((name, i) => readCell(r, firstCol + i, name))
+    })
+  }
+  return { header, columnCount, rows, diagnostics: [...diagnostics] }
+}
+
+export async function writeWorkbook(data: readonly (readonly string[])[]): Promise<ExportedTable> {
+  const workbook = new ExcelJS.Workbook()
+  const sheet = workbook.addWorksheet('选型清单')
+  // ExcelJS only serializes formula or hyperlink objects as executable metadata.
+  // Strings, including formula-looking strings, stay literal and preserve IDs.
+  for (const row of data) sheet.addRow(row.map(encodeXlsxText))
+  const bytes = new Uint8Array(await workbook.xlsx.writeBuffer())
+  if (bytes.byteLength > FILE_LIMITS.bytes) throw new Error('file-limit')
+  return { bytes, diagnostics: [] }
+}

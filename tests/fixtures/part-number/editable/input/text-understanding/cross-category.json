@@ -1,0 +1,184 @@
+[
+  {
+    "caseId": "text-blank-no-category",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "空串原样到理解层：无类别、无请求、不 blocked（Engine 接点另行判空）",
+    "input": "",
+    "expected": {
+      "understanding": {
+        "raw": "",
+        "intent": "KEYWORD_SEARCH",
+        "category": null,
+        "request": null,
+        "blocked": false,
+        "textTokens": [],
+        "residualTokens": []
+      },
+      "normalizedTokens": []
+    }
+  },
+  {
+    "caseId": "text-auto-no-category-partial-spec",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "自动类别：仅结构值无类别证据 → 关键词搜索，不臆造类别",
+    "input": "0603 ±1%",
+    "expected": {
+      "understanding": {
+        "raw": "0603 ±1%",
+        "intent": "KEYWORD_SEARCH",
+        "category": null,
+        "request": null,
+        "blocked": false
+      },
+      "normalizedTokens": [
+        "0603",
+        "±1%"
+      ]
+    }
+  },
+  {
+    "caseId": "text-fixed-category-conflict",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "固定电阻类别与 MLCC 描述核心冲突：blocked、request=null、保留冲突诊断",
+    "input": "100nF 0603 X7R 25V",
+    "options": {
+      "fixedCategory": "resistor"
+    },
+    "expected": {
+      "understanding": {
+        "intent": "KEYWORD_SEARCH",
+        "category": null,
+        "categoryEvidence": {
+          "from": "description"
+        },
+        "request": null,
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "FIXED_CATEGORY_CONFLICT",
+          "required": "resistor",
+          "detected": "mlcc"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "text-ambiguous-category-cross-core",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "描述同时含电阻与 MLCC 核心参数：报告歧义，不选择首条类别",
+    "input": "10k 100nF",
+    "expected": {
+      "understanding": {
+        "intent": "KEYWORD_SEARCH",
+        "category": null,
+        "request": null,
+        "blocked": false
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "AMBIGUOUS_CATEGORY"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "text-unsupported-thermistor",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "明确热敏电阻类型证据：隔离普通电阻匹配并 blocked",
+    "input": "NTC 10k 0603",
+    "expected": {
+      "understanding": {
+        "intent": "KEYWORD_SEARCH",
+        "category": null,
+        "request": null,
+        "blocked": true
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "UNSUPPORTED_DEVICE_TYPE",
+          "device": "thermistor",
+          "label": "热敏电阻"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-cross-pn-negative",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "跨品类来源 PN 不得绕过明确负阻值：保留 PN 证据与诊断，清除 MLCC 核心并 blocked",
+    "input": "TCC0603X7R104K500CT -10k 0603",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "resistor",
+        "request": {
+          "category": "resistor",
+          "package": "0603",
+          "capability": {}
+        },
+        "blocked": true,
+        "sourcePartNumbers": [
+          "TCC0603X7R104K500CT"
+        ],
+        "fieldOrigins": [
+          {
+            "field": "package",
+            "source": "description"
+          }
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "-10k：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  },
+  {
+    "caseId": "text-u1s-cross-legal-negative",
+    "source": "tests/part-number/search-semantics.spec.ts",
+    "note": "已有合法 MLCC 核心不得掩盖明确负阻值：清除本次核心及 value 来源，保留合法封装/介质",
+    "input": "100nF X7R 0603 -10k",
+    "expected": {
+      "understanding": {
+        "intent": "DESCRIPTION_SPEC",
+        "category": "mlcc",
+        "request": {
+          "category": "mlcc",
+          "package": "0603",
+          "dielectric": "X7R",
+          "capability": {}
+        },
+        "blocked": true,
+        "fieldOrigins": [
+          {
+            "field": "dielectric",
+            "source": "description"
+          },
+          {
+            "field": "package",
+            "source": "description"
+          }
+        ]
+      },
+      "diagnosticsContaining": [
+        {
+          "kind": "INVALID_FIELD",
+          "field": "value",
+          "detail": "-10k：输入含负阻值，疑似10kΩ，请手动修改后重新提交"
+        }
+      ],
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ]
+    }
+  }
+]

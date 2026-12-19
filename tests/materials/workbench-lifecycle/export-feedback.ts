@@ -1,0 +1,112 @@
+import { it, expect, vi } from 'vitest'
+import { flushPromises } from '@vue/test-utils'
+import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
+import { parseImport, exportTable } from '@/features/materials/files/parser'
+import { materialSessionView } from '@/views/tools/part-number/sessionView'
+import { mocks, mountPage, deferred } from './workbench'
+import { importHistoryForOutput, openOutput } from './output-drawer'
+
+export function exportFeedbackCases(): void {
+  it('copies the current matrix through the TSV codec and keeps single-field copying literal', async () => {
+    const { service, values } = await importHistoryForOutput()
+    const settings = useDesktopSettingsStoreWithOut()
+    settings.applySelectionColumns(['rowNumber', 'partNumber', 'raw', 'actions'])
+    const page = await mountPage()
+    const panel = await openOutput(page)
+    const source = structuredClone(service.workspace.current.rows)
+    const codec = vi.spyOn(service.files, 'export').mockImplementation(async (header, rows, format) => exportTable(header, rows, format))
+    await panel.find('[data-testid="copy-button"]').trigger('click')
+    await flushPromises()
+    expect(codec.mock.calls[0][2]).toBe('tsv')
+    const payload = mocks.clipboard.mock.calls[0][0]
+    expect(payload.charCodeAt(0)).not.toBe(0xfeff)
+    const copied = await parseImport(new TextEncoder().encode(payload), 'tsv')
+    expect(copied.header).toEqual(['行号', '料号', '原始描述'])
+    expect(copied.rows).toHaveLength(values.length)
+    expect(copied.rows.map(row => row.cells[2].display)).toEqual(values.map(value => /^[\s\u0000-\u001f]*[=+\-@]/.test(value) ? "'" + value : value))
+    await panel.find('[data-testid="raw-copy-0"]').trigger('click')
+    await flushPromises()
+    expect(mocks.clipboard.mock.calls.at(-1)?.[0]).toBe('=1+2')
+    expect(service.workspace.current.rows).toEqual(source)
+    codec.mockRestore()
+  })
+
+  it('replaces export success with this failure or cancel and preserves a pending save after a newer action', async () => {
+    // UI feedback timing must not include Vitest cold-compiling the XLSX bundle.
+    await import('@/features/materials/files/xlsx-codec')
+    const { service } = await importHistoryForOutput()
+    const page = await mountPage()
+    const panel = await openOutput(page)
+    const codec = vi.spyOn(service.files, 'export').mockImplementation(async (header, rows, format) => exportTable(header, rows, format))
+    panel.vm.$emit('export', 'csv')
+    await flushPromises()
+    expect(document.body.textContent).toContain('已导出 csv')
+    expect(mocks.save.mock.lastCall?.[0]).toBe('选型清单.csv')
+    expect([...mocks.save.mock.lastCall![1].subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf])
+    mocks.save.mockRejectedValueOnce(new Error('save-failed'))
+    panel.vm.$emit('export', 'csv')
+    await flushPromises()
+    expect(document.body.textContent).toContain('save-failed')
+    expect(document.body.textContent).not.toContain('已导出 csv')
+    mocks.save.mockResolvedValueOnce(false)
+    panel.vm.$emit('export', 'xlsx')
+    await vi.waitFor(() => expect(document.body.textContent).toContain('已取消导出'))
+    expect(mocks.save.mock.lastCall?.[0]).toBe('选型清单.xlsx')
+    expect([...mocks.save.mock.lastCall![1].subarray(0, 4)]).toEqual([0x50, 0x4b, 0x03, 0x04])
+    expect(document.body.textContent).not.toContain('save-failed')
+    const old = deferred<Awaited<ReturnType<typeof exportTable>>>()
+    codec.mockReturnValueOnce(old.promise)
+    panel.vm.$emit('export', 'csv')
+    await flushPromises()
+    panel.vm.$emit('update:visibleColumns', ['rowNumber', 'partNumber', 'actions'])
+    await flushPromises()
+    const saves = mocks.save.mock.calls.length
+    old.resolve(await exportTable(['料号'], [['0012']], 'csv'))
+    await flushPromises()
+    expect(mocks.save.mock.calls).toHaveLength(saves + 1)
+    expect(materialSessionView(service.workspace).notice.value).toBe('')
+    codec.mockRestore()
+  })
+
+  it.each(['success', 'error', 'cancel'] as const)('keeps the latest copy feedback when an older save returns %s after navigation', async outcome => {
+    const { service } = await importHistoryForOutput()
+    const first = await mountPage()
+    const panel = await openOutput(first)
+    const codec = vi.spyOn(service.files, 'export').mockImplementation(async (header, rows, format) => exportTable(header, rows, format))
+    const old = deferred<boolean>()
+    mocks.save.mockImplementationOnce(() => old.promise)
+    panel.vm.$emit('export', 'csv')
+    await flushPromises()
+    expect(mocks.save).toHaveBeenCalledTimes(1)
+    first.unmount()
+    const returned = await mountPage()
+    const currentPanel = await openOutput(returned)
+    await currentPanel.find('[data-testid="copy-button"]').trigger('click')
+    await flushPromises()
+    const newer = materialSessionView(service.workspace).notice.value
+    expect(newer).toContain('已复制 8 条')
+    if (outcome === 'error') old.reject(new Error('late-save-failed'))
+    else old.resolve(outcome === 'success')
+    await flushPromises()
+    expect(materialSessionView(service.workspace).notice.value).toBe(newer)
+    expect(materialSessionView(service.workspace).error.value).toBe('')
+    expect(document.querySelector('[data-testid="selection-output-notice"]')?.textContent).toContain('已复制 8 条')
+    codec.mockRestore()
+  })
+
+  it('shows a copy failure in the output drawer and clears it on an explicit retry', async () => {
+    const { service } = await importHistoryForOutput()
+    const page = await mountPage()
+    const panel = await openOutput(page)
+    const codec = vi.spyOn(service.files, 'export').mockImplementation(async (header, rows, format) => exportTable(header, rows, format))
+    mocks.clipboard.mockResolvedValueOnce({ ok: false, reason: 'permission-denied' })
+    await panel.find('[data-testid="copy-button"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-testid="selection-output-error"]')?.textContent).toContain('permission-denied')
+    await panel.find('[data-testid="copy-button"]').trigger('click')
+    await flushPromises()
+    expect(document.querySelector('[data-testid="selection-output-error"]')).toBeNull()
+    expect(document.querySelector('[data-testid="selection-output-notice"]')?.textContent).toContain('已复制 8 条')
+    codec.mockRestore()
+  })
+}

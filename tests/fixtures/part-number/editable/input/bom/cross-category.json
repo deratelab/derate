@@ -1,0 +1,183 @@
+[
+  {
+    "caseId": "bom-metadata-name-quantity",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "非阻值字段名中的 0R 不推断类别",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "数量",
+          "value": "0R"
+        },
+        {
+          "name": "封装",
+          "value": "0603"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": true,
+      "request": null
+    }
+  },
+  {
+    "caseId": "bom-metadata-name-item-number",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "物料编号中的 0R 不推断类别",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "物料编号",
+          "value": "0R"
+        },
+        {
+          "name": "封装",
+          "value": "0603"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": true,
+      "request": null
+    }
+  },
+  {
+    "caseId": "bom-metadata-name-dcr",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "DCR 中的 0R 不推断类别",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "DCR",
+          "value": "0R"
+        },
+        {
+          "name": "封装",
+          "value": "0603"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": true,
+      "request": null
+    }
+  },
+  {
+    "caseId": "bom-metadata-name-current",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "current 中的 0R 不推断类别",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "current",
+          "value": "0R"
+        },
+        {
+          "name": "封装",
+          "value": "0603"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": true,
+      "request": null
+    }
+  },
+  {
+    "caseId": "bom-metadata-name-unregistered",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "未登记字段名中的 0R 不推断类别",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "unregistered",
+          "value": "0R"
+        },
+        {
+          "name": "封装",
+          "value": "0603"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": true,
+      "request": null
+    }
+  },
+  {
+    "caseId": "bom-conflicting-categories",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "结构字段同时含阻值与容值时不静默取首条",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "阻值",
+          "value": "0R"
+        },
+        {
+          "name": "容值",
+          "value": "100nF"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": true,
+      "request": null
+    }
+  },
+  {
+    "caseId": "bom-unsupported-device-type",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "不支持器件类型不被单位兜底绕过",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "阻值",
+          "value": "0R"
+        },
+        {
+          "name": "描述",
+          "value": "压敏电阻 MOV"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": true,
+      "request": null,
+      "diagnosticsContaining": [
+        {
+          "kind": "UNSUPPORTED_DEVICE_TYPE"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "bom-metadata-only",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "仅元数据行不捏造类别",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "数量",
+          "value": "1000"
+        },
+        {
+          "name": "物料编号",
+          "value": "0603"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": true,
+      "request": null
+    }
+  }
+]

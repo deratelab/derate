@@ -1,0 +1,385 @@
+'use strict'
+
+// Real Chromium App/router/settings with simulated native IPC only.
+// Driven by `pnpm verify e2e --suite catalog` (service lifecycle managed by verify.cjs).
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
+
+const BASE_URL = (process.env.TAURI_VERIFY_BASE_URL || 'http://127.0.0.1:5193').replace(/\/$/, '')
+const RUN_DIR = process.env.TAURI_VERIFY_RUN_DIR || '.agent'
+const ACTION_TIMEOUT_MS = Number(process.env.TAURI_VERIFY_ACTION_TIMEOUT_MS || 240_000)
+const RECEIPT_PATH = path.join(RUN_DIR, 'browser-catalog-receipt.json')
+
+async function run() {
+  if (fs.existsSync(RECEIPT_PATH)) {
+    fs.rmSync(RECEIPT_PATH, { force: true })
+  }
+  const base = BASE_URL
+  let browser
+  try {
+    const result = await launchBrowser()
+    browser = result.browser
+    const receipt = {
+      browser: await browser.version(),
+      executor: result.executor,
+      nativeBoundary:
+        'Real browser, App, router and Settings; simulated IPC, file chooser, SQLite and history. No native authorization, write, restart or release claim.',
+      cases: []
+    }
+    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } })
+    page.setDefaultTimeout(ACTION_TIMEOUT_MS)
+    const errors = []
+    await page.exposeFunction('__reportCatalogViolation', (message) => errors.push(message))
+    const egress = []
+    page.on('pageerror', (error) => errors.push(error.message))
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url())
+      if (/^https?:$/.test(url.protocol) && url.origin !== base) {
+        egress.push(url.origin)
+        return route.abort()
+      }
+      return route.continue()
+    })
+    await page.addInitScript(() => {
+      const generatedAt = '2025-04-02T08:00:00Z'
+      const sha = 'a'.repeat(64)
+      const fixture = (packageId, priority) => ({
+        packageId,
+        priority,
+        version: 'v1',
+        archiveSha256: sha,
+        sourceId: 'local-' + packageId,
+        usage: 'reference',
+        enabled: true,
+        partCount: 3,
+        origin: packageId === 'deratereference-seed' ? 'embedded' : 'external',
+        shadowedCount: 1,
+        generatedAt
+      })
+      const state = (window.__catalogMaintenanceBrowser = {
+        generation: 7,
+        mounts: [fixture('library', 0), fixture('deratereference-seed', 1)],
+        history: [
+          { packageId: 'past', sourceId: 'approved-local', generatedAt, versions: ['2024', '2025'] }
+        ],
+        calls: []
+      })
+      let listener = 0
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        transformCallback: () => ++listener,
+        unregisterCallback() {},
+        async invoke(cmd, args) {
+          if (cmd.startsWith('catalog_local_')) state.calls.push([cmd, args])
+          const check = (expected) => {
+            if (expected !== state.generation) throw { code: 'stale-generation' }
+          }
+          if (cmd === 'plugin:event|listen') return ++listener
+          if (cmd === 'plugin:event|unlisten') return null
+          if (cmd === 'plugin:app|version') return 'browser-ipc'
+          if (cmd === 'plugin:window|is_maximized' || cmd === 'diagnostics_status') return false
+          if (cmd.startsWith('catalog_') && !cmd.startsWith('catalog_local_')) {
+            await window.__reportCatalogViolation('Retired Catalog IPC: ' + cmd)
+            throw new Error('Retired Catalog IPC: ' + cmd)
+          }
+          if (cmd === 'catalog_local_summary')
+            return structuredClone({
+              protocolVersion: 'derate.catalog/1.0',
+              snapshotKey: 'browser-' + state.generation,
+              generation: state.generation,
+              mounts: state.mounts,
+              history: state.history.map((item) => ({
+                ...item,
+                versions: item.versions.length,
+                versionIds: item.versions
+              })),
+              counts: { draft: 0, verified: 0, tombstone: 1 }
+            })
+          if (cmd === 'catalog_local_preview') {
+            check(args.expectedGeneration)
+            return {
+              ...(state.older
+                ? {
+                    current: { version: 'v2', generatedAt, archiveSha256: sha },
+                    highest: { version: 'v3', generatedAt, archiveSha256: sha },
+                    olderDirection: 'backward'
+                  }
+                : {}),
+              token: state.older ? 'browser-older' : 'browser-zip',
+              expectedGeneration: state.generation,
+              packageId: 'library',
+              version: state.older ? 'v1' : 'v2',
+              archiveSha256: sha,
+              generatedAt,
+              partCount: 3,
+              sourceChanged: true,
+              impact: { added: 1, overridden: 1, shadowed: 1, draft: 1, tombstone: 1 }
+            }
+          }
+          if (cmd === 'catalog_local_confirm') {
+            if (state.older) {
+              if (args.token !== 'browser-older' || !args.replaceSource || !args.useOlderVersion)
+                throw { code: 'catalog-version-rollback' }
+              Object.assign(
+                state.mounts.find((item) => item.packageId === 'library'),
+                {
+                  version: 'v1',
+                  sourceId: 'older-local-source',
+                  usage: 'reference'
+                }
+              )
+              return ++state.generation
+            }
+            if (args.token !== 'browser-zip' || !args.replaceSource)
+              throw { code: 'catalog-source-conflict' }
+            Object.assign(state.mounts[0], {
+              version: 'v2',
+              sourceId: 'new-local-source',
+              usage: 'reference'
+            })
+            return ++state.generation
+          }
+          if (cmd === 'catalog_local_discard') return null
+          if (cmd === 'catalog_local_hold') return 'browser-isolated-snapshot'
+          if (cmd === 'catalog_local_release') return null
+          if (cmd === 'catalog_local_change') {
+            check(args.expectedGeneration)
+            const { change } = args
+            if (change.kind === 'reorder') {
+              state.mounts = change.packageIds.map((id, priority) => ({
+                ...state.mounts.find((item) => item.packageId === id),
+                priority
+              }))
+            } else if (change.kind === 'usage' && change.packageId === 'library') {
+              state.mounts.find((item) => item.packageId === 'library').usage = change.usage
+            } else if (change.kind === 'enabled') {
+              state.mounts.find((item) => item.packageId === change.packageId).enabled =
+                change.enabled
+            } else throw new Error('Invalid simulated local change')
+            return ++state.generation
+          }
+          if (cmd === 'catalog_local_seed_restore') {
+            check(args.expectedGeneration)
+            state.mounts.find((item) => item.packageId === 'deratereference-seed').enabled = true
+            return ++state.generation
+          }
+          if (cmd === 'catalog_local_lookup') {
+            check(args.expectedGeneration)
+            if (args.partKey !== 'samsung:Exact-01+T') return null
+            return {
+              partKey: args.partKey,
+              packageId: 'library',
+              version: 'v2',
+              record: { mfr: 'samsung', mpn: 'Exact-01+T', schemaKey: 'mlcc', status: 'tombstone' }
+            }
+          }
+          if (cmd === 'catalog_local_history_preview') {
+            check(args.expectedGeneration)
+            return {
+              ...state.history.find((item) => item.packageId === args.packageId),
+              token: 'browser-history',
+              expectedGeneration: state.generation
+            }
+          }
+          if (cmd === 'catalog_local_history_confirm') {
+            if (args.token !== 'browser-history') throw { code: 'preview-invalid' }
+            state.history = []
+            return ++state.generation
+          }
+          // The only additional query permitted from background consumers is an isolated page.
+          if (cmd === 'catalog_local_parts') {
+            check(args.expectedGeneration)
+            return {
+              generation: args.expectedGeneration,
+              offset: args.offset,
+              total: 1,
+              parts: [
+                {
+                  partKey: 'samsung:Exact-01+T',
+                  packageId: 'library',
+                  version: 'v1',
+                  archiveSha256: sha,
+                  usage: 'reference',
+                  origin: 'external',
+                  record: {
+                    mfr: 'samsung',
+                    mpn: 'Exact-01+T',
+                    schemaKey: 'mlcc',
+                    status: 'tombstone'
+                  }
+                }
+              ]
+            }
+          }
+          throw new Error('Unimplemented browser IPC: ' + cmd)
+        }
+      }
+    })
+
+    const entry = new URL('/tools/part-number-routing/workbench.html', base)
+    entry.searchParams.set('route', '/tools/settings?section=catalog-maintenance')
+    const panel = page.getByTestId('catalog-local-maintenance')
+    const library = panel.getByTestId('catalog-local-mount-library')
+    // Cold Vite dependency discovery can trigger a prep reload. Stabilize before assertions.
+    for (let i = 0; i < 3; i++) {
+      await page.goto(entry.href, { waitUntil: 'domcontentloaded' })
+      try {
+        await page.waitForFunction(() => window.__wbReady === true, undefined, { timeout: 8_000 })
+        await library.waitFor({ timeout: 8_000 })
+        break
+      } catch (error) {
+        if (i === 2) {
+          console.error(
+            JSON.stringify(
+              await page.evaluate(() => ({
+                route: location.href,
+                body: document.body.innerText.slice(0, 1700),
+                lastCalls: window.__catalogMaintenanceBrowser?.calls.slice(-8)
+              }))
+            ),
+            errors
+          )
+          throw error
+        }
+      }
+    }
+    const calls = () => page.evaluate(() => window.__catalogMaintenanceBrowser.calls)
+    const checked = (entry) => receipt.cases.push({ entry, ok: true })
+    const ready = async (locator, text) => {
+      await locator.getByText(text, { exact: false }).first().waitFor()
+    }
+
+    await ready(panel, '屏蔽 1')
+    await ready(panel.getByTestId('catalog-local-mount-deratereference-seed'), '虚拟参考，不可采购')
+    assert.equal(await page.getByTestId('catalog-maintenance').count(), 0)
+    checked('settings-route-and-embedded-reference')
+
+    await panel.getByTestId('catalog-local-choose').click()
+    const preview = panel.getByTestId('catalog-local-preview')
+    await ready(preview, '被遮蔽 1')
+    const confirm = preview.getByRole('button', { name: '确认导入', exact: true })
+    assert.equal(await confirm.isDisabled(), true)
+    await preview.getByRole('checkbox').check()
+    await confirm.click()
+    await ready(library, 'new-local-source')
+    assert.ok(
+      (await calls()).some(
+        ([c, a]) =>
+          c === 'catalog_local_confirm' && a.token === 'browser-zip' && a.replaceSource === true
+      )
+    )
+    checked('impacts-and-explicit-source-replacement')
+
+    await library.getByRole('button', { name: '下移', exact: true }).click()
+    await ready(panel, '代数 9')
+    assert.deepEqual(
+      await panel.locator('ol li').evaluateAll((items) => items.map((el) => el.dataset.testid)),
+      ['catalog-local-mount-deratereference-seed', 'catalog-local-mount-library']
+    )
+    await library.getByRole('button', { name: '授权选用', exact: true }).click()
+    await panel.getByRole('button', { name: '确认授权', exact: true }).click()
+    await ready(library, '允许选用')
+    checked('generation-fenced-order-and-selection-control')
+
+    await panel.getByLabel('厂家标识').fill('samsung')
+    await panel.getByLabel('完整料号').fill(' Exact-01+T ')
+    await panel.getByRole('button', { name: '查询', exact: true }).click()
+    const lookup = panel.getByTestId('catalog-local-lookup')
+    await ready(lookup, 'library / v2')
+    await ready(lookup, '屏蔽，不可用于推荐')
+    checked('exact-identity-and-tombstone-source')
+
+    await panel.getByRole('button', { name: '查看清除历史影响', exact: true }).click()
+    const recovery = panel.getByTestId('catalog-local-recovery')
+    await ready(recovery, '回滚保护')
+    const clear = recovery.getByRole('button', { name: '确认清除历史', exact: true })
+    assert.equal(await clear.isDisabled(), true)
+    await recovery.getByLabel('输入包 ID 确认').fill('past')
+    await clear.click()
+    await ready(panel, '包历史已清除')
+    assert.ok(
+      (await calls()).some(
+        ([c, a]) => c === 'catalog_local_history_confirm' && a.token === 'browser-history'
+      )
+    )
+    checked('exact-id-history-recovery-confirmation')
+
+    const seed = panel.getByTestId('catalog-local-mount-deratereference-seed')
+    const restore = panel.getByRole('button', { name: '恢复内置 Seed', exact: true })
+    assert.equal(await restore.isDisabled(), true)
+    await seed.getByRole('button', { name: '停用', exact: true }).click()
+    await ready(seed, '停用 · 仅供参考')
+    await restore.click()
+    await ready(seed, '启用 · 仅供参考')
+    await ready(library, '允许选用')
+    assert.ok(
+      (await calls()).some(
+        ([c, a]) => c === 'catalog_local_seed_restore' && a.expectedGeneration === 12
+      )
+    )
+    checked('seed-restore-preserves-other-mounts')
+
+    await page.evaluate(() => {
+      window.__catalogMaintenanceBrowser.older = true
+    })
+    await panel.getByTestId('catalog-local-choose').click()
+    const older = preview.getByTestId('catalog-local-older-version')
+    await ready(older, '历史最高：v3')
+    const olderConfirm = preview.getByRole('button', { name: '确认切换至所选版本', exact: true })
+    assert.equal(await olderConfirm.isDisabled(), true)
+    assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '取消预览')
+    await preview.getByRole('button', { name: '取消预览', exact: true }).click()
+    await preview.waitFor({ state: 'detached' })
+    assert.ok(
+      (await calls()).some(([c, a]) => c === 'catalog_local_discard' && a.token === 'browser-older')
+    )
+    await panel.getByTestId('catalog-local-choose').click()
+    await older.getByRole('checkbox').check()
+    assert.equal(await olderConfirm.isDisabled(), true)
+    await preview.getByRole('checkbox').nth(1).check()
+    await olderConfirm.click()
+    await ready(library, 'older-local-source')
+    assert.ok(
+      (await calls()).some(
+        ([c, a]) =>
+          c === 'catalog_local_confirm' &&
+          a.token === 'browser-older' &&
+          a.replaceSource === true &&
+          a.useOlderVersion === true
+      )
+    )
+    checked('older-file-default-cancel-and-independent-confirmations')
+    const appCalls = (await calls()).length
+    await page.goto(base + '/workbench-validation.html', { waitUntil: 'domcontentloaded' })
+    const validation = page.getByRole('navigation', { name: '隔离验证工具' })
+    await validation.getByRole('button', { name: '本地器件库', exact: true }).click()
+    await panel.waitFor()
+    assert.equal(await page.locator('.part-selection').count(), 1, 'live workbench was destroyed')
+    assert.equal(await page.locator('.part-selection').isVisible(), false)
+    await validation.getByRole('button', { name: '选型工作台', exact: true }).click()
+    await panel.waitFor({ state: 'detached' })
+    assert.equal(await page.locator('.part-selection').isVisible(), true)
+    checked('validation-shell-keeps-workbench-mounted')
+
+    receipt.ipcCalls = appCalls + (await calls()).length
+    assert.deepEqual(egress, [])
+    assert.deepEqual(errors, [])
+    assert.equal(receipt.cases.length, 8)
+    receipt.verdict = 'PASS'
+    receipt.externalRequests = egress
+    receipt.pageErrors = errors
+    fs.mkdirSync(RUN_DIR, { recursive: true })
+    fs.writeFileSync(RECEIPT_PATH, JSON.stringify(receipt, null, 2))
+    console.log(JSON.stringify(receipt, null, 2))
+  } finally {
+    await browser?.close()
+  }
+}
+
+run().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

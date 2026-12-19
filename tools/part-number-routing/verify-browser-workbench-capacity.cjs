@@ -1,0 +1,421 @@
+'use strict'
+
+const assert = require('node:assert/strict')
+const { spawn } = require('node:child_process')
+const { createHash } = require('node:crypto')
+const fs = require('node:fs')
+const os = require('node:os')
+const path = require('node:path')
+const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
+
+const samples = [
+  '电阻 1kΩ 0603 ±1% 0.1W',
+  '电阻 10kΩ 0603 ±1% 0.1W',
+  '电容 100nF 0603 X7R 50V',
+  '电感 10µH 0805 ±20%',
+  'GR0603F10KT5G00',
+  '低噪声电源用',
+  '电阻 0Ω 0603',
+  '100nF 0603'
+]
+const makeBom = (size) =>
+  Array.from({ length: size }, (_, i) => {
+    const variant = 1200 + (i % 1000)
+    return i % 4 === 0 ? '电阻 ' + variant + 'Ω 0603 ±1% 0.1W' : samples[i % samples.length]
+  }).join('\n')
+const sumFields = ['completed', 'partial', 'blocked', 'failed', 'cancelled', 'unprocessed']
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
+const repo = path.resolve(__dirname, '../..')
+const port = Number(process.env.DERATE_CAPACITY_PORT || 52337)
+const base = 'http://127.0.0.1:' + port
+const output = process.env.DERATE_CAPACITY_RECEIPT
+const budget = 25_000
+assert.ok(Number.isInteger(port) && port > 1024 && port < 65536)
+assert.ok(output, 'DERATE_CAPACITY_RECEIPT must name a local report file')
+
+async function main() {
+  // Refuse to reuse any existing server on the measurement port.
+  await fetch(base, { signal: AbortSignal.timeout(400) }).then(
+    () => {
+      throw new Error('capacity port is occupied')
+    },
+    () => {}
+  )
+  const vite = spawn(
+    process.execPath,
+    [
+      'node_modules/vite/bin/vite.js',
+      '--mode',
+      'tools',
+      '--host',
+      '127.0.0.1',
+      '--port',
+      String(port),
+      '--strictPort'
+    ],
+    { cwd: repo, stdio: 'inherit', windowsHide: true }
+  )
+  let browser
+  try {
+    let served = false
+    for (let attempt = 0; attempt < 120 && vite.exitCode === null; attempt++) {
+      served = await fetch(base, { signal: AbortSignal.timeout(500) }).then(
+        (r) => r.ok,
+        () => false
+      )
+      if (served) break
+      await sleep(250)
+    }
+    assert.ok(served, 'isolated capacity server did not start')
+    const launcher = await launchBrowser()
+    browser = launcher.browser
+    const result = {
+      host: {
+        os: os.platform(),
+        release: os.release(),
+        arch: os.arch(),
+        cpu: os.cpus()[0]?.model,
+        logicalCores: os.availableParallelism(),
+        ram: os.totalmem(),
+        node: process.version,
+        browser: await browser.version(),
+        browserTarget: launcher.executor
+      },
+      harnessDeadlineMs: budget,
+      samples: [],
+      split: {
+        component: 'actual Vue BOM view',
+        service: 'real MaterialApplication and module Worker without BOM table',
+        workerBytes: 'JSON encoding of Worker requests only, not native IPC; sampled separately',
+        memory: 'main-renderer JS heap sampled; not whole-process or Worker RSS'
+      }
+    }
+    const persist = () => fs.writeFileSync(output, JSON.stringify(result, null, 2) + '\n')
+    persist()
+    const browserCase = async ({
+      size,
+      layer,
+      warm = false,
+      sampleTraffic = false,
+      manualCancel = false,
+      mixed = false
+    }) => {
+      const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
+      const page = await context.newPage()
+      const errors = []
+      page.on('pageerror', (error) => errors.push(error.message))
+      const text = makeBom(size)
+      const fingerprint = createHash('sha256').update(text).digest('hex')
+      try {
+        await page.addInitScript(() => {
+          window.__capacityWorker = { count: 0, jsonBytes: 0, sample: false }
+          const send = Worker.prototype.postMessage
+          Worker.prototype.postMessage = function (message, ...args) {
+            window.__capacityWorker.count++
+            if (window.__capacityWorker.sample)
+              window.__capacityWorker.jsonBytes += new TextEncoder().encode(
+                JSON.stringify(message)
+              ).length
+            return send.call(this, message, ...args)
+          }
+        })
+        await page.goto(base + '/tools/part-number-routing/workbench.html', {
+          waitUntil: 'domcontentloaded',
+          timeout: 45_000
+        })
+        await page.waitForFunction(() => window.__wbReady === true, undefined, { timeout: 45_000 })
+        await page.evaluate(async () => {
+          const { getMaterialService } = await import(
+            '/src/features/materials/application-service.ts'
+          )
+          window.__capacityService = getMaterialService()
+          const { application, workspace } = window.__capacityService
+          window.__capacityBegin = ({ budget, sampleTraffic, manualCancel }) => {
+            const measurement = {
+              start: performance.now(),
+              first: null,
+              maxFrameGap: 0,
+              maxTask: 0,
+              maxHeapBytes: performance.memory?.usedJSHeapSize ?? null,
+              cancelledAt: null
+            }
+            const jobsBefore = workspace.current.jobs.length
+            let active = true
+            let lastFrame = measurement.start
+            const watchFrame = (now) => {
+              if (!active) return
+              measurement.maxFrameGap = Math.max(measurement.maxFrameGap, now - lastFrame)
+              lastFrame = now
+              requestAnimationFrame(watchFrame)
+            }
+            requestAnimationFrame(watchFrame)
+            const long = new PerformanceObserver((entries) => {
+              for (const event of entries.getEntries())
+                measurement.maxTask = Math.max(measurement.maxTask, event.duration)
+            })
+            long.observe({ type: 'longtask' })
+            const mem = setInterval(() => {
+              if (measurement.maxHeapBytes !== null)
+                measurement.maxHeapBytes = Math.max(
+                  measurement.maxHeapBytes,
+                  performance.memory.usedJSHeapSize
+                )
+            }, 100)
+            const until = setTimeout(
+              () => {
+                measurement.cancelledAt = performance.now() - measurement.start
+                application.cancelAll()
+              },
+              manualCancel ? 70 : budget
+            )
+            const unsubscribe = workspace.subscribe(() => {
+              const jobs = workspace.current.jobs
+              const job = jobs.length > jobsBefore ? jobs.at(-1) : undefined
+              if (measurement.first === null && Number(job?.summary.processed) > 0)
+                measurement.first = performance.now() - measurement.start
+            })
+            window.__capacityWorker.count = 0
+            window.__capacityWorker.jsonBytes = 0
+            window.__capacityWorker.sample = sampleTraffic
+            window.__capacityEnd = () => {
+              active = false
+              unsubscribe()
+              clearInterval(mem)
+              clearTimeout(until)
+              for (const event of long.takeRecords())
+                measurement.maxTask = Math.max(measurement.maxTask, event.duration)
+              long.disconnect()
+              const totalMs = performance.now() - measurement.start
+              return {
+                firstMs: measurement.first,
+                totalMs,
+                maxFrameGapMs: measurement.maxFrameGap,
+                maxLongTaskMs: measurement.maxTask,
+                maxMainHeapBytes: measurement.maxHeapBytes,
+                cancelRequestedAtMs: measurement.cancelledAt,
+                cancelLatencyMs:
+                  measurement.cancelledAt === null ? null : totalMs - measurement.cancelledAt,
+                workerMessages: window.__capacityWorker.count,
+                workerRequestJsonBytes: sampleTraffic ? window.__capacityWorker.jsonBytes : null
+              }
+            }
+          }
+        })
+        if (layer === 'component') {
+          await page.getByTestId('material-tab-bom').click()
+          await page
+            .getByTestId('material-view-bom')
+            .getByRole('textbox', { name: 'BOM 文本输入' })
+            .fill(text)
+        }
+        const stats = await page.evaluate(
+          async ({ layer, size, text, budget, warm, sampleTraffic, manualCancel, mixed }) => {
+            const { application, workspace } = window.__capacityService
+            if (warm) await application.runBomBatch('电阻 560Ω 0603 ±1% 0.1W', null, [])
+            let submitted = text
+            let imported = []
+            let importMs = null
+            if (mixed) {
+              const importStarted = performance.now()
+              const { parseImport } = await import('/src/features/materials/files/parser.ts')
+              const portion = Math.floor(size / 2)
+              submitted = text
+                .split('\n')
+                .slice(0, size - portion)
+                .join('\n')
+              const csv =
+                '物料描述,阻值,封装,精度\n' +
+                Array.from(
+                  { length: portion },
+                  (_, i) => '合成电阻,' + (1200 + i) + 'Ω,0603,±1%'
+                ).join('\n')
+              const bytes = new TextEncoder().encode(csv)
+              const sha = Array.from(
+                new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
+                (ch) => ch.toString(16).padStart(2, '0')
+              ).join('')
+              imported = await application.importSheet(
+                {
+                  id: sha,
+                  name: 'synthetic-capacity.csv',
+                  sha256: sha,
+                  format: 'csv',
+                  evidence: {}
+                },
+                await parseImport(bytes, 'csv'),
+                'resistor'
+              )
+              importMs = performance.now() - importStarted
+            }
+            const jobsBefore = workspace.current.jobs.length
+            window.__capacityBegin({ budget, sampleTraffic, manualCancel })
+            let result
+            let error
+            try {
+              if (layer === 'service') {
+                const value = await application.runBomBatch(submitted, null, imported)
+                result = value.summary
+                error = value.failure ? String(value.failure.cause) : null
+              } else {
+                const editor = document.querySelector(
+                  '[data-testid="material-view-bom"] textarea[aria-label="BOM 文本输入"]'
+                )
+                if (!editor) throw new Error('BOM input unavailable')
+                const ended = new Promise((resolve, reject) => {
+                  let timer
+                  const stop = workspace.subscribe(() => {
+                    const jobs = workspace.current.jobs
+                    const last = jobs.length > jobsBefore ? jobs.at(-1) : undefined
+                    if (!last || last.state === 'running') return
+                    clearTimeout(timer)
+                    stop()
+                    resolve(last.summary)
+                  })
+                  timer = setTimeout(() => {
+                    stop()
+                    reject(new Error('BOM component did not reach a terminal state'))
+                  }, budget + 6000)
+                })
+                editor.dispatchEvent(
+                  new KeyboardEvent('keydown', {
+                    key: 'Enter',
+                    bubbles: true,
+                    cancelable: true,
+                    ctrlKey: true
+                  })
+                )
+                result = await ended
+                error = result.error ?? null
+              }
+            } catch (cause) {
+              error = String(cause)
+            }
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+            const timing = window.__capacityEnd()
+            const active = workspace.current
+            const newest = active.jobs.length > jobsBefore ? active.jobs.at(-1) : null
+            const rowSet = new Set(newest?.rowIds ?? [])
+            const rows = active.rows.filter((row) => rowSet.has(row.id))
+            const summary = result ?? newest?.summary ?? null
+            const outcome =
+              summary &&
+              Object.fromEntries(
+                [
+                  'total',
+                  'completed',
+                  'partial',
+                  'blocked',
+                  'failed',
+                  'cancelled',
+                  'unprocessed',
+                  'complete'
+                ].map((k) => [k, summary[k]])
+              )
+            const measurements = {
+              ...timing,
+              error: error ?? null,
+              summary: outcome,
+              requestedRows: size,
+              importMs,
+              importedRows: imported.length,
+              jobState: newest?.state ?? null,
+              actualRows: rows.length,
+              distinctPhysicalRows: new Set(
+                rows.map((row) => row.entry + ':' + row.source.rowNumber)
+              ).size,
+              trustedWrites: rows.filter((row) => row.selection?.trust === 'catalog-verified').length,
+              selections: rows.filter((row) => row.selection).length
+            }
+            if (manualCancel) {
+              const retry = await application.runBomBatch('电阻 560Ω 0603 ±1% 0.1W', null, [])
+              measurements.recoveryRows = retry.summary.total
+              if (retry.failure || retry.summary.completed !== 1)
+                throw new Error('small retry after cancellation did not complete')
+            }
+            await application.clear()
+            return {
+              ...measurements,
+              afterClear: {
+                rows: workspace.current.rows.length,
+                jobs: workspace.current.jobs.length,
+                cancelOwners: workspace.cancellations.size
+              }
+            }
+          },
+          { layer, size, text, budget, warm, sampleTraffic, manualCancel, mixed }
+        )
+        assert.deepEqual(stats.afterClear, { rows: 0, jobs: 0, cancelOwners: 0 })
+        assert.equal(stats.selections, 0)
+        assert.equal(stats.trustedWrites, 0)
+        if (stats.summary) {
+          assert.equal(stats.actualRows, size)
+          assert.equal(stats.distinctPhysicalRows, size)
+          assert.equal(
+            sumFields.reduce((n, k) => n + stats.summary[k], 0),
+            size
+          )
+        } else {
+          assert.ok(
+            stats.error &&
+              stats.actualRows === 0 &&
+              (stats.error.includes('batch-identities-invalid') ||
+                stats.error.includes('session-limit')),
+            'missing outcome and no explicit admission failure: ' + JSON.stringify(stats)
+          )
+        }
+        assert.deepEqual(errors, [])
+        result.samples.push({
+          size,
+          layer,
+          warm,
+          sampleTraffic,
+          manualCancel,
+          mixed,
+          fingerprint,
+          inputBytes: Buffer.byteLength(text),
+          ...stats
+        })
+        persist()
+        console.log(
+          JSON.stringify({
+            size,
+            layer,
+            warm,
+            error: stats.error,
+            totalMs: stats.totalMs,
+            state: stats.jobState,
+            summary: stats.summary
+          })
+        )
+      } finally {
+        await context.close()
+      }
+    }
+
+    // First warm Vite dependency optimization only; exclude setup time from measurements.
+    const primer = await browser.newPage()
+    await primer.goto(base + '/tools/part-number-routing/workbench.html')
+    await primer.waitForFunction(() => window.__wbReady === true)
+    await primer.close()
+    await browserCase({ size: 100, layer: 'service' })
+    await browserCase({ size: 100, layer: 'service', warm: true, sampleTraffic: true })
+    await browserCase({ size: 100, layer: 'component' })
+    await browserCase({ size: 100, layer: 'service', mixed: true })
+    for (const size of [500, 1000, 5000, 10000, 20000, 20001])
+      await browserCase({ size, layer: 'service' })
+    await browserCase({ size: 500, layer: 'component', warm: true })
+    await browserCase({ size: 1000, layer: 'service', warm: true, manualCancel: true })
+  } finally {
+    if (browser) await browser.close().catch(() => {})
+    if (vite.exitCode === null) {
+      const stopped = new Promise((resolve) => vite.once('exit', resolve))
+      vite.kill()
+      await Promise.race([sleep(3000), stopped])
+    }
+  }
+}
+
+main().catch((error) => {
+  console.error(error)
+  process.exitCode = 1
+})

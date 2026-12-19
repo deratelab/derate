@@ -1,0 +1,85 @@
+{
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
+  "productName": "Derate",
+  "mainBinaryName": "derate",
+  "version": "0.1.0",
+  "identifier": "io.github.deratelab.derate",
+  "build": {
+    "frontendDist": "../dist-tools",
+    "devUrl": "http://127.0.0.1:5173",
+    "beforeDevCommand": "pnpm dev --port 5173",
+    "beforeBuildCommand": "pnpm build:tools"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "Derate",
+        "width": 1280,
+        "height": 800,
+        "minWidth": 1024,
+        "minHeight": 680,
+        "resizable": true,
+        "fullscreen": false,
+        "decorations": false,
+        "shadow": true
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: asset: http://asset.localhost; font-src 'self' data:; connect-src 'self' ipc: http://ipc.localhost; media-src 'self' blob: data:; object-src 'none'; base-uri 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "category": "DeveloperTool",
+    "publisher": "DerateLab",
+    "copyright": "Copyright © 2026 Derate contributors",
+    "shortDescription": "Derate",
+    "longDescription": "Offline electronics workbench for part numbers, BOM matching, circuit calculators and serial diagnostics.",
+    "createUpdaterArtifacts": false,
+    "resources": {
+      "../LICENSE": "LICENSE",
+      "../NOTICE": "NOTICE",
+      "../THIRD_PARTY_NOTICES.md": "THIRD_PARTY_NOTICES.md",
+      "../LICENSES/": "LICENSES/"
+    },
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
+    "android": {
+      "debugApplicationIdSuffix": ".debug"
+    },
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper"
+      },
+      "nsis": {
+        "installMode": "currentUser",
+        "languages": [
+          "SimpChinese",
+          "English"
+        ],
+        "displayLanguageSelector": false
+      }
+    }
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [],
+      "windows": {
+        "installMode": "passive"
+      }
+    },
+    "derateBuild": {
+      "remoteAdminUrl": "",
+      "validationIdentifier": "io.github.deratelab.derate.validation"
+    }
+  }
+}

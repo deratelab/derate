@@ -1,0 +1,65 @@
+[
+  {
+    "partNumber": "TEST-ORBIT-R-A",
+    "manufacturer": "Yageo (国巨)",
+    "category": "resistor",
+    "series": "SIM-R",
+    "description": "Synthetic resistor exact-match input",
+    "keywords": ["SIM-R", "test precision"],
+    "specs": { "resistance": "10kΩ", "size": "0603", "tolerance": "±1%", "power": "0.125W" }
+  },
+  {
+    "partNumber": "TEST-ORBIT-R-B",
+    "manufacturer": "Yageo (国巨)",
+    "category": "resistor",
+    "series": "SIM-R",
+    "description": "Synthetic resistor size mismatch",
+    "keywords": ["SIM-R"],
+    "specs": { "resistance": "10kΩ", "size": "0805", "tolerance": "±5%", "power": "0.125W" }
+  },
+  {
+    "partNumber": "TEST-ORBIT-R-ZERO",
+    "manufacturer": "Yageo (国巨)",
+    "category": "resistor",
+    "series": "SIM-R",
+    "description": "Synthetic zero-ohm jumper",
+    "keywords": ["SIM-R"],
+    "specs": { "resistance": "0Ω", "size": "0402", "tolerance": "±1%", "power": "0.125W" }
+  },
+  {
+    "partNumber": "TEST-ORBIT-C-A",
+    "manufacturer": "Yageo (国巨)",
+    "category": "mlcc",
+    "series": "SIM-C",
+    "description": "Synthetic ceramic capacitor exact-match input",
+    "keywords": ["SIM-C"],
+    "specs": { "capacitance": "47nF", "size": "0603", "tolerance": "±10%", "voltage": "50V", "dielectric": "X7R" }
+  },
+  {
+    "partNumber": "TEST-ORBIT-C-B",
+    "manufacturer": "Yageo (国巨)",
+    "category": "mlcc",
+    "series": "SIM-C",
+    "description": "Synthetic ceramic capacitor voltage mismatch",
+    "keywords": ["SIM-C"],
+    "specs": { "capacitance": "47nF", "size": "0603", "tolerance": "±10%", "voltage": "16V", "dielectric": "X7R" }
+  },
+  {
+    "partNumber": "TEST-ORBIT-L-A",
+    "manufacturer": "TDK",
+    "category": "inductor",
+    "series": "SIM-L",
+    "description": "Synthetic inductor complete input",
+    "keywords": ["SIM-L"],
+    "specs": { "inductance": "10µH", "size": "3.2×2.5mm", "tolerance": "±20%", "ratedCurrent": "1.4A", "saturationCurrent": "1.2A", "rmsCurrent": "1.1A", "dcr": "310mΩ" }
+  },
+  {
+    "partNumber": "TEST-ORBIT-L-B",
+    "manufacturer": "TDK",
+    "category": "inductor",
+    "series": "SIM-L",
+    "description": "Synthetic inductor missing current and DCR",
+    "keywords": ["SIM-L"],
+    "specs": { "inductance": "10µH", "size": "3.2×2.5mm", "tolerance": "±20%" }
+  }
+]

@@ -1,0 +1,13 @@
+Derate
+Copyright 2026 Derate contributors
+
+Derate project-authored software is licensed under the Apache License, Version 2.0.
+The inherited MIT notice is preserved in LICENSES/Archer-MIT.txt (Copyright (c)
+2021-present Archer); this publication does not remove inherited terms or attribution.
+
+The project-authored Derate Catalog Package 1.0 specification is licensed CC BY 4.0.
+The project-authored public reference Seed data is dedicated under CC0 1.0.
+See LICENSES/README.md for the exact files and scope of these exceptions.
+
+Third-party components retain their own copyright and license terms. See
+THIRD_PARTY_NOTICES.md and the versioned dependency inventories in LICENSES/.

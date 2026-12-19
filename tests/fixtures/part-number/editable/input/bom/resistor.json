@@ -1,0 +1,177 @@
+[
+  {
+    "caseId": "bom-labelled-zero-ohm",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "标注阻值字段的 0R 是零点值，数量 0 不是规格",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "阻值",
+          "value": "0R"
+        },
+        {
+          "name": "封装",
+          "value": "0603"
+        },
+        {
+          "name": "精度",
+          "value": "±1%"
+        },
+        {
+          "name": "数量",
+          "value": "0"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": false,
+      "request": {
+        "category": "resistor",
+        "coreValue": 0,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "fieldOriginsContaining": [
+        {
+          "field": "value",
+          "display": "阻值:0R"
+        }
+      ]
+    }
+  },
+  {
+    "caseId": "bom-mixed-description-resistor",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "混合行按真实字段推断电阻",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "描述",
+          "value": "1kΩ"
+        },
+        {
+          "name": "数量",
+          "value": "0603"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": false,
+      "request": {
+        "category": "resistor",
+        "coreValue": 1000
+      }
+    }
+  },
+  {
+    "caseId": "bom-mixed-description-zero-ohm",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "混合行按真实字段推断 0R",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "fields": [
+        {
+          "name": "描述",
+          "value": "0R"
+        },
+        {
+          "name": "数量",
+          "value": "0603"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": false,
+      "request": {
+        "category": "resistor",
+        "coreValue": 0
+      }
+    }
+  },
+  {
+    "caseId": "bom-quantity-item-unknown-columns",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "数量/行号/未知列不越界成为规格约束",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "category": "resistor",
+      "fields": [
+        {
+          "name": "quantity",
+          "value": "1000"
+        },
+        {
+          "name": "itemNumber",
+          "value": "0603"
+        },
+        {
+          "name": "unregistered",
+          "value": "10kΩ"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": false,
+      "request": {
+        "textTokens": []
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "package"
+      ],
+      "unknownColumnsContaining": [
+        "unregistered"
+      ]
+    }
+  },
+  {
+    "caseId": "bom-source-pn-not-target",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "来源 PN 保留证据但不成为目标 exact 约束",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "category": "resistor",
+      "fields": [
+        {
+          "name": "manufacturerPartNumber",
+          "value": "GR0603F1KT5G00"
+        },
+        {
+          "name": "value",
+          "value": "2kΩ"
+        }
+      ]
+    },
+    "expected": {
+      "blocked": false,
+      "request": {
+        "coreValue": 2000
+      },
+      "absentRequestFields": [
+        "exactPartNumber"
+      ],
+      "sourcePns": [
+        "GR0603F1KT5G00"
+      ],
+      "ruleEvidenceNonEmpty": false
+    }
+  },
+  {
+    "caseId": "bom-empty-structured-context",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "空字段数组仍是结构化字段上下文",
+    "input": {
+      "context": "STRUCTURED_BOM_FIELDS",
+      "category": "resistor",
+      "fields": []
+    },
+    "expected": {
+      "blocked": false,
+      "sourceContext": "STRUCTURED_BOM_FIELDS"
+    }
+  }
+]

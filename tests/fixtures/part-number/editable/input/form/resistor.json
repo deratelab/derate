@@ -1,0 +1,994 @@
+[
+  {
+    "caseId": "form-resistor-basic",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "字段直构请求：10k / 0603 / ±1% / 1/10W",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "1/10W",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "resistor",
+        "fields": {
+          "resistance": "10k",
+          "package": "0603",
+          "tolerance": "±1%",
+          "power": "1/10W",
+          "voltage": "",
+          "raw": ""
+        }
+      },
+      "request": {
+        "category": "resistor",
+        "coreValue": 10000,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%",
+          "power": 0.1
+        }
+      },
+      "requestErrors": []
+    }
+  },
+  {
+    "caseId": "form-resistor-series-gr",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "显式 GR 系列进入请求",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "series": "GR",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "series": "GR"
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-series-ag",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "显式 AG 系列进入请求",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "series": "AG",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "series": "AG"
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-series-empty",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "空系列不臆造",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "series": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "absentRequestFields": [
+        "series"
+      ]
+    }
+  },
+  {
+    "caseId": "form-resistor-implicit-power",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "默认功率来源不冒充用户输入",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "absentRequestCapabilityFields": [
+        "power"
+      ]
+    }
+  },
+  {
+    "caseId": "form-resistor-explicit-power",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "显式功率保留",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "1/10W",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "capability": {
+          "power": 0.1
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-missing-core",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "缺少核心值报告 missingCore 且无候选",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "requestErrors": [],
+      "missingCore": true,
+      "poolComplete": false,
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-zero-ohm-raw-no-fill",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "0R 显式零值；raw 仅来源快照，不解析、不回填请求",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "0R",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": "THIS IS NOT A SPEC 10k 1206"
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "resistor",
+        "fields": {
+          "resistance": "0R",
+          "package": "0603",
+          "tolerance": "±1%",
+          "power": "",
+          "voltage": "",
+          "raw": "THIS IS NOT A SPEC 10k 1206"
+        }
+      },
+      "request": {
+        "category": "resistor",
+        "coreValue": 0,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        },
+        "textTokens": []
+      },
+      "absentRequestCapabilityFields": [
+        "power"
+      ]
+    }
+  },
+  {
+    "caseId": "form-resistor-invalid-power",
+    "source": "tests/part-number/input/input-understanding.spec.ts",
+    "note": "非空但非法的能力字段保留为错误，不静默放宽请求",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "1kΩ",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "not-a-power",
+        "voltage": "",
+        "raw": "1/10W"
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "resistor",
+        "fields": {
+          "resistance": "1kΩ",
+          "package": "0603",
+          "tolerance": "±1%",
+          "power": "not-a-power",
+          "voltage": "",
+          "raw": "1/10W"
+        }
+      },
+      "request": {
+        "category": "resistor",
+        "coreValue": 1000,
+        "package": "0603"
+      },
+      "absentRequestCapabilityFields": [
+        "power"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "power",
+          "raw": "not-a-power"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-negative",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心阻值字段不接受显式负数：保留原始字段/raw，仅报该字段非法，不生成 coreValue",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "-10k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": "ignored 4.7k 0402"
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "resistor",
+        "fields": {
+          "resistance": "-10k",
+          "package": "0603",
+          "tolerance": "±1%",
+          "power": "",
+          "voltage": "",
+          "raw": "ignored 4.7k 0402"
+        }
+      },
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "-10k"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-prefix-garbage",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心阻值字段前的垃圾文本不得被部分匹配为有效阻值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "broken 10k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "broken 10k"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-suffix-garbage",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心阻值字段后的垃圾文本不得被部分匹配为有效阻值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10k broken",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "10k broken"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-duplicate",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "重复同值表达式不是单一核心值，不得取首项作为有效阻值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10k 10k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "10k 10k"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-conflict",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "异值多表达式不是单一核心值，不得取首项作为有效阻值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10k 4.7k",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "10k 4.7k"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-rkm",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "既有合法 RKM 写法继续作为单一核心值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "4K7",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "coreValue": 4700,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-core-rlead",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "既有合法 R 前导写法继续作为单一核心值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "R10",
+        "package": "",
+        "tolerance": "",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 0.1,
+        "precision": 6
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-core-milliohm",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "既有合法 mΩ 写法继续作为单一核心值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "4.7mΩ",
+        "package": "0603",
+        "tolerance": "",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "requestCoreValue": {
+        "value": 0.0047,
+        "precision": 6
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-core-trailing-r",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "既有合法 10kR 完整写法继续作为单一核心值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10kR",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "coreValue": 10000,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-bare-with-power-invalid",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "原始裸值门槛：功率字段存在时纯数字不得升级为有效核心值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "1/10W",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%",
+          "power": 0.1
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "10"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-overflow-core",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "超长数字导致非有限值时不是合法核心值；保留字段与错误，不产生 coreValue",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999k",
+        "package": "0603",
+        "tolerance": "",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {}
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "9999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999k"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-trailing-dot",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "既有合法尾随点数值 1.R 作为完整单位前的单一核心值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "1.R",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "coreValue": 1,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-core-trailing-dot-spacing",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "既有合法尾随点 + 单位间空白 1. R 作为单一核心值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "1. R",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "coreValue": 1,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-core-unit-space",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "完整单位前空白 1 R 继续合法",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "1 R",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "coreValue": 1,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-core-kilo-space",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "完整单位前空白 4 K 继续合法",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "4 K",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "coreValue": 4000,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      }
+    }
+  },
+  {
+    "caseId": "form-resistor-core-split-rcode",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "R 码内部不得插入空白：1 R2 不是完整消费的单值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "1 R2",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "1 R2"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-split-rkm",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "RKM 内部不得插入空白：4 K7 不是完整消费的单值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "4 K7",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "4 K7"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-mixed-rcode",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "R 作小数点时不得混入第二个小数点语义：1.2R2 不是完整消费的单值",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "1.2R2",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "1.2R2"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-u2-width-resistor-core",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "核心阻值/封装/百分比容差字段的全角字符按既有完整原子等价解析；source.fields 与 raw 保留原字段文本",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "１０ｋΩ",
+        "package": "０６０３",
+        "tolerance": "±１％",
+        "power": "",
+        "voltage": "",
+        "raw": "原始 raw 4.7k 0402"
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "resistor",
+        "fields": {
+          "resistance": "１０ｋΩ",
+          "package": "０６０３",
+          "tolerance": "±１％",
+          "power": "",
+          "voltage": "",
+          "raw": "原始 raw 4.7k 0402"
+        }
+      },
+      "request": {
+        "category": "resistor",
+        "coreValue": 10000,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "requestErrors": []
+    }
+  },
+  {
+    "caseId": "form-u2-width-negative-core",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "前导负号 + 全角核心值仍不是合法完整阻值：保留原字段/raw，仅报该字段非法，不生成 coreValue",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "-１０ｋΩ",
+        "package": "０６０３",
+        "tolerance": "±１％",
+        "power": "",
+        "voltage": "",
+        "raw": "原始 raw -4.7k 0402"
+      }
+    },
+    "expected": {
+      "source": {
+        "kind": "structured-form",
+        "category": "resistor",
+        "fields": {
+          "resistance": "-１０ｋΩ",
+          "package": "０６０３",
+          "tolerance": "±１％",
+          "power": "",
+          "voltage": "",
+          "raw": "原始 raw -4.7k 0402"
+        }
+      },
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "-１０ｋΩ"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-u2-width-multi-expression",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "全角重复表达式不是单一完整核心值：不得取首项或部分匹配，原字段仍保留",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "１０ｋΩ １０ｋΩ",
+        "package": "０６０３",
+        "tolerance": "±１％",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      },
+      "absentRequestFields": [
+        "coreValue",
+        "coreValueBranches"
+      ],
+      "requestErrors": [
+        {
+          "code": "INVALID_FORM_FIELD",
+          "field": "resistance",
+          "raw": "１０ｋΩ １０ｋΩ"
+        }
+      ],
+      "decisionsEmpty": true
+    }
+  },
+  {
+    "caseId": "form-resistor-core-kr-space",
+    "source": "tests/part-number/spec-form-structured-request.spec.ts",
+    "note": "完整 kR 单位前空白 10 kR 为既有合法 10000Ω；K/M 与 R 内部仍须相邻",
+    "input": {
+      "category": "resistor",
+      "fields": {
+        "resistance": "10 kR",
+        "package": "0603",
+        "tolerance": "±1%",
+        "power": "",
+        "voltage": "",
+        "raw": ""
+      }
+    },
+    "expected": {
+      "request": {
+        "category": "resistor",
+        "coreValue": 10000,
+        "package": "0603",
+        "capability": {
+          "tolerance": "±1%"
+        }
+      }
+    }
+  }
+]

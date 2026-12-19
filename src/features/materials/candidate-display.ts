@@ -1,0 +1,147 @@
+import { mayAuthorizeLocalCatalog } from '../../data/catalog/local-catalog-projection'
+import { lifecycleAllowsAutoRecommendation } from '../../data/part-number/catalog-authority'
+import type { BusinessDecision } from '../../data/part-number/candidate-evaluation'
+import type { PartCategory } from '../../data/part-number/types'
+import {
+  autoRecommendationIdentityForEntry,
+  decideAutoRecommendation,
+  type AutoRecommendationNamespace,
+  type AutoRecommendationSnapshot
+} from '../../data/part-number/auto-recommendation-preferences'
+
+export interface PreferenceCapture {
+  readonly revision: number
+  readonly snapshot: AutoRecommendationSnapshot
+  readonly namespace: AutoRecommendationNamespace
+  readonly bypass: boolean
+}
+export interface BusinessRecommendation {
+  readonly revision: number
+  readonly allowed: boolean
+  readonly key: string | null
+  readonly reason: string
+}
+/** Final read-only recommendation state; selection, list, details and default checks share it. */
+export function recommendationState(decision: BusinessDecision, allowed: boolean): 'recommended' | 'preference-excluded' | 'ineligible' {
+  if (!mayAuthorizeLocalCatalog(decision.fact) || !decision.eligibleForVerifiedSelection || !lifecycleAllowsAutoRecommendation(decision.fact.entry)) return 'ineligible'
+  return allowed ? 'recommended' : 'preference-excluded'
+}
+/** Uses only the immutable submission capture, including when read inside the Worker. */
+export function recommendationForDecision(
+  captured: PreferenceCapture,
+  decision: BusinessDecision
+): BusinessRecommendation {
+  if (captured.bypass && decision.fact.source !== 'catalog-local')
+    return { revision: captured.revision, allowed: true, key: null, reason: 'included' }
+  const decided = decideAutoRecommendation(
+    autoRecommendationIdentityForEntry(
+      decision.fact.entry,
+      decision.fact.source === 'rule-generated' || decision.fact.source === 'rule-parsed'
+        ? { kind: 'rules' }
+        : captured.namespace
+    ),
+    captured.snapshot
+  )
+  return {
+    revision: captured.revision,
+    allowed: decided.allowed,
+    key: decided.key,
+    reason: decided.reason
+  }
+}
+export const CANDIDATE_GROUPS = [
+  { key: 'exact', label: '显式条件相等' },
+  { key: 'compatible', label: '偏好范围内候选' },
+  { key: 'reference', label: '参考候选' },
+  { key: 'preference-excluded', label: '偏好未纳入' }
+] as const
+export type CandidateGroupKey = (typeof CANDIDATE_GROUPS)[number]['key']
+export type CandidateGroupOffsets = Readonly<Partial<Record<CandidateGroupKey, number>>>
+
+/** Stable partition of evaluator order; no comparison, score or sort is recalculated. */
+export function candidateGroupKey(
+  decision: BusinessDecision,
+  allowed: boolean,
+  category: PartCategory | null
+): CandidateGroupKey {
+  if (!allowed) return 'preference-excluded'
+  if (category !== 'mlcc') return 'compatible'
+  const explicit = (decision.comparison.specMatch?.breakdown ?? []).filter(
+    (item) => item.explicitlySubmitted
+  )
+  if (
+    !decision.compatible ||
+    explicit.some(
+      (item) => !item.relation || item.relation === 'unknown' || item.relation === 'not-satisfied'
+    )
+  )
+    return 'reference'
+  if (explicit.length && explicit.every((item) => item.relation === 'equal')) return 'exact'
+  return 'compatible'
+}
+export interface CandidateDisplayGroup {
+  readonly key: CandidateGroupKey
+  readonly label: string
+  /** Available members; a partial run still has an unknown final total. */
+  readonly count: number
+  readonly offset: number
+  readonly decisions: readonly BusinessDecision[]
+}
+export interface CandidateDisplayPage {
+  readonly groups: readonly CandidateDisplayGroup[]
+}
+export interface CandidatePoolReader {
+  readonly availableCount: number
+  page(offset: number, limit: number): readonly BusinessDecision[]
+}
+/** Worker index stores only positions in the original pool, never duplicated candidate facts. */
+export function buildCandidateDisplayIndex(
+  pool: CandidatePoolReader,
+  captured: PreferenceCapture,
+  category: PartCategory | null
+): ReadonlyMap<CandidateGroupKey, readonly number[]> {
+  const groups = new Map<CandidateGroupKey, number[]>(CANDIDATE_GROUPS.map(({ key }) => [key, []]))
+  for (let offset = 0; offset < pool.availableCount; offset += 1000) {
+    pool.page(offset, 1000).forEach((decision, index) => {
+      const key = candidateGroupKey(
+        decision,
+        recommendationForDecision(captured, decision).allowed,
+        category
+      )
+      groups.get(key)!.push(offset + index)
+    })
+  }
+  return groups
+}
+export function readCandidateDisplayPage(
+  pool: CandidatePoolReader,
+  index: ReadonlyMap<CandidateGroupKey, readonly number[]>,
+  offsets: CandidateGroupOffsets,
+  size: number
+): CandidateDisplayPage {
+  if (!Number.isSafeInteger(size) || size < 1 || size > 20) throw new Error('display-page-invalid')
+  const groups = CANDIDATE_GROUPS.flatMap(({ key, label }) => {
+    const positions = index.get(key) ?? []
+    const offset = offsets[key] ?? 0
+    if (
+      !Number.isSafeInteger(offset) ||
+      offset < 0 ||
+      (positions.length && offset >= positions.length)
+    )
+      throw new Error('display-page-invalid')
+    return positions.length
+      ? [
+          {
+            key,
+            label,
+            count: positions.length,
+            offset,
+            decisions: positions
+              .slice(offset, offset + size)
+              .map((position) => pool.page(position, 1)[0])
+          }
+        ]
+      : []
+  })
+  return { groups }
+}

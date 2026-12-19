@@ -1,0 +1,9 @@
+* text=auto eol=lf
+*.png binary
+*.ico binary
+*.icns binary
+*.pdf binary
+*.xlsx binary
+*.xls binary
+# Test fixtures bind exact bytes.
+tests/fixtures/** -text whitespace=trailing-space,space-before-tab,cr-at-eol

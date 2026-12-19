@@ -1,0 +1,291 @@
+/** Actual browser settings/file UI; real FileService Workers and codecs, isolated native IPC. */
+const assert = require('node:assert/strict')
+const { Workbook } = require('exceljs')
+const fs = require('node:fs')
+const path = require('node:path')
+module.exports = async function verifyFiles(page, receipt) {
+  const inspect = async code => page.evaluate(async code => {
+    const settings = (await import('/src/stores/desktopSettings.ts')).useDesktopSettingsStoreWithOut()
+    const service = window.__wbGetService()
+    const view = (await import('/src/views/tools/part-number/sessionView.ts')).materialSessionView(service.workspace)
+    return new Function('settings', 'service', 'view', 'return (' + code + ')(settings, service, view)')(settings, service, view)
+  }, code)
+  const bom = () => page.getByTestId('material-view-bom')
+  const status = () => page.getByTestId('display-settings-status').first()
+  await page.getByRole('heading', { name: '电子物料选型', exact: true }).waitFor()
+  // Fault injection touches only this browser context's Storage methods and isolated keys.
+  await page.evaluate(async () => {
+    const settings = (await import('/src/stores/desktopSettings.ts')).useDesktopSettingsStoreWithOut()
+    localStorage.setItem('tool-material-display-settings:v1', '{bad display')
+    settings.initializeDisplaySettings()
+  })
+  assert.match(await status().innerText(), /原存储内容未被覆盖/)
+  assert.equal(await page.evaluate(() => localStorage.getItem('tool-material-display-settings:v1')), '{bad display')
+  assert.equal(await page.getByRole('button', { name: '打开选型结果' }).isDisabled(), true)
+  await page.locator('.ws-sidebar .ws-settings').click()
+  await page.getByTestId('desktop-settings').waitFor()
+  await page.getByRole('button', { name: '物料选型', exact: true }).click()
+  await page.getByRole('tab', { name: 'BOM 批量匹配', exact: true }).click()
+  assert.match(await status().innerText(), /无法识别/)
+  await page.evaluate(() => {
+    window.__filesStorageWrite = Storage.prototype.setItem
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'tool-material-display-settings:v1') throw new Error('browser quota fault')
+      return window.__filesStorageWrite.call(this, key, value)
+    }
+  })
+  await page.getByTestId('display-settings-retry').first().click()
+  assert.match(await status().innerText(), /仅本次会话有效/)
+  await page.evaluate(() => { Storage.prototype.setItem = window.__filesStorageWrite })
+  await page.getByTestId('display-settings-retry').first().click()
+  await status().waitFor({ state: 'detached' })
+  assert.equal(await inspect('settings => settings.displayStorageStatus'), 'persisted')
+  assert.ok(await page.evaluate(() => JSON.parse(localStorage.getItem('tool-material-display-settings:v1'))))
+  receipt.cases.push({ entry: 'empty-selection-display-state-navigation-explicit-retry', ok: true })
+
+  // Native protocol bridge injects faults/results; choose/consume, frame decode and file Worker remain real.
+  await page.evaluate(async () => {
+    const { encodeFileFrame } = await import('/src/features/materials/files/frame.ts')
+    const probe = window.__filesProbe = { choices: [], saves: [], clips: [], artifacts: {}, pending: null }
+    const native = window.__TAURI_INTERNALS__.invoke
+    probe.importWorkers = 0
+    const ObservedWorker = window.Worker
+    window.Worker = class extends ObservedWorker {
+      constructor(url, options) {
+        super(url, options)
+        if (String(url).includes('/features/materials/files/entry.ts')) probe.importWorkers++
+      }
+    }
+    probe.addBytes = async (token, array, name, format) => {
+      const bytes = Uint8Array.from(array)
+      const sha256 = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))).map(x => x.toString(16).padStart(2, '0')).join('')
+      probe.artifacts[token] = encodeFileFrame({ name, format, sha256 }, bytes).buffer
+    }
+    probe.add = (token, text) => probe.addBytes(token, new TextEncoder().encode(text), token + '.csv', 'csv')
+    window.__TAURI_INTERNALS__.invoke = async (command, args) => {
+      if (command === 'material_file_choose') {
+        const choice = probe.choices.shift()
+        if (choice === 'hold') return new Promise((resolve, reject) => { probe.pending = { resolve, reject } })
+        return choice ?? null
+      }
+      if (command === 'material_file_consume') return probe.artifacts[args.token]
+      if (command === 'material_file_export') {
+        const action = probe.saves.shift()
+        if (action === 'fail') throw new Error('isolated-save-failed')
+        if (action === 'hold') return new Promise((resolve, reject) => { probe.pendingSave = { resolve, reject } })
+        if (action === 'cancel') return false
+      }
+      return native(command, args)
+    }
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: {
+      writeText: async text => {
+        if (probe.failClipboard) throw new Error('isolated-clipboard-denied')
+        probe.clips.push(text)
+      }
+    } })
+    await probe.add('bad', '描述\n"unterminated')
+    await probe.add('valid', '描述,数量\r\n电阻 1kΩ,0012')
+    // Literal quoted cells test the real import parser. No formula protection is applied on import.
+    const values = ['=1+2', '+CMD', '-2', '@SUM(A1)', ' \t=1+2', '中文\t双引号"\r\n下一行', '', '0012']
+    probe.values = values
+    const rows = [['类别', '料号', '原始描述'], ...values.map(raw => ['电阻', '0012', raw])]
+    await probe.add('history', rows.map(row => row.map(value => '"' + value.replace(/"/g, '""') + '"').join(',')).join('\r\n'))
+  })
+  await page.evaluate(async () => {
+    Storage.prototype.setItem = function(key, value) {
+      if (key === 'tool-material-display-settings:v1') throw new Error('browser quota fault')
+      return window.__filesStorageWrite.call(this, key, value)
+    }
+    ;(await import('/src/stores/desktopSettings.ts')).useDesktopSettingsStoreWithOut().persistDisplaySettings()
+  })
+  const containsWorkbook = new Workbook()
+  const bomData = containsWorkbook.addWorksheet('进口清单')
+  bomData.addRow(['描述', '数量', '备注'])
+  bomData.addRow(['电阻 1kΩ', 900719925474099, '中,文"\r\n下一行'])
+  // Explicit number format verifies all 15 digits instead of General's normal scientific display.
+  bomData.getCell('B2').numFmt = '0'
+  bomData.addRow(['电阻 2.2kΩ', null, '=1+2'])
+  const bomBytes = Array.from(new Uint8Array(await containsWorkbook.xlsx.writeBuffer()))
+  const legacyBytes = Array.from(fs.readFileSync(path.resolve(__dirname, '../../tests/fixtures/materials/legacy-bom.xls')))
+  await page.evaluate(async ({ bomBytes, legacyBytes }) => {
+    const p = window.__filesProbe
+    await p.addBytes('valid-xlsx', bomBytes, '中文表头.xlsx', 'xlsx')
+    await p.add('csv-parity', '\uFEFF"描述","数量","备注"\r\n"电阻 1kΩ","900719925474099","中,文""\r\n下一行"\r\n"电阻 2.2kΩ","","=1+2"')
+    await p.addBytes('legacy-xls', legacyBytes, '历史.XLS', 'xlsx')
+    await p.addBytes('legacy-mislabeled', legacyBytes, '伪装.xlsx', 'xlsx')
+  }, { bomBytes, legacyBytes })
+  const choose = async token => page.evaluate(token => window.__filesProbe.choices.push(token), token)
+  const clickImport = async () => bom().locator('.bom-upload[role=button]').click()
+  for (const token of ['legacy-xls', 'legacy-mislabeled']) {
+    const before = await page.evaluate(() => window.__filesProbe.importWorkers)
+    await choose(token); await clickImport()
+    await bom().getByText('不支持旧版 .xls 文件，请先转存为 .xlsx 或 .csv。', { exact: true }).waitFor()
+    assert.equal(await page.evaluate(() => window.__filesProbe.importWorkers), before,
+      'legacy files must be rejected before creating a parser Worker')
+    assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 0)
+  }
+  receipt.cases.push({ entry: 'legacy-xls-suffix-and-ole-signature-before-file-worker', ok: true })
+  await choose('bad'); await clickImport()
+  await bom().getByText(/file-delimited-invalid/).waitFor()
+  assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 0)
+  await choose('valid'); await clickImport()
+  await bom().getByText(/已导入 1 行/).waitFor()
+  assert.equal(await bom().getByText(/file-delimited-invalid/).count(), 0)
+  await choose(null); await clickImport()
+  await bom().getByText('已取消导入', { exact: true }).waitFor()
+  assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 1)
+  receipt.cases.push({ entry: 'bad-file-success-picker-cancel-real-worker-no-catalog', ok: true })
+
+  await choose('hold'); await clickImport()
+  await page.waitForFunction(() => Boolean(window.__filesProbe.pending))
+  await page.locator('.ws-sidebar .ws-settings').click()
+  await page.getByTestId('desktop-settings').waitFor()
+  await page.getByRole('button', { name: '物料选型', exact: true }).click()
+  await page.getByRole('tab', { name: 'BOM 批量匹配', exact: true }).click()
+  await clickImport()
+  await bom().getByText(/file-job-active/).waitFor()
+  await page.evaluate(() => { window.__filesProbe.pending.resolve('valid'); window.__filesProbe.pending = null })
+  await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 2)
+  assert.match(await inspect('(_settings,_s,v) => v.bomError.value'), /file-job-active/)
+  assert.equal(await inspect('(_settings,_s,v) => v.bomNotice.value'), '')
+  receipt.cases.push({ entry: 'late-picker-after-navigation-new-rejected-operation-retains-import', ok: true })
+
+  await choose('history')
+  await bom().getByRole('button', { name: '导入选型结果', exact: true }).click()
+  await bom().getByText(/历史记录：可读取 8 行/).waitFor()
+  assert.equal(await page.locator('.ps-selection-summary').count(), 0)
+  assert.equal((await page.getByTestId('selection-drawer-count').innerText()).trim(), '8')
+  await page.getByTestId('selection-drawer-toggle').click()
+  const drawer = page.getByRole('dialog', { name: '选型结果', exact: true })
+  await drawer.getByTestId('column-config-button').click()
+  for (const key of ['category', 'partDescription', 'score']) {
+    const column = page.getByTestId('column-toggle-' + key)
+    assert.equal(await column.getByRole('checkbox').isChecked(), true)
+    await column.click()
+    assert.equal(await column.getByRole('checkbox').isChecked(), false)
+  }
+  await drawer.getByTestId('column-config-button').click()
+  await drawer.getByTestId('copy-button').click()
+  await page.waitForFunction(() => window.__filesProbe.clips.length === 1)
+  const copied = await page.evaluate(async () => {
+    const { parseImport } = await import('/src/features/materials/files/parser.ts')
+    const text = window.__filesProbe.clips[0]
+    const sheet = await parseImport(new TextEncoder().encode(text), 'tsv')
+    return { bom: text.charCodeAt(0) === 0xfeff, headers: sheet.header, rows: sheet.rows.map(row => row.cells.map(cell => cell.display)), values: window.__filesProbe.values }
+  })
+  assert.equal(copied.bom, false)
+  assert.deepEqual(copied.headers, ['行号', '料号', '原始描述'])
+  assert.equal(copied.rows.length, 8)
+  assert.deepEqual(copied.rows.map(row => row[2]), copied.values.map(value => /^[\s\u0000-\u001f]*[=+\-@]/.test(value) ? "'" + value : value))
+  await drawer.getByTestId('raw-copy-0').click()
+  await page.waitForFunction(() => window.__filesProbe.clips.length === 2)
+  assert.equal(await page.evaluate(() => window.__filesProbe.clips[1]), '=1+2')
+  receipt.cases.push({ entry: 'actual-copy-button-real-tsv-worker-matrix-and-literal-field', ...copied })
+  await page.evaluate(() => { window.__filesProbe.failClipboard = true })
+  await drawer.getByTestId('copy-button').click()
+  await drawer.getByTestId('selection-output-error').filter({ hasText: /isolated-clipboard-denied/ }).waitFor()
+  assert.equal(await drawer.getByTestId('selection-output-notice').count(), 0)
+  await page.evaluate(() => { window.__filesProbe.failClipboard = false })
+  await drawer.getByTestId('copy-button').click()
+  await drawer.getByTestId('selection-output-notice').filter({ hasText: /已复制 8 条/ }).waitFor()
+  assert.equal(await drawer.getByTestId('selection-output-error').count(), 0)
+  assert.match(await drawer.getByTestId('display-settings-status').innerText(), /仅本次会话有效/)
+  receipt.cases.push({ entry: 'visible-copy-failure-explicit-retry-session-only-settings', ok: true })
+
+  const save = async (format, action) => {
+    await page.evaluate(action => window.__filesProbe.saves.push(action), action)
+    await drawer.getByTestId('export-button').click()
+    await page.getByRole('menuitem', { name: format.toUpperCase(), exact: true }).click()
+  }
+  await save('csv', 'ok')
+  await page.getByText(/已导出 csv/).waitFor()
+  await save('xlsx', 'ok')
+  await page.getByText(/已导出 xlsx/).waitFor()
+  const persisted = await page.evaluate(async () => {
+    const { decodeFileFrame } = await import('/src/features/materials/files/frame.ts')
+    const records = []
+    for (const [i, format] of ['csv', 'xlsx'].entries()) {
+      const { metadata, bytes } = decodeFileFrame(Uint8Array.from(window.__wbSaved[i].frame).buffer)
+      records.push({ format, name: metadata.name, bytes: bytes.byteLength })
+    }
+    return records
+  })
+  assert.deepEqual(persisted.map((entry) => entry.name), ['选型清单.csv', '选型清单.xlsx'])
+  assert(persisted.every((entry) => entry.bytes > 0))
+  await save('xlsx', 'fail')
+  await page.getByText(/isolated-save-failed/).waitFor()
+  assert.equal(await page.getByText(/已导出 csv/).count(), 0)
+  await save('csv', 'cancel')
+  await page.getByText('已取消导出', { exact: true }).waitFor()
+  assert.equal(await page.getByText(/isolated-save-failed/).count(), 0)
+  await page.screenshot({ path: require('node:path').join(process.env.TAURI_VERIFY_RUN_DIR, 'settings-files-feedback.png'), fullPage: true })
+  receipt.cases.push({ entry: 'csv-success-xlsx-failure-save-cancel-current-feedback', ok: true })
+  await drawer.locator('.el-drawer__close-btn').click()
+  await drawer.waitFor({ state: 'hidden' })
+
+  // The minimal visible-column output needs category to be readable as a history input.
+  // The two saved files above assert the user's exact column preference; for the functional
+  // round-trip re-export both formats with the category restored, not an invented row model.
+  await page.getByTestId('selection-drawer-toggle').click()
+  await drawer.getByTestId('column-config-button').click()
+  // Element Plus can teleport the reopened column chooser outside the drawer node.
+  const categoryOption = page.getByTestId('column-toggle-category').and(page.locator(':visible'))
+  await categoryOption.click()
+  assert.equal(await categoryOption.getByRole('checkbox').isChecked(), true)
+  await drawer.getByTestId('column-config-button').click()
+  for (const format of ['csv', 'xlsx']) {
+    await save(format, 'ok')
+    await drawer.getByTestId('selection-output-notice').filter({ hasText: new RegExp('已导出 ' + format) }).waitFor()
+    await page.evaluate(async (format) => {
+      const { decodeFileFrame } = await import('/src/features/materials/files/frame.ts')
+      const { metadata, bytes } = decodeFileFrame(Uint8Array.from(window.__wbSaved.at(-1).frame).buffer)
+      await window.__filesProbe.addBytes('history-roundtrip-' + format, bytes, metadata.name, format)
+    }, format)
+  }
+  await drawer.locator('.el-drawer__close-btn').click()
+  await drawer.waitFor({ state: 'hidden' })
+  for (const format of ['csv', 'xlsx']) {
+    const previous = await inspect('(_settings,s) => s.workspace.current.rows.length')
+    await choose('history-roundtrip-' + format)
+    await bom().getByRole('button', { name: '导入选型结果', exact: true }).click()
+    await page.waitForFunction(n => window.__wbGetService().workspace.current.rows.length === n + 8, previous)
+    await bom().getByText(/历史记录：可读取 8 行/).waitFor()
+    const rows = await inspect('(_settings,s) => s.workspace.current.rows.filter(row => row.selection?.trust === "history-only").slice(-8).map(row => ({ pn: row.selection.fact.entry.partNumber, raw: row.source.originalExportRow["原始描述"], trust: row.selection.trust }))')
+    assert.deepEqual(rows.map(row => row.pn), Array(8).fill('0012'))
+    assert.deepEqual(rows.map(row => row.trust), Array(8).fill('history-only'))
+    assert.deepEqual(rows.map(row => row.raw), copied.values.map(value => {
+      // XLSX/XML cell input normalizes CRLF to LF, including in the 0.20.3 baseline.
+      // CSV preserves embedded CRLF literally and apostrophe-guards formula-like text.
+      if (format === 'xlsx') return value.replace(/\r\n/g, '\n')
+      return /^[\s\u0000-\u001f]*[=+\-@]/.test(value) ? "'" + value : value
+    }))
+  }
+  receipt.cases.push({ entry: 'actual-selection-ui-csv-xlsx-export-reimport-history', files: persisted })
+  const expectedBomRows = [['电阻 1kΩ', '900719925474099', '中,文"\r\n下一行'], ['电阻 2.2kΩ', '', '=1+2']]
+  for (const format of ['csv', 'xlsx']) {
+    const previous = await inspect('(_settings,s) => s.workspace.current.rows.length')
+    await choose(format === 'csv' ? 'csv-parity' : 'valid-xlsx')
+    await clickImport()
+    await page.waitForFunction(n => window.__wbGetService().workspace.current.rows.length === n + 2, previous)
+    await bom().getByText(/已导入 2 行/).waitFor()
+    const values = await inspect('(_settings,s) => s.workspace.current.rows.slice(-2).map(row => row.source.cells.map(cell => ({ display: cell.display, raw: cell.rawValue })))')
+    const rows = values.map(row => row.map(cell => cell.display))
+    assert.equal(values[0][1].raw, format === 'xlsx' ? 900719925474099 : '900719925474099')
+    assert.deepEqual(rows, format === 'csv' ? expectedBomRows :
+      expectedBomRows.map(row => row.map(value => value.replace(/\r\n/g, '\n'))))
+    receipt.cases.push({ entry: 'actual-bom-' + format + '-special-characters-blank-large-number', rows })
+  }
+  await page.evaluate(() => { Storage.prototype.setItem = window.__filesStorageWrite })
+  await page.locator('.ws-sidebar .ws-settings').click()
+  await page.getByRole('button', { name: '厂家偏好', exact: true }).click()
+  await page.getByTestId('manufacturer-preferences').waitFor()
+  await inspect('(settings) => { localStorage.setItem("tool-auto-recommendation-preferences:v3", "{bad"); settings.resetForTests(); settings.initialize() }')
+  await page.getByTestId('recommendation-storage').filter({ hasText: /首次读取已恢复默认偏好/ }).waitFor()
+  const retained = await inspect('(settings) => { const next={resistor:{"rule-giantohm":{mode:"selected",seriesKeys:[],seriesDielectricKeys:{}}},mlcc:{},inductor:{}}; settings.applyRecommendationConfig(next); const revision=settings.recommendationRevision; localStorage.setItem("tool-auto-recommendation-preferences:v3","{external bad"); window.dispatchEvent(new StorageEvent("storage",{key:"tool-auto-recommendation-preferences:v3",newValue:"{external bad"})); return {revision,current:settings.recommendationRevision,mode:settings.recommendationConfig.resistor["rule-giantohm"].mode,raw:localStorage.getItem("tool-auto-recommendation-preferences:v3")} }')
+  await page.getByTestId('recommendation-storage').filter({ hasText: /保留最近有效偏好/ }).waitFor()
+  assert.equal(retained.current, retained.revision)
+  assert.equal(retained.mode, 'selected')
+  assert.equal(retained.raw, '{external bad')
+  receipt.cases.push({ entry: 'actual-preference-default-and-retained-effective-recovery', ...retained })
+  receipt.nativeBoundary = 'Real browser App/components, FileService and file Workers; isolated native file grants/save faults and clipboard capture. Actual native faults and Excel paste are not verified.'
+}

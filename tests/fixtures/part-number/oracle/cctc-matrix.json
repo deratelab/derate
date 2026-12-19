@@ -1,0 +1,148 @@
+{
+  "source": "8efe047b:tests/part-number/cctc-mlcc-generation.spec.ts",
+  "note": "Literal CCTC 14×6 independent oracle retained from the original transcription. No expected value is derived from the production parser or matrix generator. Frozen 84-case subset; do not edit to fake source confirmation.",
+  "capacities": [
+    { "label": "100pF", "farads": 100e-12 },
+    { "label": "120pF", "farads": 120e-12 },
+    { "label": "150pF", "farads": 150e-12 },
+    { "label": "180pF", "farads": 180e-12 },
+    { "label": "200pF", "farads": 200e-12 },
+    { "label": "220pF", "farads": 220e-12 },
+    { "label": "270pF", "farads": 270e-12 },
+    { "label": "330pF", "farads": 330e-12 },
+    { "label": "390pF", "farads": 390e-12 },
+    { "label": "470pF", "farads": 470e-12 },
+    { "label": "560pF", "farads": 560e-12 },
+    { "label": "680pF", "farads": 680e-12 },
+    { "label": "820pF", "farads": 820e-12 },
+    { "label": "1nF", "farads": 1000e-12 }
+  ],
+  "matrix": [
+    {
+      "dielectric": "C0G",
+      "voltage": "50V",
+      "voltageV": 50,
+      "partNumbers": [
+        "TCC0603COG101J500CT",
+        "TCC0603COG121J500CT",
+        "TCC0603COG151J500CT",
+        "TCC0603COG181J500CT",
+        "TCC0603COG201J500CT",
+        "TCC0603COG221J500CT",
+        "TCC0603COG271J500CT",
+        "TCC0603COG331J500CT",
+        "TCC0603COG391J500CT",
+        "TCC0603COG471J500CT",
+        "TCC0603COG561J500CT",
+        "TCC0603COG681J500CT",
+        "TCC0603COG821J500CT",
+        "TCC0603COG102J500CT"
+      ]
+    },
+    {
+      "dielectric": "C0G",
+      "voltage": "100V",
+      "voltageV": 100,
+      "partNumbers": [
+        "TCC0603COG101J101CT",
+        "TCC0603COG121J101CT",
+        "TCC0603COG151J101CT",
+        "TCC0603COG181J101CT",
+        "TCC0603COG201J101CT",
+        "TCC0603COG221J101CT",
+        "TCC0603COG271J101CT",
+        "TCC0603COG331J101CT",
+        "TCC0603COG391J101CT",
+        "TCC0603COG471J101CT",
+        "TCC0603COG561J101CT",
+        "TCC0603COG681J101CT",
+        "TCC0603COG821J101CT",
+        "TCC0603COG102J101CT"
+      ]
+    },
+    {
+      "dielectric": "X7R",
+      "voltage": "50V",
+      "voltageV": 50,
+      "partNumbers": [
+        "TCC0603X7R101J500CT",
+        "TCC0603X7R121J500CT",
+        "TCC0603X7R151J500CT",
+        "TCC0603X7R181J500CT",
+        "TCC0603X7R201J500CT",
+        "TCC0603X7R221J500CT",
+        "TCC0603X7R271J500CT",
+        "TCC0603X7R331J500CT",
+        "TCC0603X7R391J500CT",
+        "TCC0603X7R471J500CT",
+        "TCC0603X7R561J500CT",
+        "TCC0603X7R681J500CT",
+        "TCC0603X7R821J500CT",
+        "TCC0603X7R102J500CT"
+      ]
+    },
+    {
+      "dielectric": "X7R",
+      "voltage": "100V",
+      "voltageV": 100,
+      "partNumbers": [
+        "TCC0603X7R101J101CT",
+        "TCC0603X7R121J101CT",
+        "TCC0603X7R151J101CT",
+        "TCC0603X7R181J101CT",
+        "TCC0603X7R201J101CT",
+        "TCC0603X7R221J101CT",
+        "TCC0603X7R271J101CT",
+        "TCC0603X7R331J101CT",
+        "TCC0603X7R391J101CT",
+        "TCC0603X7R471J101CT",
+        "TCC0603X7R561J101CT",
+        "TCC0603X7R681J101CT",
+        "TCC0603X7R821J101CT",
+        "TCC0603X7R102J101CT"
+      ]
+    },
+    {
+      "dielectric": "X5R",
+      "voltage": "50V",
+      "voltageV": 50,
+      "partNumbers": [
+        "TCC0603X5R101J500CT",
+        "TCC0603X5R121J500CT",
+        "TCC0603X5R151J500CT",
+        "TCC0603X5R181J500CT",
+        "TCC0603X5R201J500CT",
+        "TCC0603X5R221J500CT",
+        "TCC0603X5R271J500CT",
+        "TCC0603X5R331J500CT",
+        "TCC0603X5R391J500CT",
+        "TCC0603X5R471J500CT",
+        "TCC0603X5R561J500CT",
+        "TCC0603X5R681J500CT",
+        "TCC0603X5R821J500CT",
+        "TCC0603X5R102J500CT"
+      ]
+    },
+    {
+      "dielectric": "X5R",
+      "voltage": "100V",
+      "voltageV": 100,
+      "partNumbers": [
+        "TCC0603X5R101J101CT",
+        "TCC0603X5R121J101CT",
+        "TCC0603X5R151J101CT",
+        "TCC0603X5R181J101CT",
+        "TCC0603X5R201J101CT",
+        "TCC0603X5R221J101CT",
+        "TCC0603X5R271J101CT",
+        "TCC0603X5R331J101CT",
+        "TCC0603X5R391J101CT",
+        "TCC0603X5R471J101CT",
+        "TCC0603X5R561J101CT",
+        "TCC0603X5R681J101CT",
+        "TCC0603X5R821J101CT",
+        "TCC0603X5R102J101CT"
+      ]
+    }
+  ]
+}

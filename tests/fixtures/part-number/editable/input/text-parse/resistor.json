@@ -1,0 +1,29 @@
+[
+  {
+    "caseId": "text-0402-4K7-5pct",
+    "text": "0402,4K7,±5%",
+    "expected": {
+      "package": "0402",
+      "resistance": 4700,
+      "tolerance": "±5%"
+    }
+  },
+  {
+    "caseId": "text-bom-row",
+    "text": "Resistor,1000,0402,4K7,±5%,1/16W",
+    "expected": {
+      "package": "0402",
+      "resistance": 4700,
+      "tolerance": "±5%"
+    }
+  },
+  {
+    "caseId": "text-yageo-no-tolerance",
+    "text": "0402 4K7 1/16W YAGEO",
+    "expected": {
+      "package": "0402",
+      "resistance": 4700,
+      "tolerance": ""
+    }
+  }
+]

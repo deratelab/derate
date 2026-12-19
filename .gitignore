@@ -1,0 +1,31 @@
+node_modules
+.agents/
+.agent/
+# Tests create short-lived copies next to source manifests to preserve relative paths.
+**/.tmp-case-*/
+**/*.drift-probe.json
+# Local deployment inputs; only the neutral example can enter Git.
+/.env
+/.env.*
+!/.env.example
+*.log
+*.tsbuildinfo
+*.key
+*.pem
+*.pfx
+*.p12
+/target/
+.DS_Store
+dist
+dist-ssr
+/dist*
+pnpm-debug
+auto-*.d.ts
+/types/components.d.ts
+.image/
+.idea
+.history
+# 治理 CLI 的仓库绑定 session（非 Git 状态；绝不入库）
+.governance/
+# Tauri 更新签名私钥（严禁入库，泄露将可伪造更新包）
+src-tauri/keys/

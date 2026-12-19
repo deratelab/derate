@@ -1,0 +1,713 @@
+{
+  "protocolVersion": "derate.catalog/1.0",
+  "packageId": "deratereference-seed",
+  "version": "derate-reference-catalog-2",
+  "generatedAt": "2026-12-19T00:00:00Z",
+  "note": "Derate original virtual R/C/L calculation references. Verified against the included reference specification; not manufacturer or procurement data. / 原创虚拟计算参考，不可采购。",
+  "license": "CC0-1.0",
+  "documents": [
+    {
+      "id": "reference-1000",
+      "mfr": "derate",
+      "fileSha256": "225d3dc21cc8aeed7ceb5948f14d9d6873ad0a324510b9c6571816ba572bea53",
+      "title": "Derate public reference components",
+      "docNo": "DERATE-REFERENCE-1",
+      "revision": "2",
+      "docType": "other"
+    }
+  ],
+  "parts": [
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-R0603-22R",
+      "schemaKey": "resistor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "22 Ω · reference model only / 不可采购",
+      "displayFields": [
+        "specs.resistanceOhm",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "resistanceOhm": 22,
+        "tolerancePercent": 1,
+        "ratedPowerW": 0.1
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-R0603-22R",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.resistanceOhm",
+            "specs.tolerancePercent",
+            "specs.ratedPowerW"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-R0603-100R",
+      "schemaKey": "resistor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "100 Ω · reference model only / 不可采购",
+      "displayFields": [
+        "specs.resistanceOhm",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "resistanceOhm": 100,
+        "tolerancePercent": 1,
+        "ratedPowerW": 0.1
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-R0603-100R",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.resistanceOhm",
+            "specs.tolerancePercent",
+            "specs.ratedPowerW"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-R0603-300R",
+      "schemaKey": "resistor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "300 Ω · reference model only / 不可采购",
+      "displayFields": [
+        "specs.resistanceOhm",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "resistanceOhm": 300,
+        "tolerancePercent": 1,
+        "ratedPowerW": 0.1
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-R0603-300R",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.resistanceOhm",
+            "specs.tolerancePercent",
+            "specs.ratedPowerW"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-R0603-1K",
+      "schemaKey": "resistor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "1000 Ω · reference model only / 不可采购",
+      "displayFields": [
+        "specs.resistanceOhm",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "resistanceOhm": 1000,
+        "tolerancePercent": 1,
+        "ratedPowerW": 0.1
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-R0603-1K",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.resistanceOhm",
+            "specs.tolerancePercent",
+            "specs.ratedPowerW"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-R0603-10K",
+      "schemaKey": "resistor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "10000 Ω · reference model only / 不可采购",
+      "displayFields": [
+        "specs.resistanceOhm",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "resistanceOhm": 10000,
+        "tolerancePercent": 1,
+        "ratedPowerW": 0.1
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-R0603-10K",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.resistanceOhm",
+            "specs.tolerancePercent",
+            "specs.ratedPowerW"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-R0603-26K1",
+      "schemaKey": "resistor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "26100 Ω · reference model only / 不可采购",
+      "displayFields": [
+        "specs.resistanceOhm",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "resistanceOhm": 26100,
+        "tolerancePercent": 1,
+        "ratedPowerW": 0.1
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-R0603-26K1",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.resistanceOhm",
+            "specs.tolerancePercent",
+            "specs.ratedPowerW"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-R0603-26K7",
+      "schemaKey": "resistor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "26700 Ω · reference model only / 不可采购",
+      "displayFields": [
+        "specs.resistanceOhm",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "resistanceOhm": 26700,
+        "tolerancePercent": 1,
+        "ratedPowerW": 0.1
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-R0603-26K7",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.resistanceOhm",
+            "specs.tolerancePercent",
+            "specs.ratedPowerW"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-R0805-50M",
+      "schemaKey": "resistor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0805",
+      "specsSummary": "0.05 Ω · reference model only / 不可采购",
+      "displayFields": [
+        "specs.resistanceOhm",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 2,
+        "widthMm": 1.25
+      },
+      "specs": {
+        "resistanceOhm": 0.05,
+        "tolerancePercent": 1,
+        "ratedPowerW": 0.25
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-R0805-50M",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.resistanceOhm",
+            "specs.tolerancePercent",
+            "specs.ratedPowerW"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-C0603-100P",
+      "schemaKey": "mlcc",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "0.0000000001 F · reference model only / 不可采购",
+      "displayFields": [
+        "specs.capacitanceF",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "capacitanceF": 1e-10,
+        "ratedVoltageV": 50,
+        "tolerancePercent": 5,
+        "dielectric": "C0G"
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-C0603-100P",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.capacitanceF",
+            "specs.ratedVoltageV",
+            "specs.tolerancePercent",
+            "specs.dielectric"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-C0603-1N",
+      "schemaKey": "mlcc",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "0.000000001 F · reference model only / 不可采购",
+      "displayFields": [
+        "specs.capacitanceF",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "capacitanceF": 1e-9,
+        "ratedVoltageV": 50,
+        "tolerancePercent": 5,
+        "dielectric": "C0G"
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-C0603-1N",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.capacitanceF",
+            "specs.ratedVoltageV",
+            "specs.tolerancePercent",
+            "specs.dielectric"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-C0603-100N",
+      "schemaKey": "mlcc",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "0.0000001 F · reference model only / 不可采购",
+      "displayFields": [
+        "specs.capacitanceF",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "capacitanceF": 1e-7,
+        "ratedVoltageV": 50,
+        "tolerancePercent": 10,
+        "dielectric": "X7R"
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-C0603-100N",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.capacitanceF",
+            "specs.ratedVoltageV",
+            "specs.tolerancePercent",
+            "specs.dielectric"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-C0603-1U",
+      "schemaKey": "mlcc",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "0603",
+      "specsSummary": "0.000001 F · reference model only / 不可采购",
+      "displayFields": [
+        "specs.capacitanceF",
+        "specs.tolerancePercent",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 1.6,
+        "widthMm": 0.8
+      },
+      "specs": {
+        "capacitanceF": 0.000001,
+        "ratedVoltageV": 25,
+        "tolerancePercent": 10,
+        "dielectric": "X7R"
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-C0603-1U",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "specs.capacitanceF",
+            "specs.ratedVoltageV",
+            "specs.tolerancePercent",
+            "specs.dielectric"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-L5030-4U7",
+      "schemaKey": "inductor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "5030",
+      "specsSummary": "0.0000047 H · reference model only / 不可采购",
+      "displayFields": [
+        "specs.inductanceH",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 5,
+        "widthMm": 5,
+        "heightMm": 3
+      },
+      "specs": {
+        "inductanceH": 0.0000047,
+        "dcrOhm": 0.08,
+        "ratedCurrentA": 1.6,
+        "saturationCurrentA": 2.1
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-L5030-4U7",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "physical.heightMm",
+            "specs.inductanceH",
+            "specs.dcrOhm",
+            "specs.ratedCurrentA",
+            "specs.saturationCurrentA"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-L5030-10U",
+      "schemaKey": "inductor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "5030",
+      "specsSummary": "0.00001 H · reference model only / 不可采购",
+      "displayFields": [
+        "specs.inductanceH",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 5,
+        "widthMm": 5,
+        "heightMm": 3
+      },
+      "specs": {
+        "inductanceH": 0.00001,
+        "dcrOhm": 0.12,
+        "ratedCurrentA": 1.3,
+        "saturationCurrentA": 1.8
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-L5030-10U",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "physical.heightMm",
+            "specs.inductanceH",
+            "specs.dcrOhm",
+            "specs.ratedCurrentA",
+            "specs.saturationCurrentA"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    },
+    {
+      "mfr": "derate",
+      "mpn": "DERATE-DEMO-L5030-15U",
+      "schemaKey": "inductor",
+      "status": "verified",
+      "manufacturerName": "Derate reference (not orderable)",
+      "seriesName": "Derate calculation references",
+      "packageCode": "5030",
+      "specsSummary": "0.000015 H · reference model only / 不可采购",
+      "displayFields": [
+        "specs.inductanceH",
+        "part.packageCode"
+      ],
+      "lifecycleStatus": "unknown",
+      "physical": {
+        "lengthMm": 5,
+        "widthMm": 5,
+        "heightMm": 3
+      },
+      "specs": {
+        "inductanceH": 0.000015,
+        "dcrOhm": 0.2,
+        "ratedCurrentA": 1,
+        "saturationCurrentA": 1.5
+      },
+      "series": "derate-reference",
+      "verification": {
+        "verifiedAt": "2026-12-19T00:00:00Z",
+        "verifiedBy": "Derate project"
+      },
+      "evidence": [
+        {
+          "docId": "reference-1000",
+          "pageNo": 1,
+          "locatorText": "docs/catalog-reference-seed.md · table row DERATE-DEMO-L5030-15U",
+          "coveredFields": [
+            "physical.lengthMm",
+            "physical.widthMm",
+            "physical.heightMm",
+            "specs.inductanceH",
+            "specs.dcrOhm",
+            "specs.ratedCurrentA",
+            "specs.saturationCurrentA"
+          ],
+          "needsRecheck": false
+        }
+      ]
+    }
+  ]
+}
