@@ -94,7 +94,7 @@ export default ({mode, command}: ConfigEnv): UserConfig => {
             extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json', '.scss', '.css'],
             alias: [
                 {
-                    find: /\@\//,
+                    find: /^@\//,
                     replacement: `${pathResolve('src')}/`
                 }
             ]

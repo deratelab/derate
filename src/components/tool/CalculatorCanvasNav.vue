@@ -7,7 +7,7 @@
  */
 import { onMounted, ref } from 'vue'
 import { Close } from '@element-plus/icons-vue'
-import type { CalculatorNavGroup } from '@/components/tool/workspaceNav'
+import type { CalculatorNavGroup } from '@/app/shell/navigation/workspaceNav'
 
 defineOptions({ name: 'CalculatorCanvasNav' })
 

@@ -7,7 +7,7 @@
  */
 import { computed } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { DEFAULT_TOOL_ROUTE } from '@/router/registry'
+import { DEFAULT_TOOL_ROUTE } from '@/app/router/paths'
 
 const route = useRoute()
 const router = useRouter()

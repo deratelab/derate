@@ -25,7 +25,7 @@ export default defineConfig(({ mode }) => {
     resolve: {
       alias: [
         // 与 vite.config.ts 保持一致：@/ 指向工具台源码
-        { find: /\@\//, replacement: `${resolve(root, 'src')}/` }
+        { find: /^@\//, replacement: `${resolve(root, 'src')}/` }
       ]
     },
     test: {

@@ -1,6 +1,8 @@
 import { createRouter, createWebHistory, type Router, type RouteRecordRaw } from 'vue-router'
 import type { App } from 'vue'
-import { DEFAULT_TOOL_ROUTE, SETTINGS_ENTRY, toolRegistry } from './registry'
+import { toolRegistry } from './registry'
+import { DEFAULT_TOOL_ROUTE } from './paths'
+import { SETTINGS_ENTRY } from './settings-navigation'
 
 /** 生成工具子路由（相对路径，作为 /tools 的 children） */
 export function createToolRoutes(): RouteRecordRaw[] {
@@ -64,7 +66,7 @@ const unknownToolRoute: RouteRecordRaw = {
 export const toolLayoutRoute: RouteRecordRaw = {
   path: '/tools',
   name: 'Tools',
-  component: () => import('@/components/ToolShell.vue'),
+  component: () => import('../shell/ToolShell.vue'),
   redirect: DEFAULT_TOOL_ROUTE,
   children: [...createToolRoutes(), legacyRippleRedirectRoute, settingsRoute, unknownToolRoute],
   meta: {

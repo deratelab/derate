@@ -9,7 +9,7 @@
  */
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import { DEFAULT_TOOL_ROUTE } from '@/router/registry'
+import { DEFAULT_TOOL_ROUTE } from '@/app/router/paths'
 import { useRoute, useRouter } from 'vue-router'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useSelectionQueries } from './useSelectionQueries'
@@ -57,7 +57,7 @@ import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
 import { canonicalManufacturerName } from '@/data/part-number/manufacturer-policy'
 import { buildEntrySummary } from '@/utils/part-summary'
 import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
-import type { SelectionColumnKey } from '../../../data/part-number/selection-columns'
+import type { SelectionColumnKey } from '@/data/part-number/selection-columns'
 
 defineOptions({ name: 'PartSelectionTool' })
 

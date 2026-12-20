@@ -8,7 +8,7 @@
  * 滚动由 ToolShell 的全局 el-scrollbar 承担，本组件不设 overflow。
  */
 import { inject, onBeforeUnmount, ref, watch } from 'vue'
-import { calculatorNavDrawerKey } from '@/components/tool/workspaceNav'
+import { calculatorNavDrawerKey } from '@/app/shell/navigation/workspaceNav'
 
 defineOptions({ name: 'CalculatorPageLayout' })
 

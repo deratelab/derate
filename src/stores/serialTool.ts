@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { store } from '@/stores'
+import { store } from '@/app/pinia'
 
 /** 串口配置 */
 export interface PortConfig {

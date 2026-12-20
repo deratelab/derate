@@ -20,8 +20,8 @@
 
 | 边界 | 当前职责 |
 | --- | --- |
-| [stores](../src/stores/index.ts)、[composables](../src/composables/) | 每个宿主共享一个 Pinia 实例，组件外访问显式绑定同一实例。主题缓存、标题与监听由组合函数协调 |
-| [导航声明](../src/router/registry.ts)、[路由装配](../src/router/index.ts) | 工具、懒加载入口和设置分区由注册表提供。只有主路由装配创建 Web History，物料验证宿主独立使用内存路由 |
+| [应用装配](../src/app/desktop.ts)、[Pinia](../src/app/pinia.ts) | 正式入口与[验证入口](../src/app/validation/main.ts)独立装配，每个文档一个 Pinia，组件外访问显式绑定它。验证使用内存路由，不装正式壳、快捷键或入口诊断监听 |
+| [导航声明](../src/app/router/registry.ts)、[路由装配](../src/app/router/index.ts) | 工具、懒加载入口和设置分区由注册表提供。只有主路由装配创建 Web History，物料验证宿主独立使用内存路由 |
 | `src/views/tools/part-number/` | 输入、分组分页、人工勾选、详情、选型结果；消费结论，不重新评分或签发信任 |
 | `src/features/materials/material-application.ts`、`application-service.ts` | 应用级会话、请求执行、自动/人工操作、新鲜度与迟到结果围栏 |
 | `src/features/materials/engine.ts`、`candidate-display.ts` | 完整候选池、去重、统一评价、稳定排序、分组与有界详情 |
@@ -38,6 +38,17 @@ Worker 与业务会话随应用存在；普通导航不销毁在途工作。每�
 <a id="input-contract"></a>
 <a id="approved-input-pipeline"></a>
 <a id="category-boundaries"></a>
+
+### 前端导入路径
+
+跨顶层模块引用 `src/` 使用 `@/`；同一模块或领域内部用 `./` 或局部 `../`。此规范只落实到切片新建或已触及的文件，不全仓清洗。Vite 与 Vitest 只用前缀锚定的 `@/`，不引入 `#/` 或第二套别名。
+
+默认使用文件顶部静态导入；CommonJS 文件使用顶部、字面量的 `require()`。只有路由或重型功能按需加载、可选能力或平台宿主隔离、尚未迁移的遗留循环、测试模块初始化隔离四类场景才允许局部加载。遗留循环须就地注释说明债务，且 `domain/` 与 `shared/` 不允许该例外。所有局部 `import()`、`require()` 的目标必须是静态字符串字面量，不使用变量、拼接或模板字面量。以上检查只对切片新增与已触及文件增量生效。
+
+两条永久豁免：
+
+- 规则 `contentHash` 冻结闭包的相对导入不得因规范化而改写，包括既有 `../../` 引用。
+- 两处 ESM Worker URL（`./worker.ts`、`./entry.ts`）与 `src/styles/` 内部 SCSS 引用保持相对路径。入口 HTML 的 `<script src>` 是 Vite 入口 URL，不是模块导入别名。
 
 ### 纯模块公开入口
 

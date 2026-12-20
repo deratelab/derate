@@ -8,7 +8,7 @@
 
 | 修改目标 | 实现入口 | 相关验证入口 |
 | --- | --- | --- |
-| 工具页面与导航 | [toolRegistry](../src/router/registry.ts)、[路由装配](../src/router/index.ts)、[工具页面](../src/views/tools/)、[工具类型](../src/types/tool.ts) | [组件测试](../tests/components/)、浏览器路由验证 |
+| 工具页面与导航 | [toolRegistry](../src/app/router/registry.ts)、[路由装配](../src/app/router/index.ts)、[工具页面](../src/views/tools/)、[工具类型](../src/types/tool.ts) | [组件测试](../tests/components/)、浏览器路由验证 |
 | 料号解析与厂家规则 | [规则入口](../src/data/part-number/rule-core/)、[编码定义](../src/data/part-number/rules/)；共享输入/品类语义位于 `src/data/part-number/` | [规则测试](../tests/part-number/rule-core/)、[品类测试](../tests/part-number/categories/)、[厂家与目录测试](../tests/part-number/manufacturers/)、[系列导入测试](../tests/part-number/series-import/)、[审计测试](../tests/part-number/audit/)、[语料测试](../tests/part-number/corpus/)、[独立料号 corpus](../tests/part-number/) |
 | 搜索、规格与 BOM 判定 | [工作台](../src/views/tools/part-number/PartSelectionTool.vue)、[应用服务](../src/features/materials/application-service.ts)、[编排](../src/features/materials/material-application.ts)、[业务 Worker](../src/features/materials/worker.ts)、[统一判定](../src/data/part-number/candidate-evaluation.ts) | materials、[输入语义测试](../tests/part-number/input/)、[匹配测试](../tests/part-number/matching/)、candidate-evaluation 和生命周期测试及最小原生冒烟 |
 | 当前内存会话与独立偏好 | [WorkbenchSession](../src/features/materials/workbench-session.ts)、[desktopSettings](../src/stores/desktopSettings.ts) | 会话/导航/清空并发与独立设置；Catalog 核验选用与运行绑定/冲突门禁；重启恢复和旧工作区兼容专属测试退出 |

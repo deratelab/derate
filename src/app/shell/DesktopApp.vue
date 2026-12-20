@@ -2,15 +2,15 @@
 import { onMounted, provide, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDesktopTheme } from '@/composables/useDesktopTheme'
-import { useOfflineMode } from '@/composables/useOfflineMode'
-import { openToolSearchKey, useGlobalShortcuts } from '@/composables/useGlobalShortcuts'
+import { useOfflineMode } from './useOfflineMode'
+import { openToolSearchKey, useGlobalShortcuts } from './useGlobalShortcuts'
 import { startupAutoCheck } from '@/composables/useUpdater'
 import {
   registerLinkageNavigator,
   syncLinkageWithRoute
 } from '@/features/materials/calculator-linkage'
-import ConfigGlobal from '@/components/ConfigGlobal.vue'
-import ToolSearchDialog from '@/components/tool/ToolSearchDialog.vue'
+import ConfigGlobal from './ConfigGlobal.vue'
+import ToolSearchDialog from './navigation/ToolSearchDialog.vue'
 
 defineOptions({ name: 'TauriApp' })
 

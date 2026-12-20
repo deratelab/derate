@@ -15,20 +15,22 @@ import { createRouter, createMemoryHistory, type Router } from 'vue-router'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as sass from 'sass'
-import ToolShell from '@/components/ToolShell.vue'
-import ToolSearchDialog from '@/components/tool/ToolSearchDialog.vue'
-import WorkspaceSidebar from '@/components/tool/WorkspaceSidebar.vue'
+import ToolShell from '@/app/shell/ToolShell.vue'
+import ToolSearchDialog from '@/app/shell/navigation/ToolSearchDialog.vue'
+import WorkspaceSidebar from '@/app/shell/navigation/WorkspaceSidebar.vue'
 import CalculatorPageLayout from '@/components/tool/CalculatorPageLayout.vue'
 import {
   buildCalculatorNavGroups,
   buildWorkspaces,
   resolveActiveNav,
   workspaceTargetRoute
-} from '@/components/tool/workspaceNav'
-import { toolRouter } from '@/router/index'
-import { DEFAULT_TOOL_ROUTE, toolRegistry, SETTINGS_ENTRY } from '@/router/registry'
+} from '@/app/shell/navigation/workspaceNav'
+import { toolRouter } from '@/app/router/index'
+import { toolRegistry } from '@/app/router/registry'
+import { DEFAULT_TOOL_ROUTE } from '@/app/router/paths'
+import { SETTINGS_ENTRY } from '@/app/router/settings-navigation'
 import { updaterState } from '@/composables/useUpdater'
-import { openToolSearchKey, useGlobalShortcuts } from '@/composables/useGlobalShortcuts'
+import { openToolSearchKey, useGlobalShortcuts } from '@/app/shell/useGlobalShortcuts'
 import { resolveToolIcon } from '@/utils/icon'
 import { installResizeObserver } from '../support/dom'
 
@@ -378,7 +380,7 @@ describe('ToolShell 呈现与交互', () => {
     expect(compiled).not.toMatch(/html\.dark \.tool-wb,\s*\.wb-popper/)
 
     const dialogSrc = readFileSync(
-      resolve(process.cwd(), 'src/components/tool/ToolSearchDialog.vue'),
+      resolve(process.cwd(), 'src/app/shell/navigation/ToolSearchDialog.vue'),
       'utf8'
     )
     expect(dialogSrc).toContain('background: var(--tool-wb-selected);')
@@ -450,7 +452,7 @@ describe('ToolShell 呈现与交互', () => {
   })
 
   it('源码边界：单一 RouterView + 限定且可驱逐的 KeepAlive（仅物料↔设置往返），无 :key、不新增全局 store', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/components/ToolShell.vue'), 'utf8')
+    const src = readFileSync(resolve(process.cwd(), 'src/app/shell/ToolShell.vue'), 'utf8')
     expect(src.match(/<RouterView\b/g)?.length).toBe(1)
     // 生命周期例外：允许一个限定 include 的 KeepAlive（仅保留 PartSelectionTool），
     // 不做全 RouterView 永久缓存；下面断言其确有 include 且 RouterView 不带 :key。

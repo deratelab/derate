@@ -22,7 +22,7 @@ import {
   type SelectionColumnKey
 } from '@/data/part-number/selection-columns'
 import { MANUFACTURER_IDS, type ManufacturerId } from '@/data/part-number/manufacturer-policy'
-import { store } from '@/stores'
+import { store } from '@/app/pinia'
 import {
   canonicalizeConfig,
   configsEqual,

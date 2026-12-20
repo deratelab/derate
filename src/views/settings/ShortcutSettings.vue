@@ -3,7 +3,7 @@ import {
   quickToolShortcutLabel,
   TOOL_SEARCH_KEY,
   useQuickTools
-} from '@/composables/useGlobalShortcuts'
+} from '@/app/shell/useGlobalShortcuts'
 
 const quickTools = useQuickTools()
 const searchKey = TOOL_SEARCH_KEY.toUpperCase()

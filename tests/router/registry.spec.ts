@@ -1,5 +1,7 @@
 import { expect, it } from 'vitest'
-import { DEFAULT_TOOL_ROUTE, SETTINGS_ENTRY, SETTINGS_SECTIONS, toolRegistry } from '@/router/registry'
+import { toolRegistry } from '@/app/router/registry'
+import { DEFAULT_TOOL_ROUTE } from '@/app/router/paths'
+import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '@/app/router/settings-navigation'
 
 it('无浏览器环境可读取导航声明，工具顺序、深链和公开设置入口稳定', () => {
   expect(DEFAULT_TOOL_ROUTE).toBe('/tools/part-number/selector')

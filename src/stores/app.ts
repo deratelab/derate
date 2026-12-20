@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { store } from './index'
+import { store } from '@/app/pinia'
 
 /** 工具台轻量应用状态（主题/标题） */
 export interface AppState {

@@ -9,9 +9,9 @@ import { computed } from 'vue'
 import { Fold, Expand, Close, Download } from '@element-plus/icons-vue'
 import { updaterState, checkForUpdate, relaunchToUpdate } from '@/composables/useUpdater'
 import ToolIcon from '@/components/ToolIcon.vue'
-import { workspaceTargetRoute, type WorkspaceDef } from '@/components/tool/workspaceNav'
+import { workspaceTargetRoute, type WorkspaceDef } from './workspaceNav'
 // 系统设置入口（同一 router 定义；非工具 registry 项）
-import { SETTINGS_ENTRY } from '@/router/registry'
+import { SETTINGS_ENTRY } from '@/app/router/settings-navigation'
 
 const props = withDefaults(
   defineProps<{

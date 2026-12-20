@@ -9,7 +9,7 @@ import { ref, watch } from 'vue'
 import type { ScrollbarInstance } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { TOOL_CATEGORY_LABELS, type ToolModule } from '@/types/tool'
-import { quickToolShortcutLabel, type ToolSearchEntry } from '@/composables/useGlobalShortcuts'
+import { quickToolShortcutLabel, type ToolSearchEntry } from '../useGlobalShortcuts'
 import ToolIcon from '@/components/ToolIcon.vue'
 
 defineOptions({ name: 'ToolSearchDialog' })

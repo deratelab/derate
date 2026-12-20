@@ -1,13 +1,13 @@
 // @vitest-environment jsdom
 import { createApp } from 'vue'
 import { expect, it } from 'vitest'
-import { setupStore } from '@/stores'
+import { setupStore } from '@/app/pinia'
 import { useAppStore, useAppStoreWithOut } from '@/stores/app'
 import { useDesktopSettingsStore, useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
 import { useSerialToolStore, useSerialToolStoreWithOut } from '@/stores/serialTool'
 import { useTauriAppStore, useTauriAppStoreWithOut } from '@/stores/tauriApp'
 import { setTheme } from '@/composables/useDesktopTheme'
-import { useTitle } from '@/composables/useTitle'
+import { useTitle } from '@/app/router/useTitle'
 
 it('组件与组件外入口共享同一组桌面状态并保留原有 ID', () => {
   const app = createApp({})

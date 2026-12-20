@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { store } from '@/stores'
+import { store } from '@/app/pinia'
 import type { AppMode } from '@/types/tool'
 
 export interface TauriAppState {

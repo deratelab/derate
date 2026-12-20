@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { createApp, type App } from 'vue'
-import { useOfflineMode } from '@/composables/useOfflineMode'
+import { useOfflineMode } from '@/app/shell/useOfflineMode'
 import { useTauriAppStoreWithOut } from '@/stores/tauriApp'
 
 /** 已挂载的宿主应用，afterEach 统一卸载，避免监听跨用例累积 */

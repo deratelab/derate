@@ -5,16 +5,17 @@
  * - 弹窗打开时：↑ / ↓ 移动选中、Enter 跳转、Esc 关闭（el-dialog 默认行为）
  * - Ctrl+1..5：按 toolRegistry 顺序快速切换前 5 个工具
  *
- * 挂载：App.vue setup 中调用一次，内部在 onMounted 绑定 window keydown。
+ * 挂载：DesktopApp.vue setup 中调用一次，内部在 onMounted 绑定 window keydown。
  */
 import { ref, computed, watch, onMounted, onUnmounted, provide, type InjectionKey, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ToolCategory, type ToolModule } from '@/types/tool'
-import { SETTINGS_ENTRY, SETTINGS_SECTIONS, toolRegistry } from '@/router/registry'
-import { useFilteredTools } from '@/composables/usePermissionGuard'
-import { themes, setTheme, type ThemeMode } from './useDesktopTheme'
+import { toolRegistry } from '../router/registry'
+import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '../router/settings-navigation'
+import { useFilteredTools } from './usePermissionGuard'
+import { themes, setTheme, type ThemeMode } from '@/composables/useDesktopTheme'
 import { releaseConfig } from '@/utils/releaseConfig'
-import { openAdminWindow } from './useAdminWindow'
+import { openAdminWindow } from '@/composables/useAdminWindow'
 
 export const toolSearchVisibleKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('tool-search-visible')
 export const openToolSearchKey: InjectionKey<() => void> = Symbol('open-tool-search')

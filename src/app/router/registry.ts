@@ -1,8 +1,6 @@
 import { ToolCategory, type ToolModule } from '@/types/tool'
 
-/** 工具与设置共用的导航声明。读取元数据不创建 Router 或浏览器历史。 */
-export const DEFAULT_TOOL_ROUTE = '/tools/part-number/selector'
-export const MATERIAL_TOOL_ROUTE_NAME = 'Tool_part-selection'
+import { DEFAULT_TOOL_ROUTE } from './paths'
 
 // Ctrl+1..5 按离线工具的注册顺序投影，组件仅在进入路由时加载。
 export const toolRegistry: ToolModule[] = [
@@ -126,21 +124,3 @@ export const toolRegistry: ToolModule[] = [
     component: () => import('@/views/tools/SerialPortTool.vue')
   }
 ]
-
-// 设置是独立系统页面，不占用工具序号。
-export const SETTINGS_ENTRY = {
-  route: '/tools/settings',
-  name: 'DesktopSettings',
-  label: '设置',
-  title: '全局设置',
-  icon: 'ep:setting',
-  defaultModule: 'manufacturers'
-} as const
-
-export const SETTINGS_SECTIONS = [
-  { id: 'manufacturers', label: '厂家管理', keywords: '厂家 准入' },
-  { id: 'manufacturer-preferences', label: '厂家偏好', keywords: '偏好 推荐' },
-  { id: 'catalog-maintenance', label: '本地器件库', keywords: 'Catalog 元器件库 数据包 ZIP 导入 重置 Seed' },
-  { id: 'diagnostics', label: '诊断信息', keywords: '诊断 日志' },
-  { id: 'shortcuts', label: '快捷键', keywords: '快捷键 键盘 速查' }
-] as const

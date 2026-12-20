@@ -181,7 +181,7 @@ async function probeBorrowedServer(baseUrl, needsCatalog = false) {
     // Vite SPA fallback can return the main page with HTTP 200 for a missing entry.
     for (const [url, modulePath] of [
       ['/tools/part-number-routing/workbench.html', '/tools/part-number-routing/verify-browser-workbench-entry.ts'],
-      ['/workbench-validation.html', '/src/features/materials/validation-main.ts']
+      ['/workbench-validation.html', '/src/app/validation/main.ts']
     ]) {
       const entry = await httpGet(new URL(url, baseUrl).href, 5000)
       if (entry.statusCode !== 200 || !entry.body.includes(`src="${modulePath}"`)) {

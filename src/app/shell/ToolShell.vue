@@ -23,18 +23,20 @@
  */
 import { ref, computed, watch, inject, provide, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { DEFAULT_TOOL_ROUTE, toolRegistry, SETTINGS_ENTRY } from '@/router/registry'
-import { useFilteredTools } from '@/composables/usePermissionGuard'
-import { openToolSearchKey, toolSearchVisibleKey } from '@/composables/useGlobalShortcuts'
+import { toolRegistry } from '../router/registry'
+import { DEFAULT_TOOL_ROUTE } from '../router/paths'
+import { SETTINGS_ENTRY } from '../router/settings-navigation'
+import { useFilteredTools } from './usePermissionGuard'
+import { openToolSearchKey, toolSearchVisibleKey } from './useGlobalShortcuts'
 import {
   buildCalculatorNavGroups,
   buildWorkspaces,
   calculatorNavDrawerKey,
   resolveActiveNav
-} from '@/components/tool/workspaceNav'
+} from './navigation/workspaceNav'
 import { resolveConverterSubmode } from '@/views/tools/circuit-calc/converter-mode'
 import WindowTitleBar from './WindowTitleBar.vue'
-import WorkspaceSidebar from '@/components/tool/WorkspaceSidebar.vue'
+import WorkspaceSidebar from './navigation/WorkspaceSidebar.vue'
 import CalculatorCanvasNav from '@/components/tool/CalculatorCanvasNav.vue'
 
 defineOptions({ name: 'ToolShell' })

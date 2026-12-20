@@ -3,10 +3,10 @@
 import 'virtual:uno.css'
 import '@/styles/index.scss'
 import { createApp } from 'vue'
-import App from '@/App.vue'
-import { setupStore } from '@/stores'
-import { setupElementPlus } from '@/plugins/elementPlus'
-import { setupToolRouter } from '@/router/index'
+import App from '@/app/shell/DesktopApp.vue'
+import { setupStore } from '@/app/pinia'
+import { setupElementPlus } from '@/app/plugins/elementPlus'
+import { setupToolRouter } from '@/app/router/index'
 
 declare global {
   interface Window {

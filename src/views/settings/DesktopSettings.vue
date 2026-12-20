@@ -21,7 +21,7 @@ import {
   type ManufacturerId
 } from '@/data/part-number/manufacturer-policy'
 import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
-import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '@/router/registry'
+import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '@/app/router/settings-navigation'
 import ManufacturerPreferences from './ManufacturerPreferences.vue'
 import DiagnosticSettings from './DiagnosticSettings.vue'
 import ShortcutSettings from './ShortcutSettings.vue'
