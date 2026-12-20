@@ -1,0 +1,319 @@
+// @vitest-environment jsdom
+import { clickButtonStub } from '../../support/element-stubs'
+import { describe, expect, it } from 'vitest'
+import { shallowMount } from '@vue/test-utils'
+import CategorySelectionPanel from '@/views/tools/part-number/panels/CategorySelectionPanel.vue'
+import SmartSelectionPanel from '@/views/tools/part-number/panels/SmartSelectionPanel.vue'
+import { parsedIdentityFromMatch } from '@/views/tools/part-number/panels/businessCandidateDisplay'
+import type { CategoryRecentQuery } from '@/views/tools/part-number/sessionView'
+import type { SpecFormState } from '@/views/tools/part-number/panels/spec-form-state'
+import {
+  decodeMaterialWorkspaceRoute,
+  projectMaterialWorkspaceMode
+} from '@/views/tools/part-number/materialWorkspaceNavigation'
+import {
+  createCandidateGroupView,
+  type UiRun
+} from '@/views/tools/part-number/panels/ui-run'
+
+const componentStubs = {
+  ElButton: clickButtonStub(['text']),
+  ElInput: true,
+  ElIcon: true,
+  ElEmpty: {
+    props: ['description'],
+    template: '<div class="el-empty-stub"><p>{{ description }}</p><slot /></div>'
+  }
+}
+
+const emptyForm = (): SpecFormState => ({
+  resistance: '',
+  power: '',
+  inductance: '',
+  dcr: '',
+  current: '',
+  capacitance: '',
+  voltage: '',
+  dielectric: '',
+  pkg: '',
+  tolerance: '',
+  series: ''
+})
+
+const completedRun = (overrides: Partial<UiRun['view']> = {}): UiRun => ({
+  rowId: 'query',
+  view: {
+    id: 'run',
+    inputEvidence: {},
+    request: null,
+    blocked: false,
+    complete: true,
+    totalCount: 0,
+    availableCount: 0,
+    opaqueCount: 0,
+    evaluatedCount: 0,
+    diagnostics: [],
+    ruleEvidence: [],
+    ...overrides
+  },
+  rows: [],
+  offset: 0,
+  totalCount: overrides.totalCount ?? 0,
+  hasMore: false,
+  hasPrevious: false,
+  groupView: createCandidateGroupView(),
+  manualChecks: new Map(),
+  pageRevision: 0
+})
+
+describe('materialWorkspaceNavigation three-mode projection', () => {
+  it('projects legacy and current URL queries with BOM priority and safe fallbacks', () => {
+    expect(projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({}))).toEqual({
+      mainMode: 'smart'
+    })
+    expect(projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({ view: 'smart' }))).toEqual({
+      mainMode: 'smart'
+    })
+    expect(projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({ view: 'resistor' }))).toEqual({
+      mainMode: 'spec',
+      specCategory: 'resistor'
+    })
+    expect(projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({ view: 'mlcc' }))).toEqual({
+      mainMode: 'spec',
+      specCategory: 'mlcc'
+    })
+    expect(projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({ view: 'inductor' }))).toEqual({
+      mainMode: 'spec',
+      specCategory: 'inductor'
+    })
+    expect(
+      projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({ view: 'inductor', fn: 'parse' }))
+    ).toEqual({
+      mainMode: 'smart',
+      smartParseCategory: 'inductor'
+    })
+    // BOM 保持最高优先级
+    expect(projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({ fn: 'bom' }))).toEqual({
+      mainMode: 'bom'
+    })
+    expect(
+      projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({ view: 'resistor', fn: 'bom' }))
+    ).toEqual({
+      mainMode: 'bom'
+    })
+    // 非法、无上下文 parse、四类 IC、重复 query 安全回退
+    expect(projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({ fn: 'parse' }))).toEqual({
+      mainMode: 'smart'
+    })
+    expect(projectMaterialWorkspaceMode(decodeMaterialWorkspaceRoute({ view: 'mcu' }))).toEqual({
+      mainMode: 'smart'
+    })
+    expect(
+      projectMaterialWorkspaceMode(
+        decodeMaterialWorkspaceRoute({ view: ['resistor', 'mlcc'] as unknown as string })
+      )
+    ).toEqual({
+      mainMode: 'smart'
+    })
+    expect(
+      projectMaterialWorkspaceMode(
+        decodeMaterialWorkspaceRoute({ view: 'resistor', fn: ['parse', 'parse'] as unknown as string })
+      )
+    ).toEqual({
+      mainMode: 'spec',
+      specCategory: 'resistor'
+    })
+  })
+})
+
+describe('CategorySelectionPanel unified spec match strip & guards', () => {
+  for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
+    it.each(['fuzzy', 'parse'] as const)('keeps ' + category + ' %s history usable across results', async intent => {
+      const wrapper = shallowMount(SmartSelectionPanel, {
+        global: { stubs: componentStubs },
+        props: {
+          intent, category, fuzzyCategory: category, parseCategory: category,
+          run: null, submitted: '', rows: [],
+          recentQueries: [{ label: 'Saved input', text: 'saved query' }]
+        }
+      })
+      const history = () => wrapper.get('[data-testid="smart-recent-queries"]')
+      expect(history().isVisible()).toBe(true)
+      expect(wrapper.get('[data-testid="smart-empty-guide"]').isVisible()).toBe(true)
+      await wrapper.setProps({ run: completedRun().view, submitted: 'different query' })
+      expect(history().isVisible()).toBe(true)
+      expect(wrapper.find('[data-testid="smart-empty-guide"]').exists()).toBe(false)
+      await history().get('button').trigger('click')
+      expect(wrapper.emitted('update:draft')).toEqual([['saved query']])
+      expect(wrapper.emitted('submit')).toEqual([['saved query']])
+      await wrapper.setProps({ busy: true })
+      expect(history().get('button').attributes('disabled')).toBeDefined()
+      wrapper.unmount()
+    })
+
+    it(`keeps ${category} spec recent queries visible before and after results and reuses fields`, async () => {
+      const fields = { ...emptyForm(), pkg: '0603', resistance: '10kΩ' }
+      const recent: CategoryRecentQuery = {
+        mode: 'match',
+        label: '10kΩ 0603',
+        fields
+      }
+      const wrapper = shallowMount(CategorySelectionPanel, {
+        global: { stubs: componentStubs },
+        props: {
+          category,
+          form: emptyForm(),
+          run: null,
+          submitted: '',
+          recentQueries: [recent, { mode: 'fuzzy', label: 'Other mode', text: '10k' }]
+        }
+      })
+      const history = () => wrapper.get('[data-testid="category-recent-queries"]')
+      expect(history().isVisible()).toBe(true)
+      expect(history().text()).not.toContain('Other mode')
+      expect(wrapper.find('[data-testid="category-empty-guide"]').exists()).toBe(true)
+
+      await wrapper.setProps({ run: completedRun(), submitted: '10kΩ 0603' })
+      expect(history().isVisible()).toBe(true)
+      expect(wrapper.find('[data-testid="category-empty-guide"]').exists()).toBe(false)
+      await history().get('button').trigger('click')
+      expect(wrapper.emitted('run-recent-spec')).toEqual([[fields]])
+      await wrapper.setProps({ busy: true })
+      expect(history().get('button').attributes('disabled')).toBeDefined()
+      wrapper.unmount()
+    })
+  }
+
+  it('renders single-row unified category strip with 3 interactive passives and 4 disabled reserved ICs', async () => {
+    const wrapper = shallowMount(CategorySelectionPanel, {
+      global: { stubs: componentStubs },
+      props: {
+        category: 'resistor',
+        form: emptyForm(),
+        run: null,
+        submitted: ''
+      }
+    })
+    expect(wrapper.find('[data-testid="category-recent-queries"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="spec-category-resistor"]').attributes('aria-checked')).toBe('true')
+    await wrapper.get('[data-testid="spec-category-mlcc"]').trigger('click')
+    expect(wrapper.emitted('select-category')).toEqual([['mlcc']])
+
+    const reserved = wrapper.get('[data-testid="spec-category-reserved-ics"]')
+    expect(reserved.text()).toContain('预留')
+    for (const ic of ['mcu', 'dcdc', 'ldo', 'charger'] as const) {
+      const btn = wrapper.get(`[data-testid="spec-category-reserved-${ic}"]`)
+      expect(btn.attributes('disabled')).toBeDefined()
+      expect(btn.attributes('aria-disabled')).toBe('true')
+      await btn.trigger('click')
+    }
+    expect(wrapper.emitted('select-category')).toEqual([['mlcc']])
+    wrapper.unmount()
+  })
+
+  it('hides spec missing-spec feedback on blocked input, system error, catalog degradation, or opaque hit', async () => {
+    const wrapper = shallowMount(CategorySelectionPanel, {
+      global: { stubs: componentStubs },
+      props: {
+        category: 'mlcc',
+        form: emptyForm(),
+        run: completedRun(),
+        submitted: '100nF 9999V'
+      }
+    })
+    expect(wrapper.find('[data-testid="spec-feedback-missing-spec"]').exists()).toBe(true)
+    await wrapper.setProps({ run: completedRun({ complete: false, totalCount: null }) })
+    expect(wrapper.find('[data-testid="spec-feedback-missing-spec"]').exists()).toBe(false)
+    await wrapper.setProps({ run: completedRun() })
+
+    await wrapper.setProps({ run: completedRun({ blocked: true }) })
+    expect(wrapper.find('[data-testid="spec-feedback-missing-spec"]').exists()).toBe(false)
+
+    await wrapper.setProps({ run: completedRun(), error: '系统错误' })
+    expect(wrapper.find('[data-testid="spec-feedback-missing-spec"]').exists()).toBe(false)
+
+    await wrapper.setProps({ error: '', catalogDegraded: true })
+    expect(wrapper.find('[data-testid="spec-feedback-missing-spec"]').exists()).toBe(false)
+
+    await wrapper.setProps({ catalogDegraded: false, run: completedRun({ opaqueCount: 1 }) })
+    expect(wrapper.find('[data-testid="spec-feedback-missing-spec"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
+describe('SmartSelectionPanel three intents & missing-spec feedback guards', () => {
+  it('switches intent and category scope cleanly without leaking feedback on parse/ambiguity/catalog failure', async () => {
+    const wrapper = shallowMount(SmartSelectionPanel, {
+      global: { stubs: componentStubs },
+      props: {
+        intent: 'auto',
+        fuzzyCategory: 'inductor',
+        parseCategory: 'auto',
+        run: completedRun({ inputEvidence: { intent: 'DESCRIPTION_SPEC' } }).view,
+        submitted: '不存在的器件',
+        rows: [],
+        category: 'inductor'
+      }
+    })
+    expect(wrapper.find('[data-testid="smart-fuzzy-category-group"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="smart-parse-category-group"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="smart-feedback-missing-spec"]').exists()).toBe(true)
+    await wrapper.setProps({ run: completedRun({ complete: false, totalCount: null }).view })
+    expect(wrapper.find('[data-testid="smart-feedback-missing-spec"]').exists()).toBe(false)
+    await wrapper.setProps({ run: completedRun().view })
+
+    // 库读取失败或系统错误时绝不误显反馈缺失规格
+    await wrapper.setProps({ catalogDegraded: true })
+    expect(wrapper.find('[data-testid="smart-feedback-missing-spec"]').exists()).toBe(false)
+    await wrapper.setProps({ catalogDegraded: false, error: 'worker-failed' })
+    expect(wrapper.find('[data-testid="smart-feedback-missing-spec"]').exists()).toBe(false)
+
+    // 身份歧义或 PN_ONLY 绝不误显反馈缺失规格
+    await wrapper.setProps({
+      error: '',
+      run: completedRun({
+        blocked: true,
+        inputEvidence: { intent: 'PN_ONLY' },
+        ruleEvidence: [{ status: 'ambiguous', partNumber: 'LQH32PN100MGR0', matches: [], diagnostics: [] }] as never
+      }).view
+    })
+    expect(wrapper.find('[data-testid="smart-feedback-missing-spec"]').exists()).toBe(false)
+
+    // 切至指定品类模糊检索 -> 展示品类范围与未阻断 0 候选反馈入口
+    await wrapper.setProps({
+      intent: 'fuzzy',
+      fuzzyCategory: 'inductor',
+      run: completedRun({ inputEvidence: { intent: 'KEYWORD_SEARCH' } }).view,
+      submitted: '10uH 999A'
+    })
+    expect(wrapper.find('[data-testid="smart-fuzzy-category-group"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="fuzzy-feedback-missing-spec"]').exists()).toBe(true)
+
+    // 切至显式料号解析 -> 展示解析范围，永不渲染反馈缺失规格按钮
+    await wrapper.setProps({
+      intent: 'parse',
+      parseCategory: 'inductor',
+      run: completedRun({ blocked: false }).view,
+      submitted: 'UNKNOWN-PN'
+    })
+    expect(wrapper.find('[data-testid="smart-parse-category-group"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="smart-feedback-missing-spec"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="fuzzy-feedback-missing-spec"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('normalizes manufacturer display in parsedIdentityFromMatch without modifying frozen rule data', () => {
+    const view = parsedIdentityFromMatch({
+      partNumber: 'GR0603F10KT5G00',
+      manufacturer: 'GaintOhm (鼎声)',
+      category: 'resistor',
+      series: 'GR 厚膜电阻',
+      parameters: [
+        { name: '厂商', value: 'GaintOhm (鼎声)', description: '' },
+        { name: '阻值', value: '10kΩ', description: '' }
+      ]
+    } as never)
+    expect(view?.manufacturer).toBe('GiantOhm（鼎声微电）')
+    expect(view?.params.find((p) => p.name === '厂商')?.value).toBe('GiantOhm（鼎声微电）')
+  })
+})

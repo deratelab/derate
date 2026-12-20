@@ -1,3 +1,4 @@
+import { sourceAlias } from './build/source-alias'
 import {resolve} from 'path'
 import {readFileSync} from 'node:fs'
 import type {ConfigEnv, UserConfig} from 'vite'
@@ -92,12 +93,7 @@ export default ({mode, command}: ConfigEnv): UserConfig => {
         },
         resolve: {
             extensions: ['.mjs', '.js', '.ts', '.jsx', '.tsx', '.json', '.scss', '.css'],
-            alias: [
-                {
-                    find: /^@\//,
-                    replacement: `${pathResolve('src')}/`
-                }
-            ]
+            alias: [sourceAlias(root)]
         },
         esbuild: {
             drop: [

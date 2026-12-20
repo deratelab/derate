@@ -11,7 +11,7 @@ import {
   type AutoRecommendationMode
 } from '@/data/part-number/auto-recommendation-preferences'
 import { materialRuleCapabilities } from '@/data/part-number/rule-core/capabilities'
-import { getCatalogApplication } from '@/data/catalog/application'
+import { getCatalogApplication } from '@/features/catalog'
 import type { PartDatabaseEntry } from '@/data/part-number/types'
 import type { AutoRecommendationNamespace } from '@/data/part-number/auto-recommendation-preferences'
 import { useDesktopSettingsStoreWithOut } from './desktopSettings'

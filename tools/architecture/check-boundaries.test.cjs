@@ -107,3 +107,14 @@ test('unresolved protected import is not silently skipped for an unmigrated call
     'src/views/Probe.ts': "import '@/domain/electrical/missing'"
   }), ['unresolved-boundary-edge'])
 })
+
+
+test('production source cannot depend on test or tool helpers; inert documentation is fine', () => {
+  assert.deepEqual(rules({
+    'tests/support/fixture.ts': 'export const datum = 1',
+    'tools/check.ts': 'export const tool = true',
+    'src/features/probe.ts': "import { datum } from '../../tests/support/fixture'\n" +
+      "export const load = () => import('../../tools/check')\n" +
+      "export const label = 'tests/support/fixture'"
+  }), ['runtime-to-tooling', 'runtime-to-tooling'])
+})

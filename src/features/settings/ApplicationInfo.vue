@@ -3,7 +3,7 @@ import { ref, computed, shallowRef, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { DERATE_RELEASES_URL, releaseConfig } from '@/utils/releaseConfig'
 import { getVersion } from '@tauri-apps/api/app'
-import { getCatalogApplication } from '@/data/catalog/application'
+import { getCatalogApplication } from '@/features/catalog'
 import { formatCatalogUserError } from '@/data/catalog/read'
 import { updaterState, checkForUpdate, relaunchToUpdate } from '@/composables/useUpdater'
 

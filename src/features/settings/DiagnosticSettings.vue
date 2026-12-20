@@ -5,7 +5,7 @@ import { ElMessage } from 'element-plus'
 import ApplicationInfo from './ApplicationInfo.vue'
 import FeedbackDialog from './FeedbackDialog.vue'
 import { diagnosticState, exportDiagnostics, refreshDiagnosticsStatus } from '@/utils/diagnostics'
-import { getCatalogApplication } from '@/data/catalog/application'
+import { getCatalogApplication } from '@/features/catalog'
 defineOptions({ name: 'DiagnosticSettings' })
 
 const diagnosticsAvailable = ref(false)

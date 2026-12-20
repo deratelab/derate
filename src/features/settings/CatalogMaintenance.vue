@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import CatalogLocalMaintenance from './CatalogLocalMaintenance.vue'
-import { hasNativeCatalog } from '@/data/catalog/application'
+import { hasNativeCatalog } from '@/features/catalog'
 
 defineOptions({ name: 'CatalogMaintenance' })
 </script>

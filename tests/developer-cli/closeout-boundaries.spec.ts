@@ -288,7 +288,7 @@ describe('Closeout 传输与证据阻断边界', () => {
     temporary(dir => {
       const plan = path.join(dir, 'plan.json')
       const phase = path.basename(dir)
-      writeFileSync(plan, JSON.stringify({phase,steps:[{id:'contract',type:'tests',tests:['tests/part-number/categories/resistor-category-module.spec.ts']}]}))
+      writeFileSync(plan, JSON.stringify({phase,steps:[{id:'contract',type:'tests',tests:['tests/domain/part-number/categories/resistor-category-module.spec.ts']}]}))
       const runs = path.join(dir,'first')
       expect(command(['closeout','--plan',plan,'--out',runs]).status).toBe(0)
       const entries = readdirSync(runs).map(name => ({file:path.join(runs,name,'summary.json'),doc:JSON.parse(readFileSync(path.join(runs,name,'summary.json'),'utf8'))}))

@@ -1,5 +1,5 @@
 import { nextTick, onActivated, watch } from 'vue'
-import { getCatalogApplication, hasNativeCatalog } from '@/data/catalog/application'
+import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Router } from 'vue-router'
 import type { SpecFormState } from './panels/spec-form-state'

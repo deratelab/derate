@@ -1,7 +1,7 @@
 /**
  * 测试执行层分类契约：每个 spec 唯一归属 Unit / UI / Integration，全集无遗漏。
  *
- * 分类只依据实际事实（真实 CLI/Git/子进程边界、jsdom 文件头/组件目录），
+ * 分类只依据实际事实（真实 CLI/Git/子进程边界、jsdom 文件头），
  * 不需要逐文件登记；现有 `test` 选择范围不变，新增 test:unit/ui/integration 精确入口。
  */
 import { spawnSync } from 'node:child_process'
@@ -50,9 +50,9 @@ describe('执行层分类', () => {
       const candidate = existsSync(path.join(ROOT, file)) ? file : file.replace(/\.spec\.ts$/, '.private.spec.ts')
       expect(layers.classify(candidate), candidate).toBe('integration')
     }
-    expect(layers.classify('tests/part-number/categories/resistor-category-module.spec.ts')).toBe('unit')
-    expect(layers.classify('tests/part-number/categories/inductor-category-module.spec.ts')).toBe('unit')
-    expect(layers.classify('tests/components/ToolShell.spec.ts')).toBe('ui')
+    expect(layers.classify('tests/domain/part-number/categories/resistor-category-module.spec.ts')).toBe('unit')
+    expect(layers.classify('tests/domain/part-number/categories/inductor-category-module.spec.ts')).toBe('unit')
+    expect(layers.classify('tests/components/app/ToolShell.spec.ts')).toBe('ui')
     expect(layers.classify('tests/part-number/module.private.spec.ts')).toBe('unit')
     expect(layers.classify('tests/part-number/series-import/series-import-fingerprint.spec.ts')).toBe('unit')
   })

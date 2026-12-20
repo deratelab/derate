@@ -147,6 +147,7 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   'src/data/part-number/candidate-sources.ts',
   'src/data/part-number/category-labels.ts',
   'src/data/catalog/verification.ts',
+  'src/data/catalog/events.ts',
   'src/data/catalog/local-catalog-projection.ts',
   'src/data/catalog/local-catalog.ts',
   'src/data/part-number/request.ts',

@@ -169,6 +169,10 @@ function checkBoundaries(root, sources = readSources(root), options = compilerOp
       }
       if (specifier === null) return
       const resolved = resolve(from, specifier)
+      if (resolved && /^(?:tests|tools|build)\//.test(resolved)) {
+        report(line, from, 'runtime-to-tooling', resolved)
+        return
+      }
       const target = resolved && scopeOf(resolved)
       if (source && !target) {
         report(line, from, 'inward-dependency', resolved ?? specifier)

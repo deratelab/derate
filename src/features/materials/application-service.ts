@@ -1,5 +1,5 @@
 /**
- * 应用级唯一业务服务 owner（F09）。
+ * 应用级唯一业务服务 owner。
  *
  * Worker / WorkbenchSession / MaterialApplication / FileService 随应用生命周期存在，首次使用时延迟创建。
  * 页面只订阅/解绑，普通导航不取消或释放运行任务；不建立第二状态 owner，
@@ -10,7 +10,7 @@
 import { WorkbenchSession } from './workbench-session'
 import { MaterialApplication, type BusinessContext } from './material-application'
 import { createBusinessWorkerClient, type BusinessComputationPort } from './worker-client'
-import { businessImportPort, saveBusinessExport } from './native'
+import { businessImportPort, saveBusinessExport } from '@/infrastructure/material-files/native'
 import { FileService } from './files/client'
 import { getCatalogApplication } from '@/features/catalog'
 import { createManufacturerPolicySnapshot } from '@/data/part-number/manufacturer-policy'

@@ -4,7 +4,7 @@
  *
  * 依据实际事实判定，而不是文件名风格：
  * - Integration：工具目录、本地静态依赖闭包的子进程调用或显式动态进程标记；
- * - UI：文件头声明 jsdom，或位于 tests/components（组件挂载与交互）；
+ * - UI：文件头声明 jsdom（组件挂载与交互）；
  * - Unit：其余纯业务 / 结构守护。
  *
  * 每个 spec 由规则得到恰好一个执行层，不需要逐文件登记，也不改变现有 `test` 范围。
@@ -68,7 +68,7 @@ function classifier(root) {
     const text = fs.readFileSync(absolute, 'utf8')
     // 静态本地依赖闭包保守分类；计算型动态边界可显式标记，不能依赖系列文件名。
     if (text.includes('@partbench-integration') || usesProcess(absolute)) return 'integration'
-    if (normalized.startsWith('tests/components/') || text.includes('@vitest-environment jsdom')) return 'ui'
+    if (text.includes('@vitest-environment jsdom')) return 'ui'
     return 'unit'
   }
 }
