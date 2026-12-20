@@ -388,7 +388,7 @@ describe('SKFB corpus — catalog 逐条核对与去重', () => {
     expect(swpa?.manufacturer).toBe('Sunlord')
     expect(swpa?.specs.dcr).toBe('85mΩ')
     // `PART_NUMBER_INDUCTOR_CURRENT_MAPPING_RULES` §9：该 rated 为 SOURCE_PENDING，
-    // 已在数据切片阶段清除；SKFB 切片不改写 SWPA 的非电流字段。
+    // 已在数据清理时去除；SKFB 导入不改写 SWPA 的非电流字段。
     expect(swpa?.specs.ratedCurrent).toBeUndefined()
     const spm = partDatabase.find((e) => e.partNumber === 'SPM5030T-4R7M')
     expect(spm?.specs.size).toBe('5.2×5.0mm')

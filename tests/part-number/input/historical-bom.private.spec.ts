@@ -55,7 +55,7 @@ describe('historical BOM evidence through current input contracts', () => {
     expect(result.request).toMatchObject({category:'resistor', package:expected.package, capability:{tolerance:expected.tolerance, power:expected.power}})
     expect(result.request?.coreValue).toBeCloseTo(expected.core, 12)
     if (expected.caseId === 'tm-bom-20261020-L1408' || expected.caseId === 'tm-bom-20261020-L790') {
-      // 只锁定现行电阻 TCR 诊断，不从历史 M2 标签推导新推荐/评分政策。
+      // 只锁定现行电阻 TCR 诊断，不从历史诊断标签推导新推荐/评分政策。
       expect(result.understanding.diagnostics).toContainEqual(expect.objectContaining({kind:'TCR_NOT_APPLIED'}))
     }
   })

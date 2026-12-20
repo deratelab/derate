@@ -97,7 +97,7 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
 
   await page.locator('summary').filter({ hasText: '详细计算与说明' }).click()
   assert.equal(await page.locator('details .preset-actions').count(), 0, '详细计算折叠区不应再有重复预设按钮')
-  // C1 P1：核对最大 CCM 纹波比率为受控有效数字，不出现长浮点展开
+  // 核对最大 CCM 纹波比率为受控有效数字，不出现长浮点展开
   const ccmRatioCell = await page
     .locator('.el-descriptions__label')
     .filter({ hasText: '最大 CCM 纹波比率' })

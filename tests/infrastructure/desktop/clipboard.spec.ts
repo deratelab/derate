@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * 剪贴板写入 helper 聚焦契约（`src/utils/clipboard.ts`）。
+ * 剪贴板写入 helper 聚焦契约（`src/infrastructure/desktop/clipboard.ts`）。
  *
  * 与 `CandidateResults.pn-copy.spec.ts` 的分工：组件 spec 走**真实候选 DOM** 验证动作与反馈；
  * 本 spec 直接覆盖组件路径不易触达的 helper 边界（空文本、原焦点已失活、focus 调用抛错、

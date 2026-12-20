@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { readFileSync, writeFileSync } from 'fs'
-import {extractResistorSpec} from '@/features/materials/part-number/categories/resistor'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { fixtureFile, fixtureOut } from './crosscheck-fixtures'
 import { generatedResistorPn, runMaterialBusiness } from '../support/historical-material-business'
 

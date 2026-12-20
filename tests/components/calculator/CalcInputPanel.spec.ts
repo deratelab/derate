@@ -136,7 +136,7 @@ function conserved(qBefore: number, qAfter: number): boolean {
 }
 
 describe('计算器逐键数值输入保真', () => {
-  it('F1 逐键 1e3 与一次 fill 1e3 等价 → 提交 1000，原文保留', async () => {
+  it('逐键 1e3 与一次 fill 1e3 等价 → 提交 1000，原文保留', async () => {
     const typed = mountHost(FIELDS_FREQ, { fsw: 500 }, { fsw: 1e3 })
     await inputFor(typed.wrapper, '开关频率').setValue('')
     await typeChars(typed.wrapper, '开关频率', '1e3')
@@ -157,7 +157,7 @@ describe('计算器逐键数值输入保真', () => {
     expect(domValue(wrapper, '开关频率')).toBe('1e3')
   })
 
-  it('F2 未完成中间态 1e 不提交截断值、不破坏原文；完成态提交', async () => {
+  it('未完成中间态 1e 不提交截断值、不破坏原文；完成态提交', async () => {
     const { wrapper, ui } = mountHost(FIELDS_FREQ, { fsw: 500 }, { fsw: 1e3 })
     const input = inputFor(wrapper, '开关频率')
     await input.setValue('')
@@ -173,7 +173,7 @@ describe('计算器逐键数值输入保真', () => {
     expect(ui.fsw).toBe(2.5e-4)
   })
 
-  it('F3 非法/空/未完成阻断计算与保存（含 Ctrl+Enter），修正后可计算', async () => {
+  it('非法/空/未完成阻断计算与保存（含 Ctrl+Enter），修正后可计算', async () => {
     const { wrapper } = mountHost(FIELDS_FREQ, { fsw: 500 }, { fsw: 1e3 })
     const warn = vi.spyOn(ElMessage, 'warning').mockImplementation(() => undefined as never)
     const input = inputFor(wrapper, '开关频率')
@@ -204,7 +204,7 @@ describe('计算器逐键数值输入保真', () => {
     expect(panel(wrapper).emitted('calculate')).toHaveLength(1)
   })
 
-  it('F4 清空标红、0 为合法、退格恢复', async () => {
+  it('清空标红、0 为合法、退格恢复', async () => {
     const { wrapper, ui } = mountHost(FIELDS_FREQ, { fsw: 500 }, { fsw: 1e3 })
     const input = inputFor(wrapper, '开关频率')
 
@@ -215,7 +215,7 @@ describe('计算器逐键数值输入保真', () => {
     expect(ui.fsw).toBe(0)
   })
 
-  it('F4 指数中的非零数字不把零尾数误判为下溢，非零尾数下溢仍拒绝', async () => {
+  it('指数中的非零数字不把零尾数误判为下溢，非零尾数下溢仍拒绝', async () => {
     const { wrapper, ui } = mountHost(FIELDS_FREQ, { fsw: 500 }, { fsw: 1e3 })
     for (const literal of ['0e3', '0.00e-400', '-0e+7']) {
       await inputFor(wrapper, '开关频率').setValue(literal)
@@ -229,7 +229,7 @@ describe('计算器逐键数值输入保真', () => {
     wrapper.unmount()
   })
 
-  it('F7 父级自身回显保留小数原文，其他字段变化不覆盖草稿，真实外部变更同步', async () => {
+  it('父级自身回显保留小数原文，其他字段变化不覆盖草稿，真实外部变更同步', async () => {
     const { wrapper, ui } = mountHost([...FIELDS_FREQ, { key: 'other', label: '其他参数', unit: 'V' }], { fsw: 500, other: 2 }, { fsw: 1e3 })
     await inputFor(wrapper, '开关频率').setValue('0.10')
     expect(ui.fsw).toBe(0.1)
@@ -247,7 +247,7 @@ describe('计算器逐键数值输入保真', () => {
     wrapper.unmount()
   })
 
-  it('F7 真实 LC 隐藏草稿保留且只退出活动门禁，返回后恢复门禁；select 保持 string 且支持显式 presetNamespace', async () => {
+  it('真实 LC 隐藏草稿保留且只退出活动门禁，返回后恢复门禁；select 保持 string 且支持显式 presetNamespace', async () => {
     const lc = mount(LcFilterCalculator, { global: { plugins: [ElementPlus] } })
     const chart = () => lc.find('[data-testid="lc-response-chart"]')
     await inputFor(lc, '电感 L').setValue('1e')
@@ -312,7 +312,7 @@ describe('计算器逐键数值输入保真', () => {
 })
 
 describe('计算器单位切换 SI 守恒与精度', () => {
-  it('F5 LC 电感 0.01 μH → H 得 1e-8（独立 value×scale oracle）', async () => {
+  it('LC 电感 0.01 μH → H 得 1e-8（独立 value×scale oracle）', async () => {
     const { wrapper, ui, unitScales } = mountHost(FIELDS_IND, { l: 0.01 }, { l: 1e-6 })
     await switchUnit(wrapper, '电感值', 1)
     expect(unitScales.l).toBe(1)
@@ -320,7 +320,7 @@ describe('计算器单位切换 SI 守恒与精度', () => {
     expect(conserved(0.01 * 1e-6, Number(ui.l) * unitScales.l)).toBe(true)
   })
 
-  it('F6 单位往返守恒（μH↔H、MHz↔Hz）与零/非法边界', async () => {
+  it('单位往返守恒（μH↔H、MHz↔Hz）与零/非法边界', async () => {
     const ind = mountHost(FIELDS_IND, { l: 0.01 }, { l: 1e-6 })
     await switchUnit(ind.wrapper, '电感值', 1)
     const afterH = ind.ui.l
@@ -346,7 +346,7 @@ describe('计算器单位切换 SI 守恒与精度', () => {
     expect(domValue(bad.wrapper, '电感值')).toBe('1e')
   })
 
-  it('F6 mV↔V 与 pF↔nF 正负小量往返，拒绝 SI 下溢/溢出时保持整对状态', async () => {
+  it('mV↔V 与 pF↔nF 正负小量往返，拒绝 SI 下溢/溢出时保持整对状态', async () => {
     for (const [value, oldScale, newScale, label] of [[-0.25, 1e-3, 1, '电压'], [0.01, 1e-12, 1e-9, '电容']] as const) {
       const host = mountHost([{ key: 'q', label, unit: '', unitOptions: [{ label: '原单位', scale: oldScale }, { label: '新单位', scale: newScale }] }], { q: value }, { q: oldScale })
       for (let i = 0; i < 3; i++) {
@@ -460,7 +460,7 @@ describe('计算器真实消费者与预设兼容', () => {
     wrapper.unmount()
   })
 
-  it('F7 预设：未完成草稿阻断保存；恢复替换草稿（同值也替换）', async () => {
+  it('预设：未完成草稿阻断保存；恢复替换草稿（同值也替换）', async () => {
     const storageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage')
     const store = new Map<string, string>()
     const setItem = vi.fn((k: string, v: string) => void store.set(k, v))

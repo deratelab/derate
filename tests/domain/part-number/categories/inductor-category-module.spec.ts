@@ -15,9 +15,9 @@ import { resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import {
   extractInductorSpec as extractFromCategoryModule,
-  projectInductorTypedSpec,
   type InductorSpec
-} from '@/features/materials/part-number/categories/inductor'
+} from '@/features/materials/part-number/categories/inductor/spec'
+import { projectInductorTypedSpec } from '@/features/materials/part-number/categories/inductor/projection'
 import { evaluateMaterialLibrarySpec } from '../../../part-number/support/material-business'
 import { buildCandidateRequest } from '@/features/materials/part-number/field-semantics'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../../part-number/support/parsed-part'
@@ -165,7 +165,8 @@ describe('承重反例（迁移若丢字段/压平维度必须被观测到）', 
 
   it('品类模块无反向依赖：facade 不再从 composable 导入电感能力', () => {
     expect(existsSync(resolve(process.cwd(), 'src/data/part-number/module.ts'))).toBe(false)
-    for (const file of ['index.ts', 'spec.ts', 'projection.ts']) {
+    expect(existsSync(resolve(process.cwd(), 'src/features/materials/part-number/categories/inductor/index.ts'))).toBe(false)
+    for (const file of ['spec.ts', 'projection.ts']) {
       const source = readFileSync(resolve(process.cwd(), 'src/features/materials/part-number/categories/inductor', file), 'utf8')
       expect(source, file).not.toMatch(/from '@\/data\/part-number\/module'/)
       expect(source, file).not.toContain('routing-adoption')

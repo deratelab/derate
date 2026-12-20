@@ -51,7 +51,26 @@
 
 测试职责、共享装配、fixture 生命周期、独立 oracle、类型与结果规则统一见[测试规范](architecture.md#testing-contract)；整理和扩展按[维护验收](architecture.md#test-maintenance)核对。公开测试入口 `test` 及互斥执行层 `test:unit`、`test:ui`、`test:integration` 都不收集私有回放用例，即使设置了证据目录也不自动选入。
 
-根据改动选择对应测试；真实浏览器 `routing` 集中承接三品类输入与结构化文件链，`workbench` 承接导航与会话，`catalog` 承接本地器件库维护页交互。大容量专项脚本 `tools/part-number-routing/verify-browser-workbench-capacity.cjs` 可通过 `DERATE_CAPACITY_PORT` 与 `DERATE_CAPACITY_RECEIPT` 指定端口与回执路径。浏览器验证 CLI 的参数和证据位置见 [开发验证 CLI](../tools/developer-cli/README.md)。涉及串口、文件权限、安装身份或在线更新时，还需验证对应原生路径。签名打包与更新验证见 [发布与在线更新](发布与在线更新.md)。
+根据改动选择对应测试；真实浏览器 `routing` 集中承接三品类输入与结构化文件链，`workbench` 承接导航与会话，`catalog` 承接本地器件库维护页交互。浏览器验证 CLI 的参数和证据位置见 [开发验证 CLI](../tools/developer-cli/README.md)。涉及串口、文件权限、安装身份或在线更新时，还需验证对应原生路径。签名打包与更新验证见 [发布与在线更新](发布与在线更新.md)。
+
+### 手动工作台容量验证
+
+[工作台容量脚本](../tools/part-number-routing/verify-browser-workbench-capacity.cjs)是独立的本机专项验证，不纳入日常 CI。安装项目依赖和 Chromium（`pnpm exec playwright install chromium`），在仓库根目录运行。回执含机器性能信息，应使用工作树外的回执文件，不提交到 Git。端口可选，默认 `52337`；脚本启动独立回环服务，不复用已有服务。
+
+POSIX：
+
+```sh
+DERATE_CAPACITY_RECEIPT=/absolute/path/to/capacity.json node tools/part-number-routing/verify-browser-workbench-capacity.cjs
+```
+
+PowerShell：
+
+```powershell
+$env:DERATE_CAPACITY_RECEIPT = Join-Path $env:TEMP 'derate-capacity.json'
+node tools/part-number-routing/verify-browser-workbench-capacity.cjs
+```
+
+需要换端口时设置 `DERATE_CAPACITY_PORT`。使用独立工作区，避免同一 Node/Vite 构建缓存并行运行。
 
 <a id="private-evidence-replay"></a>
 

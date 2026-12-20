@@ -8,10 +8,10 @@
  *
  * 数据：`tests/fixtures/part-number/editable/input/parser-correctness/`（与 corpus
  * `PARSER_CORRECTNESS_CASES` 共源，Owner 增行即自动执行）。
- * 本文件保留原逐字段断言与真实规则入口；人工 expected 不是 Dawn 事实批准。
+ * 本文件保留原逐字段断言与真实规则入口；人工编写的期望值不代表生产数据获得批准。
  */
 import { describe, expect, it } from 'vitest'
-import {extractResistorSpec} from '@/features/materials/part-number/categories/resistor'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 import type { ManufacturerRule } from '@/domain/part-number/types'
 import { evaluateMaterialLibraryText, evaluateMaterialLibraryBom, evaluateMaterialLibrarySpec, generateResistorRule, runMaterialBusiness } from '../../part-number/support/material-business'

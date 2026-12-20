@@ -6,7 +6,7 @@ const gr = createGrAgRule('GR')
 const ag = createGrAgRule('AG')
 const registry = createRuleRegistry([gr, ag, cctcRule])
 describe('current RuleRegistry', () => {
-  it('registers current identities and freezes the registry without a B1 fallback', () => {
+  it('registers current identities and freezes the registry without the retired fallback', () => {
     expect(registry.rules).toHaveLength(3)
     expect(Object.isFrozen(registry)).toBe(true)
     expect(Object.isFrozen(registry.rules)).toBe(true)

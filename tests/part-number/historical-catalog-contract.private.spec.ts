@@ -4,7 +4,7 @@ import { partDatabase } from './support/historical-reference-catalog'
 import { buildSeriesRegistry, parseSearchQuery } from '@/features/materials/part-number/search-query'
 import { normalizeSeriesToken } from '@/domain/part-number/query-tokens'
 
-it('S01-S8：注册表仅来自未验证参考库已登记 series（随包料号库盘点清单）', () => {
+it('注册表仅来自未验证参考库已登记 series（随包料号库盘点清单）', () => {
   const inductorRegistry = buildSeriesRegistry('inductor', partDatabase)
   for (const series of ['LQH32P', 'VLS252010', 'SPM5030', 'WE-TPC', 'SWPA5040']) {
     expect(inductorRegistry.byToken.get(normalizeSeriesToken(series)), series).toBe(series)

@@ -1,7 +1,7 @@
 /**
  * 串口桥接层
  *
- * 封装 Tauri 自研串口命令（src-tauri/commands/serial.rs）的 invoke 调用。
+ * 封装 Tauri 自研串口命令（src-tauri/src/desktop/commands/serial.rs）的 invoke 调用。
  * 自研命令取代了第三方插件 tauri-plugin-serialport-api。
  */
 import { invoke } from '@tauri-apps/api/core'

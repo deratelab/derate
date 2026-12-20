@@ -9,7 +9,7 @@ import {
   getPower,
   LOW_RESISTANCE_THRESHOLD_OHM
 } from '@/domain/part-number/package-config'
-import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import {
   buildEntrySummary,
   buildPackingText,
@@ -224,7 +224,7 @@ describe('补充回归', () => {
 // 补充：料号描述 buildPartSummary（ParsePanel 料号描述区）
 // ═══════════════════════════════════════════
 describe('料号描述 buildPartSummary', () => {
-  // W1 §4 F1.4（2026-10-18）：电阻 UI 摘要顺序统一为「封装 阻值 精度 功率」，
+  // 电阻 UI 摘要顺序统一为「封装 阻值 精度 功率」，
   // 与候选摘要／PN 悬停／专业解析／BOM 目标描述一致；电感与 export 历史顺序不变。
   it('AG 料号 → 格式「封装 阻值 精度 功率 车规级」（空格分隔）', () => {
     const parsed = parsePartNumber('AG0402J200KTBG00')

@@ -350,7 +350,7 @@ describe('Sunlord SWPA5040 扩容：真实 parser 核心值验收', () => {
     const entry = partDatabase.find((e) => e.partNumber === 'SWPA5040S100MT')!
     expect(entry.specs.dcr, 'S100MT dcr 应保持原值').toBe('85mΩ')
     // `PART_NUMBER_INDUCTOR_CURRENT_MAPPING_RULES` §9：该 2.2A 对应哪种定义/修订未确认，
-    // 属 `SOURCE_PENDING`；数据切片阶段按契约清除，不填 replacement、不 MOVE 到其它维度。
+    // 属 `SOURCE_PENDING`；数据清理时按契约清除，不填 replacement、不 MOVE 到其它维度。
     expect(entry.specs.ratedCurrent, 'S100MT 无证 ratedCurrent 应已清除').toBeUndefined()
     expect(entry.specs.saturationCurrent, 'S100MT 不得回填 saturationCurrent').toBeUndefined()
     expect(entry.specs.rmsCurrent, 'S100MT 不得回填 rmsCurrent').toBeUndefined()

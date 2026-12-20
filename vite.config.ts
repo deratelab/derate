@@ -49,19 +49,18 @@ export default ({mode, command}: ConfigEnv): UserConfig => {
             host: "127.0.0.1",
             strictPort: true,
             watch: {
-                // These are task evidence, nested worktrees, or generated output.
+                // Ignore local evidence, agent settings, and generated output.
                 ignored: [
                     '**/.agent/**',
                     '**/.agents/**',
-                    '**/.search-engine/**',
-                    '**/.cctc-integration/**',
+                    '**/.codex/**',
                     '**/src-tauri/target/**',
                     '**/dist-tools/**'
                 ]
             },
             open: env.VITE_OPEN === 'true',
             fs: {
-                // 本应用自持源码（不引用 frontend/），仅需放行本应用根目录
+                // Only this project root serves local files.
                 allow: [pathResolve('.')]
             },
             // Optional local integration. By default the offline workbench has no API proxy.

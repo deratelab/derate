@@ -13,7 +13,7 @@ import {
   buildResistorParseDescription,
   formatResistanceSummary
 } from '@/features/materials/part-number/part-summary'
-import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import type { ParsedPart } from '@/domain/part-number/types'
 import { parseMaterialPartNumber } from '../../../part-number/support/parsed-part'
 import {

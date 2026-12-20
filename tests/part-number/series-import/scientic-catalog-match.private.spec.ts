@@ -21,7 +21,7 @@ import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { historicalCatalogPath, partDatabase } from '../support/historical-reference-catalog'
 import { evaluateMaterialLibraryBom, evaluateMaterialLibraryText, evaluateMaterialLibrarySpec, evaluateMaterialLibraryRequest } from '../support/historical-material-business'
-import type { InductorSpec } from '@/features/materials/part-number/categories/inductor'
+import type { InductorSpec } from '@/features/materials/part-number/categories/inductor/spec'
 import type { PartDatabaseEntry, PartCategory } from '@/domain/part-number/types'
 import { buildProposedEntry, type CatalogSeriesIdentity } from '../../../tools/part-number-series-import/catalog-proposal'
 import {

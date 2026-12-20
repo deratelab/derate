@@ -20,8 +20,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { partDatabase } from './support/historical-reference-catalog'
-import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
-import { extractMlccSpec } from '@/features/materials/part-number/categories/mlcc'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
+import { extractMlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
 import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
 import { evaluateMaterialLibraryText, evaluateMaterialLibrarySpec, evaluateMaterialLibraryBom, classifyMaterialInput, runMaterialBusiness, materialRegistry } from './support/historical-material-business'
 import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'

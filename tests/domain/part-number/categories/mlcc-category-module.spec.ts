@@ -17,9 +17,9 @@ import { describe, expect, it } from 'vitest'
 import {
   extractMlccSpec as extractFromCategoryModule,
   normalizeMlccDielectric,
-  projectMlccTypedSpec,
   type MlccSpec
-} from '@/features/materials/part-number/categories/mlcc'
+} from '@/features/materials/part-number/categories/mlcc/spec'
+import { projectMlccTypedSpec } from '@/features/materials/part-number/categories/mlcc/projection'
 import { evaluateMaterialLibrarySpec } from '../../../part-number/support/material-business'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../../part-number/support/parsed-part'
 
@@ -140,7 +140,8 @@ describe('承重反例（迁移若丢字段必须被观测到）', () => {
 
   it('品类模块无反向依赖：不导入 facade / routing wrapper / Vue', () => {
     expect(existsSync(resolve(process.cwd(), 'src/data/part-number/module.ts'))).toBe(false)
-    const files = ['index.ts', 'spec.ts', 'projection.ts']
+    expect(existsSync(resolve(process.cwd(), 'src/features/materials/part-number/categories/mlcc/index.ts'))).toBe(false)
+    const files = ['spec.ts', 'projection.ts']
     for (const file of files) {
       const source = readFileSync(resolve(process.cwd(), 'src/features/materials/part-number/categories/mlcc', file), 'utf8')
       expect(source, file).not.toMatch(/from '@\/data\/part-number\/module'/)

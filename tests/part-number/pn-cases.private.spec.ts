@@ -14,8 +14,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { writeFileSync } from 'fs'
-import type { ResistorSpec } from '@/features/materials/part-number/categories/resistor'
-import {extractResistorSpec} from '@/features/materials/part-number/categories/resistor'
+import type { ResistorSpec } from '@/domain/part-number/categories/resistor/spec'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { PACKAGE_SIZES, getPower, getSpq } from '@/domain/part-number/package-config'
 import { fixtureOut } from './audit/crosscheck-fixtures'
 import { AUDIT_SOURCES, buildAudit } from './audit/data-audit'

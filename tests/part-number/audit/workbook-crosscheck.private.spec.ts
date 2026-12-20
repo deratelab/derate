@@ -8,7 +8,7 @@
 import { readFileSync } from 'fs'
 import { test, expect } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
-import {extractResistorSpec} from '@/features/materials/part-number/categories/resistor'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { formatOhm, formatFractionalPower, parsePower } from '@/shared/units/component-units'
 import { decodePn, encodePn, oraclePower, readDescObservation } from './pn-oracle'
 import { fixtureFile, fixtureOut } from './crosscheck-fixtures'

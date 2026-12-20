@@ -174,8 +174,8 @@ describe('useUpdater 在线更新', () => {
   })
 
   /**
-   * A02-2 操作所有权 / 并发 / 错误语义（AT-05）。
-   * 以下用例来自冻结契约 §2 A02-2「冻结行为」；C3/C7 属既有保护，其他判别力见原始回滚证据。
+   * 操作所有权 / 并发 / 错误语义。
+   * 以下用例覆盖用户取消、并发保护和插件失败的区分。
    */
   it('does not check for updates manually or at startup in the public build', async () => {
     vi.stubEnv('VITE_UPDATER_ENABLED', 'false')
@@ -191,8 +191,8 @@ describe('useUpdater 在线更新', () => {
     }
   })
 
-  describe('操作所有权与错误语义（A02-2）', () => {
-    it('C1 真实 relaunch 失败不得被误判为用户取消：给出 friendly 错误且保持 ready 可重试', async () => {
+  describe('操作所有权与错误语义', () => {
+    it('真实 relaunch 失败不得被误判为用户取消：给出 friendly 错误且保持 ready 可重试', async () => {
       checkMock.mockResolvedValue(makeUpdate({ version: '0.3.0' }))
       // 第一次 confirm（安装确认）通过；第二次 confirm（重启确认）也通过
       boxConfirmMock.mockResolvedValue(undefined)
@@ -209,7 +209,7 @@ describe('useUpdater 在线更新', () => {
       expect(updaterState.status).toBe('ready')
     })
 
-    it('C2 relaunchToUpdate 真实失败同样保留 ready 并给出 friendly 错误', async () => {
+    it('relaunchToUpdate 真实失败同样保留 ready 并给出 friendly 错误', async () => {
       updaterState.status = 'ready'
       updaterState.availableVersion = '0.3.0'
       boxConfirmMock.mockResolvedValue(undefined)
@@ -221,7 +221,7 @@ describe('useUpdater 在线更新', () => {
       expect(updaterState.status).toBe('ready')
     })
 
-    it.each(['cancel', 'close'])('C3 用户取消重启（%s）不算插件失败：不弹错误、保持 ready', async (dismiss) => {
+    it.each(['cancel', 'close'])('用户取消重启（%s）不算插件失败：不弹错误、保持 ready', async (dismiss) => {
       updaterState.status = 'ready'
       updaterState.availableVersion = '0.3.0'
       boxConfirmMock.mockRejectedValue(dismiss)
@@ -234,7 +234,7 @@ describe('useUpdater 在线更新', () => {
       expect(updaterState.status).toBe('ready')
     })
 
-    it('C4 downloading 期间 check 返回 false 且不覆盖状态与 descriptor', async () => {
+    it('downloading 期间 check 返回 false 且不覆盖状态与 descriptor', async () => {
       updaterState.status = 'downloading'
       updaterState.progress = 42
       updaterState.availableVersion = '0.3.0'
@@ -251,7 +251,7 @@ describe('useUpdater 在线更新', () => {
       checkGate.resolve(null)
     })
 
-    it('C5 ready 期间 check 返回 false 且不覆盖状态与 descriptor', async () => {
+    it('ready 期间 check 返回 false 且不覆盖状态与 descriptor', async () => {
       updaterState.status = 'ready'
       updaterState.availableVersion = '0.3.0'
       checkMock.mockResolvedValue(makeUpdate({ version: '0.4.0' }))
@@ -264,7 +264,7 @@ describe('useUpdater 在线更新', () => {
       expect(updaterState.availableVersion).toBe('0.3.0')
     })
 
-    it('C6 check 单飞：并发重复 check 共享同一资格，只触发一次插件检查', async () => {
+    it('check 单飞：并发重复 check 共享同一资格，只触发一次插件检查', async () => {
       const gate = deferred<unknown>()
       checkMock.mockReturnValue(gate.promise)
 
@@ -278,7 +278,7 @@ describe('useUpdater 在线更新', () => {
       expect(r2).toBe(false)
     })
 
-    it('C7 install 不重复：downloading 中再次安装不产生第二次下载', async () => {
+    it('install 不重复：downloading 中再次安装不产生第二次下载', async () => {
       checkMock.mockResolvedValue(makeUpdate())
       boxConfirmMock.mockResolvedValue(undefined)
       const dl = deferred<unknown>()
@@ -294,7 +294,7 @@ describe('useUpdater 在线更新', () => {
       await vi.waitFor(() => expect(updaterState.status).toBe('ready'))
     })
 
-    it.each(['cancel', 'close'])('C8 发现更新但用户拒绝安装（%s）：返回 true、不报错、不下载，仍可后续检查/操作', async (dismiss) => {
+    it.each(['cancel', 'close'])('发现更新但用户拒绝安装（%s）：返回 true、不报错、不下载，仍可后续检查/操作', async (dismiss) => {
       checkMock.mockResolvedValue(makeUpdate({ version: '0.3.0' }))
       boxConfirmMock.mockRejectedValue(dismiss) // 用户在「是否现在更新」取消或关闭
 
@@ -311,7 +311,7 @@ describe('useUpdater 在线更新', () => {
       expect(downloadAndInstallMock).toHaveBeenCalledTimes(1)
     })
 
-    it('C9 单飞资格下由首次调用的 silent 决定唯一反馈（第二次手动检查不重复提示）', async () => {
+    it('单飞资格下由首次调用的 silent 决定唯一反馈（第二次手动检查不重复提示）', async () => {
       const gate = deferred<unknown>()
       checkMock.mockReturnValue(gate.promise)
 

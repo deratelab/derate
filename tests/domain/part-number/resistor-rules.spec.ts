@@ -3,7 +3,7 @@ import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../part-num
 import { pnParamCases, type PnParamCase } from '../../part-number/support/editable-fixtures'
 
 // 数据：tests/fixtures/part-number/editable/pn-parse.json#category=resistor
-// 用例来自规格书与 validate-resistors 曾验证的真实料号；人工 expected 不是 Dawn 事实批准。
+// 用例来自规格书与 validate-resistors 曾验证的真实料号；人工编写的期望值不代表生产数据获得批准。
 const resistorCases = pnParamCases.filter((item) => item.category === 'resistor')
 
 function assertResistor(item: PnParamCase): void {

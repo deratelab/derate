@@ -161,7 +161,7 @@ if (parsed.error) {
 try {
   // 统一维护入口：编排已有能力并产出一次维护账单（不写 catalog）。
   if (parsed.command === 'workflow') {
-    const workflow = require(path.join(frontendRoot, 'tools', 'part-number-series-import', 'workflow', 'run.ts'))
+    const workflow = require('../workflow/run.ts')
     const recipePath = path.resolve(process.cwd(), parsed.options['--input'])
     const outputDirectory = path.resolve(process.cwd(), parsed.options['--out'])
     const report = workflow.runWorkflow({
@@ -205,7 +205,7 @@ try {
   // SC-3：SC-2 source batch 的 confirmed 子集 → 确定性 catalog proposal（applied:false）。
   // 与 source-batch 分开：source-batch 仍只交付来源侧产物，不得生成 catalog proposal。
   if (parsed.command === 'catalog-batch') {
-    const scienticProposal = require(path.join(frontendRoot, 'tools', 'part-number-series-import', 'scientic-catalog-proposal.ts'))
+    const scienticProposal = require('../scientic-catalog-proposal.ts')
     const catalogEntries = readCatalogEntries(parsed.options['--catalog'])
     if (parsed.options['--profile'] !== scienticProposal.SCIENTIC_PROFILE_ID) {
       throw new Error(`unsupported catalog-batch profile: ${parsed.options['--profile']}`)
@@ -213,12 +213,7 @@ try {
     // 补充来源是**显式输入**：不传 `--supplements` 时完全不启用（输出与基线逐字节一致）。
     const supplements = []
     if (parsed.options['--supplements']) {
-      const fieldDefaultsOverride = require(path.join(
-        frontendRoot,
-        'tools',
-        'part-number-series-import',
-        'field-defaults-override.ts'
-      ))
+      const fieldDefaultsOverride = require('../field-defaults-override.ts')
       supplements.push(fieldDefaultsOverride.loadSupplement(frontendRoot, parsed.options['--supplements']))
     }
     const proposal = scienticProposal.buildScienticCatalogProposal(frontendRoot, catalogEntries, { supplements })
@@ -239,7 +234,7 @@ try {
   }
 
   if (parsed.command === 'source-batch') {
-    const sourceBatch = require(path.join(frontendRoot, 'tools', 'part-number-series-import', 'source-batch.ts'))
+    const sourceBatch = require('../source-batch.ts')
     const adapter = sourceBatch.sourceBatchAdapterByProfile(parsed.options['--profile'])
     if (!adapter) throw new Error(`unsupported source-batch profile: ${parsed.options['--profile']}`)
     const output = adapter.prepare(frontendRoot)
@@ -252,7 +247,7 @@ try {
     process.exit(output.status === 'BLOCKED' ? 1 : 0)
   }
 
-  const tooling = require(path.join(frontendRoot, 'tools', 'part-number-series-import', 'prepare.ts'))
+  const tooling = require('../prepare.ts')
   const manifestPath = path.resolve(process.cwd(), parsed.options['--manifest'])
   const outputDirectory = path.resolve(process.cwd(), parsed.options['--out'])
   const input = tooling.readManifestFile(manifestPath)
@@ -262,8 +257,8 @@ try {
   fs.writeFileSync(path.join(outputDirectory, 'import-report.json'), `${JSON.stringify(prepared.report, null, 2)}\n`, 'utf8')
 
   // SI-3：confirmed set → catalog 差分。只读 catalog（不写源码），按 seriesKey 取对应 adapter。
-  const adapters = require(path.join(frontendRoot, 'tools', 'part-number-series-import', 'adapters', 'index.ts'))
-  const catalogProposal = require(path.join(frontendRoot, 'tools', 'part-number-series-import', 'catalog-proposal.ts'))
+  const adapters = require('../adapters/index.ts')
+  const catalogProposal = require('../catalog-proposal.ts')
   const catalogEntries = readCatalogEntries(parsed.options['--catalog'])
   const adapter = adapters.adapterBySeriesKey(prepared.normalizedManifest.seriesKey)
   let proposalCounts = null

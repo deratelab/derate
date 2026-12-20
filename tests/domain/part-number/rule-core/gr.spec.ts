@@ -4,7 +4,7 @@ import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business
 import { readResistorParams } from '@/features/materials/part-number/categories/resistor/projection'
 import { generationCases } from '../../../part-number/support/editable-fixtures'
 
-// B1 literal oracle retained against the sole current GR implementation.
+// Independent literal oracle retained against the sole current GR implementation.
 // 数据：tests/fixtures/part-number/editable/generation.json#consumer=gr-core
 const coreCases = generationCases.filter((item) => item.consumer === 'gr-core')
 const rule = createGrAgRule('GR')
@@ -80,7 +80,7 @@ describe('current GR RuleCore with retained independent literals', () => {
     })
   }
 
-  it('uses the frozen full scope instead of retired B1-only restrictions', () => {
+  it('uses the frozen full scope instead of retired narrow restrictions', () => {
     for (const pn of ['GR0402F100RTAG00', 'GR0603J100RT5G00', 'GR0603F0RT5G00']) {
       expect(rule.parse(pn).ok, pn).toBe(true)
     }

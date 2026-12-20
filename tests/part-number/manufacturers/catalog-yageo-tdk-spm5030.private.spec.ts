@@ -12,7 +12,7 @@
  * - R2 Yageo RC0603FR-0747KL  → 47 kOhms / 1% / 0603-1608 / 0.1 W (70C)
  * - L2 TDK SPM5030T-1R5M      → 1.5μH ±20% / L5.20±0.30 W5.00±0.30 H3.00 Max. / DCR 16.8mΩ typ
  * - L2 TDK SPM5030T-3R3M      → 3.3μH ±20% / L5.20±0.30 W5.00±0.30 H3.00 Max. / DCR 26.8mΩ typ
- * - M2 Yageo CC0603KRX7R9BB224 → 0.22 uF / 10% / 50 VDC / X7R / 0603-1608
+ * - Yageo CC0603KRX7R9BB224 → 0.22 uF / 10% / 50 VDC / X7R / 0603-1608
  *
  * 单位约定（沿用仓库既有书写）：
  * - 原厂 `0.1 W (70C)` → `1/10W`；
@@ -23,7 +23,7 @@
  * 与仓库 `ratedCurrent`（能力四维模型中的 rated）语义未冻结映射，故 L2 两条
  * `specs.ratedCurrent` 留空，仅在测试中断言其「未填写」，不造值。
  *
- * 本文件不断言 parser 行为变更：R2 / L2 / M2 五条均由既有规则解析，未修改 parser。
+ * 本文件不断言 parser 行为变更：五条样本均由既有规则解析，未修改 parser。
  */
 import { describe, expect, it } from 'vitest'
 import { expectExactQueryFirst, expectUniqueCatalogEntries } from '../../support/catalog-assertions'
@@ -323,7 +323,7 @@ describe('TDK SPM5030 扩容：代表查询与尺寸 hard constraint 负例', ()
 })
 
 // ═══════════════════════════════════════════════════════════════
-// M2 — mlcc / Yageo / CC（1 条）
+// mlcc / Yageo / CC（1 条）
 // ═══════════════════════════════════════════════════════════════
 
 interface MlccCase {

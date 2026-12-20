@@ -26,8 +26,6 @@ const publicSubpaths = new Set([
   'src/domain/part-number/query-tokens.ts',
   'src/domain/part-number/request.ts',
   'src/domain/part-number/rule-core/business-parser.ts',
-  'src/domain/part-number/rule-core/gr-ag.ts',
-  'src/domain/part-number/rule-core/mlcc-cctc.ts',
   'src/domain/part-number/rule-core/semantics.ts',
   'src/domain/part-number/rule-core/types.ts',
   'src/domain/part-number/rule-core/defaults.ts',

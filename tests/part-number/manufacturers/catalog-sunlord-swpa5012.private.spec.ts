@@ -433,7 +433,7 @@ describe('Sunlord SWPA5012 无回归', () => {
   it('既有 SWPA5040S100MT 的 dcr 未被本轮改写；无证 ratedCurrent 已按映射契约清除', () => {
     const entry = partDatabase.find((e) => e.partNumber === 'SWPA5040S100MT')!
     expect(entry.specs.dcr).toBe('85mΩ')
-    // 见 `PART_NUMBER_INDUCTOR_CURRENT_MAPPING_RULES` §9：SOURCE_PENDING 值在数据切片阶段清除，
+    // 见 `PART_NUMBER_INDUCTOR_CURRENT_MAPPING_RULES` §9：SOURCE_PENDING 值在数据清理时清除，
     // 不填 replacement、不 MOVE 到 saturationCurrent/rmsCurrent。
     expect(entry.specs.ratedCurrent).toBeUndefined()
     expect(entry.specs.saturationCurrent).toBeUndefined()
@@ -449,17 +449,17 @@ describe('Sunlord SWPA5012 无回归', () => {
     }
   })
 
-  it('catalog 总数为 101（94 → +2 Slice04 → +3 Scientic/SKFB → +2 CCTC MLCC）', () => {
+  it('catalog 总数为 101（94 → +2 SWPA → +3 Scientic/SKFB → +2 CCTC MLCC）', () => {
     expect(partDatabase).toHaveLength(101)
   })
 
   it('其它类别条目数量未受本轮影响（resistor 24）；inductor 18、mlcc 59 为授权扩展后的结果', () => {
     const byCat = (c: string) => partDatabase.filter((e) => e.category === c).length
     expect(byCat('resistor')).toBe(24)
-    // Slice04 期间为 15（SWPA 系列）；新增 3 条 Scientic/SKFB 后为 18。
+    // 加入 SWPA 系列后为 15；新增 3 条 Scientic/SKFB 后为 18。
     // 该数字随 catalog 授权扩展同步更新，不代表 SWPA 既有条目被改写。
     expect(byCat('inductor')).toBe(18)
-    // 本切片期间为 57；新增 2 条 CCTC/三环 MLCC 后为 59。
+    // 加入 CCTC MLCC 前为 57；新增 2 条 CCTC/三环 MLCC 后为 59。
     // 同样属随授权扩展同步更新的计数，不代表既有 MLCC 条目被改写。
     expect(byCat('mlcc')).toBe(59)
   })

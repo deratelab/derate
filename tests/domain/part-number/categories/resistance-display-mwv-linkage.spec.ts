@@ -12,7 +12,7 @@
  * 不再经旧 `evaluateSpec/evaluateFreeText` 生成分支。
  */
 import { describe, expect, it } from 'vitest'
-import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { formatOhm } from '@/shared/units/component-units'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { runMaterialBusiness } from '../../../part-number/support/material-business'

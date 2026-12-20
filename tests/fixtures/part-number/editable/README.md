@@ -1,6 +1,6 @@
 # 可编辑料号测试数据（Owner 维护）
 
-本目录是**测试维护数据**，不授予数据事实权威，也不是 Dawn Catalog / 正式批准 / 生产库。现行测试规范见 `docs/architecture.md#testing-contract`；本 README 只说明可编辑文件形状与分片位置。
+本目录是**测试维护数据**，不授予数据事实权威，也不属于生产器件库或正式批准数据。见[现行测试规范](../../../../docs/architecture.md#testing-contract)；本 README 只说明可编辑文件形状与分片位置。
 
 Owner 只需改这里的 JSON（符合本文件结构）即可新增案例；现有 spec 自动收集执行，**不需要**改 TS、登记 caseId 或过滤白名单。新增 JSON 文件、现有文件新增一行都会自动进入对应阶段；人工 expected 一旦改错会真实失败。
 
@@ -38,18 +38,18 @@ tests/fixtures/part-number/editable/
 
 | 路径 | 内容 | 自动执行入口 |
 | --- | --- | --- |
-| `editable/pn-parse.json` | 三品类 PN 参数字面表、business parser 字面结果、强制类别/未知输入拒绝 | `tests/part-number/{resistor-rules,mlcc,parser,inductor-corpus,mlcc-corpus}.spec.ts`、`tests/part-number/rule-core/business-parser.spec.ts` |
-| `editable/generation.json` | GR/AG 生成、往返、精度/包装/拒绝 | `tests/part-number/rule-core/{gr,gr-ag}.spec.ts`、`tests/part-number/pn-cases.private.spec.ts` |
-| `editable/input/parser-correctness/` | parser-correctness 共源数据 | `tests/part-number/parser-correctness.spec.ts`、`corpus/providers/expectation-providers.ts`、`corpus/pn-corpus.private.spec.ts` |
-| `editable/input/text-parse/`、`input/text-generation/` | 文本解析 / 文本生成案例 | `tests/part-number/parser-correctness.spec.ts` |
-| `editable/input/text-understanding/` | 自由文本理解（类别、请求、诊断） | `tests/part-number/input/input-understanding.spec.ts` |
-| `editable/input/form/` | 结构化表单直构请求 | `tests/part-number/spec-form-structured-request.spec.ts` |
-| `editable/input/bom/` | BOM 行 / 结构化字段理解 | `tests/part-number/input/input-understanding.spec.ts` |
-| `editable/matching/pool/` | 显式候选池单元 | `tests/part-number/search-semantics.spec.ts`、`tests/part-number/match-recommendation.spec.ts` |
-| `editable/matching/engine/` | Engine 应用输入（真实 `BusinessInput`） | `tests/part-number/search-semantics.spec.ts` |
+| `editable/pn-parse.json` | 三品类 PN 参数字面表、business parser 字面结果、强制类别/未知输入拒绝 | `tests/domain/part-number/{resistor-rules,mlcc,parser,inductor-corpus,mlcc-corpus}.spec.ts`、`tests/domain/part-number/rule-core/business-parser.spec.ts` |
+| `editable/generation.json` | GR/AG 生成、往返、精度/包装/拒绝 | `tests/domain/part-number/rule-core/{gr,gr-ag}.spec.ts`、`tests/part-number/pn-cases.private.spec.ts` |
+| `editable/input/parser-correctness/` | parser-correctness 共源数据 | `tests/domain/part-number/parser-correctness.spec.ts`、`tests/part-number/corpus/providers/expectation-providers.ts`、`tests/part-number/corpus/pn-corpus.private.spec.ts` |
+| `editable/input/text-parse/`、`input/text-generation/` | 文本解析 / 文本生成案例 | `tests/domain/part-number/parser-correctness.spec.ts` |
+| `editable/input/text-understanding/` | 自由文本理解（类别、请求、诊断） | `tests/domain/part-number/input/input-understanding.spec.ts` |
+| `editable/input/form/` | 结构化表单直构请求 | `tests/domain/part-number/spec-form-structured-request.spec.ts` |
+| `editable/input/bom/` | BOM 行 / 结构化字段理解 | `tests/domain/part-number/input/input-understanding.spec.ts` |
+| `editable/matching/pool/` | 显式候选池单元 | `tests/domain/part-number/search-semantics.spec.ts`、`tests/domain/part-number/match-recommendation.spec.ts` |
+| `editable/matching/engine/` | Engine 应用输入（真实 `BusinessInput`） | `tests/domain/part-number/search-semantics.spec.ts` |
 | `editable/context/fact-sets.json` | 受控事实集（`factSets`） | 上述理解 / pool / engine 案例按名称引用 |
-| `editable/context/representative-pns.json` | 四个代表 PN | `tests/part-number/match-generation-coverage.spec.ts` |
-| `oracle/cctc-matrix.json` | 冻结 CCTC 14 容值 × 6 行 = 84 个 PN 独立 oracle | `tests/part-number/rule-core/cctc-retained-oracle.spec.ts` |
+| `editable/context/representative-pns.json` | 四个代表 PN | `tests/part-number/match-generation-coverage.private.spec.ts` |
+| `oracle/cctc-matrix.json` | 冻结 CCTC 14 容值 × 6 行 = 84 个 PN 独立 oracle | `tests/domain/part-number/rule-core/cctc-retained-oracle.spec.ts` |
 
 `editable/` 可以新增/修改人工案例。`oracle/cctc-matrix.json` 是**冻结原始转录**，不是普通编辑区：不得为让测试通过而改历史 oracle；新增普通案例请放 `editable/`。
 
@@ -159,7 +159,7 @@ tests/fixtures/part-number/editable/
 
 `engineCases[]`：`caseId`、`source`、`note`、`consumer`（**仅 `search-semantics`**，当前唯一接线的 Engine 消费者）、`factSet`（或 `"none"`）、`input`（真实 `BusinessInput` 原样传给 `runMaterialBusiness`）、`expected`。
 
-- 不提供未接线 consumer：写其他值会被结构校验拒绝，避免新增行全跳过仍 EXIT=0。`match-generation-coverage` 只消费 `representativePns`，不是 Engine 入口。
+- 不提供未接线 consumer：写其他值会被结构校验拒绝，避免新增行全跳过仍 EXIT=0。`match-generation-coverage.private.spec.ts` 只消费 `representativePns`，不是 Engine 入口。
 - `input` 只接受现有 kind：`parse`/`manual`/`form`/`text`/`smart`/`bom`。`text`/`smart` 允许空串（原样到 SUT）；Smart 自动类别时省略 `category`，固定类别时明确写入；form 以 `category`+`fields` 提交。
 - 原有 `expected` 字段保持：`blocked`、`generatedPartNumbersContaining`、`generatedAllAutomaticApplication`、`decisions`、`absentPartNumbers`。
 - `expected.view`（真实 `BusinessRunView`）：`request`（含 `null`）、`blocked`、`complete`、`totalCount`（含 `null`）、`availableCount`、`opaqueCount`、`evaluatedCount`、`diagnostics`（精确数组）、`inputEvidence`（子集）。`totalCount:null`（未完成/无请求）与 `0`（有效空池）、`blocked:true` 与 `request:null` 都分别断言。
@@ -268,15 +268,15 @@ Smart 自动类别（Engine，无固定 category；人工预期，不从输出�
 
 ```bash
 # 受影响 spec（分片迁移/新增行）
-pnpm exec vitest run tests/part-number/parser-correctness.spec.ts
-pnpm exec vitest run tests/part-number/input/input-understanding.spec.ts
-pnpm exec vitest run tests/part-number/spec-form-structured-request.spec.ts
-pnpm exec vitest run tests/part-number/search-semantics.spec.ts tests/part-number/match-recommendation.spec.ts
-pnpm exec vitest run tests/part-number/audit/synthetic-audit.spec.ts tests/part-number/match-generation-coverage.spec.ts
-# 共享 corpus 与工具类型
-pnpm exec vitest run tests/part-number/audit/synthetic-audit.spec.ts
-# 已设置 DERATE_EVIDENCE_DIR 的维护者可额外复跑历史断言
-pnpm test:private tests/part-number/corpus/pn-corpus.private.spec.ts tests/part-number/pn-cases.private.spec.ts
+pnpm exec vitest run tests/domain/part-number/parser-correctness.spec.ts
+pnpm exec vitest run tests/domain/part-number/input/input-understanding.spec.ts
+pnpm exec vitest run tests/domain/part-number/spec-form-structured-request.spec.ts
+pnpm exec vitest run tests/domain/part-number/search-semantics.spec.ts tests/domain/part-number/match-recommendation.spec.ts
+pnpm exec vitest run tests/part-number/audit/synthetic-audit.spec.ts tests/part-number/support/editable-fixtures.spec.ts
+# 已配置 DERATE_EVIDENCE_DIR 的维护者，可另行复跑历史断言
+pnpm test:private tests/part-number/match-generation-coverage.private.spec.ts tests/part-number/corpus/pn-corpus.private.spec.ts tests/part-number/pn-cases.private.spec.ts
+# 首次检查工具类型前生成声明
+pnpm build:tools
 pnpm ts:check:tools
 # 全量公开回归
 pnpm test
@@ -291,7 +291,7 @@ pnpm test
 
 | 层 | 入口 | 主要失败字段 |
 | --- | --- | --- |
-| 理解（文本） | `understanding.spec.ts` → 真实 `understandBusinessText` | `understanding.*`、`normalizedTokens`、`diagnostics`、request 缺失字段 |
+| 理解（文本） | `input-understanding.spec.ts` → 真实 `understandBusinessText` | `understanding.*`、`normalizedTokens`、`diagnostics`、request 缺失字段 |
 | 表单直构 | `spec-form-structured-request.spec.ts` → 真实 `understandBusinessForm` | `source`、`request`、`requestErrors`、pool 空/缺核心 |
 | Engine 应用 | `search-semantics.spec.ts` → 真实 `BusinessEngine` | `view.*`、`blocked`、`order`、decision 资格/原因、`ruleEvidence` |
 | 共享 loader | `pn-corpus` / `pn-cases` / `match-recommendation` | 结构校验/计数/自动收集/分片归属 |
@@ -302,5 +302,5 @@ pnpm test
 
 - 受控归档中的历史工作簿转录与订正记录，以及私有回放使用的 manifest/hash/来源定位。公开模式不读取这些原件，使用项目独立编写的合成审计输入。
 - `oracle/cctc-matrix.json` 的 84 个历史 PN 转录。
-- 生产源码、配置、锁文件、Dawn/正式批准/签名/Seed、真实用户数据。
+- 生产源码、配置、锁文件、正式批准数据、签名、内置 Seed、真实用户数据。
 - 本目录不提供通用 path/operator DSL、动态模块加载或预期自动生成器。

@@ -2,7 +2,7 @@
 
 在本仓库根目录执行；它只编排已有测试和检查，不定义 Agent 审批流程。结果与测试规则统一见[工程规范](../../docs/architecture.md#test-gates)，本文件仅说明当前操作。
 
-`pnpm verify affected --tests tests/features/materials/output.spec.ts` 运行显式列出的物料会话导出投影切片；`pnpm verify fast` 运行全部现存 Vitest 测试，系列导入或 CLI 测试仍可能启动 Git / SSH。可加 `--dry-run` 查看命令。
+`pnpm verify affected --tests tests/features/materials/output.spec.ts` 运行显式列出的物料会话导出投影测试；`pnpm verify fast` 运行全部现存 Vitest 测试，系列导入或 CLI 测试仍可能启动 Git / SSH。可加 `--dry-run` 查看命令。
 
 `pnpm verify e2e --suite routing,workbench,catalog --port 5193` 自行管理本地 Vite 和真实 Playwright Chromium，退出后关闭自有服务。端口必须空闲；先执行 `pnpm exec playwright install chromium`（Linux 可执行 `pnpm exec playwright install --with-deps chromium`）。默认不搜索系统浏览器；只有显式指定绝对路径的 `TAURI_VERIFY_EDGE_EXECUTABLE` 才改用本机二进制。routing 统一覆盖三品类专业输入、结构化 XLSX 经文件 Worker 的来源/数量/手选及 CSV/XLSX 输出；workbench 覆盖应用导航与会话生命周期；catalog 覆盖本地器件库设置页的预览/换源/调序/授权/精确查询/历史恢复/内置 Seed 恢复/旧版回退双确认与验证壳隔离。原 mlcc/inductor/resistor E2E suite 已合并退出，不保留别名；closeout 的 cold 入口 routing/inductor/resistor 继续有效。浏览器只模拟原生 IPC 边界，不能代替原生文件授权、实机串口或安装更新验证。
 

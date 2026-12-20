@@ -140,7 +140,7 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   // 离线 proposal 输入由调用方显式注入（不再内置静态 catalog 文件）
   'src/domain/part-number/types.ts',
   'src/domain/part-number/candidate-facts.ts',
-  // P2：实际使用的 V2 decoder / evaluator 与明确的事实资格
+  // 实际使用的 V2 decoder / evaluator 与明确的事实资格
   'src/domain/part-number/rule-core/business-parser.ts',
   'src/domain/part-number/rule-core/business-assets.ts',
   'src/domain/part-number/rule-core/business-identities.ts',

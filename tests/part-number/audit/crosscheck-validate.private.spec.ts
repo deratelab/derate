@@ -15,7 +15,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'fs'
 import { resolve } from 'path'
 import { test, expect } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
-import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { fixtureFile, fixtureOut } from './crosscheck-fixtures'
 
 interface InputRow { pn: string; desc: string; brand?: string }

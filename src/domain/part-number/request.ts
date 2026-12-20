@@ -1,5 +1,5 @@
 /**
- * 归一化候选请求（canonical request contract，P0）。
+ * 归一化候选请求（canonical request contract）。
  *
  * 边界：
  * - 本文件是**叶层**：只允许类型依赖 `types` / `capability-model`，不得导入

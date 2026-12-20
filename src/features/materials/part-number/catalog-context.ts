@@ -1,5 +1,5 @@
 /**
- * CatalogContext（P0 契约）：一次运行内唯一、显式、只读的 Catalog 视图。
+ * CatalogContext：一次运行内唯一、显式、只读的 Catalog 视图。
  *
  * 边界：
  * - 只读条目视图与精确身份查询；不读缓存、不远程取数、不判定厂家启用或推荐；
@@ -7,7 +7,7 @@
  * - 线性查询，不建设索引框架；
  * - 身份口径（first / all / unique）仍由调用方决定：本上下文只返回**全部命中**。
  *
- * P1 由生产装配边界构造并贯穿身份／检索／生成／BOM 校验；低层不再自行回退全局库。
+ * 由生产装配边界构造并贯穿身份／检索／生成／BOM 校验；低层不再自行回退全局库。
  */
 import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
 import type { ManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'

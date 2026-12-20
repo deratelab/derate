@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../part-number/support/parsed-part'
-import { extractMlccSpec } from '@/features/materials/part-number/categories/mlcc'
+import { extractMlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
 import { pnParamCases, type PnParamCase } from '../../part-number/support/editable-fixtures'
 
 // 数据：tests/fixtures/part-number/editable/pn-parse.json#category=mlcc

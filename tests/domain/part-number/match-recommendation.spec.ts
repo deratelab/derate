@@ -11,9 +11,9 @@
  *   既有入口（`fuzzySearch` / `matchBomInput` / `matchSpec` / `matchAny`）的可观测结果。
  */
 import { describe, expect, it } from 'vitest'
-import type { ResistorSpec } from '@/features/materials/part-number/categories/resistor'
-import type { InductorSpec } from '@/features/materials/part-number/categories/inductor'
-import type { MlccSpec } from '@/features/materials/part-number/categories/mlcc'
+import type { ResistorSpec } from '@/domain/part-number/categories/resistor/spec'
+import type { InductorSpec } from '@/features/materials/part-number/categories/inductor/spec'
+import type { MlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
 import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
 import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
 import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'

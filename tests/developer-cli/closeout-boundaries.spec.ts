@@ -191,7 +191,7 @@ describe('Closeout 传输与证据阻断边界', () => {
     })
   })
 
-  // A02-1 承重反例：加载真实实现函数体（不复制分类分支生成期望），
+  // 真实执行路径反例：加载真实实现函数体（不复制分类分支生成期望），
   // 并用**真实可控子进程**产生的 runner result 喂给真实 finalizeStep。
   it('失败归因分离执行事实与成因：超时/未知码 UNRESOLVED，可复核码才 ENVIRONMENT_LIMITATION', () => {
     const code = String.raw`const {classifyFailure:c,environmentLimitationFor:e,PROVABLE_ENVIRONMENT_ERROR_CODES:w}=require('./tools/developer-cli/lib/step-result.cjs');

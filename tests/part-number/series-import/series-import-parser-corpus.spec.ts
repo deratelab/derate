@@ -14,7 +14,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
-import { extractResistorSpec, tolToGRCode } from '@/features/materials/part-number/categories/resistor'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
+import { tolToGRCode } from '@/domain/part-number/categories/resistor/encoding'
 import {
   GR_TOLERANCE_LEGACY_COMPAT,
   GR_TOLERANCE_OFFICIAL,

@@ -18,7 +18,7 @@ export function createVitePlugins(command: 'build' | 'serve' = 'serve') {
       dts: 'types/components.d.ts',
       // 自定义组件的解析器
       resolvers: [ElementPlusResolver()],
-      globs: ['src/components/**/**.{vue, md}']
+      globs: ['src/components/**/*.{vue,md}']
     }),
     ...(command === 'serve'
       ? [

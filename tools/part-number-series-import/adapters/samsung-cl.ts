@@ -10,7 +10,7 @@
  * **码表可解码不等于 SKU 已确认**：本 adapter 只登记五个产品页逐字列出的完整包装 PN，
  * 其余组合、`#` 占位符、`SOURCE_PENDING` 的 8 条一律不进 confirmed。
  *
- * 与运行时规则的关系：parser binding 指向既有 `src/data/part-number/rules/mlcc/samsung.ts`，
+ * 与运行时规则的关系：parser binding 指向既有 `src/domain/part-number/rules/mlcc/samsung.definitions.ts`，
  * 官方语义（本 adapter 的 grammar）与运行时兼容解析（宽正则 + 未知码回退原码）**分开表达**。
  * 本文件不修改该规则，也不把 grammar 展开成新 SKU。
  */
@@ -19,7 +19,7 @@ import type { SeriesAdapter } from './types'
 const MANIFEST = 'samsung-cl.source-manifest.v1.json'
 
 /**
- * 与运行时 `mlcc/samsung.ts` 的 CL 正则**逐段一致**的读取器（同一布局，不额外放宽）。
+ * 与运行时 `mlcc/samsung.definitions.ts` 的 CL 正则**逐段一致**的读取器（同一布局，不额外放宽）。
  *
  * 注意：第 ⑦ 段在运行时是 `[A-Z0-9]+` 的**宽匹配尾段**（厚度 + Internal + Product +
  * Special + Packaging 合并），因此「缺包装码」这类差异在正则层**不可判定**；

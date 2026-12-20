@@ -3,8 +3,8 @@
  *
  * 现行测试规范：`docs/architecture.md#testing-contract`
  *   - DoD#4：为电感建立**独立 expected** 的可执行代表语料（不复用电阻 matcher）；
- *   - B1：`LQH32PN4R7MGR0` 不得继续静默解析成错误核心值（`7 μH`）；
- *   - B2：`VLS252010HBX-4R7M` 缺少 `4R7` R 记法解析路径。
+ *   - `LQH32PN4R7MGR0` 不得继续静默解析成错误核心值（`7 μH`）；
+ *   - `VLS252010HBX-4R7M` 缺少 `4R7` R 记法解析路径。
  *
  * 数据：`tests/fixtures/part-number/editable/pn-parse.json#category=inductor`（正向）
  * 与 `#consumer=inductor-corpus`（类别隔离负例）。

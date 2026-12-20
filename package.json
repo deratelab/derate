@@ -2,7 +2,7 @@
   "name": "derate",
   "version": "0.1.0",
   "description": "元器件工作台（Tauri + Vue + Rust）",
-  "author": "xingyu",
+  "author": "Derate contributors",
   "private": true,
   "scripts": {
     "verify": "node tools/developer-cli/verify.cjs",

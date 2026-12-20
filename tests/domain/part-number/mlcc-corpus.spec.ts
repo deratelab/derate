@@ -3,7 +3,7 @@
  *
  * 现行测试规范：`docs/architecture.md#testing-contract`
  *   - DoD#4/DoD#3：为 MLCC 建立**独立 expected** 的可执行代表语料，不复用电阻 matcher；
- *   - B2：5 条未解析样本逐条裁决（4 条已裁定为有效编码，1 条 SOURCE_PENDING）。
+ *   - 5 条未解析样本逐条裁决（4 条已裁定为有效编码，1 条 SOURCE_PENDING）。
  *
  * 数据边界：
  * - 已确认正向字段断言已迁至 `tests/fixtures/part-number/editable/pn-parse.json`
@@ -27,7 +27,7 @@ function paramOf(pn: string, name: string): string | undefined {
 // SOURCE_PENDING：不得静默错值
 // ═══════════════════════════════════════════════════════════
 
-describe('B2 SOURCE_PENDING（GRM31CR71H104KA01）：不得用 catalog 值当 oracle', () => {
+describe('SOURCE_PENDING（GRM31CR71H104KA01）：不得用 catalog 值当 oracle', () => {
   it('未核实来源的样本不作字段期望断言，只锁定「不被静默错值」契约', () => {
     const parsed = parsePartNumber('GRM31CR71H104KA01')
     // 该样本的解析结论尚未由独立来源核实：允许 null，或解析出与 catalog 同形的

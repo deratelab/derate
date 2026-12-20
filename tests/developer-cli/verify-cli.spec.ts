@@ -160,7 +160,7 @@ describe('verify CLI 参数与 dry-run（无子进程/磁盘产物）', () => {
     })
   })
 
-  // A02-1 承重反例（公开 CLI 黑盒）：真实子进程 + 真实超时。
+  // 真实执行路径反例（公开 CLI 黑盒）：真实子进程 + 真实超时。
   // 走既有公开 --timeout 入口，不为测试开后门；隔离输出到本测试独占目录。
   it('真实超时归 UNRESOLVED：维持 BLOCKER/阻断/退出码，且不产生任何 PASSED step', () => {
     mkdirSync(AGENT_DIR, { recursive: true })

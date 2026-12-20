@@ -1,5 +1,5 @@
 /**
- * 权威电阻 typed facts：只读取 P2 投影，禁止从 PN 推断阻值/系列。
+ * 权威电阻 typed facts：只读取 Catalog 规格投影，禁止从 PN 推断阻值/系列。
  * Decimal 保留原字符串；0R 表示标称跳线，不是实测零欧。
  */
 

@@ -1,9 +1,9 @@
 /**
  * B 卡电阻解析标准描述 formatter（B Frozen §3）与缺失字段提示。
  *
- * Literal expected **全部来自冻结契约 B1–B4 与源码实测的来源侧数值**，不从被测函数回填。
+ * Literal expected **全部来自已确认的规则契约与来源侧实测数值**，不从被测函数回填。
  * 关键实测差异：正式 parser 对 `0201WMF1002TEE` 输出 `"10.00 kΩ"`（带尾零），
- * 而 B1 要求 literal `0201 10kΩ ±1% 1/20W`；本 spec 因此显式覆盖尾零归一与数值保真。
+ * 而规则要求 literal `0201 10kΩ ±1% 1/20W`；本 spec 因此显式覆盖尾零归一与数值保真。
  */
 import { describe, expect, it } from 'vitest'
 import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
@@ -18,7 +18,7 @@ function parsedOrThrow(pn: string, category?: 'resistor' | 'mlcc' | 'inductor') 
   return parseMaterialPartNumber(pn, category)
 }
 
-describe('B1：正式解析后标准描述 literal', () => {
+describe('正式解析后的标准描述', () => {
   it('GR0603F10KT5G00 → 由 V2 完整解析结果投影四字段', () => {
     const parsed = parsedOrThrow('GR0603F10KT5G00')
     expect(parsed.manufacturer).toBe('GaintOhm (鼎声)')
@@ -43,7 +43,7 @@ describe('B1：正式解析后标准描述 literal', () => {
   })
 })
 
-describe('B3：S1 代表精度 fixture 保真', () => {
+describe('代表精度样本保真', () => {
   it('1234000Ω → 1.234MΩ（1M234 编码）', () => {
     const parsed = parsedOrThrow('GR0603F1M234T5G00')
     expect(buildResistorParseDescription(parsed)).toBe('0603 1.234MΩ ±1% 1/10W')
@@ -101,7 +101,7 @@ describe('S1 后缀尾零归一：不改数值', () => {
   })
 })
 
-describe('B4：缺失字段不伪造', () => {
+describe('缺失字段不伪造', () => {
   function withParams(params: { name: string; value: string }[]): string {
     return buildResistorParseDescription({
       partNumber: 'X',
@@ -198,7 +198,7 @@ describe('B4：缺失字段不伪造', () => {
 })
 
 describe('与既有公共 summary 函数互不干扰', () => {
-  it('buildPartSummary 电阻字段顺序为 封装 阻值 精度 功率（W1 §4 F1.4 演进）', () => {
+  it('buildPartSummary 电阻字段顺序为 封装 阻值 精度 功率', () => {
     const parsed = parsedOrThrow('GR0603F10KT5G00')
     expect(buildPartSummary(parsed)).toBe('0603 10kΩ ±1% 1/10W')
   })

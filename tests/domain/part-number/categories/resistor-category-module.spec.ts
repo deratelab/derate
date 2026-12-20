@@ -19,11 +19,11 @@ import * as ts from 'typescript'
 import { describe, expect, it } from 'vitest'
 import {
   extractResistorSpec as extractFromCategoryModule,
-  projectResistorTypedSpec,
   resolveSpecPower,
   type ResistorSpec
-} from '@/features/materials/part-number/categories/resistor'
-import {tolToGRCode} from '@/features/materials/part-number/categories/resistor'
+} from '@/domain/part-number/categories/resistor/spec'
+import { projectResistorTypedSpec } from '@/features/materials/part-number/categories/resistor/projection'
+import { tolToGRCode } from '@/domain/part-number/categories/resistor/encoding'
 import { normalizeToleranceKey as normalizeToleranceKeyFromUnits } from '@/shared/units/component-units'
 import { evaluateMaterialLibrarySpec } from '../../../part-number/support/material-business'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../../part-number/support/parsed-part'
@@ -203,8 +203,9 @@ describe('承重反例（迁移若丢字段/换序/被覆盖必须被观测到�
 
   it('品类模块无反向依赖：解析、投影和编码不加载应用或治理层', () => {
     expect(existsSync(resolve(process.cwd(), 'src/data/part-number/categories/index.ts'))).toBe(false)
-    for (const file of ['index.ts', 'spec.ts', 'projection.ts', 'encoding.ts', 'semantics.ts', 'expansion-policy.ts']) {
-      const family = file === 'index.ts' || file === 'projection.ts' ? 'features/materials' : 'domain'
+    expect(existsSync(resolve(process.cwd(), 'src/features/materials/part-number/categories/resistor/index.ts'))).toBe(false)
+    for (const file of ['spec.ts', 'projection.ts', 'encoding.ts', 'semantics.ts', 'expansion-policy.ts']) {
+      const family = file === 'projection.ts' ? 'features/materials' : 'domain'
       const source = readFileSync(resolve(process.cwd(), `src/${family}/part-number/categories/resistor`, file), 'utf8')
       expect(source, file).not.toMatch(/from '@\/data\/part-number\/module'/)
       expect(source, file).not.toContain('routing-adoption')
@@ -217,14 +218,14 @@ describe('承重反例（迁移若丢字段/换序/被覆盖必须被观测到�
 })
 
 /**
- * A02-6 / AT-09（第一片）：domain 与 Catalog / Materials 模块不得再向 legacy composable
+ * domain 与 Catalog / Materials 模块不得再向 legacy composable
  * 取类型；type / runtime / dynamic 依赖全部归零，不保留例外。
  *
  * 取证方式：TypeScript AST（覆盖 import / type re-export / dynamic import），
  * 不用源码字符串或正则充当依赖方向证据。分析器自带**正常例 + 违界例**自检，
  * 避免断言空转（多行、单双引号、别名、type re-export、dynamic import 均在自检内）。
  */
-describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
+describe('domain 依赖方向（TS AST 取证）', () => {
   interface ModuleEdge {
     from: string
     to: string | null
@@ -348,7 +349,7 @@ describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
     expect(existsSync(resolve(APP_ROOT, 'src/composables/partNumber/usePartMatch.ts'))).toBe(false)
   })
 
-  it('P0 契约叶层不反向依赖编排 / evaluator / 品类注册表 / 入口', () => {
+  it('契约叶层不反向依赖编排 / evaluator / 品类注册表 / 入口', () => {
     // 共享叶层：请求、Catalog 视图、候选事实、品类契约、能力模型
     const leaves = [
       'src/domain/part-number/request.ts',
@@ -379,7 +380,7 @@ describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
     expect(requestEdge.some((edge) => edge.kind === 'type' && edge.names.includes('CandidateRequest'))).toBe(true)
   })
 
-  it('P2 三品类运行时不得反向依赖查询/编排/evaluator/UI', () => {
+  it('三品类运行时不得反向依赖查询/编排/evaluator/UI', () => {
     const categoryEdges = domainEdges().filter(edge =>
       /^src\/(?:data|domain)\/part-number\/categories\//.test(edge.from) && edge.kind === 'value')
     expect(categoryEdges.length).toBeGreaterThan(0)

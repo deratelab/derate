@@ -10,7 +10,7 @@ import {
   GR_MWV_TABLE,
   resolveEntryVoltageScope,
   type GrMwvRow
-} from '@/features/materials/part-number/categories/resistor'
+} from '@/domain/part-number/categories/resistor/voltage-reference'
 import type { PartDatabaseEntry, PartCategory } from '@/domain/part-number/types'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { runMaterialBusiness } from '../../../part-number/support/material-business'
@@ -364,7 +364,7 @@ describe('B05 输入反例：标签/分隔符/重复与冲突/非法格式/0Ω �
     const { request, understanding } = evaluateMaterialLibraryText('RES 10kΩ 0603 ZZZ', 'resistor')
     expect(understanding.residualTokens).toEqual(['ZZZ'])
     expect(request?.capability.voltage).toBeUndefined()
-    // M1 §5.1-3：独立封装码先于「带单位数值」原子保护，`0603 FOO` 不再被 F 单位原子粘成
+    // 独立封装码先于「带单位数值」原子保护，`0603 FOO` 不再被 F 单位原子粘成
     // 单 token——未知词仍按 textTokens 参与相关度（不吞并未知词），且独立封装不被相邻
     // 未知词吞掉（与 `0402 WR04X1691FTL` 同一边界规则）。
     const glued = evaluateMaterialLibraryText('RES 10kΩ 0603 FOO', 'resistor')

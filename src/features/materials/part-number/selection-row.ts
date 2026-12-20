@@ -10,7 +10,7 @@ const SOURCE_LABELS: Record<SelectionSource, string> = {
 
 /** 单条选型条目 → 10 列导出行 */
 export function partToRow(input: {
-  /** P2：新版 BOM 来源记录允许未知类别（null）→ 类别列为空，不伪造类别 */
+  /** BOM 来源记录允许未知类别（null）→ 类别列为空，不伪造类别 */
   category: PartCategory | null
   partNumber?: string
   manufacturer?: string

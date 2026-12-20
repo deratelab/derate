@@ -7,10 +7,10 @@
  * `search-query.ts` 均不在依赖内）。期望料号只由以下权威依据推导：
  *
  * 1. 已冻结的 GR/AG 命名规则
- *    （docs/architecture.md#resistor-input-boundaries 与 `src/data/part-number/rules/resistor/index.definitions.ts`
+ *    （docs/architecture.md#resistor-input-boundaries 与 `src/domain/part-number/rules/resistor/index.definitions.ts`
  *     所固化的结构：`(GR|AG) + 封装码 + 精度码 + 阻值码 + 包装码 + G00`）；
  * 2. 封装参数表（SPQ 包装码、额定功率）——本模块内以独立常量表重述，
- *    并由 `pn-cases.private.spec.ts` 的交叉校验用例与 `src/data/part-number/package-config.ts` 对齐，
+ *    并由 `pn-cases.private.spec.ts` 的交叉校验用例与 `src/domain/part-number/package-config.ts` 对齐，
  *    避免两处静默漂移。
  *
  * 因此「expectedPn 由被测实现反推」这一风险被排除：oracle 的输入是描述中**显式**的

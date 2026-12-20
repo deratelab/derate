@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { workbookFromXml, readWorkbookXml } from '../../fixtures/materials/workbook-fixture'
-import { parseImport, exportTable, FILE_LIMITS } from '../../../src/features/materials/files/parser'
-import { encodeFileFrame, decodeFileFrame } from '../../../src/features/materials/files/frame'
-import { FileService } from '../../../src/features/materials/files/client'
+import { parseImport, exportTable, FILE_LIMITS } from '@/features/materials/files/parser'
+import { encodeFileFrame, decodeFileFrame } from '@/features/materials/files/frame'
+import { FileService } from '@/features/materials/files/client'
 
 describe('real bounded file codecs', () => {
   it('fences late picker completion after cancellation and refuses a concurrent file task', async () => {

@@ -66,7 +66,7 @@ const DIELECTRIC = /^(?:C0G|NP0|NPO|COG|X5R|X6R|X6S|X6T|X7R|X7S|X7T|X8R|Y5V|Y5U|
 const PN_GAINSHENG = /^(?:GR|AG)\d{4}[0-9A-Z]{6,}$/
 
 // ═══════════════════════════════════════════
-// M1：token 边界与型号污染防护（共享）
+// token 边界与型号污染防护（共享）
 // ═══════════════════════════════════════════
 
 /** PN 字样原子的基础字符集；百分号后缀另按完整型号形态限定。 */
@@ -166,7 +166,7 @@ function isWholeResistorSpecForm(token: string): boolean {
 }
 
 /**
- * M1 §5.1-3：token 是否为**未知型号/PN 污染**（不得从中截取规格字段）。
+ * token 是否为**未知型号/PN 污染**（不得从中截取规格字段）。
  *
  * 判定对象覆盖四种写法：裸型号、`标签:型号`、`(标签:型号)`／`（标签:型号）` 包裹，
  * 以及包裹后的 `标签:型号`。命中条件：候选形态是 PN 字样原子，且不是整串可识别的
@@ -239,7 +239,7 @@ export interface SearchQuery {
   zeroOhm?: boolean
 }
 
-/** M2：缺值TCR标签后，真实规格/非法单位片段仍交回原字段流程，不能作为TCR等级吞掉。 */
+/** 缺值TCR标签后，真实规格/非法单位片段仍交回原字段流程，不能作为TCR等级吞掉。 */
 export function isResistorSpecAfterTcr(token: string): boolean {
   if (parseTcrRequest(token)) return false
   if (parseTemperatureRequest(token) || matchCategoryName(token) || isWholeResistorSpecForm(token)) return true
@@ -391,7 +391,7 @@ export function classifyToken(
       state.package ??= atom
       return { kind: 'STRUCTURAL', field: 'package' }
     }
-    // M1（Owner 追加）：封装别名 token（`R0402`／`r0603`）→ 标准封装码。
+    // 封装别名 token（`R0402`／`r0603`）→ 标准封装码。
     // 仅限**整 token** 命中合法封装码：不从完整 PN、型号、厂家或来源注记中截取。
     const packageAlias = resistorPackageAliasOf(atom)
     if (packageAlias) {
@@ -403,7 +403,7 @@ export function classifyToken(
       state.tolerance ??= tolerance
       return { kind: 'CAPABILITY', field: 'tolerance' }
     }
-    // M1 §5.1-3：未知型号/PN 原子不得贡献规格字段（`06W`／`200K`／`1206R05` 等子串
+    // 未知型号/PN 原子不得贡献规格字段（`06W`／`200K`／`1206R05` 等子串
     // 不得构造成阻值/封装/功率/精度）。整 token（含「标签:值」的值部分）是 PN 字样
     // 原子且不是整串可识别规格形式时，按未识别处理（调用方保留为未验证残余）。
     if (isModelNoiseToken(atom)) return null
@@ -658,7 +658,7 @@ function toleranceText(token: string): string {
 }
 
 /**
- * M1 §5.1-1：电阻容差 token → 展示投影（ASCII `±5%`）。
+ * 电阻容差 token → 展示投影（ASCII `±5%`）。
  *
  * 兼容容差表达内的全角数字与全角百分号（`±５％` → `±5%`）；不做全局 NFKC，
  * 不改变 PN/编号/大小写语义。非容差 token 返回 null（由调用方按未识别处理）。
