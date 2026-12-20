@@ -216,7 +216,10 @@ pub fn duplicate_member_name_archive() -> Vec<u8> {
             patched += 1;
         }
     }
-    assert_eq!(patched, 2, "expected local and central headers to be patched");
+    assert_eq!(
+        patched, 2,
+        "expected local and central headers to be patched"
+    );
     bytes
 }
 
@@ -303,13 +306,28 @@ pub fn oversized_line_archive() -> Vec<u8> {
 pub fn all_rejection_counterexamples() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         ("legacy-lite-v2", legacy_lite_v2_archive()),
-        ("legacy-protocol-2.0", unknown_protocol_archive("partbench.lite/2.0")),
-        ("unknown-protocol-99", unknown_protocol_archive("derate.catalog/99.0")),
-        ("legacy-protocol-1.0", unknown_protocol_archive("partbench.lite/1.0")),
-        ("unknown-partbench-2.0", unknown_protocol_archive("partbench.catalog/2.0")),
+        (
+            "legacy-protocol-2.0",
+            unknown_protocol_archive("partbench.lite/2.0"),
+        ),
+        (
+            "unknown-protocol-99",
+            unknown_protocol_archive("derate.catalog/99.0"),
+        ),
+        (
+            "legacy-protocol-1.0",
+            unknown_protocol_archive("partbench.lite/1.0"),
+        ),
+        (
+            "unknown-partbench-2.0",
+            unknown_protocol_archive("partbench.catalog/2.0"),
+        ),
         ("spoofed-v1-format-version", spoofed_v1_with_legacy_fields()),
         ("mixed-parts-json", mixed_member_archive()),
-        ("missing-documents-jsonl", missing_documents_member_archive()),
+        (
+            "missing-documents-jsonl",
+            missing_documents_member_archive(),
+        ),
         ("duplicate-parts-jsonl", duplicate_member_name_archive()),
         ("parts-digest-mismatch", digest_mismatch_archive()),
         ("truncated-zip", truncated_zip_archive()),

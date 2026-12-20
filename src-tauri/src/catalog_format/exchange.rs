@@ -146,7 +146,7 @@ fn keys(map: &Fields, required: &[&str], optional: &[&str]) -> Result<()> {
         }
     }
     for key in required {
-        if map.get(*key).map_or(true, Value::is_null) {
+        if map.get(*key).is_none_or(Value::is_null) {
             return Err(invalid(format!("{key} is required and must not be null")));
         }
     }
@@ -206,7 +206,7 @@ fn optional_text(map: &Fields, fields: &[&str]) -> Result<()> {
                 if serde_json::to_vec(value)?.len() > 4096 {
                     return Err(limit("extensions exceed 4096 bytes"));
                 }
-            } else if !value.as_str().is_some_and(|v| v.len() <= 4096) {
+            } else if value.as_str().is_none_or(|v| v.len() > 4096) {
                 return Err(invalid(format!("{key} must be text")));
             }
         }
@@ -461,7 +461,7 @@ fn part<'a>(
                 &[],
             )?;
             let id = field(proof, "docId", 128)?;
-            if docs.get(id).map_or(true, |owner| owner != mfr) {
+            if docs.get(id).is_none_or(|owner| owner != mfr) {
                 return Err(invalid(
                     "evidence.docId has missing document or mismatched manufacturer",
                 ));

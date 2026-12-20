@@ -45,6 +45,8 @@ pub(crate) async fn catalog_local_parts(
     })
     .await
 }
+// Keep the established flat IPC keys; Tauri additionally injects window and managed state.
+#[allow(clippy::too_many_arguments)]
 #[tauri::command]
 pub(crate) async fn catalog_local_part(
     window: tauri::WebviewWindow,

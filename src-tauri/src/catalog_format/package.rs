@@ -88,7 +88,10 @@ pub(super) struct Parameter {
 }
 
 pub(super) fn parameter_definitions() -> Result<HashMap<String, Vec<Parameter>>> {
-    Ok(serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/catalog/parameters.json")))?)
+    Ok(serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/catalog/parameters.json"
+    )))?)
 }
 
 impl Parameter {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { tagStub } from '../support/element-stubs'
 import {mount,flushPromises}from '@vue/test-utils'
 import {afterEach,beforeEach,describe,it,expect,vi}from 'vitest'
 const runtime=vi.hoisted(()=>({invoke:vi.fn()}))
@@ -8,7 +9,7 @@ vi.mock('@/composables/useUpdater',()=>({updaterState:{status:'idle',progress:0}
 import ApplicationInfo from '@/features/settings/ApplicationInfo.vue'
 import {disposeCatalogApplication,getCatalogApplication}from '@/data/catalog/application'
 import { catalogNativeFixture } from '../catalog/native-fixture'
-const stubs={ElTag:{template:'<span><slot/></span>'},ElSwitch:true,ElButton:{template:'<button><slot/></button>'}}
+const stubs={ElTag:tagStub,ElSwitch:true,ElButton:{template:'<button><slot/></button>'}}
 beforeEach(()=>{disposeCatalogApplication();vi.clearAllMocks();vi.stubGlobal('__TAURI_INTERNALS__',{});runtime.invoke.mockResolvedValue(catalogNativeFixture().summary)})
 afterEach(()=>{disposeCatalogApplication();vi.unstubAllGlobals()})
 describe('readonly Catalog status',()=>{

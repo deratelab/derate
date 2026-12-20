@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { clickButtonStub } from '../support/element-stubs'
 import { describe, expect, it } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import CategorySelectionPanel from '@/views/tools/part-number/panels/CategorySelectionPanel.vue'
@@ -16,11 +17,7 @@ import {
 } from '@/views/tools/part-number/panels/ui-run'
 
 const componentStubs = {
-  ElButton: {
-    props: ['disabled', 'loading', 'type', 'size', 'link', 'text'],
-    emits: ['click'],
-    template: '<button type="button" :disabled="disabled || loading" @click="$emit(\'click\', $event)"><slot /></button>'
-  },
+  ElButton: clickButtonStub(['text']),
   ElInput: true,
   ElIcon: true,
   ElEmpty: {

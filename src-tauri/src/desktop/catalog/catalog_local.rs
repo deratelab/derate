@@ -20,7 +20,10 @@ use std::{
 #[cfg(not(test))]
 const BUNDLED_SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/derate-seed.zip"));
 #[cfg(test)]
-const BUNDLED_SEED: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/catalog/seed.zip"));
+const BUNDLED_SEED: &[u8] = include_bytes!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/resources/catalog/seed.zip"
+));
 
 const IMPORT_LIMIT: usize = 4;
 const IMPORT_TTL: Duration = Duration::from_secs(120);
@@ -587,7 +590,7 @@ fn preview_impact(
     let already_mounted = existing
         .as_ref()
         .is_some_and(|(version, _, _)| version == &r.version);
-    let enabled = existing.as_ref().map_or(true, |(_, enabled, _)| *enabled);
+    let enabled = existing.as_ref().is_none_or(|(_, enabled, _)| *enabled);
     let tail: Option<(String, i64)> = tx
         .query_row(
             "SELECT package_id,priority FROM catalog_mount ORDER BY priority DESC LIMIT 1",
@@ -638,7 +641,7 @@ fn preview_impact(
                     "same part identity has different schemas across enabled mounts",
                 ));
             }
-            stronger_other |= priority.map_or(true, |own| other_priority < own);
+            stronger_other |= priority.is_none_or(|own| other_priority < own);
         }
         if !enabled || stronger_other {
             impact.shadowed += 1;

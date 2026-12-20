@@ -56,6 +56,7 @@ jobs:
           fi
           rustup update stable --no-self-update
           rustup default stable
+          rustup component add rustfmt clippy --toolchain stable
           rustup toolchain install 1.88.0 --profile minimal --no-self-update
           node --version
           pnpm --version
@@ -99,6 +100,13 @@ jobs:
             if [[ -f "$log" ]]; then cat "$log"; fi
           done
           exit "$status"
+
+      - name: Rust readonly format and Clippy checks
+        run: |
+          cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets -- -D warnings
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features workbench-validation -- -D warnings
+          cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --no-default-features -- -D warnings
 
       - name: Rust warnings and MSRV 1.88.0 checks
         run: |

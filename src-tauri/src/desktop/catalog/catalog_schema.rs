@@ -92,7 +92,10 @@ fn windows_file_id(path: &Path) -> Result<(u32, u64)> {
     }
     #[link(name = "kernel32")]
     extern "system" {
-        fn GetFileInformationByHandle(handle: std::os::windows::io::RawHandle, info: *mut FileInfo) -> i32;
+        fn GetFileInformationByHandle(
+            handle: std::os::windows::io::RawHandle,
+            info: *mut FileInfo,
+        ) -> i32;
     }
     let file = File::open(path)?;
     let mut info = FileInfo::default();
@@ -103,11 +106,16 @@ fn windows_file_id(path: &Path) -> Result<(u32, u64)> {
     if info.links != 1 {
         return Err(damaged("Catalog files cannot have hard links"));
     }
-    Ok((info.volume, (u64::from(info.index_high) << 32) | u64::from(info.index_low)))
+    Ok((
+        info.volume,
+        (u64::from(info.index_high) << 32) | u64::from(info.index_low),
+    ))
 }
 
 fn identity(path: &Path) -> Result<Option<FileIdentity>> {
-    plain_file_meta(path)?.map(|m| FileIdentity::from_meta(path, &m)).transpose()
+    plain_file_meta(path)?
+        .map(|m| FileIdentity::from_meta(path, &m))
+        .transpose()
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -380,7 +388,9 @@ pub(super) fn verify_lightweight(db: &Connection) -> Result<()> {
             || (origin == "external" && !source.starts_with("external:"))
             || super::package::timestamp_order(&stamp).ok().as_ref() != Some(&order)
         {
-            return Err(damaged("Catalog package source or version metadata are inconsistent"));
+            return Err(damaged(
+                "Catalog package source or version metadata are inconsistent",
+            ));
         }
     }
     Ok(())
@@ -469,7 +479,8 @@ impl IsolatedDir {
     fn new() -> Result<Self> {
         #[cfg(test)]
         tests::DIAGNOSTICS.with(|count| count.set(count.get() + 1));
-        let dir = std::env::temp_dir().join(format!("derate-catalog-diag-{}", uuid::Uuid::new_v4()));
+        let dir =
+            std::env::temp_dir().join(format!("derate-catalog-diag-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&dir)?;
         Ok(Self(dir))
     }
@@ -523,7 +534,10 @@ fn isolated_copy_verify(target: &Path, before: &GroupSnapshot, budget: u64) -> R
     let dir = IsolatedDir::new()?;
     let copy_main = dir.0.join("copy.sqlite3");
     let mut remaining = budget;
-    let mut sources = vec![(target.to_owned(), copy_and_hash(target, &copy_main, &mut remaining)?)];
+    let mut sources = vec![(
+        target.to_owned(),
+        copy_and_hash(target, &copy_main, &mut remaining)?,
+    )];
     for suffix in SIDECARS {
         let src = sidecar(target, suffix);
         if plain_file_exists(&src)? {
@@ -590,14 +604,17 @@ pub(super) fn preflight_existing(
             "Catalog file is not a valid SQLite 3 database; original database preserved",
         ));
     }
-    let header_user_version =
-        i64::from(u32::from_be_bytes([header[60], header[61], header[62], header[63]]));
+    let header_user_version = i64::from(u32::from_be_bytes([
+        header[60], header[61], header[62], header[63],
+    ]));
     let has_wal = before.wal_len() > 0;
     let has_journal = before.journal_len() > 0;
 
     // A readable copy cannot prove that an original rollback journal is safe to replay.
     if has_journal {
-        return Err(damaged("Pending Catalog rollback journal; preserve the database group"));
+        return Err(damaged(
+            "Pending Catalog rollback journal; preserve the database group",
+        ));
     }
     if has_wal {
         if header[18..20] != [2, 2] || before.wal_len() < 32 {

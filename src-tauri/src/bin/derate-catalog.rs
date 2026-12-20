@@ -95,16 +95,14 @@ fn run() -> Result<()> {
             let input = with_path(regular(source), source)?;
             let (tmp, mut file) = with_path(stage(output), output)?;
             // Ensure the handle closes before temporary cleanup on error.
-            let result = match with_path(
-                clock().and_then(|now| pack(input, &mut file, now)),
-                source,
-            ) {
-                Ok(result) => result,
-                Err(error) => {
-                    drop(file);
-                    return Err(error);
-                }
-            };
+            let result =
+                match with_path(clock().and_then(|now| pack(input, &mut file, now)), source) {
+                    Ok(result) => result,
+                    Err(error) => {
+                        drop(file);
+                        return Err(error);
+                    }
+                };
             with_path(publish(output, &tmp, file), output)?;
             println!("{}", serde_json::to_string(&result)?);
             return Ok(());

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { clickButtonStub } from '../support/element-stubs'
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -34,11 +35,7 @@ import { localSummaryFixture } from '../catalog/record-fixture'
 import { FEEDBACK_SCHEMA_VERSION } from '@/utils/feedback'
 
 const uiStubs = {
-  ElButton: {
-    emits: ['click'],
-    props: ['disabled', 'loading', 'type', 'size', 'link'],
-    template: '<button type="button" :disabled="disabled || loading" @click="$emit(\'click\', $event)"><slot /></button>'
-  },
+  ElButton: clickButtonStub(),
   ElSwitch: {
     props: ['modelValue'],
     emits: ['update:modelValue'],

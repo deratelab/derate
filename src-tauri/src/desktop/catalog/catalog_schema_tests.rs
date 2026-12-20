@@ -110,7 +110,8 @@ fn create_minimal_legacy_db(path: &Path, user_version: i64, ddl: &str) {
 }
 
 fn stage_pack(id: &str, version: &str, stamp: &str, count: usize, mfr: &str) -> StagedArchive {
-    let doc_sha = crate::desktop::catalog::package::sha256_hex(format!("{id}-{version}").as_bytes());
+    let doc_sha =
+        crate::desktop::catalog::package::sha256_hex(format!("{id}-{version}").as_bytes());
     let doc = json!({
         "id": "doc-1",
         "mfr": mfr,
@@ -196,7 +197,11 @@ fn legacy_zero_write_rejection_and_coexistence_matrix() {
         let legacy_v5 = root.path("catalog-v2").join("catalog.sqlite3");
         let prerelease = root.path("catalog-exchange.sqlite3");
         create_minimal_legacy_db(&legacy_v5, 5, "CREATE TABLE lite_state(singleton INTEGER);");
-        create_minimal_legacy_db(&prerelease, 6, "CREATE TABLE catalog_pack(package_id TEXT);");
+        create_minimal_legacy_db(
+            &prerelease,
+            6,
+            "CREATE TABLE catalog_pack(package_id TEXT);",
+        );
         set_readonly(&legacy_v5, true);
         set_readonly(&prerelease, true);
         let before = snapshot_tree(&root.0);
@@ -232,7 +237,10 @@ fn legacy_zero_write_rejection_and_coexistence_matrix() {
         fs::write(root.path("catalog-v2").join("catalog-host.lock"), b"").unwrap();
 
         let pipeline = LocalPipeline::open_profile(&root.0, NOW).unwrap();
-        assert_eq!(pipeline.database.preflight_path(), PreflightPath::FreshCreate);
+        assert_eq!(
+            pipeline.database.preflight_path(),
+            PreflightPath::FreshCreate
+        );
         assert!(!pipeline.database.legacy_detected());
         assert_eq!(pipeline.database.generation().unwrap(), 1);
         assert!(root.path("catalog").join("catalog.sqlite3").exists());
@@ -392,17 +400,26 @@ fn v6_verification_detects_missing_or_forged_projection_and_allows_local_rebindi
         .unwrap()
         .execute("UPDATE catalog_effective_part SET status='draft'", [])
         .unwrap();
-    assert_eq!(db.native_summary().unwrap_err().code, "database-recovery-required");
+    assert_eq!(
+        db.native_summary().unwrap_err().code,
+        "database-recovery-required"
+    );
     assert_eq!(
         db.verify_integrity().unwrap_err().code,
         "database-recovery-required"
     );
 
-    db.lock().unwrap().execute("UPDATE catalog_effective_part SET status='verified'", []).unwrap();
+    db.lock()
+        .unwrap()
+        .execute("UPDATE catalog_effective_part SET status='verified'", [])
+        .unwrap();
     db.lock().unwrap().execute(
         "DELETE FROM catalog_effective_part WHERE part_key=(SELECT min(part_key) FROM catalog_effective_part)", [],
     ).unwrap();
-    assert_eq!(db.native_summary().unwrap_err().code, "database-recovery-required");
+    assert_eq!(
+        db.native_summary().unwrap_err().code,
+        "database-recovery-required"
+    );
 
     // Deleting catalog_effective_part while an enabled mount exists is caught immediately on lightweight reopen.
     db.lock()
@@ -448,8 +465,11 @@ fn abnormal_wal_uses_isolated_copy_diagnostic_and_enforces_budget_without_touchi
         let conn = db.lock().unwrap();
         conn.pragma_update(None, "journal_mode", "WAL").unwrap();
         conn.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
-        conn.execute("UPDATE catalog_state SET generation=2 WHERE singleton=1", [])
-            .unwrap();
+        conn.execute(
+            "UPDATE catalog_state SET generation=2 WHERE singleton=1",
+            [],
+        )
+        .unwrap();
     }
     // Remove -shm (if SQLite left it) or force an unrecovered WAL file alongside main DB.
     let wal_path = sidecar(&path, "-wal");
@@ -465,8 +485,11 @@ fn abnormal_wal_uses_isolated_copy_diagnostic_and_enforces_budget_without_touchi
         c1.pragma_update(None, "wal_autocheckpoint", 0).unwrap();
         c2.execute_batch("BEGIN READONLY; SELECT 1 FROM catalog_state;")
             .ok();
-        c1.execute("UPDATE catalog_state SET generation=3 WHERE singleton=1", [])
-            .unwrap();
+        c1.execute(
+            "UPDATE catalog_state SET generation=3 WHERE singleton=1",
+            [],
+        )
+        .unwrap();
         // Copy main + wal to a fresh scratch dir without -shm to simulate crash residue.
         let crash = Scratch::new();
         let crash_db = crash.path("crash.sqlite3");
@@ -591,7 +614,9 @@ fn pending_journal_and_inconsistent_pack_metadata_never_enter_write_mode() {
             drop(db);
         }
         let before = snapshot_tree(&root.0);
-        let error = LocalPipeline::open_profile(&root.0, NOW).err().expect("unsafe reopen");
+        let error = LocalPipeline::open_profile(&root.0, NOW)
+            .err()
+            .expect("unsafe reopen");
         assert_eq!(error.code, "database-recovery-required", "{sql}");
         assert_eq!(snapshot_tree(&root.0), before);
     }
@@ -637,7 +662,9 @@ thread_local! {
 
 pub(super) fn record_page_io(db: &Connection) {
     use rusqlite::ffi;
-    let bytes = db.pragma_query_value(None, "page_size", |row| row.get::<_, u32>(0)).unwrap();
+    let bytes = db
+        .pragma_query_value(None, "page_size", |row| row.get::<_, u32>(0))
+        .unwrap();
     let counter = |op| {
         let (mut value, mut high) = (0, 0);
         // SAFETY: the connection is live on this thread and both outputs are valid integers.
@@ -645,7 +672,10 @@ pub(super) fn record_page_io(db: &Connection) {
         assert_eq!(rc, ffi::SQLITE_OK);
         u64::try_from(value).unwrap() * u64::from(bytes)
     };
-    PAGE_IO.set((counter(ffi::SQLITE_DBSTATUS_CACHE_MISS), counter(ffi::SQLITE_DBSTATUS_CACHE_WRITE)));
+    PAGE_IO.set((
+        counter(ffi::SQLITE_DBSTATUS_CACHE_MISS),
+        counter(ffi::SQLITE_DBSTATUS_CACHE_WRITE),
+    ));
 }
 
 fn checked_reads(size: u64) -> u64 {
@@ -662,7 +692,10 @@ fn cold_start_lightweight_preflight_io_acceptance() {
     let small_root = Scratch::new();
     fs::create_dir(small_root.path("catalog")).unwrap();
     let small_init = LocalPipeline::open_profile(&small_root.0, NOW).unwrap();
-    assert_eq!(small_init.database.preflight_path(), PreflightPath::FreshCreate);
+    assert_eq!(
+        small_init.database.preflight_path(),
+        PreflightPath::FreshCreate
+    );
     drop(small_init);
 
     let small_db_path = small_root.path("catalog").join("catalog.sqlite3");
@@ -713,7 +746,10 @@ fn cold_start_lightweight_preflight_io_acceptance() {
         let _ = db.mutate(g, Mutation::Unmount("pack-b".into())).unwrap();
     }
     let large_size = fs::metadata(&large_db_path).unwrap().len();
-    assert!(large_size > 1_000_000, "expected multi-MB DB, got {large_size}");
+    assert!(
+        large_size > 1_000_000,
+        "expected multi-MB DB, got {large_size}"
+    );
 
     // Reopen large DB on clean path: must use LightweightReadOnly with zero temp files or SHM.
     let large_before = snapshot_tree(&large_root.0);

@@ -174,15 +174,21 @@ fn verified_winner_owns_all_its_details_and_evidence_by_exact_package_version() 
             "high",
             "version-z",
             OLD,
-            &[high_doc.clone()],
-            &[high.clone()],
+            std::slice::from_ref(&high_doc),
+            std::slice::from_ref(&high),
         ),
         "high-local",
         0,
     );
     let generation = apply(
         &db,
-        &stage("low", "lower", LATER, &[low_doc.clone()], &[low.clone()]),
+        &stage(
+            "low",
+            "lower",
+            LATER,
+            std::slice::from_ref(&low_doc),
+            &[low.clone()],
+        ),
         "low-local",
         generation,
     );
@@ -219,8 +225,8 @@ fn verified_winner_owns_all_its_details_and_evidence_by_exact_package_version() 
             "high",
             "version-a",
             NEW,
-            &[high_next_doc.clone()],
-            &[high_next.clone()],
+            std::slice::from_ref(&high_next_doc),
+            std::slice::from_ref(&high_next),
         ),
         "high-local",
         generation,
@@ -250,13 +256,19 @@ fn draft_and_tombstone_shadow_verified_until_reordered_or_disabled() {
     let lower = verified(220, "lower proof");
     let generation = apply(
         &db,
-        &stage("high", "draft", OLD, &[], &[initial.clone()]),
+        &stage("high", "draft", OLD, &[], std::slice::from_ref(&initial)),
         "high-local",
         0,
     );
     let generation = apply(
         &db,
-        &stage("low", "verified", OLD, &[lower_doc], &[lower.clone()]),
+        &stage(
+            "low",
+            "verified",
+            OLD,
+            &[lower_doc],
+            std::slice::from_ref(&lower),
+        ),
         "low-local",
         generation,
     );
@@ -268,7 +280,7 @@ fn draft_and_tombstone_shadow_verified_until_reordered_or_disabled() {
     let mask = row("tombstone");
     let generation = apply(
         &db,
-        &stage("high", "mask", NEW, &[], &[mask.clone()]),
+        &stage("high", "mask", NEW, &[], std::slice::from_ref(&mask)),
         "high-local",
         generation,
     );
@@ -527,7 +539,7 @@ fn late_projection_write_failure_rolls_back_everything_and_restart_recovers() {
         "good",
         "one",
         OLD,
-        &[good_doc.clone()],
+        std::slice::from_ref(&good_doc),
         &[verified(5, "old")],
     );
     let bad_doc = document("uncommitted");
@@ -756,7 +768,9 @@ fn reserved_legacy_conversion_id_is_rejected_while_user_lite_names_work() {
         "v1",
         OLD,
         &[],
-        &[json!({"mfr":"legacy-file-5","mpn":"CATALOG-01","schemaKey":"resistor","status":"draft"})],
+        &[
+            json!({"mfr":"legacy-file-5","mpn":"CATALOG-01","schemaKey":"resistor","status":"draft"}),
+        ],
     );
     let denied = db
         .apply(&legacy_named, &external("archive-converted"), 0, NOW, false)

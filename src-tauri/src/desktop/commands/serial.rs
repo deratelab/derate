@@ -226,7 +226,7 @@ fn parse_hex(input: &str) -> Result<Vec<u8>, String> {
     if cleaned.is_empty() {
         return Err("Hex 内容不能为空".to_string());
     }
-    if cleaned.len() % 2 != 0 {
+    if !cleaned.len().is_multiple_of(2) {
         return Err("Hex 字符串必须为偶数个十六进制字符".to_string());
     }
     if !cleaned.chars().all(|c| c.is_ascii_hexdigit()) {
@@ -886,7 +886,7 @@ mod tests {
         assert_eq!(parse_hex("0A FF 00").unwrap(), vec![0x0A, 0xFF, 0x00]);
         assert_eq!(parse_hex("0a ff").unwrap(), vec![0x0A, 0xFF]);
         assert_eq!(parse_hex("0x01, 0xA0").unwrap(), vec![0x01, 0xA0]);
-        assert_eq!(parse_hex("").unwrap_err().contains("不能为空"), true);
+        assert!(parse_hex("").unwrap_err().contains("不能为空"));
     }
 
     #[test]
@@ -990,8 +990,8 @@ mod tests {
         }
 
         assert_eq!(counts[0], 0, "不应出现非法零字节");
-        for p in 1..=PRODUCERS {
-            assert_eq!(counts[p], PER_PRODUCER, "producer {} 字节总量守恒", p);
+        for (p, &count) in counts.iter().enumerate().skip(1) {
+            assert_eq!(count, PER_PRODUCER, "producer {} 字节总量守恒", p);
         }
         // 无溢出（容量充足）
         assert_eq!(buffer.lock().unwrap().take_overflow(), 0);

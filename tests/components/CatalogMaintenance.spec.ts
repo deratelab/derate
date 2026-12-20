@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { tagStub } from '../support/element-stubs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import DesktopSettings from '@/features/settings/DesktopSettings.vue'
@@ -71,7 +72,7 @@ const stubs = {
     </div>`
   },
   ElButton: { props: ['disabled'], template: '<button :disabled="disabled"><slot/></button>' },
-  ElTag: { template: '<span><slot/></span>' },
+  ElTag: tagStub,
   ElDescriptions: { template: '<div class="el-descriptions"><slot/></div>' },
   ElDescriptionsItem: {
     props: ['label'],

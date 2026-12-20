@@ -155,7 +155,10 @@ fn read_mounts(connection: &Connection) -> Result<Vec<NativeMount>> {
     let mut mounts = Vec::new();
     while let Some(row) = rows.next()? {
         if row.get::<_, bool>(14)? {
-            return Err(failure("database-recovery-required", "Inconsistent Catalog projection"));
+            return Err(failure(
+                "database-recovery-required",
+                "Inconsistent Catalog projection",
+            ));
         }
         mounts.push(NativeMount {
             package_id: row.get(0)?,
@@ -238,10 +241,16 @@ impl CatalogDatabase {
             [],
             |row| NativeCounts::from_row(row, 0),
         )?;
-        let winners: u64 = mounts.iter().filter(|m| m.enabled)
-            .map(|m| m.part_count - m.shadowed_count).sum();
+        let winners: u64 = mounts
+            .iter()
+            .filter(|m| m.enabled)
+            .map(|m| m.part_count - m.shadowed_count)
+            .sum();
         if winners != counts.draft + counts.verified + counts.tombstone {
-            return Err(failure("database-recovery-required", "Unexpected Catalog projection rows"));
+            return Err(failure(
+                "database-recovery-required",
+                "Unexpected Catalog projection rows",
+            ));
         }
         // Array tuples prevent delimiter ambiguities in package/version IDs.
         let identity: Vec<_> = mounts

@@ -1,4 +1,6 @@
 //! Multi-package Catalog 1.0 SQLite v6 store.
+#[cfg(test)]
+use super::catalog_schema::PreflightPath;
 use super::{
     catalog_schema::{
         self, check_plain_dir, detect_legacy_databases, plain_file_exists, preflight_existing,
@@ -8,8 +10,6 @@ use super::{
     exchange::{self, Receipt},
     package,
 };
-#[cfg(test)]
-use super::catalog_schema::PreflightPath;
 use rusqlite::{
     params, Connection, OpenFlags, OptionalExtension, Row, Transaction, TransactionBehavior,
 };
@@ -561,7 +561,9 @@ impl CatalogDatabase {
                     .optional()?;
                 let origin = origin.ok_or_else(|| failure("catalog-conflict", "not mounted"))?;
                 if usage == Usage::Selection
-                    && (origin != "external" || reserved(&package_id) || package_id == LEGACY_CONVERSION_ID)
+                    && (origin != "external"
+                        || reserved(&package_id)
+                        || package_id == LEGACY_CONVERSION_ID)
                 {
                     return Err(failure(
                         "catalog-source-conflict",

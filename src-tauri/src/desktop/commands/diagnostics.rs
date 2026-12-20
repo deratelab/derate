@@ -432,9 +432,9 @@ fn append_valid_lines(output: &mut Vec<u8>, bytes: &[u8]) {
             if valid_uuid_v4(&record.session_id)
                 && record.app_version == env!("CARGO_PKG_VERSION")
                 && record.build_version == build_version()
-                && record.operation_id.as_deref().map_or(true, valid_uuid_v4)
-                && record.duration_ms.map_or(true, |value| value <= 600_000)
-                && record.count.map_or(true, |value| value <= 10_000)
+                && record.operation_id.as_deref().is_none_or(valid_uuid_v4)
+                && record.duration_ms.is_none_or(|value| value <= 600_000)
+                && record.count.is_none_or(|value| value <= 10_000)
             {
                 if let Ok(mut encoded) = serde_json::to_vec(&record) {
                     encoded.push(b'\n');
@@ -689,7 +689,7 @@ mod tests {
         assert!(!logs.is_empty());
         assert!(logs.lines().all(|line| {
             serde_json::from_str::<StoredEvent>(line)
-                .map(|record| record.operation_id.as_deref().map_or(false, valid_uuid_v4))
+                .map(|record| record.operation_id.as_deref().is_some_and(valid_uuid_v4))
                 .unwrap_or(false)
         }));
         let _ = fs::remove_dir_all(dir);

@@ -184,18 +184,27 @@ fn validation_seed_is_reproducible_reference_only_and_explicitly_restored() {
     let scratch = Scratch::new();
     let p = scratch.open();
     let utc = SEED_REFERENCE_NOW;
-    let source = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/catalog/seed-source.json"));
+    let source = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/resources/catalog/seed-source.json"
+    ));
     let mut expected = Cursor::new(Vec::new());
     crate::desktop::catalog::exchange::pack(&source[..], &mut expected, utc).unwrap();
     assert_eq!(
         expected.into_inner(),
-        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/catalog/seed.zip"))
+        include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/resources/catalog/seed.zip"
+        ))
     );
     p.install_seed_if_empty(utc).unwrap();
     assert_eq!(p.database.generation().unwrap(), 1);
     let summary = serde_json::to_value(p.database.native_summary().unwrap()).unwrap();
     assert_eq!(summary["counts"]["verified"], 15);
-    assert_eq!(summary["mounts"][0]["version"], "derate-reference-catalog-2");
+    assert_eq!(
+        summary["mounts"][0]["version"],
+        "derate-reference-catalog-2"
+    );
     let reference = p
         .lookup(1, "derate:DERATE-DEMO-R0603-10K")
         .unwrap()
@@ -317,7 +326,10 @@ fn restore_seed_upgrades_older_embedded_rejects_mismatch_and_preserves_external_
     );
     let forged = StagedArchive::read(&mut forged_same_ver, utc).unwrap();
     assert_eq!(
-        restarted.restore_seed_from(&forged, 5, utc).unwrap_err().code,
+        restarted
+            .restore_seed_from(&forged, 5, utc)
+            .unwrap_err()
+            .code,
         "catalog-version-immutable"
     );
     assert_eq!(restarted.database.generation().unwrap(), 5);
@@ -876,9 +888,16 @@ fn retired_unknown_and_mixed_archives_leave_mounts_and_generation_unchanged() {
         before
     );
 
-    for id in [LEGACY_CONVERSION_ID, "deratereference-seed", "deratereference-seed-extra"] {
+    for id in [
+        LEGACY_CONVERSION_ID,
+        "deratereference-seed",
+        "deratereference-seed-extra",
+    ] {
         let bytes = valid_minimal_v1(id, "v1", "2024-12-01T00:00:00Z");
-        let err = p.preview(&mut Cursor::new(bytes), 1, NOW, time).err().unwrap();
+        let err = p
+            .preview(&mut Cursor::new(bytes), 1, NOW, time)
+            .err()
+            .unwrap();
         assert_eq!(err.code, "catalog-source-conflict");
     }
     for (label, bytes) in all_rejection_counterexamples() {
