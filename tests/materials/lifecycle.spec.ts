@@ -417,8 +417,9 @@ describe('candidate-selection', () => {
   it('vetoes an in-flight bulk selection when the user changes a check before final publication', async () => {
     const decisions = installPagedCandidates()
     let resolve!: (value: readonly BusinessDecision[]) => void
+    let holdNextPage = false
     mocks.computation.page.mockImplementation(async (_id: string, offset: number, limit: number) =>
-      limit === 1000
+      holdNextPage && offset === 0 && !resolve
         ? new Promise<readonly BusinessDecision[]>((done) => {
             resolve = done
           })
@@ -428,6 +429,7 @@ describe('candidate-selection', () => {
     const category = await openMlccQuery(page)
     const checkbox = category.find('[data-testid="candidate-results"] input[type="checkbox"]')
     await checkbox.setValue(true)
+    holdNextPage = true
     await category
       .findAll('button')
       .find((button) => button.text() === '加入选型结果')!

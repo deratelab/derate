@@ -359,6 +359,40 @@ export function emptyWorkbenchSnapshot(): WorkbenchSnapshot {
   })
 }
 
+const rowIndexes = new WeakMap<WorkbenchSnapshot['rows'], ReadonlyMap<string, BusinessRow>>()
+function indexRows(rows: WorkbenchSnapshot['rows']): ReadonlyMap<string, BusinessRow> {
+  let index = rowIndexes.get(rows)
+  if (!index) {
+    index = new Map(rows.map((row) => [row.id, row]))
+    rowIndexes.set(rows, index)
+  }
+  return index
+}
+
+interface ActiveRunIndex {
+  readonly ids: ReadonlySet<string>
+  readonly jobs: readonly BusinessJob[]
+}
+const activeRunIndexes = new WeakMap<WorkbenchSnapshot['jobs'], ActiveRunIndex>()
+const rowMemberships = new WeakMap<BusinessJob['rowIds'], ReadonlySet<string>>()
+function indexActiveRuns(jobs: WorkbenchSnapshot['jobs']): ActiveRunIndex {
+  let cached = activeRunIndexes.get(jobs)
+  if (!cached) {
+    const active = jobs.filter((job) => job.state === 'running')
+    cached = { ids: new Set(active.map((job) => job.id)), jobs: active }
+    activeRunIndexes.set(jobs, cached)
+  }
+  return cached
+}
+function members(job: BusinessJob): ReadonlySet<string> {
+  let set = rowMemberships.get(job.rowIds)
+  if (!set) {
+    set = new Set(job.rowIds)
+    rowMemberships.set(job.rowIds, set)
+  }
+  return set
+}
+
 /** Application-lifetime memory owner. No repository, restore, save queue, or disk format. */
 export class WorkbenchSession {
   private document = emptyWorkbenchSnapshot()
@@ -396,6 +430,25 @@ export class WorkbenchSession {
     freeze(settings)
     return Object.freeze({ ...this.document, settings })
   }
+  /** Derived from immutable published arrays; never stored or serialized. */
+  row(rowId: string, snapshot = this.document): BusinessRow | undefined {
+    return indexRows(snapshot.rows).get(rowId)
+  }
+  runningJobs(rowId: string, snapshot = this.document): readonly BusinessJob[] {
+    return indexActiveRuns(snapshot.jobs).jobs.filter((job) => members(job).has(rowId))
+  }
+  hasRunningRows(rowIds: ReadonlySet<string>, snapshot = this.document): boolean {
+    for (const job of indexActiveRuns(snapshot.jobs).jobs) {
+      if (rowIds.size < job.rowIds.length) {
+        const set = members(job)
+        for (const id of rowIds) if (set.has(id)) return true
+      } else if (job.rowIds.some((id) => rowIds.has(id))) return true
+    }
+    return false
+  }
+  isRunning(runId: string, snapshot = this.document): boolean {
+    return indexActiveRuns(snapshot.jobs).ids.has(runId)
+  }
   async update(change: (document: WorkbenchSnapshot) => WorkbenchSnapshot): Promise<void> {
     if (this.closed) throw new Error('session-closed')
     const current = this.current
@@ -414,7 +467,7 @@ export class WorkbenchSession {
         : proposed
     if (changed === current) return
     // Only the checked application path can publish a verified selection or append its history.
-    const previousRows = new Map(current.rows.map((row) => [row.id, row]))
+    const previousRows = indexRows(current.rows)
     for (const row of changed.rows) {
       const old = previousRows.get(row.id)
       if (row === old) continue
@@ -444,7 +497,7 @@ export class WorkbenchSession {
   ): Promise<void> {
     if (this.closed) throw new Error('session-closed')
     const payload = this.current,
-      row = payload.rows.find((item) => item.id === intent.rowId)
+      row = this.row(intent.rowId, payload)
     const selection = candidate ?? row?.selection
     if (
       !row ||

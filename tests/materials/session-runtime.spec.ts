@@ -76,7 +76,7 @@ describe('candidate pool lifecycle against a real engine', () => {
     const started = gate(), respond = gate()
     const page = h.port.page
     h.port.page = async (...args) => {
-      if (args[0] === retained[0]?.id && args[2] === 1000) {
+      if (args[0] === retained[0]?.id && args[1] === 0) {
         started.open()
         await respond.wait
       }
