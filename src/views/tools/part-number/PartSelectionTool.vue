@@ -8,13 +8,15 @@
  * 页面只持有展示草稿/当前结果视图；选型集合唯一 owner 是 WorkbenchSession。
  */
 import { computed, onMounted, onUnmounted, ref, shallowRef, watch } from 'vue'
-import { ElMessage } from 'element-plus'
 import { DEFAULT_TOOL_ROUTE } from '@/app/router/paths'
 import { useRoute, useRouter } from 'vue-router'
 import { listen, type UnlistenFn } from '@tauri-apps/api/event'
 import { useSelectionQueries } from './useSelectionQueries'
 import { useBomSelection } from './useBomSelection'
 import { useSelectionHandoff } from './useSelectionHandoff'
+import { useCandidateRuns } from './useCandidateRuns'
+import { useCandidateDetails } from './useCandidateDetails'
+import { useSelectionOutput } from './useSelectionOutput'
 import SmartSelectionPanel from './panels/SmartSelectionPanel.vue'
 import CategorySelectionPanel from './panels/CategorySelectionPanel.vue'
 import BomMatchPanel from './panels/BomMatchPanel.vue'
@@ -22,13 +24,9 @@ import CandidateDetails from './panels/CandidateDetails.vue'
 import SelectionResultPanel from './panels/SelectionResultPanel.vue'
 import DisplaySettingsStatus from './panels/DisplaySettingsStatus.vue'
 import FeedbackDialog from '@/components/FeedbackDialog.vue'
-import { writeTextToClipboard } from '@/utils/clipboard'
 import type { FeedbackContext } from '@/utils/feedback'
 import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
-import { isDefaultChecked } from './panels/businessCandidateDisplay'
-import { createCandidateGroupView, hasCheckedCandidates } from './panels/ui-run'
-import type { CategoryRunKind, UiRun } from './panels/ui-run'
-import type { CandidateGroupKey } from '@/features/materials/candidate-display'
+import { hasCheckedCandidates, type UiRun } from './panels/ui-run'
 import {
   decodeMaterialWorkspaceRoute,
   encodeMaterialWorkspaceQuery,
@@ -44,20 +42,14 @@ import {
   type SmartParseScope,
   type SmartQueryIntent
 } from './sessionView'
-import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import { getMaterialService } from '@/features/materials/application-service'
 import { getCatalogApplication, type CatalogApplicationState } from '@/data/catalog/application'
 import { formatCatalogUserError, isCatalogErrorMessage } from '@/data/catalog/read'
-import { saveBusinessExport } from '@/features/materials/native'
-import { businessSelectionOutput } from '@/features/materials/selection-output'
-import type { BusinessDecision, BusinessFact } from '@/data/part-number/candidate-evaluation'
 import { formatSpreadsheetError } from '@/features/materials/files/format'
-import type { RuleCategory as PartCategory } from '@/data/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
 import { canonicalManufacturerName } from '@/data/part-number/manufacturer-policy'
 import { buildEntrySummary } from '@/utils/part-summary'
 import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
-import type { SelectionColumnKey } from '@/data/part-number/selection-columns'
 
 defineOptions({ name: 'PartSelectionTool' })
 
@@ -145,6 +137,14 @@ const {
   bomNotice
 } = sessionView
 const busy = computed(() => activeActions.value > 0)
+const {
+  checkRevision, candidateRowsOf, loadRun, currentRun, pageOpaque, toggleCandidate, pageRun,
+  pageGroupRun, pageCategory, addCheckedRun, addOne
+} = useCandidateRuns({ sessionView, application, workspace, act, getActiveRun: () => currentUiRun.value })
+const {
+  resultDrawerVisible, resultColumnKeys, selectionCount, updateColumns, confirmSelection,
+  removeSelection, clearSelections, exportSelection, copySelection
+} = useSelectionOutput({ sessionView, application, files, settingsStore, act })
 const actions = { sessionView, application, busy, act, loadRun, currentRun }
 const {
   activeSmartDraft, activeSmartRecentQueries, resetCategoryForm, replaceCategoryForm,
@@ -201,7 +201,6 @@ const activeSmartCategory = computed(() => {
   return smartMode.parseCategory
 })
 
-const checkRevision = ref(0)
 const activeSmartHasChecked = computed(() => {
   void checkRevision.value
   return hasCheckedCandidates(activeSmartRun.value)
@@ -211,9 +210,6 @@ const activeSpecRun = computed<UiRun | null>(() => categoryRuns[activeSpecCatego
 const activeSpecSubmitted = computed(() => categorySubmitted[activeSpecCategory.value].match ?? '')
 const activeSpecRawError = computed(() => categoryErrors[activeSpecCategory.value].match)
 
-const resultDrawerVisible = ref(false)
-const resultColumnKeys = computed<SelectionColumnKey[]>(() => [...document.value.settings.columns])
-const selectionCount = computed(() => document.value.rows.filter((row) => row.selection).length)
 const currentUiRun = computed<UiRun | null>(() => {
   if (mainMode.value === 'smart') return activeSmartRun.value
   if (mainMode.value === 'spec') return activeSpecRun.value
@@ -226,97 +222,14 @@ const recommendationChanged = computed(() => {
 })
 
 // ── 只读候选详情（page-scoped 展示状态） ──
-const detailRow = shallowRef<BusinessCandidateRow | null>(null)
-const detailOpaque = shallowRef<BusinessFact | null>(null)
-const detailOpen = computed(() => detailRow.value !== null || detailOpaque.value !== null)
-const detailWide = ref(false)
-const detailDrawerOpen = ref(false)
-let detailMediaQuery: MediaQueryList | null = null
-let detailMediaHandler: ((event: MediaQueryListEvent) => void) | null = null
-let detailUserClosing = false
-
-const detailCatalog = shallowRef<CatalogApplicationDetails | null>(null)
-const detailCatalogLoading = ref(false)
-const detailCatalogError = ref('')
-let detailCatalogRevision = 0
-let detailSourceRowId = ''
-async function loadDetailCatalog(offset = 0): Promise<void> {
-  const candidate = detailRow.value?.decision.fact ?? detailOpaque.value
-  if (!candidate || !detailSourceRowId) return
-  const revision = ++detailCatalogRevision
-  const rowId = detailSourceRowId
-  const identity = candidate.identity
-  detailCatalogLoading.value = true
-  detailCatalogError.value = ''
-  try {
-    const page = await application.catalogDetails(rowId, identity, offset)
-    if (
-      revision !== detailCatalogRevision ||
-      (detailRow.value?.decision.fact ?? detailOpaque.value) !== candidate ||
-      detailSourceRowId !== rowId
-    )
-      return
-    detailCatalog.value = page
-    const source = catalogState.value.summary?.state
-    if (offset === 0 && !page.catalogIdentityCount && (source === 'no-active' || source === 'no-verified')) {
-      ElMessage.info({ message: '当前库暂无已核验记录，仍可查看规则依据。', customClass: 'wb-message' })
-    }
-  } catch (reason) {
-    if (revision === detailCatalogRevision) {
-      detailCatalog.value = null
-      detailCatalogError.value = formatCatalogUserError(reason)
-    }
-  } finally {
-    if (revision === detailCatalogRevision) detailCatalogLoading.value = false
-  }
-}
-function openDetail(row: BusinessCandidateRow): void {
-  detailCatalog.value = null
-  detailOpaque.value = null
-  detailSourceRowId = currentRowId.value
-  detailRow.value = row
-  void loadDetailCatalog()
-  detailDrawerOpen.value = !detailWide.value
-}
-function openOpaqueDetail(fact: BusinessFact): void {
-  closeDetail()
-  detailSourceRowId = currentRowId.value
-  detailOpaque.value = fact
-  detailDrawerOpen.value = !detailWide.value
-  void loadDetailCatalog()
-}
-function closeDetail(): void {
-  detailCatalogRevision++
-  detailSourceRowId = ''
-  detailCatalog.value = null
-  detailCatalogLoading.value = false
-  detailCatalogError.value = ''
-  detailRow.value = null
-  detailOpaque.value = null
-  detailDrawerOpen.value = false
-}
-function syncDetailWide(wide: boolean): void {
-  detailWide.value = wide
-  detailDrawerOpen.value = detailOpen.value && !wide
-}
-function onDetailDrawerBeforeClose(done: () => void): void {
-  detailUserClosing = true
-  done()
-}
-function onDetailDrawerChange(open: boolean): void {
-  if (open) {
-    detailUserClosing = false
-    return
-  }
-  if (detailUserClosing) {
-    detailUserClosing = false
-    closeDetail()
-  }
-}
-
 // Catalog tasks and reads belong to the application, including while this page is unmounted.
 const catalog = getCatalogApplication()
 const catalogState = shallowRef<CatalogApplicationState>(catalog.state)
+const {
+  detailRow, detailOpen, detailWide, detailDrawerOpen, detailCatalog,
+  detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail,
+  closeDetail, onDetailDrawerBeforeClose, onDetailDrawerChange, bindDetailViewport, unbindDetailViewport
+} = useCandidateDetails({ application, currentRowId, catalogState })
 const catalogRecoveryRequired = computed(() => catalogState.value.summary?.state === 'recovery-required')
 const catalogUnavailable = computed(() => catalogState.value.summary?.state === 'unavailable')
 const catalogHealthReason = computed(() => formatCatalogUserError(catalogState.value.error))
@@ -375,185 +288,6 @@ async function act(
     activeActions.value--
   }
 }
-// ── 查询/候选视图 ──
-function candidateRowsOf(
-  decisions: readonly BusinessDecision[],
-  rowId: string,
-  manualChecks: ReadonlyMap<string, boolean> = new Map(),
-  allowDefault = true
-): BusinessCandidateRow[] {
-  return decisions.map((decision) => {
-    const row: BusinessCandidateRow = {
-      decision,
-      checked: false,
-      recommendation: application.recommendationFor(rowId, decision)
-    }
-    row.checked =
-      manualChecks.get(decision.fact.identity) ?? (allowDefault && isDefaultChecked(row))
-    return row
-  })
-}
-
-async function loadRun(
-  rowId: string,
-  offset = 0,
-  limit = 20,
-  previous?: UiRun,
-  pages = previous?.groupView.pageByGroup
-): Promise<UiRun> {
-  const view = application.view(rowId)
-  if (!view) throw new Error('row-pool-not-loaded')
-  if (previous && previous.view.id !== view.id) throw new Error('session-view-superseded')
-  const entry = workspace.current.rows.find((row) => row.id === rowId)?.entry
-  const grouped = entry === 'form' || entry === 'text' || entry === 'smart'
-  const groupView = previous
-    ? {
-        resetKey: previous.groupView.resetKey,
-        pageByGroup: { ...previous.groupView.pageByGroup, ...pages },
-        expanded: previous.groupView.expanded
-      }
-    : createCandidateGroupView()
-  const manualChecks = previous?.manualChecks ?? new Map<string, boolean>()
-  const display =
-    grouped && view.availableCount
-      ? await application.displayPage(
-          rowId,
-          Object.fromEntries(
-            Object.entries(groupView.pageByGroup).map(([key, page]) => [key, page * 8])
-          )
-        )
-      : null
-  const groups = grouped
-    ? (display?.groups ?? []).map((group, index) => ({
-        key: group.key,
-        label: group.label,
-        count: group.count,
-        offset: group.offset,
-        // Only the primary default group inherits default checks; preloading other pages is not user intent.
-        rows: candidateRowsOf(group.decisions, rowId, manualChecks, index === 0)
-      }))
-    : undefined
-  const decisions =
-    !grouped && view.availableCount ? await application.page(rowId, offset, limit) : []
-  const opaqueOffset = previous?.opaqueOffset ?? 0
-  const opaqueFacts = view.opaqueCount ? await application.opaquePage(rowId, opaqueOffset) : []
-  if (
-    workspace.current.rows.find((row) => row.id === rowId)?.lastRun?.id !== view.id ||
-    application.view(rowId)?.id !== view.id
-  )
-    throw new Error('session-view-superseded')
-  const rows = groups
-    ? groups.flatMap((group) => group.rows)
-    : candidateRowsOf(decisions, rowId, manualChecks)
-  return {
-    rowId,
-    view,
-    rows,
-    opaqueFacts,
-    opaqueOffset,
-    groups,
-    offset,
-    totalCount: view.totalCount,
-    hasMore: !grouped && offset + rows.length < view.availableCount,
-    hasPrevious: offset > 0,
-    groupView,
-    manualChecks,
-    pageRevision: 0
-  }
-}
-
-// 替换浅引用，使当前意图的资料、候选和分组分页都触发视图更新。
-function publishPage(run: UiRun, next: UiRun): void {
-  if (run === smartRun.value) smartRun.value = next
-  if (run === smartParseRun.value) smartParseRun.value = next
-  if (run === bomCandidateRun.value) bomCandidateRun.value = next
-  for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
-    for (const kind of ['match', 'fuzzy', 'parse'] as const) {
-      if (categoryRuns[category][kind] === run) categoryRuns[category][kind] = next
-    }
-  }
-}
-
-async function pageOpaque(offset: number): Promise<void> {
-  const run = currentUiRun.value
-  if (!run) return
-  const revision = ++run.pageRevision
-  try {
-    const facts = await application.opaquePage(run.rowId, offset)
-    if (currentUiRun.value !== run || revision !== run.pageRevision) return
-    publishPage(run, { ...run, opaqueFacts: facts, opaqueOffset: offset })
-  } catch (reason) {
-    if (currentUiRun.value === run && revision === run.pageRevision) {
-      error.value = formatCatalogUserError(reason)
-    }
-  }
-}
-function currentRun(run: UiRun): UiRun {
-  if (workspace.current.rows.find((row) => row.id === run.rowId)?.lastRun?.id !== run.view.id)
-    throw new Error('session-view-superseded')
-  return run
-}
-function assertDisplayedRun(run: UiRun): void {
-  currentRun(run)
-  const displayed =
-    run === smartRun.value ||
-    run === smartParseRun.value ||
-    run === bomCandidateRun.value ||
-    (['resistor', 'mlcc', 'inductor'] as const).some((category) =>
-      (['match', 'fuzzy', 'parse'] as const).some((kind) => categoryRuns[category][kind] === run)
-    )
-  if (!displayed) throw new Error('session-view-superseded')
-}
-function toggleCandidate(run: UiRun | null, row: BusinessCandidateRow): void {
-  if (!run) return
-  assertDisplayedRun(run)
-  const identity = row.decision.fact.identity
-  const current = run.rows.find((item) => item.decision.fact.identity === identity)
-  if (!current) return
-  const nextChecked = !current.checked
-  run.manualChecks.set(identity, nextChecked)
-  const mapRow = (item: BusinessCandidateRow): BusinessCandidateRow =>
-    item.decision.fact.identity === identity ? { ...item, checked: nextChecked } : item
-  const nextGroups = run.groups?.map((group) => ({
-    ...group,
-    rows: group.rows.map(mapRow)
-  }))
-  const nextRows = nextGroups ? nextGroups.flatMap((group) => group.rows) : run.rows.map(mapRow)
-  publishPage(run, {
-    ...run,
-    rows: nextRows,
-    groups: nextGroups
-  })
-  checkRevision.value++
-}
-async function pageRun(run: UiRun, offset: number): Promise<void> {
-  const revision = ++run.pageRevision
-  await act(async () => {
-    const next = currentRun(await loadRun(run.rowId, Math.max(0, offset), 20, run))
-    if (run.pageRevision !== revision) return
-    publishPage(run, next)
-  })
-}
-async function pageGroupRun(
-  run: UiRun | null,
-  key: CandidateGroupKey,
-  page: number
-): Promise<void> {
-  if (!run || !run.groups) return
-  assertDisplayedRun(run)
-  const revision = ++run.pageRevision
-  await act(async () => {
-    const pages = { ...run.groupView.pageByGroup, [key]: page }
-    const next = currentRun(await loadRun(run.rowId, 0, 20, run, pages))
-    if (run.pageRevision !== revision) return
-    publishPage(run, next)
-  })
-}
-function pageCategory(category: PartCategory, kind: CategoryRunKind, direction: -1 | 1): void {
-  const run = categoryRuns[category][kind]
-  if (run) void pageRun(run, run.offset + direction * 20)
-}
-
 function openSmartMissingSpecFeedback(): void {
   if (smartMode.intent === 'parse') return
   if (smartMode.intent === 'fuzzy') {
@@ -573,140 +307,8 @@ function openSmartMissingSpecFeedback(): void {
   })
 }
 
-async function addCheckedRun(run: UiRun | null, rows: BusinessCandidateRow[]): Promise<void> {
-  if (!run) return
-  const choiceKey = JSON.stringify(
-    [...run.manualChecks].sort(([left], [right]) => left.localeCompare(right))
-  )
-  const assertCurrent = () => {
-    if (
-      JSON.stringify([...run.manualChecks].sort(([left], [right]) => left.localeCompare(right))) !==
-      choiceKey
-    )
-      throw new Error('session-checks-superseded')
-    assertDisplayedRun(run)
-  }
-  await act(async (isCurrent) => {
-    assertCurrent()
-    const selected = new Map(
-      rows.filter((row) => row.checked).map((row) => [row.decision.fact.identity, row])
-    )
-    const needed = new Set(
-      [...run.manualChecks]
-        .filter(([identity, checked]) => checked && !selected.has(identity))
-        .map(([identity]) => identity)
-    )
-    // Only identities persist across pages. Resolve chosen decisions from this same Worker pool.
-    for (let offset = 0; needed.size && offset < run.view.availableCount; offset += 20) {
-      const decisions = await application.page(run.rowId, offset, 20)
-      assertCurrent()
-      for (const row of candidateRowsOf(decisions, run.rowId, run.manualChecks)) {
-        if (needed.delete(row.decision.fact.identity)) selected.set(row.decision.fact.identity, row)
-      }
-    }
-    if (needed.size) throw new Error('selected-candidate-unavailable')
-    if (!selected.size) {
-      ElMessage.warning({ message: '请先勾选候选', customClass: 'wb-message' })
-      return
-    }
-    for (const row of selected.values()) {
-      assertCurrent()
-      await application.addSelection(
-        run.rowId,
-        row.decision,
-        '用户从候选表加入；保留来源、评分与资格',
-        row.recommendation,
-        assertCurrent
-      )
-    }
-    if (!isCurrent()) return
-    notice.value = '已加入 ' + selected.size + ' 条选型结果'
-  })
-}
-
-async function addOne(run: UiRun | null, row: BusinessCandidateRow): Promise<void> {
-  if (!run) return
-  await act(async (isCurrent) => {
-    assertDisplayedRun(run)
-    await application.addSelection(
-      run.rowId,
-      row.decision,
-      '用户从候选表加入；保留来源、评分与资格',
-      row.recommendation,
-      () => assertDisplayedRun(run)
-    )
-    if (!isCurrent()) return
-    notice.value = '已加入 ' + row.decision.fact.entry.partNumber
-  })
-}
-
 async function addBomCandidate(row: BusinessCandidateRow): Promise<void> {
   await addOne(bomCandidateRun.value, row)
-}
-
-// ── 选型集合（WorkbenchSession 唯一 owner） ──
-async function updateColumns(value: SelectionColumnKey[]): Promise<void> {
-  await act(async () => {
-    settingsStore.applySelectionColumns(value)
-  })
-}
-async function confirmSelection(rowId: string): Promise<void> {
-  await act(async (isCurrent) => {
-    await application.applyStoredVerifiedSelection(rowId)
-    if (!isCurrent()) return
-    notice.value = '已采用库内已核验记录并保留来源快照'
-  })
-}
-async function removeSelection(rowId: string): Promise<void> {
-  await act(async (isCurrent) => {
-    await application.removeSelection(rowId)
-    if (!isCurrent()) return
-    notice.value = '已退出当前活动选型；原始查询/来源行与确认历史保留'
-  })
-}
-async function clearSelections(): Promise<void> {
-  await act(async (isCurrent) => {
-    const result = await application.clearSelections()
-    if (!isCurrent()) return
-    notice.value = `已清空当前活动选型 ${result.removed} 条${
-      result.retained ? `；${result.retained} 条已核验选用记录保留在历史` : ''
-    }`
-  })
-}
-async function exportSelection(format: 'csv' | 'xlsx'): Promise<void> {
-  await act(
-    async (isCurrent, isSessionCurrent) => {
-      const matrix = businessSelectionOutput(document.value)
-      const result = await files.export(matrix.headers, matrix.rows, format)
-      if (!isSessionCurrent()) return
-      const saved = await saveBusinessExport(`选型清单.${format}`, result.bytes)
-      if (!isCurrent()) return
-      notice.value = saved ? `已导出 ${format}` : '已取消导出'
-      if (saved && result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
-    },
-    (reason) => {
-      error.value = reason
-    }
-  )
-}
-async function copySelection(): Promise<void> {
-  await act(
-    async (isCurrent, isSessionCurrent) => {
-      const matrix = businessSelectionOutput(document.value)
-      if (!matrix.rows.length) return
-      const result = await files.export(matrix.headers, matrix.rows, 'tsv')
-      if (!isSessionCurrent()) return
-      const text = new TextDecoder().decode(result.bytes).replace(/^\uFEFF/, '')
-      const outcome = await writeTextToClipboard(text)
-      if (!isCurrent()) return
-      if (!outcome.ok) throw new Error(`复制失败：${outcome.reason}`)
-      notice.value = `已复制 ${matrix.rows.length} 条选型结果到剪贴板`
-      if (result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
-    },
-    (reason) => {
-      error.value = reason
-    }
-  )
 }
 
 // ── 路由导航（纯 query，三主模式投影） ──
@@ -778,14 +380,7 @@ onMounted(() => {
   })
   void catalog.loadFacts().catch(() => {})
   stopSession = workspace.subscribe(() => syncMaterialSessionView(sessionView, workspace))
-  if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    detailMediaQuery = window.matchMedia('(min-width: 1281px)')
-    detailMediaHandler = (event) => syncDetailWide(event.matches)
-    syncDetailWide(detailMediaQuery.matches)
-    detailMediaQuery.addEventListener?.('change', detailMediaHandler)
-  } else {
-    syncDetailWide(true)
-  }
+  bindDetailViewport()
 
   const listenerRevision = sessionView.feedbackRevision
   void (async () => {
@@ -824,10 +419,7 @@ onUnmounted(() => {
   stop?.()
   stopCatalog?.()
   stopCatalog = undefined
-  if (detailMediaQuery && detailMediaHandler)
-    detailMediaQuery.removeEventListener?.('change', detailMediaHandler)
-  detailMediaQuery = null
-  detailMediaHandler = null
+  unbindDetailViewport()
 })
 </script>
 

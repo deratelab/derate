@@ -1,0 +1,128 @@
+import { computed, ref, shallowRef, type Ref } from 'vue'
+import { ElMessage } from 'element-plus'
+import type { CatalogApplicationState } from '@/data/catalog/application'
+import { formatCatalogUserError } from '@/data/catalog/read'
+import type { BusinessFact } from '@/data/part-number/candidate-evaluation'
+import type { CatalogApplicationDetails, MaterialApplication } from '@/features/materials/material-application'
+import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
+
+interface CandidateDetailPort {
+  application: Pick<MaterialApplication, 'catalogDetails'>
+  currentRowId: Readonly<Ref<string>>
+  catalogState: Readonly<Ref<CatalogApplicationState>>
+}
+
+/** Detail and viewport are page-local; the Catalog application still owns facts and generation. */
+export function useCandidateDetails({ application, currentRowId, catalogState }: CandidateDetailPort) {
+  const detailRow = shallowRef<BusinessCandidateRow | null>(null)
+  const detailOpaque = shallowRef<BusinessFact | null>(null)
+  const detailOpen = computed(() => detailRow.value !== null || detailOpaque.value !== null)
+  const detailWide = ref(false)
+  const detailDrawerOpen = ref(false)
+  let detailMediaQuery: MediaQueryList | null = null
+  let detailMediaHandler: ((event: MediaQueryListEvent) => void) | null = null
+  let detailUserClosing = false
+
+  const detailCatalog = shallowRef<CatalogApplicationDetails | null>(null)
+  const detailCatalogLoading = ref(false)
+  const detailCatalogError = ref('')
+  let detailCatalogRevision = 0
+  let detailSourceRowId = ''
+  async function loadDetailCatalog(offset = 0): Promise<void> {
+    const candidate = detailRow.value?.decision.fact ?? detailOpaque.value
+    if (!candidate || !detailSourceRowId) return
+    const revision = ++detailCatalogRevision
+    const rowId = detailSourceRowId
+    const identity = candidate.identity
+    detailCatalogLoading.value = true
+    detailCatalogError.value = ''
+    try {
+      const page = await application.catalogDetails(rowId, identity, offset)
+      if (
+        revision !== detailCatalogRevision ||
+        (detailRow.value?.decision.fact ?? detailOpaque.value) !== candidate ||
+        detailSourceRowId !== rowId
+      )
+        return
+      detailCatalog.value = page
+      const source = catalogState.value.summary?.state
+      if (offset === 0 && !page.catalogIdentityCount && (source === 'no-active' || source === 'no-verified')) {
+        ElMessage.info({ message: '当前库暂无已核验记录，仍可查看规则依据。', customClass: 'wb-message' })
+      }
+    } catch (reason) {
+      if (revision === detailCatalogRevision) {
+        detailCatalog.value = null
+        detailCatalogError.value = formatCatalogUserError(reason)
+      }
+    } finally {
+      if (revision === detailCatalogRevision) detailCatalogLoading.value = false
+    }
+  }
+  function openDetail(row: BusinessCandidateRow): void {
+    detailCatalog.value = null
+    detailOpaque.value = null
+    detailSourceRowId = currentRowId.value
+    detailRow.value = row
+    void loadDetailCatalog()
+    detailDrawerOpen.value = !detailWide.value
+  }
+  function openOpaqueDetail(fact: BusinessFact): void {
+    closeDetail()
+    detailSourceRowId = currentRowId.value
+    detailOpaque.value = fact
+    detailDrawerOpen.value = !detailWide.value
+    void loadDetailCatalog()
+  }
+  function closeDetail(): void {
+    detailCatalogRevision++
+    detailSourceRowId = ''
+    detailCatalog.value = null
+    detailCatalogLoading.value = false
+    detailCatalogError.value = ''
+    detailRow.value = null
+    detailOpaque.value = null
+    detailDrawerOpen.value = false
+  }
+  function syncDetailWide(wide: boolean): void {
+    detailWide.value = wide
+    detailDrawerOpen.value = detailOpen.value && !wide
+  }
+  function onDetailDrawerBeforeClose(done: () => void): void {
+    detailUserClosing = true
+    done()
+  }
+  function onDetailDrawerChange(open: boolean): void {
+    if (open) {
+      detailUserClosing = false
+      return
+    }
+    if (detailUserClosing) {
+      detailUserClosing = false
+      closeDetail()
+    }
+  }
+
+  function bindDetailViewport(): void {
+    if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+      detailMediaQuery = window.matchMedia('(min-width: 1281px)')
+      detailMediaHandler = (event) => syncDetailWide(event.matches)
+      syncDetailWide(detailMediaQuery.matches)
+      detailMediaQuery.addEventListener?.('change', detailMediaHandler)
+    } else {
+      syncDetailWide(true)
+    }
+  }
+
+  function unbindDetailViewport(): void {
+    if (detailMediaQuery && detailMediaHandler)
+      detailMediaQuery.removeEventListener?.('change', detailMediaHandler)
+    detailMediaQuery = null
+    detailMediaHandler = null
+  }
+
+  return {
+    detailRow, detailOpaque, detailOpen, detailWide, detailDrawerOpen, detailCatalog,
+    detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail,
+    closeDetail, onDetailDrawerBeforeClose, onDetailDrawerChange, bindDetailViewport, unbindDetailViewport
+  }
+}
