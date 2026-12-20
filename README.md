@@ -2,9 +2,17 @@
 
 Derate is an offline-first electronics workbench built with Tauri, Vue, TypeScript, and Rust. It can interpret part numbers, match BOM rows, compare component specifications, run circuit calculations, and work with a local component catalog without an account or backend.
 
-On a fresh desktop profile, you can search the [bundled reference catalog](docs/catalog-reference-seed.md) by exact value or identifier, inspect its linked reference evidence, and enter parameters into any calculator. The bundled Seed is read-only (`embedded` / `reference`) and contains project-authored synthetic examples—not orderable manufacturer part numbers; verified recommendation and reverse binding into calculators require an explicitly authorized external Catalog 1.0 package. BOM import and selection import/export support **.xlsx** and **.csv**. Convert legacy **.xls** files before importing them.
-
 ## Get started
+
+In the desktop app, search the [bundled reference catalog](docs/catalog-reference-seed.md) by exact value or identifier. Try `DERATE-DEMO-R0603-10K`, inspect its linked evidence, and enter 10 kΩ in the resistor network calculator's voltage divider mode. The read-only Seed contains synthetic examples with no orderable manufacturer part numbers.
+
+Verified recommendations require an external Catalog 1.0 package that you explicitly authorize for selection. When you start a selection from a calculator, you can send eligible rule-generated component values back to it. Those candidates remain unverified.
+
+BOM import and selection import/export support **.xlsx** and **.csv**. Convert legacy **.xls** files before importing them.
+
+Public builds do not check for updates in the background. Use [GitHub Releases](https://github.com/deratelab/derate/releases) to check manually. Feedback stays local by default.
+
+## Development
 
 Use the Node version in [.nvmrc](.nvmrc), pnpm 10.15.0, Rust 1.88.0+, Git, and OpenSSH (including `ssh-keygen`). For desktop development, install [Tauri's platform prerequisites](https://v2.tauri.app/start/prerequisites/): MSVC build tools and WebView2 on Windows, the Xcode command-line tools on macOS, or the GTK/WebKitGTK and other native development packages on Linux.
 
@@ -15,7 +23,7 @@ pnpm dev
 
 Open [127.0.0.1:5173](http://127.0.0.1:5173). No private configuration is required. For native development, use `node build/release.cjs dev` instead. Browser mode does not provide native file pickers, serial ports, or Catalog writes. Desktop users can manage their local Catalog from Settings.
 
-Public builds do not check for updates in the background. Use [GitHub Releases](https://github.com/deratelab/derate/releases) to check manually. Feedback stays local by default. Never put secrets in client-side `VITE_*` configuration.
+Never put secrets in client-side `VITE_*` configuration.
 
 ## Verify and build
 
@@ -34,13 +42,14 @@ pnpm verify e2e --suite routing,workbench,catalog
 node build/release.cjs build -- --debug --no-bundle -- --locked
 ```
 
-Build before the first type check to generate component and auto-import declarations. On Ubuntu CI (or a clean Ubuntu development machine), use `pnpm exec playwright install --with-deps chromium` to install browser dependencies too. The browser harness is not a native installer or WebView test. CI is defined for Windows, macOS, and Linux; it does not sign, notarize, or publish packages. A headless catalog CLI can be built without the desktop feature and its native dependencies.
+Run `pnpm build:tools` before the first type check to generate component declarations. On a clean Ubuntu machine, use `pnpm exec playwright install --with-deps chromium` to install browser dependencies too. Browser tests cover the web layer only. CI runs on Windows, macOS, and Linux without signing, notarizing, or publishing packages. You can build the headless Catalog CLI without the desktop feature and its native dependencies.
 
 ## Catalog and contributing
 
 - [Derate Catalog Package 1.0 specification and CLI](docs/catalog-package.md): build or validate an interchange archive with `derate-catalog`. The desktop imports Catalog 1.0. Older Catalog archives are rejected; see the [migration and recovery notes](docs/catalog-package.md#retired-archive-formats-and-database-recovery). An integrity digest is not a signature.
+- [AI coding guidelines](AGENTS.md) cover project boundaries, Catalog trust rules, and which checks to run for each change.
 - [Architecture](docs/architecture.md) and [development guide (中文)](docs/development.md): implementation, testing, and contribution guidance. `src/` is the app, `src-tauri/` the native host and catalog core, `tests/` the regressions, and `tools/` the development and data tools.
-- Historical governance and source archives are not part of the public tree. The standard test commands use public fixtures; authorized maintainers can run [the separate private replay](docs/development.md#private-evidence-replay). A clean public checkout does not inherit historical Git objects or establish approval of historical signatures.
+- Standard tests use public fixtures and require no private data. Authorized maintainers can run [the separate private replay](docs/development.md#private-evidence-replay).
 
 ## Licensing
 

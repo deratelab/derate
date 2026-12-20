@@ -1,20 +1,68 @@
-# 项目协作规则
+# Working on Derate
 
-## 执行边界
+Derate is an offline electronics workbench built with Tauri 2, Vue 3, TypeScript, and Rust. It supports part number parsing, BOM matching, component selection, circuit calculations, and a local catalog. The app and public tests run without an account, a backend, or private data.
 
-- 默认用简体中文，代码和技术标识用英文。
-- 在授权范围内完成最小完整变更、必要验证和最终 diff 检查。仅要求评估、设计或审查时保持只读。
-- 保留已有修改。未经明确授权，不提交、push、合并、丢弃改动、改写历史或删除分支、Worktree。
-- 涉及共享数据变更、生产写入或发布，先确认目标、授权、验证和恢复方法；高风险操作前所需的独立审查请用户安排。保护 Secret、数据库和上传文件，`VITE_*` 不得存放 Secret。
+## Where to start
 
-## 项目约束与验证
+- See the [README](README.md) for setup and the [development guide](docs/development.md) for code and tests by task.
+- The [architecture guide](docs/architecture.md) defines [module boundaries](docs/architecture.md#engineering-boundaries), [extension rules](docs/architecture.md#extension-contract), and [testing standards](docs/architecture.md#testing-contract).
+- Follow the [Catalog 1.0 specification](docs/catalog-package.md) for package and CLI changes. Check [licensing and notices](LICENSES/README.md) before adding third-party code, dependencies, or data.
+- Consult the [release guide](docs/发布与在线更新.md) for builds, signing, and updates.
 
-- 当前源码、配置和可复现测试优先于旧文档与交接。[docs/architecture.md](docs/architecture.md) 是现行工程架构的唯一总入口，规定领域规范、操作说明、配置与历史证据的权威边界；按需查阅 [docs/development.md](docs/development.md)（开发入口），无需每次通读。Owner 已批准但未落地的目标须明确区分，不能冒充已完成或被旧实现取消。环境与命令见 [README.md](README.md)，发布见 [docs/发布与在线更新.md](docs/发布与在线更新.md)，无需每次通读。
-- 优先使用 `rg` / `rg --files` 按需定位和阅读相关内容，复用仍有效的上下文。
-- 保持应用标识、产品名、本地存储键与格式、IPC 权限边界及更新公钥 / 通道兼容；重大兼容性变化先交由用户裁决。`VITE_*` 不能放 Secret，私钥、用户数据、缓存和构建产物不得入库。
-- 验证与实际风险相称，优先受影响测试，复用仍有效的证据；如实报告失败、跳过和未执行项，不通过删测试、降低阈值或修改基线制造通过，不扩大无关测试。文档改动只检查内容、路径和 diff。
+## Repository map
 
-## 交接与文件
+| Path | Responsibility |
+| --- | --- |
+| `src/app/` | Desktop and validation entry points, routing, Pinia setup |
+| `src/stores/`, `src/composables/` | Application state and shared Vue composables |
+| `src/views/`, `src/components/` | Pages and reusable UI |
+| `src/features/` | Application services, workers, `materials/part-number/` (input, matching, candidate evaluation), `catalog/` (state), and `catalog-records/` (record and verification models) |
+| `src/domain/electrical/`, `src/domain/part-number/` | Pure circuit calculations, rule core, manufacturer coding definitions, and domain types |
+| `src/shared/` | Shared numeric and unit utilities |
+| `src/infrastructure/` | Desktop, Catalog IPC, and file adapters |
+| `src-tauri/src/catalog_format/` | Package validation shared by the desktop app and headless CLI |
+| `src-tauri/src/desktop/` | Desktop/validation hosts, native commands (`commands/`), and Catalog imports, persistence, and local access (`catalog/`) |
+| `src-tauri/catalog/` | Parameter definitions and protocol fixtures |
+| `tests/`, `src-tauri/tests/` | Frontend and tooling tests, Rust integration tests. Rust unit tests live alongside the code. |
+| `tools/`, `build/` | Development CLI, architecture checks, browser tests, maintenance and build scripts |
 
-- 长期源码、测试和工具文件按稳定业务职责命名，不使用实施阶段、任务编号或临时状态命名，如 `s1`、`phase2`、`new`、`final`；测试标题、脚本参数、日志和注释同样按职责表达。阶段信息仅放在 handoff 和临时证据中；有效协议版本、真实业务编码及历史证据标识保留。创建前先检查是否可复用现有职责文件；最终 diff 核对新增、移动文件及调用引用，排除阶段命名和失效路径。
-- 长期协作规则只维护本文件，其他工具入口引用它；工程与领域规则按架构总入口指定的唯一位置维护，不在 Skills、交接或局部 README 建立平行权威。Skills 仅作专项补充；正式阶段和归档流程只用于用户明确要求的任务。仅长期事实变化时更新相关现有文档；历史证据保留边界见 [docs/architecture.md](docs/architecture.md#historical-evidence)，不恢复旧阶段治理或归档。
+## Engineering constraints
+
+- Use public module entry points. Keep `src/shared/` independent of `src/domain/` and keep calculations and manufacturer rules independent of UI, state management, and IPC. Views consume evaluation results without recalculating scores or granting trust.
+- In new or modified files, use `@/` across top-level modules under `src/`, relative imports within a module, and static string literals for local `import()` and `require()`. Preserve documented exceptions. Do not introduce `#/` or rewrite unrelated imports.
+- Preserve units, precision, boundary behavior, and full part number identity across calculations, parsing, and exports. Distinguish missing values, invalid input, and valid zeroes.
+- Do not reformat files or normalize imports in a rule's frozen dependency closure. When rule sources or their dependencies change, recompute and verify `contentHash` against the actual files. Preserve independent mutation tests.
+- Accept only `derate.catalog/1.0`. Follow the [import contract](docs/architecture.md#catalog-ingestion-entries) and reject legacy, mixed-format, or malformed packages. Digests verify integrity only. CLI validation grants no local trust.
+- Keep search visibility, automatic recommendation, and manual selection separate. The bundled Seed is reference-only. Verified automatic selection requires an eligible record from an authorized external Catalog source. Exclude Catalog drafts, revoked records, and shadowed records from automatic recommendations and generation.
+- BOM matching may fill an empty target with an eligible rule-generated draft. Keep it unverified and never mark it as recommended.
+- Rust controls file access, imports, and SQLite writes. Leave rejected databases and their companion files untouched. Minimize IPC permissions and isolate validation from production. Keep private configuration and signing material out of public builds.
+- Preserve the app identifier, product name, storage keys and formats, and the public/overlay update configuration contract (public builds keep an empty updater public key and no background updates; private overlays inject updater keys and channels). Explain the impact and recovery plan and obtain approval before breaking compatibility.
+
+## Development and verification
+
+Install with `pnpm install --frozen-lockfile`. Use `pnpm dev` for the browser or `node build/release.cjs dev` for the desktop. Run `pnpm build:tools` before the first type check to generate declarations.
+
+For a single public Vitest spec, run `pnpm exec vitest run <test-file>`. Public test commands exclude `*.private.spec.ts` replays, which run only via `pnpm test:private` with `DERATE_EVIDENCE_DIR`. Choose further checks by risk. See [Public CI](.github/workflows/ci.yml) for the full cross-platform checks.
+
+| Change | Suggested checks |
+| --- | --- |
+| Calculations, part numbers, shared code | `pnpm test:unit` for typical, boundary, and invalid inputs. Run `node tools/architecture/check-boundaries.cjs` when module dependencies change. |
+| Views, components, services | `pnpm ts:check:tauri`, `pnpm lint:eslint`, `pnpm lint:style`, and relevant `pnpm test:ui` or `pnpm test:integration` cases |
+| Routing, workbench, Catalog UI | Install Chromium once with `pnpm exec playwright install chromium`. Select relevant suites from `pnpm verify e2e --suite routing,workbench,catalog`. |
+| Catalog format and headless CLI | `cargo test --locked --manifest-path src-tauri/Cargo.toml --no-default-features` |
+| Catalog persistence | Check producer and consumer compatibility, rejection paths, rollback, and original file preservation. |
+| Rust, file access, IPC | Check formatting, run Clippy with warnings denied, and run affected tests with `cargo test --locked --manifest-path src-tauri/Cargo.toml`. Exercise affected native calls directly. Browser tests cover only the web layer. |
+| Rust or Cargo compatibility | Run the full minimum supported Rust version (MSRV) matrix in [Public CI](.github/workflows/ci.yml) for the default, `--features workbench-validation`, and headless (`--no-default-features`) configurations. |
+| Tools, dependencies, builds | `pnpm ts:check:tools`, `node --test build/release-config.test.cjs`, `node --test tools/architecture/check-boundaries.test.cjs`, and affected tool tests. Check builds, lockfiles, and third-party notices as applicable. |
+| Documentation only | Check content, links, paths, and the diff. |
+
+Derive expected results independently. Do not drop tests, lower thresholds, or change baselines to force a pass. Reuse results only while the relevant code, configuration, and environment still match. Report coverage, failures, skips, and checks left unrun.
+
+## Collaboration
+
+- Reply in the user's language and match each file's style. If the user requests only an assessment, design, or review, leave files unchanged.
+- Preserve existing work. Get explicit authorization before committing, pushing, merging, discarding changes, rewriting history, or deleting branches or worktrees.
+- Before changing shared data, writing to production, or publishing a release, confirm the target, authorization, verification steps, and recovery plan.
+- Protect databases, uploads, and credentials. Treat `VITE_*` values as public. Keep private keys, user data, caches, and build artifacts out of version control.
+- Keep changes focused and reuse existing code. Use stable names throughout code, tests, scripts, logs, and comments. Avoid task IDs and temporary phase names. Preserve protocol versions and business codes. Check the final diff and references to moved files.
+- Verify current behavior against code, configuration, and reproducible tests. Distinguish approved plans from shipped features. Update the relevant documentation when behavior or contracts change.
