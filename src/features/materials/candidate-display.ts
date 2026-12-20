@@ -1,13 +1,13 @@
-import { mayAuthorizeLocalCatalog } from '../../data/catalog/local-catalog-projection'
-import { lifecycleAllowsAutoRecommendation } from '../../data/part-number/catalog-authority'
-import type { BusinessDecision } from '../../data/part-number/candidate-evaluation'
-import type { PartCategory } from '../../data/part-number/types'
+import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
+import { lifecycleAllowsAutoRecommendation } from './part-number/catalog-authority'
+import type { BusinessDecision } from './part-number/candidate-evaluation'
+import type { PartCategory } from '@/domain/part-number/types'
 import {
   autoRecommendationIdentityForEntry,
   decideAutoRecommendation,
   type AutoRecommendationNamespace,
   type AutoRecommendationSnapshot
-} from '../../data/part-number/auto-recommendation-preferences'
+} from './part-number/auto-recommendation-preferences'
 
 export interface PreferenceCapture {
   readonly revision: number

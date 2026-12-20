@@ -1,9 +1,9 @@
 import { computed, ref } from 'vue'
-import type { SelectionColumnKey } from '@/data/part-number/selection-columns'
+import type { SelectionColumnKey } from '@/features/materials/part-number/selection-columns'
 import type { MaterialService } from '@/features/materials'
 import { businessSelectionOutput } from '@/features/materials/selection-output'
 import type { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
-import { writeTextToClipboard } from '@/utils/clipboard'
+import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import type { SelectionActions } from './selectionActions'
 
 type SelectionOutputPort = Pick<MaterialService, 'application' | 'files' | 'saveSelectionExport'> &

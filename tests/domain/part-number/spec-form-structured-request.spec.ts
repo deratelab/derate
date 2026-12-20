@@ -5,10 +5,10 @@
  * desc→extract→raw 二次解析作为 oracle。数据：`editable/input/form/`。
  */
 import { describe, expect, it } from 'vitest'
-import { understandBusinessForm } from '@/data/part-number/input-understanding'
-import { evaluateBusinessPool } from '@/data/part-number/candidate-evaluation'
-import { bundledBusinessFacts } from '@/data/part-number/candidate-sources'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { understandBusinessForm } from '@/features/materials/part-number/input-understanding'
+import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
+import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { partDatabase } from '../../part-number/support/reference-catalog'
 import { runMaterialBusiness } from '../../part-number/support/material-business'
 import { formCases, type FormCase } from '../../part-number/support/editable-fixtures'

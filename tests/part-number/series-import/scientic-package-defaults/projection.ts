@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import { partDatabase } from '../../support/historical-reference-catalog'
 import { evaluateMaterialLibraryBom, evaluateMaterialLibrarySpec, evaluateMaterialLibraryRequest } from '../../support/historical-material-business'
 import { buildScienticCatalogProposal } from '../../../../tools/part-number-series-import/scientic-catalog-proposal'

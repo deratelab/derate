@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import { getMaterialService, disposeMaterialService } from '@/features/materials/application-service'
 import { disposeCatalogApplication } from '@/features/catalog'
 import { catalogFactFixture } from '../../catalog/record-fixture'
-import { type BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import { type BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { mocks, completedView, mountPage } from './workbench'
 
 export function sessionNavigationCases(): void {

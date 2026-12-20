@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
-import { bundledBusinessFacts } from '@/data/part-number/candidate-sources'
-import { mayAuthorizeLocalCatalog } from '@/data/catalog/local-catalog-projection'
-import type { CatalogSchemaKey } from '@/data/catalog/local-catalog'
+import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
+import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
+import type { CatalogSchemaKey } from '@/features/catalog-records/local-catalog'
 import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../../../features/catalog/record-fixture'
 
 describe('canonical Catalog 1.0 record adapters', () => {

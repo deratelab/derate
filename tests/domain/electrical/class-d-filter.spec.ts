@@ -3,8 +3,8 @@ import {
   classDResponse,
   referenceClassDParts,
   type ClassDTopology
-} from '@/utils/calculator/class-d-filter'
-import { lcGainDb } from '@/utils/calculator/lc-filter'
+} from '@/features/calculator/presentation/class-d-filter'
+import { lcGainDb } from '@/features/calculator/presentation/lc-filter'
 
 const l = 10e-6
 const cg = 0.68e-6

@@ -6,13 +6,13 @@
  * 而 B1 要求 literal `0201 10kΩ ±1% 1/20W`；本 spec 因此显式覆盖尾零归一与数值保真。
  */
 import { describe, expect, it } from 'vitest'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 import { parseMaterialPartNumber } from '../../../part-number/support/parsed-part'
 import {
   buildPartSummary,
   buildResistorParseDescription,
   missingResistorParseFields
-} from '@/utils/part-summary'
+} from '@/features/materials/part-number/part-summary'
 
 function parsedOrThrow(pn: string, category?: 'resistor' | 'mlcc' | 'inductor') {
   return parseMaterialPartNumber(pn, category)

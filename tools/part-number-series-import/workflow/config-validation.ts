@@ -7,6 +7,7 @@
 import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { SeriesImportReport } from '../types'
+import { canonicalRuleBindingPath } from '../rule-binding-path'
 import type { ConfigurableCategory, SeriesConfig } from './recipe'
 
 export class ConfigValidationError extends Error {}
@@ -72,7 +73,7 @@ export function validateSeriesConfig(
   resolvePath: (relative: string) => string
 ): void {
   // runtime binding 必须指向真实存在的实现文件
-  const adapterAbsolute = resolvePath(config.runtimeBinding.adapterPath)
+  const adapterAbsolute = resolvePath(canonicalRuleBindingPath(config.runtimeBinding.adapterPath))
   if (!existsSync(adapterAbsolute) || !statSync(adapterAbsolute).isFile()) {
     fail(`runtimeBinding.adapterPath 不存在：${config.runtimeBinding.adapterPath}`)
   }

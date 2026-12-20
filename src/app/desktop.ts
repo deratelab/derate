@@ -10,7 +10,7 @@
 import './plugins/unocss'
 import '@/styles/index.scss'
 import { createApp } from 'vue'
-import Logger from '@/utils/Logger'
+import Logger from '@/infrastructure/desktop/Logger'
 import DesktopApp from './shell/DesktopApp.vue'
 import { DEFAULT_TOOL_ROUTE } from './router/paths'
 import { installDesktopGuards } from './router/guards'
@@ -18,7 +18,7 @@ import { setupToolRouter, toolRouter } from './router'
 import { setupStore } from './pinia'
 import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { setupElementPlus } from './plugins/elementPlus'
-import { writeDiagnostic } from '@/utils/diagnostics'
+import { writeDiagnostic } from '@/infrastructure/desktop/diagnostics'
 
 const setupAll = async () => {
   const app = createApp(DesktopApp)

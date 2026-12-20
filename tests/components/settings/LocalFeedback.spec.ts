@@ -12,7 +12,7 @@ vi.mock('@tauri-apps/api/core', () => ({
   invoke: (...args: unknown[]) => runtime.invoke(...args)
 }))
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '0.1.0' }))
-vi.mock('@/utils/clipboard', () => ({
+vi.mock('@/infrastructure/desktop/clipboard', () => ({
   writeTextToClipboard: (...args: unknown[]) => runtime.clipboardWrite(...args)
 }))
 vi.mock('element-plus', async (importOriginal) => {
@@ -32,7 +32,7 @@ import DiagnosticSettings from '@/features/settings/DiagnosticSettings.vue'
 import FeedbackDialog from '@/features/settings/FeedbackDialog.vue'
 import { disposeCatalogApplication } from '@/features/catalog'
 import { localSummaryFixture } from '../../features/catalog/record-fixture'
-import { FEEDBACK_SCHEMA_VERSION } from '@/utils/feedback'
+import { FEEDBACK_SCHEMA_VERSION } from '@/features/settings/feedback'
 
 const uiStubs = {
   ElButton: clickButtonStub(),

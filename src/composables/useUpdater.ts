@@ -11,7 +11,7 @@
  * 启动自检仅在生产构建（import.meta.env.PROD）执行；手动检查在 dev 下会得到
  * 服务端/签名错误并给出友好提示。
  */
-import { releaseConfig } from '@/utils/releaseConfig'
+import { releaseConfig } from '@/infrastructure/desktop/releaseConfig'
 import { reactive } from 'vue'
 import { check } from '@tauri-apps/plugin-updater'
 import type { Update } from '@tauri-apps/plugin-updater'

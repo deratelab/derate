@@ -11,13 +11,13 @@
  *   既有入口（`fuzzySearch` / `matchBomInput` / `matchSpec` / `matchAny`）的可观测结果。
  */
 import { describe, expect, it } from 'vitest'
-import type { ResistorSpec } from '@/data/part-number/categories/resistor'
-import type { InductorSpec } from '@/data/part-number/categories/inductor'
-import type { MlccSpec } from '@/data/part-number/categories/mlcc'
-import type { PartCategory, PartDatabaseEntry } from '@/data/part-number/types'
-import { bundledBusinessFacts } from '@/data/part-number/candidate-sources'
-import { evaluateBusinessPool } from '@/data/part-number/candidate-evaluation'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import type { ResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import type { InductorSpec } from '@/features/materials/part-number/categories/inductor'
+import type { MlccSpec } from '@/features/materials/part-number/categories/mlcc'
+import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
+import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
+import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { evaluateMaterialLibraryText, evaluateMaterialLibrarySpec, evaluateMaterialLibraryBom, evaluateMaterialLibraryRequest, runMaterialBusiness } from '../../part-number/support/material-business'
 import { factSets, poolCases } from '../../part-number/support/editable-fixtures'
 

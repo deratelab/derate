@@ -1,5 +1,5 @@
 import { ElMessage } from 'element-plus'
-import { classifyNumber } from '@/utils/calculator/numeric-draft'
+import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
 
 export function changeDraftUnit(
   target: Record<string, string>,

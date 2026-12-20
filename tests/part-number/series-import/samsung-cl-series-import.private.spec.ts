@@ -36,7 +36,7 @@ function evaluateExact(pn: string, entries = partDatabase) {
     decisions: pool.page(0, 100)
   }
 }
-import type { ParsedPart } from '@/data/part-number/types'
+import type { ParsedPart } from '@/domain/part-number/types'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
 import { buildCatalogProposal } from '../../../tools/part-number-series-import/catalog-proposal'
 import { readEvidenceFile, readReplayFile, resolveReplayPath } from '../../../tools/part-number-series-import/evidence-paths'

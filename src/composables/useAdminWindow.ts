@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { releaseConfig } from '@/utils/releaseConfig'
+import { releaseConfig } from '@/infrastructure/desktop/releaseConfig'
 
 /** The native command independently enforces the configured endpoint and caller window. */
 export async function openAdminWindow(): Promise<void> {

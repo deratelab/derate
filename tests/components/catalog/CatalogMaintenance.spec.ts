@@ -6,9 +6,9 @@ import DesktopSettings from '@/features/settings/DesktopSettings.vue'
 import CandidateDetails from '@/views/tools/part-number/panels/CandidateDetails.vue'
 import CatalogRecordDetails from '@/views/tools/part-number/panels/CatalogRecordDetails.vue'
 import { disposeCatalogApplication } from '@/features/catalog'
-import type { CatalogSchemaKey } from '@/data/catalog/local-catalog'
+import type { CatalogSchemaKey } from '@/features/catalog-records/local-catalog'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
-import { isIcSchemaKey } from '@/utils/catalog-display'
+import { isIcSchemaKey } from '@/features/catalog-records/catalog-display'
 import { catalogPairFixture, type CatalogPair } from '../../features/catalog/record-fixture'
 
 const mocks = vi.hoisted(() => ({
@@ -20,11 +20,11 @@ const mocks = vi.hoisted(() => ({
 }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => mocks.invoke(...args) }))
 vi.mock('@tauri-apps/api/app', () => ({ getVersion: async () => '0.1.0' }))
-vi.mock('@/utils/diagnostics', () => ({
+vi.mock('@/infrastructure/desktop/diagnostics', () => ({
   refreshDiagnosticsStatus: async () => false,
   diagnosticState: () => ({ dropped: 0 })
 }))
-vi.mock('@/utils/clipboard', () => ({
+vi.mock('@/infrastructure/desktop/clipboard', () => ({
   writeTextToClipboard: (...args: unknown[]) => mocks.copy(...args)
 }))
 vi.mock('vue-router', async (original) => ({

@@ -26,7 +26,7 @@ import { expectExactQueryFirst, expectUniqueCatalogEntries } from '../../support
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
 import { partDatabase } from '../support/historical-reference-catalog'
 import { evaluateMaterialLibraryText, evaluateMaterialLibraryRequest } from '../support/historical-material-business'
-import type { RuleCategory as PartCategory } from '@/data/part-number/types'
+import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 
 /** 代表查询走正式查询入口（硬约束口径不变） */
 /** 完整 PN 使用显式 identity 请求；text 入口只处理描述/规格/关键词。 */

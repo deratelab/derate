@@ -8,8 +8,8 @@ import {
   formatLcResult,
   type LcInput,
   type LcMode
-} from '@/utils/calculator/lc-filter'
-import { formatSpecFormValue, quantizeESeries } from '@/utils/calculator/e-series'
+} from '@/features/calculator/presentation/lc-filter'
+import { formatSpecFormValue, quantizeESeries } from '@/features/calculator/presentation/e-series'
 import { useCalcInputPanel, type PanelDraft } from './useCalcInputPanel'
 import CalcInputPanel, { type InputField } from './CalcInputPanel.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'

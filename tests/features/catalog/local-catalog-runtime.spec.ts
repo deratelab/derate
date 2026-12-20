@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { invoke } from '@tauri-apps/api/core'
-import type { LocalCatalogSummary } from '@/data/catalog/local-catalog'
+import type { LocalCatalogSummary } from '@/features/catalog-records/local-catalog'
 
 describe('Catalog 1.0 owner mutation fence', () => {
   it('blocks old runs synchronously and never publishes a pre-write in-flight refresh', async () => {
@@ -10,7 +10,7 @@ describe('Catalog 1.0 owner mutation fence', () => {
       Object.defineProperty(browser, '__TAURI_INTERNALS__', { value: {} })
       const { CatalogApplication } = await import('@/features/catalog')
       const { LOCAL_CATALOG_CHANGING_EVENT, LOCAL_CATALOG_CHANGE_EVENT } =
-        await import('@/data/catalog/local-catalog-projection')
+        await import('@/features/catalog-records/local-catalog-projection')
       let generation = 1
       let pending: Promise<LocalCatalogSummary> | null = null
       const summary = () => ({

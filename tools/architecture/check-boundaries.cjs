@@ -10,6 +10,32 @@ const explicitTypeOnly = (node) => Boolean(node &&
   (node.isTypeOnly || (ts.isNamedExports(node) && node.elements.length &&
     node.elements.every((element) => element.isTypeOnly))))
 const publicFile = (scope) => scope + '/index.ts'
+// Named rule-domain gateways retain small, independent offline bundles. Every other leaf stays private.
+const publicSubpaths = new Set([
+  'src/domain/part-number/candidate-facts.ts',
+  'src/domain/part-number/capability-model.ts',
+  'src/domain/part-number/categories/mlcc/catalog-facts.ts',
+  'src/domain/part-number/categories/resistor/encoding.ts',
+  'src/domain/part-number/categories/resistor/gr-voltage-table.ts',
+  'src/domain/part-number/categories/resistor/semantics.ts',
+  'src/domain/part-number/categories/resistor/spec.ts',
+  'src/domain/part-number/categories/resistor/voltage-reference.ts',
+  'src/domain/part-number/category-labels.ts',
+  'src/domain/part-number/manufacturer-policy.ts',
+  'src/domain/part-number/package-config.ts',
+  'src/domain/part-number/query-tokens.ts',
+  'src/domain/part-number/request.ts',
+  'src/domain/part-number/rule-core/business-parser.ts',
+  'src/domain/part-number/rule-core/gr-ag.ts',
+  'src/domain/part-number/rule-core/mlcc-cctc.ts',
+  'src/domain/part-number/rule-core/semantics.ts',
+  'src/domain/part-number/rule-core/types.ts',
+  'src/domain/part-number/rule-core/defaults.ts',
+  'src/domain/part-number/rule-core/capabilities.ts',
+  'src/domain/part-number/types.ts',
+  'src/shared/units/component-units.ts',
+])
+const isPublic = (file, scope) => file === publicFile(scope) || publicSubpaths.has(file)
 
 function scopeOf(file) {
   const match = file.match(/^src\/(shared|domain)\/([^/]+)(?:\/|$)/)
@@ -189,10 +215,10 @@ function checkBoundaries(root, sources = readSources(root), options = compilerOp
       if (source?.layer === 'shared' && target.layer === 'domain') {
         report(line, from, 'shared-to-domain', resolved)
       }
-      if (source?.scope !== target.scope && resolved !== publicFile(target.scope)) {
+      if (source?.scope !== target.scope && !isPublic(resolved, target.scope)) {
         report(line, from, 'private-module-import', resolved)
       }
-      if (source && from === publicFile(source.scope) && (kind === 'export-star' || kind === 'type-star')) {
+      if (source && isPublic(from, source.scope) && (kind === 'export-star' || kind === 'type-star')) {
         report(line, from, 'implicit-public-export', resolved)
       }
       if (source && kind !== 'type' && kind !== 'type-star') {

@@ -20,8 +20,8 @@ import {
   defaultColumnSelection,
   SELECTION_COLUMN_DEFS,
   type SelectionColumnKey
-} from '@/data/part-number/selection-columns'
-import { MANUFACTURER_IDS, type ManufacturerId } from '@/data/part-number/manufacturer-policy'
+} from '@/features/materials/part-number/selection-columns'
+import { MANUFACTURER_IDS, type ManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import { store } from '@/app/pinia'
 import {
   canonicalizeConfig,
@@ -30,27 +30,27 @@ import {
   defaultManufacturerConfig,
   type ManufacturerConfig,
   type ManufacturerPolicySnapshot
-} from '@/data/part-number/manufacturer-policy'
+} from '@/domain/part-number/manufacturer-policy'
 import {
   AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY,
   canonicalizeAutoRecommendationConfig,
   defaultAutoRecommendationConfig,
   type AutoRecommendationConfig,
   type AutoRecommendationSnapshot
-} from '@/data/part-number/auto-recommendation-preferences'
+} from '@/features/materials/part-number/auto-recommendation-preferences'
 
 import {
   DESKTOP_SETTINGS_STORAGE_KEY,
   parseStoredSettings,
   serializeSettings,
   type SettingsStorageStatus
-} from '@/data/part-number/settings-format'
+} from '@/features/materials/part-number/settings-format'
 export {
   DESKTOP_SETTINGS_STORAGE_KEY,
   parseStoredSettings,
   serializeSettings
-} from '@/data/part-number/settings-format'
-export type { SettingsStorageStatus } from '@/data/part-number/settings-format'
+} from '@/features/materials/part-number/settings-format'
+export type { SettingsStorageStatus } from '@/features/materials/part-number/settings-format'
 
 export interface DesktopSettingsState {
   config: ManufacturerConfig

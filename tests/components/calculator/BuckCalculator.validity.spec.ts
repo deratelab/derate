@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import Buck from '@/features/calculator/BuckCalculator.vue'
 import CalcResultPanel from '@/features/calculator/CalcResultPanel.vue'
 import * as selection from '@/domain/electrical'
-import type { CalcResultGroup } from '@/utils/calculator/common'
+import type { CalcResultGroup } from '@/features/calculator/presentation/common'
 import { installResizeObserver } from '../../support/dom'
 import { clearCalculatorSessionDraft } from '@/features/calculator/calculator-session-draft'
 

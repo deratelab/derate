@@ -25,12 +25,12 @@
 | `src/views/tools/part-number/` | 输入、分组分页、人工勾选、详情、选型结果；消费结论，不重新评分或签发信任 |
 | `src/features/materials/material-application.ts`、`application-service.ts` | 应用级会话、请求执行、自动/人工操作、新鲜度与迟到结果围栏 |
 | `src/features/materials/engine.ts`、`candidate-display.ts` | 完整候选池、去重、统一评价、稳定排序、分组与有界详情 |
-| `src/data/part-number/` | 输入语义、厂家有限身份映射、品类字段/能力、规则解析与生成；不依赖 UI/store |
+| `src/features/materials/part-number/` | 输入语义、厂家有限身份映射、品类字段/能力、规则解析与生成；不依赖 UI/store |
 | `src/features/catalog/`、`src/infrastructure/catalog/` | 唯一前端 Catalog owner 管理状态与冻结快照；原生读写、租约及命令 DTO 单独映射 |
-| `src/data/catalog/local-catalog.ts`、`local-catalog-projection.ts`、`verification.ts`、`association.ts` | 传输无关的领域校验、事实身份和只读规则比较；计算 Worker 不引入 Tauri IPC |
+| `src/features/catalog-records/local-catalog.ts`、`local-catalog-projection.ts`、`verification.ts`、`association.ts` | 传输无关的领域校验、事实身份和只读规则比较；计算 Worker 不引入 Tauri IPC |
 | `src-tauri/src/catalog_format/` | 桌面与无头 CLI 共用的 ZIP、参数与证据格式库 |
 | `src-tauri/src/desktop/` | 正式/验证宿主、预览 token、版本仲裁、SQLite 原子存储与主窗口 IPC |
-| `src/features/materials/selection-output.ts`、`src/data/part-number/selection-row.ts` | 当前显示列和导出共用投影；不从显示文本反推业务数值 |
+| `src/features/materials/selection-output.ts`、`src/features/materials/part-number/selection-row.ts` | 当前显示列和导出共用投影；不从显示文本反推业务数值 |
 
 Worker 与业务会话随应用存在；普通导航不销毁在途工作。每个料号行只有一个已接受的候选池，偏好和独立目标验证缓存随池维护。成功替换或显式释放先撤销旧池所有权；失败的替换不抹掉上次可复核的结果，也不允许基于失败批次自动选用。晚到的分页、核验和选型提交不能使用已撤销的池。清空整份工作会话时结束旧 Worker 代次、释放旧数据；下一次显式操作可启动新代次。工作内容只在内存中，不提供持久工作区保存/恢复。设置、Catalog、诊断、用户显式文件导入导出分别持久化。远程管理后台由独立 WebviewWindow 加载 `VITE_REMOTE_ADMIN_URL` 并自行认证，主窗口不桥接其 token；`VITE_*` 不保存 Secret。
 
@@ -53,7 +53,7 @@ Worker 与业务会话随应用存在；普通导航不销毁在途工作。每�
 
 ### 纯模块公开入口
 
-`src/shared/<模块>/index.ts` 与 `src/domain/<模块>/index.ts` 显式导出公开符号。模块内部可以使用相对路径；跨模块（包括旧页面）只走公开入口。shared 不依赖 domain；两层都不依赖 Vue、Tauri、旧视图、平台 I/O 或应用状态。电气领域的 RC 吸收以 SI 输入输出，默认草稿、格式化、复制与选型联动仍由计算器侧负责。旧料号单位解析模块 `src/utils/units.ts` 留在冻结路径；未冻结的计算器 SI 前缀换算由 `src/shared/units` 提供。
+`src/shared/<模块>/index.ts` 与 `src/domain/<模块>/index.ts` 显式导出公开符号。模块内部可以使用相对路径；跨模块（包括旧页面）只走公开入口。shared 不依赖 domain；两层都不依赖 Vue、Tauri、旧视图、平台 I/O 或应用状态。电气领域的 RC 吸收以 SI 输入输出，默认草稿、格式化、复制与选型联动仍由计算器侧负责。料号单位解析位于 `src/shared/units/component-units.ts`，计算器 SI 前缀换算继续由 `src/shared/units` 提供。料号纯规则位于 `src/domain/part-number/`：独立规则入口经架构门禁显式登记，内部矩阵分片不公开。规则身份由实际复用的路径与原始内容绑定；历史导入配置中的旧绑定只在离线工具边界做显式路径映射。
 
 `src/domain/electrical` 拥有电路公式、有效输入范围、工程标准值与输入/结果类型。展示标签、默认草稿、格式化、复制与功能状态留在领域外。LDO 和电阻网络通过显式功率档策略使用既有规格表单档位，领域不反向依赖料号配置。料号领域先承接未被冻结的 Catalog 生命周期与电阻事实类型；已绑定规则哈希或有历史证据消费者的实现保留原路径和字节。
 
@@ -67,7 +67,7 @@ Worker 与业务会话随应用存在；普通导航不销毁在途工作。每�
 
 来源 PN 补缺只采用正式 parser 的唯一可靠同类结果，已有明确字段不覆盖：电阻允许阻值/封装/精度/功率，MLCC 允许容值/封装/精度/额定电压/介质，电感允许感值/封装/精度。多来源冲突阻断；一致值保留贡献证据。核心明确且白名单无缺字段时不解码补缺。同 run、同 PN 与规则版本的解码（包括失败/歧义）复用。
 
-核心明确要求品类唯一、核心单值合法有限且来源明确：电阻值 ≥0，电容量与电感量 >0，并有合法单位或具名字段语义。自由文本裸电阻值保留既有解析分支，但不等同唯一明确核心；用户已提供的非法、冲突或未决值不得当 missing 补救。来源厂家/系列不自动成为目标约束，Catalog-only 身份不等于可解码来源字段。职责见 [input-context-core.ts](../src/data/part-number/input-context-core.ts)及[应用服务](../src/features/materials/application-service.ts)。
+核心明确要求品类唯一、核心单值合法有限且来源明确：电阻值 ≥0，电容量与电感量 >0，并有合法单位或具名字段语义。自由文本裸电阻值保留既有解析分支，但不等同唯一明确核心；用户已提供的非法、冲突或未决值不得当 missing 补救。来源厂家/系列不自动成为目标约束，Catalog-only 身份不等于可解码来源字段。职责见 [input-context-core.ts](../src/features/materials/part-number/input-context-core.ts)及[应用服务](../src/features/materials/application-service.ts)。
 
 BOM 只允许一个前向补充阶段：首阶段明确因缺核心阻断，或完整首项决策分小于 0.9，且有允许补缺字段/来源 PN、未取消且仍有预算时触发。无首项、空分数、偏好排除或无库记录不触发；第二阶段沿用原 run 的事实、策略、偏好及剩余预算，不重新词法分析。
 
@@ -77,7 +77,7 @@ BOM 只允许一个前向补充阶段：首阶段明确因缺核心阻断，或�
 
 电阻明确的 0/0R/0Ω 有效，不能按 truthy 判缺失；R/K/M 既有合法写法保持数值等价。GR/AG 保留完整编码、包装后缀、合法封装和精度码；显式无对应精度码不得替换生成。规则 id/version/contentHash 绑定实际编码依赖，解析成功只证明规则解释，不证明 SKU 入库或设计适用。
 
-电感 effective/rated/saturation/rms 电流维度保持独立，不能互换；DCR 不充当电流条件。工作温度不能用测试或存储温度替代；未知条件或不支持单位保留限制，不能默认为满足。电阻 MWV 仅为封装参考，不代表器件实际额定耐压或安全选型。字段投影与判定分别由各品类 `projection.ts`、`semantics.ts` 持有，MWV 边界见 [voltage-reference.ts](../src/data/part-number/categories/resistor/voltage-reference.ts)。
+电感 effective/rated/saturation/rms 电流维度保持独立，不能互换；DCR 不充当电流条件。工作温度不能用测试或存储温度替代；未知条件或不支持单位保留限制，不能默认为满足。电阻 MWV 仅为封装参考，不代表器件实际额定耐压或安全选型。字段投影与判定分别由各品类 `projection.ts`、`semantics.ts` 持有，MWV 边界见 [voltage-reference.ts](../src/domain/part-number/categories/resistor/voltage-reference.ts)。
 
 <a id="candidate-contract"></a>
 <a id="approved-catalog-association"></a>
@@ -87,13 +87,13 @@ BOM 只允许一个前向补充阶段：首阶段明确因缺核心阻断，或�
 
 候选在同一请求、完整池和统一 evaluator 下比较，沿用既有 hard、C/H/K、权重、comparator 与分组，不设关联资料评分旁路。按 `(品类, canonicalManufacturer, 完整 partNumber)` 去重；厂商只使用有限显式别名，未知名保留原字面，PN 仅去首尾空白，保留大小写和包装后缀。同料号优先库记录、保留其精确 Catalog 身份 与原值；本地规则不另占行，但继续参与冲突检查和详情。去重不是把规则记录升级为已核验。
 
-评分 breakdown 是综合匹配度 C、已提交基础项加权命中率 H 和请求覆盖率 K 的共同依据，C=H×K；电阻固定总权重 90、MLCC 固定 100，电感保留动态口径。未指定槽只降低覆盖率；已请求但未知或不满足的槽计入 H 分母而不贡献命中。该口径不替代 hard/能力判定，不重算缺少 basis 的历史值。实现见[电阻](../src/data/part-number/categories/resistor/semantics.ts)与 [MLCC](../src/data/part-number/categories/mlcc/semantics.ts)品类判定。
+评分 breakdown 是综合匹配度 C、已提交基础项加权命中率 H 和请求覆盖率 K 的共同依据，C=H×K；电阻固定总权重 90、MLCC 固定 100，电感保留动态口径。未指定槽只降低覆盖率；已请求但未知或不满足的槽计入 H 分母而不贡献命中。该口径不替代 hard/能力判定，不重算缺少 basis 的历史值。实现见[电阻](../src/domain/part-number/categories/resistor/semantics.ts)与 [MLCC](../src/features/materials/part-number/categories/mlcc/semantics.ts)品类判定。
 
-厂家准入消费捕获的 policy；自动推荐偏好由 `desktopSettings` 独立持有，按来源命名空间、厂家和系列区分，MLCC 还按系列介质集合限定。偏好不进入 evaluator，不改变请求、候选集合、评分、hard 或普通人工加入资格；完整 PN 身份与 Parse 旁路保持。每次提交固定偏好与 revision，历史不追溯重算。持久键及格式以 [auto-recommendation-preferences.ts](../src/data/part-number/auto-recommendation-preferences.ts) 为准，不因展示名称归一而迁移身份。
+厂家准入消费捕获的 policy；自动推荐偏好由 `desktopSettings` 独立持有，按来源命名空间、厂家和系列区分，MLCC 还按系列介质集合限定。偏好不进入 evaluator，不改变请求、候选集合、评分、hard 或普通人工加入资格；完整 PN 身份与 Parse 旁路保持。每次提交固定偏好与 revision，历史不追溯重算。持久键及格式以 [auto-recommendation-preferences.ts](../src/features/materials/part-number/auto-recommendation-preferences.ts) 为准，不因展示名称归一而迁移身份。
 
 厂商主名与偏好共用 `manufacturer-policy.ts`；白名单查表前去首尾空白、折叠连续空白、统一全/半角括号及括号旁空白、折叠 ASCII 大小写，仍限定登记别名与合法品类，不猜测未知厂家或改变 PN。GiantOhm 的已登记历史/包/设置写法映射为 `GiantOhm（鼎声微电）`，稳定偏好 ID 及存储键不变。摘要共用 `utils/part-summary.ts`；界面移除明确的 EIA 前缀、等价十进制功率显示常用分数，匹配保留规范数值，包原文与导出兼容投影不回写。封装比较只将明确 EIA 前缀视为等价，不更改真实差异。
 
-阻/容/感三类候选优先从结构化规格生成统一摘要，仅在摘要相关字段全缺时回退到包内 `specsSummary`（无包内摘要时沿用型号名称投影）。四类 IC（`mcu`/`dcdc`/`ldo`/`charger`）在列表消费包内摘要，详情按 `displayFields` 声明顺序展示核心参数；字段列表为空时按品类默认字段回退、未填写的值跳过。IC 资料保持只读，不参与参数推荐或自动应用；展示元数据不改变匹配与信任判定。智能选型的电阻料号与显式规则解析共用已提交参数的四字段描述（封装、阻值、精度、功率）。缺项单独提示，不推导补值，四项全缺时隐藏复制入口。复制不附带厂商、包装或车规后缀。导出保持既有投影，不从摘要反推匹配条件。实现见[统一摘要](../src/utils/part-summary.ts)与[详情展示投影](../src/utils/catalog-display.ts)。
+阻/容/感三类候选优先从结构化规格生成统一摘要，仅在摘要相关字段全缺时回退到包内 `specsSummary`（无包内摘要时沿用型号名称投影）。四类 IC（`mcu`/`dcdc`/`ldo`/`charger`）在列表消费包内摘要，详情按 `displayFields` 声明顺序展示核心参数；字段列表为空时按品类默认字段回退、未填写的值跳过。IC 资料保持只读，不参与参数推荐或自动应用；展示元数据不改变匹配与信任判定。智能选型的电阻料号与显式规则解析共用已提交参数的四字段描述（封装、阻值、精度、功率）。缺项单独提示，不推导补值，四项全缺时隐藏复制入口。复制不附带厂商、包装或车规后缀。导出保持既有投影，不从摘要反推匹配条件。实现见[统一摘要](../src/features/materials/part-number/part-summary.ts)与[详情展示投影](../src/features/catalog-records/catalog-display.ts)。
 
 | 信任 | 含义与操作边界 |
 | --- | --- |
@@ -147,7 +147,7 @@ Worker 每个驻留快照只收一次 facts，策略上下文通过 factsId 引�
 | `catalog_local_change` / `catalog_local_history_preview` / `catalog_local_history_confirm` | 调序、启停、卸载与经确认的历史清理 |
 | `catalog_local_seed_restore` | 显式恢复当前内置参考包，不覆盖其他来源 |
 
-浏览器无原生库连接，不发 Catalog IPC。界面用 `formatCatalogUserError`（[错误边界](../src/data/catalog/read.ts)）翻译错误。文件导入导出 `material_file_*`、反馈、更新、工作会话协议均独立。
+浏览器无原生库连接，不发 Catalog IPC。界面用 `formatCatalogUserError`（[错误边界](../src/features/catalog-records/read.ts)）翻译错误。文件导入导出 `material_file_*`、反馈、更新、工作会话协议均独立。
 
 <a id="selection-compatibility"></a>
 
@@ -155,7 +155,7 @@ Worker 每个驻留快照只收一次 facts，策略上下文通过 factsId 引�
 
 公开构建使用 Derate 身份与默认只读公共参考 Seed；私有发行通过外部 Overlay 配置注入自有产品标识、二进制名、当前用户安装、更新公钥与通道，不修改业务源码；验证构建使用独立标识与非联网配置（见[发布与在线更新](发布与在线更新.md)）。旧开发数据（含历史 `catalog-v2/catalog.sqlite3` 与 `catalog-exchange.sqlite3`）不自动迁移或删除，运行库独占 `<app_root>/catalog/catalog.sqlite3` 纯 SQLite v6；设置既有 key、格式和用户文件格式继续兼容，不新增会话恢复壳。
 
-电路计算纯模块拥有公式与有效域（含公共 E12/E24/E96 标准值与电阻封装功率档归档，见 [e-series.ts](../src/utils/calculator/e-series.ts)，电流与功耗按量级自动切换 SI 单位以支持高阻低功耗分压且继续拦截真实零下溢/非有限值）；页面原子发布成功快照，展示/复制共用该快照，非法或不可表示输入立即撤销结果展示、复制与联动资格并在动作回调层二次拦截，不能沿用旧结果资格。Buck/Boost 工作台在「输出纹波」KPI 卡片内提供轻量下钻入口进入快速纹波验算，并在快速纹波页头提供显式「← 返回 Buck/Boost 设计计算」按钮直接切回当前拓扑设计计算（不依赖 `history.back()`；同路由 `?mode=ripple`，旧独立路径 `/tools/circuit-calc/ripple` 重定向至 Buck 快速模式，未知/重复/非法参数安全回退设计计算），彻底隔离四套输入草稿、单位倍率、计算结果、已绑定料号与手改脱钩提示；设计模式保留原适用域、反馈分压与会话联动，最大 CCM 纹波比率按受控有效数字格式化并严格避免 `< 2` 的 CCM 比率四舍五入为 `2.000`；快速纹波验算锁定宿主拓扑并完整复用既有独立纹波模型（并联电容数量、等效 ESR 折算、ESR 允许为零、独立 CCM 强校验与纹波率），并与 RC 吸收电路统一为实时计算（隐藏手动计算按钮，多字段预设恢复与单位切换绝不发布混杂中间态，RC 寄生电容辅助估算仍需显式采用）。LC/音频 LC 共用现有带载传递模型；LDO 功耗与热耗散（固定输出双列 / 可调输出 `2×2` 对齐）与分压/限流/采样电阻计算器（页面去重展示 + 完整工程摘要复制 + 功率降额影响范围说明）均采用「系统工况 / 芯片参数 / 外围元件槽位」三层输入分层，预留后期芯片导入接缝且保持 `Ctrl+1..5` 前 5 工具注册顺序不变。全站计算器统一选型联动入口风格、文案规则（槽位卡片内「去选型」，集中操作区「槽位 · 去选型」）、已绑定徽章及无障碍名称。预设按既有 `calc-preset:{namespace}` version 1 原子恢复，快速纹波显式沿用 `Tool_ripple-estimator` 命名空间与 Buck/Boost 设计预设隔离，跨拓扑恢复旧纹波预设前先弹确认切换至目标拓扑再原子恢复（取消时原输入不动），失败保留草稿、结果及原文，不把预设保存当计算验证。
+电路计算纯模块拥有公式与有效域（含公共 E12/E24/E96 标准值与电阻封装功率档归档，见 [e-series.ts](../src/features/calculator/presentation/e-series.ts)，电流与功耗按量级自动切换 SI 单位以支持高阻低功耗分压且继续拦截真实零下溢/非有限值）；页面原子发布成功快照，展示/复制共用该快照，非法或不可表示输入立即撤销结果展示、复制与联动资格并在动作回调层二次拦截，不能沿用旧结果资格。Buck/Boost 工作台在「输出纹波」KPI 卡片内提供轻量下钻入口进入快速纹波验算，并在快速纹波页头提供显式「← 返回 Buck/Boost 设计计算」按钮直接切回当前拓扑设计计算（不依赖 `history.back()`；同路由 `?mode=ripple`，旧独立路径 `/tools/circuit-calc/ripple` 重定向至 Buck 快速模式，未知/重复/非法参数安全回退设计计算），彻底隔离四套输入草稿、单位倍率、计算结果、已绑定料号与手改脱钩提示；设计模式保留原适用域、反馈分压与会话联动，最大 CCM 纹波比率按受控有效数字格式化并严格避免 `< 2` 的 CCM 比率四舍五入为 `2.000`；快速纹波验算锁定宿主拓扑并完整复用既有独立纹波模型（并联电容数量、等效 ESR 折算、ESR 允许为零、独立 CCM 强校验与纹波率），并与 RC 吸收电路统一为实时计算（隐藏手动计算按钮，多字段预设恢复与单位切换绝不发布混杂中间态，RC 寄生电容辅助估算仍需显式采用）。LC/音频 LC 共用现有带载传递模型；LDO 功耗与热耗散（固定输出双列 / 可调输出 `2×2` 对齐）与分压/限流/采样电阻计算器（页面去重展示 + 完整工程摘要复制 + 功率降额影响范围说明）均采用「系统工况 / 芯片参数 / 外围元件槽位」三层输入分层，预留后期芯片导入接缝且保持 `Ctrl+1..5` 前 5 工具注册顺序不变。全站计算器统一选型联动入口风格、文案规则（槽位卡片内「去选型」，集中操作区「槽位 · 去选型」）、已绑定徽章及无障碍名称。预设按既有 `calc-preset:{namespace}` version 1 原子恢复，快速纹波显式沿用 `Tool_ripple-estimator` 命名空间与 Buck/Boost 设计预设隔离，跨拓扑恢复旧纹波预设前先弹确认切换至目标拓扑再原子恢复（取消时原输入不动），失败保留草稿、结果及原文，不把预设保存当计算验证。
 
 电路计算器与电子物料选型支持应用级一次性内存双向联动（[calculator-linkage.ts](../src/features/materials/calculator-linkage.ts)），不写粘性 URL query、不落盘且不污染「最近查询」与「选型结果」。正向联动仅结构化预填阻/容/感「规格匹配」表单（已有不同草稿时先弹确认；电阻功率降额倍率须 ≥ 1，快速纹波保留独立逻辑计算器身份并记录/校验来源拓扑与子模式，防止跨拓扑或跨模式误消费；RC Snubber 分列理论值和实选元件验算，严禁将能量功率估算映射为电阻额定功率；不将 LDO IC 本体参数映射至无源选型）；反向带回仅在有效联动会话的对应品类候选行呈现，仅将实际写入计算模型的字段标为已带入，其余已提供参数标为仅供参考，执行严格局部电性字段合并（缺失的 `DCR`/`ESR`/`Isat`/`Irms` 等保留原值并明示手工核对，绝不填 0 猜测），完整呈现候选料号与真实三态信任状态，用户手改槽位电性参数即刻解除料号绑定。
 
@@ -163,7 +163,7 @@ Worker 每个驻留快照只收一次 facts，策略上下文通过 factsId 引�
 
 公开版不采集或发送自动遥测。反馈仅支持用户主动复制脱敏 JSON 或导出本地文件；保留协议中的 install_id 字段，值固定为 null。
 
-场景化主动反馈（`partbench.feedback/1.0`，[feedback.ts](../src/utils/feedback.ts)、[FeedbackDialog.vue](../src/features/settings/FeedbackDialog.vue)）保留选型空态与诊断设置两处入口。草稿可编辑，脱敏诊断默认不勾选；用户文本、诊断、总载荷分别限制为 4、32、64 KB。预览、复制和导出使用同一份 JSON，原生经主窗口 feedback_export 保存，浏览器回退本地下载，不变更 SQLite 或 Catalog IPC。
+场景化主动反馈（`partbench.feedback/1.0`，[feedback.ts](../src/features/settings/feedback.ts)、[FeedbackDialog.vue](../src/features/settings/FeedbackDialog.vue)）保留选型空态与诊断设置两处入口。草稿可编辑，脱敏诊断默认不勾选；用户文本、诊断、总载荷分别限制为 4、32、64 KB。预览、复制和导出使用同一份 JSON，原生经主窗口 feedback_export 保存，浏览器回退本地下载，不变更 SQLite 或 Catalog IPC。
 
 <a id="testing-contract"></a>
 

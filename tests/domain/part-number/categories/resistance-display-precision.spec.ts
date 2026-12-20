@@ -6,15 +6,15 @@
  * vs 生产输出」与「往返性质」的严格比较。
  */
 import { describe, expect, it } from 'vitest'
-import { formatOhm } from '@/utils/units'
+import { formatOhm } from '@/shared/units/component-units'
 import {
   buildEntrySummary,
   buildPartSummary,
   buildResistorParseDescription,
   formatResistanceSummary
-} from '@/utils/part-summary'
-import { extractResistorSpec } from '@/data/part-number/categories/resistor'
-import type { ParsedPart } from '@/data/part-number/types'
+} from '@/features/materials/part-number/part-summary'
+import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import type { ParsedPart } from '@/domain/part-number/types'
 import { parseMaterialPartNumber } from '../../../part-number/support/parsed-part'
 import {
   R1_FORMAT_OHM_CASES,

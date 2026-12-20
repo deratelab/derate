@@ -13,13 +13,13 @@
 import { computed, reactive, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
+import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import {
   PART_CATEGORIES,
   defaultManufacturerConfig,
   manufacturersForCategory,
   type ManufacturerId
-} from '@/data/part-number/manufacturer-policy'
+} from '@/domain/part-number/manufacturer-policy'
 import { useDesktopSettingsStoreWithOut } from './desktopSettings'
 import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '@/app/router/settings-navigation'
 import ManufacturerPreferences from './ManufacturerPreferences.vue'

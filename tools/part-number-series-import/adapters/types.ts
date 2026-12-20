@@ -1,4 +1,4 @@
-import type { PartCategory } from '../../../src/data/part-number/types'
+import type { PartCategory } from '../../../src/domain/part-number/types'
 
 /**
  * Series Import adapter v1（SI-2）。

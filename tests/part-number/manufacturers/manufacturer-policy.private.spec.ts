@@ -22,7 +22,7 @@ import {
   manufacturersForCategory,
   reconcileManufacturerIdentity,
   resolveManufacturerId
-} from '@/data/part-number/manufacturer-policy'
+} from '@/domain/part-number/manufacturer-policy'
 
 /** 冻结身份表（.agent/u-p05-freeze/identities.json）literal 期望 */
 const EXPECTED = [

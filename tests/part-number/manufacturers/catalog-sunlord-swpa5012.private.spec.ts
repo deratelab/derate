@@ -34,7 +34,7 @@
 import { describe, expect, it } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
 import { partDatabase } from '../support/historical-reference-catalog'
-import type { CandidateRequest } from '@/data/part-number/request'
+import type { CandidateRequest } from '@/domain/part-number/request'
 import {
   evaluateMaterialLibraryBom,
   evaluateMaterialLibraryRequest,
@@ -42,8 +42,8 @@ import {
   evaluateMaterialLibraryText,
   type MaterialLibraryEvaluation
 } from '../support/historical-material-business'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
-import { normalizeSize } from '@/utils/units'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
+import { normalizeSize } from '@/shared/units/component-units'
 
 /** 原厂核对的 SWPA5012S 名义尺寸口径（Revised 2026/6/23） */
 const SWPA5012_OFFICIAL = {

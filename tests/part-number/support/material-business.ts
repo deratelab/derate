@@ -5,32 +5,33 @@
  * 用例的 expected 仍来自 `audit` 独立 oracle 或字面证据。
  */
 import { BusinessEngine, type BusinessInput, type BusinessRunView } from '@/features/materials/engine'
-import { bundledBusinessFacts } from '@/data/part-number/candidate-sources'
-import { evaluateBusinessPool, type BusinessDecision, type BusinessFact } from '@/data/part-number/candidate-evaluation'
-import { hasCategoryCore } from '@/data/part-number/candidate-facts'
-import { understandBusinessBom, understandBusinessText } from '@/data/part-number/input-understanding'
-import type { BusinessBomInput } from '@/data/part-number/input-understanding'
-import { createRuleRegistry, cctcRule } from '@/data/part-number/rule-core'
-import { createGrAgRule } from '@/data/part-number/rule-core/gr-ag'
-import type { RuleGenerateOutcome } from '@/data/part-number/rule-core/types'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
-import type { ManufacturerPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
+import { evaluateBusinessPool, type BusinessDecision, type BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
+import { hasCategoryCore } from '@/domain/part-number/candidate-facts'
+import { understandBusinessBom, understandBusinessText } from '@/features/materials/part-number/input-understanding'
+import type { BusinessBomInput } from '@/features/materials/part-number/input-understanding'
+import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
+import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
+import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
+import type { RuleGenerateOutcome } from '@/domain/part-number/rule-core/types'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import type { ManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { partDatabase } from './reference-catalog'
-import type { PartCategory, PartDatabaseEntry } from '@/data/part-number/types'
-import type { CandidateRequest } from '@/data/part-number/request'
-import type { RequestError } from '@/data/part-number/capability-model'
+import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
+import type { CandidateRequest } from '@/domain/part-number/request'
+import type { RequestError } from '@/domain/part-number/capability-model'
 import { createHash } from 'node:crypto'
-import { createCatalogContext } from '@/data/part-number/catalog-context'
-import { collectCategorySignalsWithParser } from '@/data/part-number/category-signals'
-import { classifyInputWithResolver, type PartInput } from '@/data/part-number/input-context-core'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
-import { buildCandidateRequest } from '@/data/part-number/field-semantics'
-import { projectResistorTypedSpec } from '@/data/part-number/categories/resistor/projection'
-import type { ResistorSpec } from '@/data/part-number/categories/resistor/spec'
-import { projectInductorTypedSpec } from '@/data/part-number/categories/inductor/projection'
-import type { InductorSpec } from '@/data/part-number/categories/inductor/spec'
-import { projectMlccTypedSpec } from '@/data/part-number/categories/mlcc/projection'
-import type { MlccSpec } from '@/data/part-number/categories/mlcc/spec'
+import { createCatalogContext } from '@/features/materials/part-number/catalog-context'
+import { collectCategorySignalsWithParser } from '@/features/materials/part-number/category-signals'
+import { classifyInputWithResolver, type PartInput } from '@/features/materials/part-number/input-context-core'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
+import { buildCandidateRequest } from '@/features/materials/part-number/field-semantics'
+import { projectResistorTypedSpec } from '@/features/materials/part-number/categories/resistor/projection'
+import type { ResistorSpec } from '@/domain/part-number/categories/resistor/spec'
+import { projectInductorTypedSpec } from '@/features/materials/part-number/categories/inductor/projection'
+import type { InductorSpec } from '@/features/materials/part-number/categories/inductor/spec'
+import { projectMlccTypedSpec } from '@/features/materials/part-number/categories/mlcc/projection'
+import type { MlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
 
 export const materialGrRule = createGrAgRule('GR')
 export const materialAgRule = createGrAgRule('AG')
@@ -189,7 +190,7 @@ export function createMaterialCatalogHarness(partDatabase: readonly PartDatabase
    */
   function evaluateMaterialLibraryText(
     text: string,
-    category?: import('@/data/part-number/types').PartCategory,
+    category?: import('@/domain/part-number/types').PartCategory,
     entries: readonly PartDatabaseEntry[] = partDatabase
   ) {
     const facts = libraryFacts(entries)
@@ -224,7 +225,7 @@ export function createMaterialCatalogHarness(partDatabase: readonly PartDatabase
 
   /** BOM understanding/pool unit assembly; application lifecycle and Worker behavior use runMaterialBusiness. */
   function evaluateMaterialLibraryBom(input: BusinessBomInput & {
-    readonly category: import('@/data/part-number/types').PartCategory
+    readonly category: import('@/domain/part-number/types').PartCategory
   }, entries: readonly PartDatabaseEntry[] = partDatabase) {
     const facts = libraryFacts(entries)
     const understood = understandBusinessBom(input, { registry: materialRegistry, facts })

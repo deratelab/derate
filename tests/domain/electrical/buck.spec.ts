@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateBuck, defaultBucketInput, formatBuckResult } from '@/utils/calculator/buck'
+import { calculateBuck, defaultBucketInput, formatBuckResult } from '@/features/calculator/presentation/buck'
 
 describe('BUCK 降压计算器', () => {
   const input = defaultBucketInput()

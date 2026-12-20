@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../catalog/record-fixture'
-import { evaluateBusinessPool } from '@/data/part-number/candidate-evaluation'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { recommendationState } from '@/features/materials/candidate-display'
 import {
   candidateDetailsView,

@@ -15,7 +15,7 @@ import BoundPartBadge from './BoundPartBadge.vue'
 import CalcLinkButton from './CalcLinkButton.vue'
 import { changeDraftUnit } from './changeDraftUnit'
 import { numOrRaw, readFormPreset, reportPresetSave } from './formPreset'
-import { classifyNumber } from '@/utils/calculator/numeric-draft'
+import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
 import {
   calculateLdo,
   defaultLdoInput,
@@ -23,12 +23,12 @@ import {
   LDO_VFB_PRESETS_V,
   type LdoInput,
   type LdoOutputMode
-} from '@/utils/calculator/ldo'
+} from '@/features/calculator/presentation/ldo'
 import { pairFeedback, type FeedbackAnchor, type FeedbackPairStatus } from '@/domain/electrical'
-import { formatSpecFormValue } from '@/utils/calculator/e-series'
-import { formatPower, formatResistance, formatVoltage } from '@/utils/calculator/common'
-import { formatFeedbackDeviation } from '@/utils/calculator/selection-display'
-import { resolveCalcPresetNamespace } from '@/utils/calcPreset'
+import { formatSpecFormValue } from '@/features/calculator/presentation/e-series'
+import { formatPower, formatResistance, formatVoltage } from '@/features/calculator/presentation/common'
+import { formatFeedbackDeviation } from '@/features/calculator/presentation/selection-display'
+import { resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,

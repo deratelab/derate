@@ -6,19 +6,19 @@ import {
   syntheticCatalogSnapshot,
   syntheticSevenCategoryPairs
 } from '../../features/catalog/native-fixture'
-import { decimalKey } from '@/data/catalog/verification'
-import { hasLocalCatalogEvidence, type LocalCatalogDetail } from '@/data/catalog/local-catalog'
+import { decimalKey } from '@/features/catalog-records/verification'
+import { hasLocalCatalogEvidence, type LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
 import {
   hasVerifiedLocalCatalogFact,
   mayAuthorizeLocalCatalog,
   projectLocalCatalog,
   verifyLocalCatalogFact
-} from '@/data/catalog/local-catalog-projection'
+} from '@/features/catalog-records/local-catalog-projection'
 import {
   candidatePartKey,
   canonicalManufacturerName,
   resolveManufacturerId
-} from '@/data/part-number/manufacturer-policy'
+} from '@/domain/part-number/manufacturer-policy'
 
 const rule = {
   partNumber: 'GR0603F1000T5G00',

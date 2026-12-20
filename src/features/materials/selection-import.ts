@@ -1,9 +1,9 @@
 /** Readable exported Selection records are history, never new SKU/authority evidence. */
 import type { ImportedSheet, SourceRow } from './files/parser'
 import type { BusinessRow, BusinessSource } from './workbench-session'
-import { PART_CATEGORY_LABELS } from '../../data/part-number/category-labels'
-import { SELECTION_COLUMN_DEFS } from '../../data/part-number/selection-columns'
-import type { PartCategory } from '../../data/part-number/types'
+import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
+import { SELECTION_COLUMN_DEFS } from './part-number/selection-columns'
+import type { PartCategory } from '@/domain/part-number/types'
 
 export interface SelectionImportReport {
   readonly status: 'history-only' | 'unsupported'

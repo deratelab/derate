@@ -11,7 +11,7 @@ import {
   exportFeedbackJsonFile,
   fetchSanitizedDiagnosticsSnapshot,
   submitFeedbackJson
-} from '@/utils/feedback'
+} from '@/features/settings/feedback'
 
 describe('Contextual active feedback (partbench.feedback/1.0)', () => {
   beforeEach(() => { ipc.mockReset() })

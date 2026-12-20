@@ -53,7 +53,7 @@ export const samsungClAdapter: SeriesAdapter = {
   series: 'CL 通用MLCC',
   parserCoverage: {
     mode: 'SOURCE_GRAMMAR',
-  adapterPath: 'src/data/part-number/rules/mlcc/samsung.definitions.ts',
+  adapterPath: 'src/domain/part-number/rules/mlcc/samsung.definitions.ts',
     supportedLayouts: [
       'CL | 尺寸(2 位) | 介质(1 位) | 容值(3 位 或 XRY) | 容差(1 位) | 额定电压(1 位) | 尾段(1+ 位)',
       '额定电压按官方 RATED VOLTAGE CODE 全表 16 码解码；介质按官方 TEMPERATURE CHARACTERISTIC 全表 14 码解码',

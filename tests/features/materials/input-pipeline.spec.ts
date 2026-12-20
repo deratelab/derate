@@ -1,17 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
-import { materialRules } from '@/data/part-number/rule-core/defaults'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
 import {
   prepareBusinessText,
   prepareBusinessBom,
   supplementBusinessInput,
   understandBusinessForm
-} from '@/data/part-number/input-understanding'
-import { createCatalogContext } from '@/data/part-number/catalog-context'
-import { createSpecUnderstandingCore } from '@/data/part-number/spec-understanding-core'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
-import type { RuleRegistry } from '@/data/part-number/rule-core/types'
-import { parsedBusinessFact } from '@/data/part-number/candidate-sources'
+} from '@/features/materials/part-number/input-understanding'
+import { createCatalogContext } from '@/features/materials/part-number/catalog-context'
+import { createSpecUnderstandingCore } from '@/features/materials/part-number/spec-understanding-core'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
+import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
 import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../catalog/record-fixture'
 const base = {
   facts: [],

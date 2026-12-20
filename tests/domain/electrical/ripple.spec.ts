@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateRipple, defaultRippleInput, formatRippleResult } from '@/utils/calculator/ripple'
+import { calculateRipple, defaultRippleInput, formatRippleResult } from '@/features/calculator/presentation/ripple'
 
 describe('纹波估算', () => {
   const result = calculateRipple(defaultRippleInput())

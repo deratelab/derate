@@ -1,8 +1,9 @@
+import { canonicalRuleBindingPath } from './rule-binding-path'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
 import { isExternalEvidence, readEvidenceFile } from './evidence-paths'
-import type { PartCategory } from '../../src/data/part-number/types'
+import type { PartCategory } from '../../src/domain/part-number/types'
 import type {
   CodingRuleEvidence,
   ConfirmedSkuRecord,
@@ -501,7 +502,7 @@ export function prepareSeriesImport(input: unknown, frontendRoot: string): {
     return valid
   })
   const parserGaps: ImportGap[] = []
-  const adapterPath = resolveRepoFile(frontendRoot, manifest.parserBinding.adapterPath)
+  const adapterPath = resolveRepoFile(frontendRoot, canonicalRuleBindingPath(manifest.parserBinding.adapterPath))
   if (!adapterPath) {
     parserGaps.push({ code: 'PARSER_ADAPTER_UNAVAILABLE', detail: 'Declared parser adapter path is unavailable inside frontend-tauri' })
   }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { classDFilters, type ClassDTopology } from '@/utils/calculator/class-d-filter'
+import { classDFilters, type ClassDTopology } from '@/features/calculator/presentation/class-d-filter'
 const props = defineProps<{ topology: ClassDTopology }>()
 const mode = computed(() => classDFilters[props.topology])
 </script>

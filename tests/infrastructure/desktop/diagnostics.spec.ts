@@ -8,7 +8,7 @@ beforeEach(() => { vi.resetModules(); ipc.mockReset(); ipc.mockResolvedValue(und
 
 describe('A bounded, non-blocking diagnostics facade', () => {
   it('copies validated primitive fields before IPC; never serializes business input', async () => {
-    const d = await import('@/utils/diagnostics')
+    const d = await import('@/infrastructure/desktop/diagnostics')
     const input = { ...event, count: 2 }
     void d.writeDiagnostic(input)
     input.count = 90
@@ -22,7 +22,7 @@ describe('A bounded, non-blocking diagnostics facade', () => {
     { ...event, operation_id: 'SENTINEL-private-path' },
     { ...event, event: 'arbitrary' }
   ])('rejects out-of-contract input without sending any bytes: %#', async value => {
-    const d = await import('@/utils/diagnostics')
+    const d = await import('@/infrastructure/desktop/diagnostics')
     expect(d.validDiagnosticEvent(value)).toBe(false)
     await d.writeDiagnostic(value as never)
     await settle()
@@ -31,7 +31,7 @@ describe('A bounded, non-blocking diagnostics facade', () => {
   it('bounds the queue while IPC is stalled and reports dropped count', async () => {
     let release!: () => void
     ipc.mockImplementationOnce(() => new Promise<void>(resolve => { release = resolve }))
-    const d = await import('@/utils/diagnostics')
+    const d = await import('@/infrastructure/desktop/diagnostics')
     void d.writeDiagnostic(event)
     await settle()
     for (let i = 0; i < 1000; i++) void d.writeDiagnostic(event)
@@ -42,7 +42,7 @@ describe('A bounded, non-blocking diagnostics facade', () => {
   })
   it('write failure never rejects into business flow or recursively logs failure', async () => {
     ipc.mockRejectedValue(new Error('SENTINEL Authorization Bearer private'))
-    const d = await import('@/utils/diagnostics')
+    const d = await import('@/infrastructure/desktop/diagnostics')
     await expect(d.writeDiagnostic(event)).resolves.toBeUndefined()
     await settle()
     expect(d.isDiagnosticsAvailable()).toBe(false)
@@ -50,7 +50,7 @@ describe('A bounded, non-blocking diagnostics facade', () => {
     expect(JSON.stringify(ipc.mock.calls)).not.toContain('SENTINEL')
   })
   it('export cancellation is normal; failure and malformed IPC response are unavailable', async () => {
-    const d = await import('@/utils/diagnostics')
+    const d = await import('@/infrastructure/desktop/diagnostics')
     ipc.mockResolvedValueOnce(null)
     expect(await d.exportDiagnostics()).toBe('cancelled')
     ipc.mockRejectedValueOnce(new Error('SENTINEL C:\\private'))
@@ -59,7 +59,7 @@ describe('A bounded, non-blocking diagnostics facade', () => {
     expect(await d.exportDiagnostics()).toBe('unavailable')
   })
   it('status requires a literal boolean and can recover after failure', async () => {
-    const d = await import('@/utils/diagnostics')
+    const d = await import('@/infrastructure/desktop/diagnostics')
     ipc.mockResolvedValueOnce('yes')
     expect(await d.refreshDiagnosticsStatus()).toBe(false)
     ipc.mockResolvedValueOnce(true)

@@ -1,6 +1,6 @@
 /** Invented, unverified test rows. No history is consulted by the public test lane. */
 import entries from '../../fixtures/part-number/synthetic-catalog/parts.json'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 
 export const partDatabase: PartDatabaseEntry[] = entries.map((entry) => {
   const { category } = entry

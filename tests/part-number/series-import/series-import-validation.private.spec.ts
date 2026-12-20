@@ -1,4 +1,5 @@
 import path from 'node:path'
+import { canonicalRuleBindingPath } from '../../../tools/part-number-series-import/rule-binding-path'
 import { existsSync, readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
@@ -205,8 +206,10 @@ describe('REWORK R2 — 配置/recipe 声明必须被验证并消费', () => {
     const config = jsonOf<{ runtimeBinding: { adapterPath: string } }>(
       path.join(CASE_A, 'samsung-cl.series-config.json')
     )
-    expect(existsSync(path.join(frontendRoot, config.runtimeBinding.adapterPath))).toBe(true)
     expect(config.runtimeBinding.adapterPath).toBe('src/data/part-number/rules/mlcc/samsung.definitions.ts')
+    const migrated = canonicalRuleBindingPath(config.runtimeBinding.adapterPath)
+    expect(migrated).toBe('src/domain/part-number/rules/mlcc/samsung.definitions.ts')
+    expect(existsSync(path.join(frontendRoot, migrated))).toBe(true)
   })
 })
 

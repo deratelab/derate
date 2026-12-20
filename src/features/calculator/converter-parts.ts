@@ -1,5 +1,5 @@
 import type { UnitOption } from './CalcInputPanel.vue'
-import { numericItem } from '@/utils/calculator/selection-display'
+import { numericItem } from '@/features/calculator/presentation/selection-display'
 
 export type ConverterPartKey = 'l' | 'cin' | 'cout' | 'rt' | 'rb'
 export type PowerPartKey = Extract<ConverterPartKey, 'l' | 'cin' | 'cout'>

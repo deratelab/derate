@@ -13,8 +13,8 @@
  */
 import { readFileSync, writeFileSync } from 'fs'
 import { test, expect } from 'vitest'
-import {extractResistorSpec} from '@/data/part-number/categories/resistor'
-import { formatOhm } from '@/utils/units'
+import {extractResistorSpec} from '@/features/materials/part-number/categories/resistor'
+import { formatOhm } from '@/shared/units/component-units'
 import { fixtureFile, fixtureOut } from './crosscheck-fixtures'
 import { generatedResistorPn } from '../support/historical-material-business'
 

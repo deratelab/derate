@@ -4,8 +4,8 @@
  */
 import { ElMessage } from 'element-plus'
 import { CopyDocument } from '@element-plus/icons-vue'
-import { writeTextToClipboard } from '@/utils/clipboard'
-import { compactResistanceText } from '@/utils/part-summary'
+import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
+import { compactResistanceText } from '@/features/materials/part-number/part-summary'
 import type { ParsedIdentityView } from './businessCandidateDisplay'
 
 defineOptions({ name: 'ParsedParameters' })

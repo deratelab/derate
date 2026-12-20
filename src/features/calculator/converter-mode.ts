@@ -1,5 +1,5 @@
-import type { CalcPresetPayload } from '@/utils/calcPreset'
-import type { Topology } from '@/utils/calculator/ripple'
+import type { CalcPresetPayload } from '@/features/calculator/calcPreset'
+import type { Topology } from '@/features/calculator/presentation/ripple'
 import type { BoundCalculatorPart } from '@/features/materials/calculator-linkage'
 
 export type ConverterSubmode = 'design' | 'ripple'

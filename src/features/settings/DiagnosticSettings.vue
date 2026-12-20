@@ -1,10 +1,10 @@
 <script setup lang="ts">
-import { releaseConfig } from '@/utils/releaseConfig'
+import { releaseConfig } from '@/infrastructure/desktop/releaseConfig'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import ApplicationInfo from './ApplicationInfo.vue'
 import FeedbackDialog from './FeedbackDialog.vue'
-import { diagnosticState, exportDiagnostics, refreshDiagnosticsStatus } from '@/utils/diagnostics'
+import { diagnosticState, exportDiagnostics, refreshDiagnosticsStatus } from '@/infrastructure/desktop/diagnostics'
 import { getCatalogApplication } from '@/features/catalog'
 defineOptions({ name: 'DiagnosticSettings' })
 

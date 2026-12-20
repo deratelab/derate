@@ -1,10 +1,10 @@
 import {describe,it,expect} from 'vitest'
-import {BusinessFactIndex,evaluateBusinessKeywords,evaluateBusinessPool,evaluateBusinessPoolAsync,type BusinessFact} from '@/data/part-number/candidate-evaluation'
-import {createAllEnabledPolicySnapshot} from '@/data/part-number/manufacturer-policy'
-import type {CandidateRequest} from '@/data/part-number/request'
+import {BusinessFactIndex,evaluateBusinessKeywords,evaluateBusinessPool,evaluateBusinessPoolAsync,type BusinessFact} from '@/features/materials/part-number/candidate-evaluation'
+import {createAllEnabledPolicySnapshot} from '@/domain/part-number/manufacturer-policy'
+import type {CandidateRequest} from '@/domain/part-number/request'
 import { catalogFactFixture, catalogPairFixture } from '../../../features/catalog/record-fixture'
-import { parsedBusinessFact } from '@/data/part-number/candidate-sources'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
+import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 
 const request:CandidateRequest={category:'resistor',coreValue:1000,package:'0603',textTokens:[],capability:{tolerance:'±1%'}}
 const fact=(id:string,source:BusinessFact['source']='bundled-unverified'):BusinessFact=>({identity:id,source,parameterSupport:'supported',evidence:{original:'fixture'},entry:{partNumber:id,manufacturer:'GaintOhm (鼎声)',category:'resistor',series:'GR',description:'1000Ω 0603 ±1%',keywords:[],specs:{resistance:'1000 Ω',size:'0603',tolerance:'±1%',power:'1/10W'}}})

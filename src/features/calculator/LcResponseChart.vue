@@ -5,7 +5,7 @@ import {
   lcGainDb,
   LC_READOUT_FREQUENCY,
   type LcResponse
-} from '@/utils/calculator/lc-filter'
+} from '@/features/calculator/presentation/lc-filter'
 
 const props = defineProps<{ response: LcResponse }>()
 const left = 69

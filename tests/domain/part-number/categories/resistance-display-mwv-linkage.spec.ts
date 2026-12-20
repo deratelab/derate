@@ -12,9 +12,9 @@
  * 不再经旧 `evaluateSpec/evaluateFreeText` 生成分支。
  */
 import { describe, expect, it } from 'vitest'
-import { extractResistorSpec } from '@/data/part-number/categories/resistor'
-import { formatOhm } from '@/utils/units'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import { formatOhm } from '@/shared/units/component-units'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { runMaterialBusiness } from '../../../part-number/support/material-business'
 
 /** §10.1 有界授权表的 literal 期望（非生产输出反推） */

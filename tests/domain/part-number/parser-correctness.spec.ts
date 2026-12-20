@@ -11,11 +11,11 @@
  * 本文件保留原逐字段断言与真实规则入口；人工 expected 不是 Dawn 事实批准。
  */
 import { describe, expect, it } from 'vitest'
-import {extractResistorSpec} from '@/data/part-number/categories/resistor'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
-import type { ManufacturerRule } from '@/data/part-number/types'
+import {extractResistorSpec} from '@/features/materials/part-number/categories/resistor'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
+import type { ManufacturerRule } from '@/domain/part-number/types'
 import { evaluateMaterialLibraryText, evaluateMaterialLibraryBom, evaluateMaterialLibrarySpec, generateResistorRule, runMaterialBusiness } from '../../part-number/support/material-business'
-import { formatOhm } from '@/utils/units'
+import { formatOhm } from '@/shared/units/component-units'
 import {
   parserCorrectnessCases,
   textGenerationCases,

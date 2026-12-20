@@ -13,7 +13,7 @@ import { createBusinessWorkerClient, type BusinessComputationPort } from './work
 import { businessImportPort, saveBusinessExport } from '@/infrastructure/material-files/native'
 import { FileService } from './files/client'
 import { getCatalogApplication } from '@/features/catalog'
-import { createManufacturerPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { createManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 
 export interface MaterialService {

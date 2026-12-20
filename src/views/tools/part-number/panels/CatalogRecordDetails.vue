@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { CatalogDetail } from '@/data/catalog/association'
-import type { LocalCatalogDetail, LocalCatalogRecord } from '@/data/catalog/local-catalog'
-import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
-import { canonicalManufacturerName } from '@/data/part-number/manufacturer-policy'
+import type { CatalogDetail } from '@/features/catalog-records/association'
+import type { LocalCatalogDetail, LocalCatalogRecord } from '@/features/catalog-records/local-catalog'
+import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
+import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
-import { writeTextToClipboard } from '@/utils/clipboard'
+import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import {
   catalogFieldLabel,
   catalogLifecycleLabel,
@@ -15,7 +15,7 @@ import {
   isIcSchemaKey,
   rawCatalogParameters,
   resolveCatalogDisplayFields
-} from '@/utils/catalog-display'
+} from '@/features/catalog-records/catalog-display'
 
 defineOptions({ name: 'CatalogRecordDetails' })
 

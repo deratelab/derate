@@ -14,26 +14,26 @@ import {
 /** V2 workflow decoder/evaluator dependencies whose bytes must affect the semantic fingerprint. */
 const MATERIAL_DEPENDENCY_PROBES = [
   'tools/part-number-series-import/evidence-paths.ts',
-  'src/data/catalog/local-catalog.ts',
-  'src/data/catalog/local-catalog-projection.ts',
-  'src/data/catalog/verification.ts',
-  'src/data/part-number/category-labels.ts',
-  'src/data/part-number/categories/resistor/gr-voltage-table.ts',
-  'src/data/part-number/rule-core/business-parser.ts',
-  'src/data/part-number/rule-core/business-assets.ts',
-  'src/data/part-number/rule-core/business-identities.ts',
-  'src/data/part-number/candidate-sources.ts',
-  'src/data/part-number/candidate-evaluation.ts',
-  'src/data/part-number/candidate-facts.ts',
-  'src/data/part-number/categories/resistor/semantics.ts',
-  'src/data/part-number/categories/inductor/semantics.ts',
-  'src/data/part-number/categories/mlcc/semantics.ts',
-  'src/data/part-number/manufacturer-policy.ts',
-  'src/data/part-number/catalog-authority.ts',
-  'src/data/part-number/rules/mlcc/samsung.definitions.ts',
-  'src/data/part-number/rules/mlcc/cctc-tcc.definitions.ts',
-  'src/data/part-number/rules/mlcc/cctc-tcc-matrix/0603.ts',
-  'src/utils/units.ts'
+  'src/features/catalog-records/local-catalog.ts',
+  'src/features/catalog-records/local-catalog-projection.ts',
+  'src/features/catalog-records/verification.ts',
+  'src/domain/part-number/category-labels.ts',
+  'src/domain/part-number/categories/resistor/gr-voltage-table.ts',
+  'src/domain/part-number/rule-core/business-parser.ts',
+  'src/domain/part-number/rule-core/business-assets.ts',
+  'src/domain/part-number/rule-core/business-identities.ts',
+  'src/features/materials/part-number/candidate-sources.ts',
+  'src/features/materials/part-number/candidate-evaluation.ts',
+  'src/domain/part-number/candidate-facts.ts',
+  'src/domain/part-number/categories/resistor/semantics.ts',
+  'src/features/materials/part-number/categories/inductor/semantics.ts',
+  'src/features/materials/part-number/categories/mlcc/semantics.ts',
+  'src/domain/part-number/manufacturer-policy.ts',
+  'src/features/materials/part-number/catalog-authority.ts',
+  'src/domain/part-number/rules/mlcc/samsung.definitions.ts',
+  'src/domain/part-number/rules/mlcc/cctc-tcc.definitions.ts',
+  'src/domain/part-number/rules/mlcc/cctc-tcc-matrix/0603.ts',
+  'src/shared/units/component-units.ts'
 ] as const
 
 const FIXTURE_BASE = 'docs/maintenance/evidence/part-number/series-import/workflow-fixtures'
@@ -199,9 +199,9 @@ describe('REWORK3 R1/R5 — 依赖闭包承重（真实内容变更同时触发 
     const bundled = buildSync({
       absWorkingDir: fixture.root,
       entryPoints: [
-        'src/data/part-number/rule-core/business-parser.ts',
-        'src/data/part-number/candidate-sources.ts',
-        'src/data/part-number/candidate-evaluation.ts'
+        'src/domain/part-number/rule-core/business-parser.ts',
+        'src/features/materials/part-number/candidate-sources.ts',
+        'src/features/materials/part-number/candidate-evaluation.ts'
       ],
       bundle: true,
       platform: 'node',

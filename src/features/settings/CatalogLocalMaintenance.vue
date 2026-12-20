@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { catalogMaintenanceIpc, type Change, type ImportPreview, type Lookup, type Mount, type RecoveryPreview, type Summary } from '@/infrastructure/catalog/maintenance'
-import { LOCAL_CATALOG_CHANGE_EVENT, LOCAL_CATALOG_CHANGING_EVENT } from '@/data/catalog/events'
-import { catalogErrorCode, formatCatalogUserError } from '@/data/catalog/read'
-import { formatLocalDateTime } from '@/utils/catalog-display'
+import { LOCAL_CATALOG_CHANGE_EVENT, LOCAL_CATALOG_CHANGING_EVENT } from '@/features/catalog-records/events'
+import { catalogErrorCode, formatCatalogUserError } from '@/features/catalog-records/read'
+import { formatLocalDateTime } from '@/features/catalog-records/catalog-display'
 
 const summary = shallowRef<Summary>()
 const preview = shallowRef<ImportPreview>()

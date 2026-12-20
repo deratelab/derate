@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import {
   autoRecommendationIdentityForEntry,
   canonicalizeAutoRecommendationConfig,
   decideAutoRecommendation,
   defaultAutoRecommendationConfig,
   type AutoRecommendationSnapshot
-} from '@/data/part-number/auto-recommendation-preferences'
+} from '@/features/materials/part-number/auto-recommendation-preferences'
 
 const entry = (overrides: Partial<PartDatabaseEntry> = {}): PartDatabaseEntry => ({
   partNumber: 'X', manufacturer: 'GiantOhm (鼎声)', category: 'resistor', series: 'GR',

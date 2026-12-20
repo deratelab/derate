@@ -1,6 +1,6 @@
 import { ElMessage } from 'element-plus'
-import { classifyNumber } from '@/utils/calculator/numeric-draft'
-import { calcPresetErrorMessage, type LoadCalcPresetResult, type SaveCalcPresetResult } from '@/utils/calcPreset'
+import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
+import { calcPresetErrorMessage, type LoadCalcPresetResult, type SaveCalcPresetResult } from '@/features/calculator/calcPreset'
 
 // 保留不完整原文，交给预设字段校验拒绝，避免空串被 Number 转成 0。
 export function numOrRaw(raw: string): number | string {

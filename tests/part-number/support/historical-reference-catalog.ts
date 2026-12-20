@@ -1,5 +1,5 @@
 import { readEvidenceFile, resolveEvidencePath } from '../../../tools/part-number-series-import/evidence-paths'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 
 const historicalCatalog = 'tests/fixtures/part-number/reference-catalog/part-database.json'
 

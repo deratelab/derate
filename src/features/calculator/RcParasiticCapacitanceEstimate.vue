@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
 import { estimateSnubberParasiticCapacitance } from '@/domain/electrical'
-import { numericItem } from '@/utils/calculator/selection-display'
+import { numericItem } from '@/features/calculator/presentation/selection-display'
 
 const emit = defineEmits<{ (event: 'adopt', capacitance: number): void }>()
 const draft = reactive({ before: '', after: '', added: '' })

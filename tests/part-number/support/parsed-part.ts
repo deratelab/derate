@@ -1,5 +1,5 @@
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
-import type { ParsedPart, PartCategory } from '@/data/part-number/types'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
+import type { ParsedPart, PartCategory } from '@/domain/part-number/types'
 
 /** Test adapter for formatter APIs that still accept the shared ParsedPart shape. */
 export function parseMaterialPartNumberOrNull(partNumber: string, category?: PartCategory): ParsedPart | null {

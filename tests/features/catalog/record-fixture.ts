@@ -1,4 +1,4 @@
-import type { BusinessFact } from '@/data/part-number/candidate-evaluation'
+import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import type {
   CatalogSchemaKey,
   LocalCatalogDetail,
@@ -6,8 +6,8 @@ import type {
   LocalCatalogOrigin,
   LocalCatalogSummary,
   LocalCatalogUsage
-} from '@/data/catalog/local-catalog'
-import { projectLocalCatalog, type LocalCatalogProjection } from '@/data/catalog/local-catalog-projection'
+} from '@/features/catalog-records/local-catalog'
+import { projectLocalCatalog, type LocalCatalogProjection } from '@/features/catalog-records/local-catalog-projection'
 import {
   syntheticCatalogPair,
   syntheticCatalogSnapshot,

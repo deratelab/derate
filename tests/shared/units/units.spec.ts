@@ -9,7 +9,7 @@ import {
   parseDcrValue,
   parseCurrent,
   normalizeSpecAtomWidth
-} from '@/utils/units'
+} from '@/shared/units/component-units'
 
 describe('阻值格式化 formatOhm', () => {
   it('按量级选择单位', () => {

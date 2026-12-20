@@ -1,13 +1,13 @@
 import { computed } from 'vue'
 import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
-import { canonicalManufacturerName } from '@/data/part-number/manufacturer-policy'
-import { buildEntrySummary } from '@/utils/part-summary'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
+import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import { entrySummaryFor, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import type { BomCandidateOption, BomRowView } from './panels/ui-run'
-import type { RuleCategory as PartCategory } from '@/data/part-number/types'
-import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
+import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
+import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { type SelectionActions } from './selectionActions'
 
 export function useBomSelection(

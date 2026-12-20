@@ -1,7 +1,7 @@
-import type { LocalCatalogRules } from '../../data/catalog/local-catalog-projection'
-import type { BusinessFact } from '../../data/part-number/candidate-evaluation'
-import type { ManufacturerId, ManufacturerPolicySnapshot } from '../../data/part-number/manufacturer-policy'
-import type { AutoRecommendationNamespace, AutoRecommendationSnapshot } from '../../data/part-number/auto-recommendation-preferences'
+import type { LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
+import type { BusinessFact } from './part-number/candidate-evaluation'
+import type { ManufacturerId, ManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import type { AutoRecommendationNamespace, AutoRecommendationSnapshot } from './part-number/auto-recommendation-preferences'
 
 export interface BusinessContext {
   readonly facts: readonly BusinessFact[]

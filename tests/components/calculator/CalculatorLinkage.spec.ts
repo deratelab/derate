@@ -14,13 +14,13 @@ import RcSnubberCalculator from '@/features/calculator/RcSnubberCalculator.vue'
 import { clearStagedCrossTopologyRipplePreset } from '@/features/calculator/converter-mode'
 import { clearCalculatorSessionDraft } from '@/features/calculator/calculator-session-draft'
 import CategorySelectionPanel from '@/views/tools/part-number/panels/CategorySelectionPanel.vue'
-import { PACKAGE_POWER_OPTIONS } from '@/data/part-number/package-config'
+import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
 import {
   clearCalculatorLinkage,
   commitCandidateBackToCalculator,
   getActiveCalculatorLinkage
 } from '@/features/materials/calculator-linkage'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { catalogFactFixture } from '../../features/catalog/record-fixture'
 import { installResizeObserver } from '../../support/dom'
 

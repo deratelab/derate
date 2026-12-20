@@ -12,10 +12,10 @@
  * 本文件只断言输入上下文分类与搜索消费结果，不涉及推荐语义或数据扩展。
  */
 import { describe, expect, it } from 'vitest'
-import { isPlaceholderCell, structuredCategoryDetectionText, type PartInput, type PartInputContext } from '@/data/part-number/input-context-core'
-import { resolveBomFieldRole } from '@/data/part-number/bom-field-roles'
-import { parseSearchQuery } from '@/data/part-number/search-query'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+import { isPlaceholderCell, structuredCategoryDetectionText, type PartInput, type PartInputContext } from '@/features/materials/part-number/input-context-core'
+import { resolveBomFieldRole } from '@/features/materials/part-number/bom-field-roles'
+import { parseSearchQuery } from '@/features/materials/part-number/search-query'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import type { InputContext } from '../../../part-number/corpus/case-schema'
 import { classifyMaterialInput, evaluateMaterialLibraryBom, evaluateMaterialLibraryText, runMaterialBusiness } from '../../../part-number/support/material-business'
 
@@ -36,7 +36,7 @@ const generatedPns = (decisions: readonly { fact: { source: string; entry: { par
 function entry(
   partNumber: string,
   manufacturer: string,
-  category: import('@/data/part-number/types').RuleCategory,
+  category: import('@/domain/part-number/types').RuleCategory,
   specs: Record<string, string>,
   extra: { series?: string; description?: string; keywords?: string[] } = {}
 ): PartDatabaseEntry {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { cctcRule } from '@/data/part-number/rule-core'
+import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
 import matrix from '../../../fixtures/part-number/oracle/cctc-matrix.json'
 
 // 单一来源：tests/fixtures/part-number/oracle/cctc-matrix.json（原 cctc-oracle.fixture.ts 原值迁移）。

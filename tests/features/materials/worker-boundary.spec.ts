@@ -14,7 +14,7 @@ describe('Materials calculation Worker boundary', () => {
     })
     const inputs = Object.keys(metafile.inputs).map((entry) => entry.replaceAll('\\', '/'))
     expect(inputs).toContain('src/features/materials/worker.ts')
-    expect(inputs).toContain('src/data/catalog/local-catalog-projection.ts')
+    expect(inputs).toContain('src/features/catalog-records/local-catalog-projection.ts')
     expect(inputs.filter((entry) =>
       entry.startsWith('src/infrastructure/') ||
       entry.startsWith('src/features/catalog/') ||

@@ -10,7 +10,7 @@ import {
   formatCcmRatio,
   numericItem,
   selectionGroups
-} from '@/utils/calculator/selection-display'
+} from '@/features/calculator/presentation/selection-display'
 const parts: SelectedParts = {
   l: 8.2e-6,
   cin: 22e-6,

@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { projectLocalCatalog } from '@/data/catalog/local-catalog-projection'
+import { projectLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import {
   formatDocumentMeta,
   formatLocalDateTime,
   rawCatalogParameters,
   resolveCatalogDisplayFields
-} from '@/utils/catalog-display'
-import { buildEntrySummary, formatPowerSummary, formatReactiveSummary } from '@/utils/part-summary'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+} from '@/features/catalog-records/catalog-display'
+import { buildEntrySummary, formatPowerSummary, formatReactiveSummary } from '@/features/materials/part-number/part-summary'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import {
   syntheticCatalogPair,
   syntheticCatalogSnapshot,

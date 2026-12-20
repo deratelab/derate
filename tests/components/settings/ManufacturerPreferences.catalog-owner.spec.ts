@@ -7,7 +7,7 @@ vi.mock('@tauri-apps/api/core',()=>({invoke:(...args:unknown[])=>native.invoke(.
 import ManufacturerPreferences from '@/features/settings/ManufacturerPreferences.vue'
 import {disposeCatalogApplication,getCatalogApplication}from '@/features/catalog'
 import {useDesktopSettingsStoreWithOut}from '@/features/settings/desktopSettings'
-import {AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY,defaultAutoRecommendationConfig}from '@/data/part-number/auto-recommendation-preferences'
+import {AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY,defaultAutoRecommendationConfig}from '@/features/materials/part-number/auto-recommendation-preferences'
 import { catalogNativeFixture } from '../../features/catalog/native-fixture'
 beforeEach(()=>{useDesktopSettingsStoreWithOut().resetForTests();localStorage.clear()})
 afterEach(()=>{useDesktopSettingsStoreWithOut().resetForTests();disposeCatalogApplication();vi.clearAllMocks();vi.unstubAllGlobals()})

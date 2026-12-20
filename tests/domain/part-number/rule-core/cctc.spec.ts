@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { cctcRule, CCTC_RULE_ID } from '@/data/part-number/rule-core'
-import type { RuleChunk } from '@/data/part-number/rule-core/types'
+import { cctcRule, CCTC_RULE_ID } from '@/domain/part-number/rule-core/mlcc-cctc'
+import type { RuleChunk } from '@/domain/part-number/rule-core/types'
 import {
   CCTC_TCC_MATRIX_BLOCKS,
   cctcTccMatrixFactBatchesForRequest
-} from '@/data/part-number/rules/mlcc/cctc-tcc-matrix'
+} from '@/domain/part-number/rules/mlcc/cctc-tcc-matrix'
 
 const KNOWN = 'TCC0603X7R104K500CT'
 

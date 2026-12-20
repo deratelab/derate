@@ -10,7 +10,7 @@ import {
   startCalculatorToSelectionLinkage,
   syncLinkageWithRoute
 } from '@/features/materials/calculator-linkage'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { catalogFactFixture } from '../catalog/record-fixture'
 
 function makeCatalogInductorDecision(overrides?: { customParams: { key: string; label: string; value: string; unit: string }[] }): BusinessDecision {

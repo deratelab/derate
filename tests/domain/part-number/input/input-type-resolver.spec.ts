@@ -4,7 +4,7 @@
  * Expected categories are literal policy values, not outputs copied from the retired resolver.
  */
 import { describe, expect, it } from 'vitest'
-import { structuredCategoryDetectionText } from '@/data/part-number/input-context-core'
+import { structuredCategoryDetectionText } from '@/features/materials/part-number/input-context-core'
 import { evaluateMaterialLibraryText, collectMaterialCategorySignals } from '../../../part-number/support/material-business'
 
 const cases: readonly [string, 'resistor' | 'inductor' | 'mlcc' | null][] = [

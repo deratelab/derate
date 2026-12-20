@@ -14,7 +14,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
-import { extractResistorSpec, tolToGRCode } from '@/data/part-number/categories/resistor'
+import { extractResistorSpec, tolToGRCode } from '@/features/materials/part-number/categories/resistor'
 import {
   GR_TOLERANCE_LEGACY_COMPAT,
   GR_TOLERANCE_OFFICIAL,
@@ -22,7 +22,7 @@ import {
   GR_TOLERANCE_RUNTIME,
   GR_TOLERANCE_RUNTIME_CLASS,
   grToleranceText
-} from '@/data/part-number/rules/resistor/gr-tolerance'
+} from '@/domain/part-number/rules/resistor/gr-tolerance'
 import { SERIES_ADAPTERS } from '../../../tools/part-number-series-import/adapters'
 import type { AdapterNegativeKind, SeriesAdapter } from '../../../tools/part-number-series-import/adapters/types'
 

@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, shallowRef, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { DERATE_RELEASES_URL, releaseConfig } from '@/utils/releaseConfig'
+import { DERATE_RELEASES_URL, releaseConfig } from '@/infrastructure/desktop/releaseConfig'
 import { getVersion } from '@tauri-apps/api/app'
 import { getCatalogApplication } from '@/features/catalog'
-import { formatCatalogUserError } from '@/data/catalog/read'
+import { formatCatalogUserError } from '@/features/catalog-records/read'
 import { updaterState, checkForUpdate, relaunchToUpdate } from '@/composables/useUpdater'
 
 const isNative = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window

@@ -2,8 +2,8 @@ import { describe, it, expect } from 'vitest'
 import {
   existingRuleInventory,
   parseBusinessPartNumber
-} from '@/data/part-number/rule-core/business-parser'
-import type { ManufacturerRule } from '@/data/part-number/types'
+} from '@/domain/part-number/rule-core/business-parser'
+import type { ManufacturerRule } from '@/domain/part-number/types'
 import { pnBusinessParseCases } from '../../../part-number/support/editable-fixtures'
 
 // 数据：tests/fixtures/part-number/editable/pn-parse.json#consumer=business-parser

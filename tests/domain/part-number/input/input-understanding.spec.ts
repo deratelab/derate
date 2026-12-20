@@ -1,12 +1,14 @@
 import {describe,it,expect} from 'vitest'
 import {buildSync} from 'esbuild'
-import {understandBusinessText,understandBusinessBom} from '@/data/part-number/input-understanding'
-import {createRuleRegistry,createGrAgRule,cctcRule} from '@/data/part-number/rule-core'
-import {bundledBusinessFacts} from '@/data/part-number/candidate-sources'
-import {normalizeQueryTokens,isPnLikeAtom,isPotentialSourcePnAtom} from '@/data/part-number/search-query'
-import {normalizeQueryTokenSpans} from '@/data/part-number/query-tokens'
+import {understandBusinessText,understandBusinessBom} from '@/features/materials/part-number/input-understanding'
+import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
+import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
+import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
+import {bundledBusinessFacts} from '@/features/materials/part-number/candidate-sources'
+import {normalizeQueryTokens,isPnLikeAtom,isPotentialSourcePnAtom} from '@/features/materials/part-number/search-query'
+import {normalizeQueryTokenSpans} from '@/domain/part-number/query-tokens'
 import {runMaterialBusiness} from '../../../part-number/support/material-business'
-import type {PartDatabaseEntry} from '@/data/part-number/types'
+import type {PartDatabaseEntry} from '@/domain/part-number/types'
 import {bomUnderstandCases,factSets,textUnderstandCases,type BomUnderstandCase,type TextUnderstandCase} from '../../../part-number/support/editable-fixtures'
 
 const currentGrRule = createGrAgRule('GR')
@@ -135,7 +137,7 @@ describe('input identity and original field provenance',()=>{
     it(`${item.caseId} ${item.note}`,()=>assertTextCase(item))
   }
   it('has no runtime dependency on the V1 parser, matcher, Provider or global fact database',()=>{
-    const built=buildSync({entryPoints:['src/data/part-number/input-understanding.ts'],bundle:true,platform:'node',format:'cjs',write:false,metafile:true,logLevel:'silent'})
+    const built=buildSync({entryPoints:['src/features/materials/part-number/input-understanding.ts'],bundle:true,platform:'node',format:'cjs',write:false,metafile:true,logLevel:'silent'})
     const files=Object.keys(built.metafile!.inputs)
     for(const path of ['src/data/part-number/parser.ts','src/data/part-number/candidate-evaluator.ts','src/data/part-number/database/parts.ts'])expect(files).not.toContain(path)
     expect(files.some(file=>file.includes('/catalog-v1/'))).toBe(false)

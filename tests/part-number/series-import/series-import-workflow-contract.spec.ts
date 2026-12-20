@@ -91,10 +91,10 @@ it('用户 scope 声明不能降低风险：仅出现在**依赖**里的代码�
     base: BASE,
     // 用户只声明数据目录；实现变更只出现在依赖集合里
     changedFiles: ['docs/maintenance/evidence/x/samsung-cl.source-manifest.v1.json'],
-    dependencyChangedFiles: ['src/data/part-number/rules/mlcc/samsung.definitions.ts'],
+    dependencyChangedFiles: ['src/domain/part-number/rules/mlcc/samsung.definitions.ts'],
   })
   expect(decision.level).toBe(3)
-  expect(decision.coreFiles).toContain('src/data/part-number/rules/mlcc/samsung.definitions.ts')
+  expect(decision.coreFiles).toContain('src/domain/part-number/rules/mlcc/samsung.definitions.ts')
 })
 
 it('未变动的依赖不升级：依赖存在但未改动时仍按声明范围判级', () => {

@@ -1,6 +1,6 @@
 import { computed, nextTick, ref } from 'vue'
 import { ElMessage, type ScrollbarInstance } from 'element-plus'
-import { writeTextToClipboard } from '@/utils/clipboard'
+import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import { saveSerialLog } from './useSerialPort'
 import { serialRecordsToText } from './serial-log'
 import type { useSerialToolStoreWithOut, SerialRecordItem } from './serialTool'

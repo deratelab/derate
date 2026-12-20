@@ -10,12 +10,13 @@ const BUNDLE = path.join(RUN_DIR, 'cold-bundle.cjs')
 const WORKER = path.join(RUN_DIR, 'cold-worker.cjs')
 const entry = `
 export { BusinessEngine } from './src/features/materials/engine'
-export { createRuleRegistry, cctcRule } from './src/data/part-number/rule-core'
-export { createGrAgRule } from './src/data/part-number/rule-core/gr-ag'
-export { bundledBusinessFacts } from './src/data/part-number/candidate-sources'
+export { createRuleRegistry } from './src/domain/part-number/rule-core/registry'
+export { cctcRule } from './src/domain/part-number/rule-core/mlcc-cctc'
+export { createGrAgRule } from './src/domain/part-number/rule-core/gr-ag'
+export { bundledBusinessFacts } from './src/features/materials/part-number/candidate-sources'
 import referenceCatalog from './tests/fixtures/part-number/synthetic-catalog/parts.json'
 export const partDatabase = referenceCatalog
-export { createAllEnabledPolicySnapshot } from './src/data/part-number/manufacturer-policy'`
+export { createAllEnabledPolicySnapshot } from './src/domain/part-number/manufacturer-policy'`
 buildSync({
   stdin: { contents: entry, resolveDir: process.cwd(), sourcefile: 'cold-entry.ts', loader: 'ts' },
   bundle: true, platform: 'node', format: 'cjs', outfile: BUNDLE,

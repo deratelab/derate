@@ -8,20 +8,20 @@
  * 夹具即该用例的「未验证参考库」，不依赖随包数据库的具体内容。
  */
 import { evaluateMaterialLibraryBom, evaluateMaterialLibraryText, evaluateMaterialLibraryRequest, runMaterialBusiness } from '../../part-number/support/material-business'
-import { normalizeSeriesToken, normalizeQueryTokenSpans } from '@/data/part-number/query-tokens'
+import { normalizeSeriesToken, normalizeQueryTokenSpans } from '@/domain/part-number/query-tokens'
 import { describe, expect, it } from 'vitest'
 import {
   buildSeriesRegistry,
   normalizeQueryTokens,
   parseSearchQuery
-} from '@/data/part-number/search-query'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+} from '@/features/materials/part-number/search-query'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import { partDatabase } from '../../part-number/support/reference-catalog'
-import { parseInductance, formatOhm } from '@/utils/units'
-import { createAllEnabledPolicySnapshot, resolveManufacturerId } from '@/data/part-number/manufacturer-policy'
-import { evaluateBusinessPool } from '@/data/part-number/candidate-evaluation'
-import { bundledBusinessFacts } from '@/data/part-number/candidate-sources'
-import type { BusinessParseResult } from '@/data/part-number/rule-core/business-parser'
+import { parseInductance, formatOhm } from '@/shared/units/component-units'
+import { createAllEnabledPolicySnapshot, resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
+import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
+import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
 import {
   engineCases,
   factSets,

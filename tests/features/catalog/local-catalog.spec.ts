@@ -11,19 +11,19 @@ import {
   type LocalCatalogDetail,
   type LocalCatalogItem,
   type LocalCatalogSummary
-} from '@/data/catalog/local-catalog'
+} from '@/features/catalog-records/local-catalog'
 import {
   hasVerifiedLocalCatalogFact,
   mayAuthorizeLocalCatalog,
   projectLocalCatalog
-} from '@/data/catalog/local-catalog-projection'
+} from '@/features/catalog-records/local-catalog-projection'
 import {
   autoRecommendationIdentityForEntry,
   decideAutoRecommendation,
   defaultAutoRecommendationConfig
-} from '@/data/part-number/auto-recommendation-preferences'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
-import { materialRules } from '@/data/part-number/rule-core/defaults'
+} from '@/features/materials/part-number/auto-recommendation-preferences'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
 import { BusinessEngine } from '@/features/materials/engine'
 import { MaterialApplication } from '@/features/materials/material-application'
 import { WorkbenchSession } from '@/features/materials/workbench-session'

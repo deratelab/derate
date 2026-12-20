@@ -8,7 +8,7 @@ import {
   formatDividerResult,
   formatResistorNetworkCopyText,
   pairDividerResistor
-} from '@/utils/calculator/resistor-network'
+} from '@/features/calculator/presentation/resistor-network'
 
 describe('通用分压 / 限流 / 采样电阻计算引擎', () => {
   it('分压网络支持 E96 与 E24 配对并计算功耗与标准功率档', () => {

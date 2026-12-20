@@ -1,10 +1,10 @@
 import { expect, it } from 'vitest'
-import { materialRules } from '@/data/part-number/rule-core/defaults'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
 import {
   addRulePreferenceTargets,
   buildManufacturerPreferenceTargets
 } from '@/features/settings/manufacturerPreferences'
-import { autoRecommendationIdentityForEntry } from '@/data/part-number/auto-recommendation-preferences'
+import { autoRecommendationIdentityForEntry } from '@/features/materials/part-number/auto-recommendation-preferences'
 
 it('offers actual rule capabilities without Catalog facts and keeps their preference namespace separate', () => {
   const targets = addRulePreferenceTargets(

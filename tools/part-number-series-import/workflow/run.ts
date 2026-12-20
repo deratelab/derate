@@ -1,3 +1,4 @@
+import { canonicalRuleBindingPath } from '../rule-binding-path'
 /**
  * 统一维护入口：一次命令串起「来源准备 → 独立 corpus 验证 → 字段投影 →
  * Catalog Proposal → evaluator / parser 内存验证」，并产出一次维护账单。
@@ -15,13 +16,13 @@
 import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
-import { parseCapacitance, parseInductance, parseVoltage } from '../../../src/utils/units'
-import { parseBusinessPartNumber } from '../../../src/data/part-number/rule-core/business-parser'
-import { bundledBusinessFacts } from '../../../src/data/part-number/candidate-sources'
-import { evaluateBusinessPool, type BusinessDecision } from '../../../src/data/part-number/candidate-evaluation'
-import type { PartCategory, PartDatabaseEntry } from '../../../src/data/part-number/types'
-import type { CandidateRequest } from '../../../src/data/part-number/request'
-import { createAllEnabledPolicySnapshot } from '../../../src/data/part-number/manufacturer-policy'
+import { parseCapacitance, parseInductance, parseVoltage } from '../../../src/shared/units/component-units'
+import { parseBusinessPartNumber } from '../../../src/domain/part-number/rule-core/business-parser'
+import { bundledBusinessFacts } from '../../../src/features/materials/part-number/candidate-sources'
+import { evaluateBusinessPool, type BusinessDecision } from '../../../src/features/materials/part-number/candidate-evaluation'
+import type { PartCategory, PartDatabaseEntry } from '../../../src/domain/part-number/types'
+import type { CandidateRequest } from '../../../src/domain/part-number/request'
+import { createAllEnabledPolicySnapshot } from '../../../src/domain/part-number/manufacturer-policy'
 import { buildCatalogProposal } from '../catalog-proposal'
 import { readReplayFile } from '../evidence-paths'
 import { prepareSeriesImport, readManifestFile } from '../prepare'
@@ -137,43 +138,44 @@ export function parserComparisonCompleted(
 /** 语义指纹要绑定的实现身份（相对 frontend-tauri）。 */
 const IMPLEMENTATION_FILES: readonly string[] = [
   // 离线 proposal 输入由调用方显式注入（不再内置静态 catalog 文件）
-  'src/data/part-number/types.ts',
-  'src/data/part-number/candidate-facts.ts',
+  'src/domain/part-number/types.ts',
+  'src/domain/part-number/candidate-facts.ts',
   // P2：实际使用的 V2 decoder / evaluator 与明确的事实资格
-  'src/data/part-number/rule-core/business-parser.ts',
-  'src/data/part-number/rule-core/business-assets.ts',
-  'src/data/part-number/rule-core/business-identities.ts',
-  'src/data/part-number/candidate-evaluation.ts',
-  'src/data/part-number/candidate-sources.ts',
-  'src/data/part-number/category-labels.ts',
-  'src/data/catalog/verification.ts',
-  'src/data/catalog/events.ts',
-  'src/data/catalog/local-catalog-projection.ts',
-  'src/data/catalog/local-catalog.ts',
-  'src/data/part-number/request.ts',
-  'src/data/part-number/manufacturer-policy.ts',
-  'src/data/part-number/catalog-authority.ts',
+  'src/domain/part-number/rule-core/business-parser.ts',
+  'src/domain/part-number/rule-core/business-assets.ts',
+  'src/domain/part-number/rule-core/business-identities.ts',
+  'src/features/materials/part-number/candidate-evaluation.ts',
+  'src/features/materials/part-number/candidate-sources.ts',
+  'src/domain/part-number/category-labels.ts',
+  'src/features/catalog-records/verification.ts',
+  'src/features/catalog-records/events.ts',
+  'src/features/catalog-records/local-catalog-projection.ts',
+  'src/features/catalog-records/local-catalog.ts',
+  'src/domain/part-number/request.ts',
+  'src/domain/part-number/manufacturer-policy.ts',
+  'src/features/materials/part-number/catalog-authority.ts',
   // V2 comparison semantics and typed projections
-  'src/data/part-number/categories/resistor/semantics.ts',
-  'src/data/part-number/categories/inductor/semantics.ts',
-  'src/data/part-number/categories/mlcc/semantics.ts',
-  'src/data/part-number/categories/resistor/projection.ts',
-  'src/data/part-number/categories/inductor/projection.ts',
-  'src/data/part-number/categories/mlcc/projection.ts',
-  'src/data/part-number/categories/mlcc/catalog-facts.ts',
-  'src/utils/units.ts',
+  'src/domain/part-number/categories/resistor/semantics.ts',
+  'src/features/materials/part-number/categories/inductor/semantics.ts',
+  'src/features/materials/part-number/categories/mlcc/semantics.ts',
+  'src/features/materials/part-number/categories/resistor/projection.ts',
+  'src/features/materials/part-number/categories/inductor/projection.ts',
+  'src/features/materials/part-number/categories/mlcc/projection.ts',
+  'src/domain/part-number/categories/mlcc/catalog-facts.ts',
+  'src/shared/units/component-units.ts',
   // 实际进入 V2 facts/evaluator esbuild 闭包的共享叶层（防止清单再次遗漏运行依赖）。
-  'src/data/part-number/package-config.ts',
-  'src/data/part-number/field-semantics.ts',
-  'src/data/part-number/query-tokens.ts',
-  'src/data/part-number/capability-model.ts',
-  'src/data/part-number/categories/resistor/spec.ts',
-  'src/data/part-number/categories/resistor/voltage-reference.ts',
-  'src/data/part-number/categories/resistor/gr-voltage-table.ts',
-  'src/data/part-number/categories/mlcc/spec.ts',
-  'src/data/part-number/rule-core/semantics.ts',
-  'src/data/part-number/rules/mlcc/cctc-tcc-matrix.ts',
+  'src/domain/part-number/package-config.ts',
+  'src/features/materials/part-number/field-semantics.ts',
+  'src/domain/part-number/query-tokens.ts',
+  'src/domain/part-number/capability-model.ts',
+  'src/domain/part-number/categories/resistor/spec.ts',
+  'src/domain/part-number/categories/resistor/voltage-reference.ts',
+  'src/domain/part-number/categories/resistor/gr-voltage-table.ts',
+  'src/features/materials/part-number/categories/mlcc/spec.ts',
+  'src/domain/part-number/rule-core/semantics.ts',
+  'src/domain/part-number/rules/mlcc/cctc-tcc-matrix.ts',
   'tools/part-number-series-import/prepare.ts',
+  'tools/part-number-series-import/rule-binding-path.ts',
   'tools/part-number-series-import/evidence-paths.ts',
   'tools/part-number-series-import/source-batch.ts',
   'tools/part-number-series-import/catalog-proposal.ts',
@@ -378,7 +380,7 @@ function sharedImplementationFiles(frontendRoot: string): string[] {
       if (name.endsWith('.ts')) files.push(`tools/part-number-series-import/adapters/${name}`)
     }
   }
-  const rulesDirectory = path.join(frontendRoot, 'src/data/part-number/rules')
+  const rulesDirectory = path.join(frontendRoot, 'src/domain/part-number/rules')
   if (existsSync(rulesDirectory)) {
     // Bind finite V2 definition assets and tabular evidence, not V1 registration wrappers.
     const walk = (directory: string, prefix: string): void => {
@@ -389,7 +391,7 @@ function sharedImplementationFiles(frontendRoot: string): string[] {
           (prefix.includes('/mlcc/cctc-tcc-matrix') && name.endsWith('.ts'))) files.push(`${prefix}/${name}`)
       }
     }
-    walk(rulesDirectory, 'src/data/part-number/rules')
+    walk(rulesDirectory, 'src/domain/part-number/rules')
   }
   return [...new Set(files)].sort()
 }
@@ -531,7 +533,7 @@ export function runWorkflow(input: WorkflowRunInput): WorkflowReport {
     // R2：配置必须被真实验证（身份 / runtime 引用 / preset / 字段映射）
     validateSeriesConfig(config, report, (relative) => path.resolve(frontendRoot, relative))
     // 被消费的 runtime 实现也是依赖：它变了同样必须升 Level 3
-    consumedCodeCandidates.push(config.runtimeBinding.adapterPath)
+    consumedCodeCandidates.push(canonicalRuleBindingPath(config.runtimeBinding.adapterPath))
     if (!config.templateAvailable) gaps.push(`系列 ${seriesKey} 无展示模板：字段齐备仍可能 DEFERRED`)
     category = config.category
 

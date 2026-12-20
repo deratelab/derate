@@ -1,4 +1,4 @@
-import type { PartCategory, PartDatabaseEntry } from '../../src/data/part-number/types'
+import type { PartCategory, PartDatabaseEntry } from '../../src/domain/part-number/types'
 
 export type ImportStatus = 'READY' | 'PARTIAL' | 'BLOCKED'
 export type SourceOrigin = 'OFFICIAL_URL' | 'USER_PROVIDED_OFFICIAL'

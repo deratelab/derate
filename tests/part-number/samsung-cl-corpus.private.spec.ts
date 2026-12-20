@@ -42,9 +42,9 @@ function evaluateExact(pn: string, entries = partDatabase) {
     decisions: pool.page(0, 100)
   }
 }
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { partDatabase } from './support/historical-reference-catalog'
-import type { ParsedPart } from '@/data/part-number/types'
+import type { ParsedPart } from '@/domain/part-number/types'
 
 function param(parsed: ParsedPart | null, name: string): string | undefined {
   return parsed?.params.find((p) => p.name === name)?.value

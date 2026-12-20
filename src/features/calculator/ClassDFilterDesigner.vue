@@ -11,12 +11,12 @@ import {
   classDResponse,
   referenceClassDParts,
   type ClassDTopology
-} from '@/utils/calculator/class-d-filter'
-import { formatSpecFormValue } from '@/utils/calculator/e-series'
+} from '@/features/calculator/presentation/class-d-filter'
+import { formatSpecFormValue } from '@/features/calculator/presentation/e-series'
 import { numOrRaw, readFormPreset, reportPresetSave } from './formPreset'
-import { classifyNumber } from '@/utils/calculator/numeric-draft'
-import { formatLcResponseFrequency } from '@/utils/calculator/lc-filter'
-import { resolveCalcPresetNamespace } from '@/utils/calcPreset'
+import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
+import { formatLcResponseFrequency } from '@/features/calculator/presentation/lc-filter'
+import { resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,

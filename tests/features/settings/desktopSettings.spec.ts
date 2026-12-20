@@ -11,8 +11,8 @@ import {
   serializeSettings,
   useDesktopSettingsStoreWithOut
 } from '@/features/settings/desktopSettings'
-import { DEFAULT_MANUFACTURER_CONFIG } from '@/data/part-number/manufacturer-policy'
-import { AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY as AUTO_KEY, defaultAutoRecommendationConfig } from '@/data/part-number/auto-recommendation-preferences'
+import { DEFAULT_MANUFACTURER_CONFIG } from '@/domain/part-number/manufacturer-policy'
+import { AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY as AUTO_KEY, defaultAutoRecommendationConfig } from '@/features/materials/part-number/auto-recommendation-preferences'
 
 const store = useDesktopSettingsStoreWithOut()
 

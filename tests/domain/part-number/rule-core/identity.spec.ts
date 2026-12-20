@@ -1,11 +1,11 @@
 import { expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
-import { cctcRule } from '@/data/part-number/rule-core'
-import { CCTC_TCC_MATRIX_BLOCKS } from '@/data/part-number/rules/mlcc/cctc-tcc-matrix'
-import { ruleInventory, materialRuleCapabilities } from '@/data/part-number/rule-core/capabilities'
-import { existingRuleInventory } from '@/data/part-number/rule-core/business-parser'
-import { materialRules } from '@/data/part-number/rule-core/defaults'
+import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
+import { CCTC_TCC_MATRIX_BLOCKS } from '@/domain/part-number/rules/mlcc/cctc-tcc-matrix'
+import { ruleInventory, materialRuleCapabilities } from '@/domain/part-number/rule-core/capabilities'
+import { existingRuleInventory } from '@/domain/part-number/rule-core/business-parser'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
 
 it('keeps lightweight settings metadata aligned with the executable rules', () => {
   expect(ruleInventory).toEqual(existingRuleInventory)
@@ -18,9 +18,9 @@ it('preserves every original decoded CCTC matrix cell and its order', () => {
 })
 
 it('binds CCTC rule identity to source and matrix bytes, excluding the self-referential hash declaration', () => {
-  const base = 'src/data/part-number/rule-core/'
+  const base = 'src/domain/part-number/rule-core/'
   const shared = ['types.ts', 'semantics.ts', 'budget.ts'].map((p) => base + p)
-  const matrix = 'src/data/part-number/rules/mlcc/cctc-tcc-matrix'
+  const matrix = 'src/domain/part-number/rules/mlcc/cctc-tcc-matrix'
   for (const [rule, files] of [
     [
       cctcRule,

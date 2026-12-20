@@ -8,7 +8,7 @@ import {
   saveCalcPresetToStorage,
   serializeCalcPreset,
   validatePresetCandidate
-} from '@/utils/calcPreset'
+} from '@/features/calculator/calcPreset'
 
 describe('buildCalcPresetKey 预设 key 构造', () => {
   it('按 calc-preset:{namespace} 拼装', () => {

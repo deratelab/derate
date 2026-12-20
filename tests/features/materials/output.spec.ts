@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import { businessSelectionOutput } from '@/features/materials/selection-output'
-import { parsedBusinessFact } from '@/data/part-number/candidate-sources'
+import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
 import {
   emptyWorkbenchSnapshot,
   validateSessionSnapshot
 } from '@/features/materials/workbench-session'
-import { evaluateBusinessPool, type BusinessFact } from '@/data/part-number/candidate-evaluation'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
+import { evaluateBusinessPool, type BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 
 const pn = 'GR0603F10KT5G00'
 const outputColumns = [

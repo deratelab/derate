@@ -419,7 +419,7 @@ describe('Series Import source contract v1', () => {
     ]
     manifest.parserBinding = {
       mode: 'SOURCE_GRAMMAR',
-      adapterPath: 'src/data/part-number/rules/mlcc/cctc-tcc.definitions.ts',
+      adapterPath: 'src/domain/part-number/rules/mlcc/cctc-tcc.definitions.ts',
       grammarEvidenceIds: ['ocr-grammar']
     }
     const prepared = prepareSeriesImport(manifest, frontendRoot)

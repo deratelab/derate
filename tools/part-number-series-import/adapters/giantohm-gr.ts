@@ -34,7 +34,7 @@ export const giantohmGrAdapter: SeriesAdapter = {
   series: 'GR',
   parserCoverage: {
     mode: 'SOURCE_GRAMMAR',
-  adapterPath: 'src/data/part-number/rules/resistor/index.definitions.ts',
+  adapterPath: 'src/domain/part-number/rules/resistor/index.definitions.ts',
     supportedLayouts: [
       'GR + 4 位 EIA 尺寸 + 官方 Tol.(B/D/F/J) + 阻值码(R/K/M 小数点或 E96 四位) + PKG + SPQ + Feature + 2 位 TCR',
       'AG 车规级与 GR 编码同构，仅前缀/系列不同，由同一规则工厂覆盖'

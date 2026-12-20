@@ -8,10 +8,10 @@
  */
 import { computed } from 'vue'
 import { QuestionFilled } from '@element-plus/icons-vue'
-import type { RuleCategory as PartCategory } from '@/data/part-number/types'
-import { toleranceDisplayLabel } from '@/data/part-number/categories/resistor/encoding'
-import { PACKAGE_POWER_OPTIONS } from '@/data/part-number/package-config'
-import { GR_MWV_TABLE } from '@/data/part-number/categories/resistor/gr-voltage-table'
+import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
+import { toleranceDisplayLabel } from '@/domain/part-number/categories/resistor/encoding'
+import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
+import { GR_MWV_TABLE } from '@/domain/part-number/categories/resistor/gr-voltage-table'
 import type { SpecFormState } from './spec-form-state'
 
 defineOptions({ name: 'SpecForm' })

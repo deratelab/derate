@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { LcMode, LcResult } from '@/utils/calculator/lc-filter'
-import { numericItem } from '@/utils/calculator/selection-display'
+import type { LcMode, LcResult } from '@/features/calculator/presentation/lc-filter'
+import { numericItem } from '@/features/calculator/presentation/selection-display'
 
 const props = defineProps<{
   mode: LcMode

@@ -15,16 +15,10 @@ import {
   onDeactivated
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  calculateRipple,
-  formatRippleResult,
-  formatSpecFormValue,
-  recommendCapacitorVoltageV,
-  type RippleInput,
-  type RippleResult,
-  type Topology
-} from '@/utils/calculator'
-import type { CalcPresetPayload } from '@/utils/calcPreset'
+import { calculateRipple, recommendCapacitorVoltageV, type RippleInput, type RippleResult, type Topology } from '@/domain/electrical'
+import { formatRippleResult } from '@/features/calculator/presentation/ripple'
+import { formatSpecFormValue } from './presentation/e-series'
+import type { CalcPresetPayload } from '@/features/calculator/calcPreset'
 import { useCalcInputPanel, type PanelDraft } from './useCalcInputPanel'
 import CalcInputPanel, { type InputField, type UnitOption } from './CalcInputPanel.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
@@ -32,7 +26,7 @@ import CalcResultPanel from './CalcResultPanel.vue'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import BoundPartBadge from './BoundPartBadge.vue'
 import CalcLinkButton from './CalcLinkButton.vue'
-import type { CalcResultGroup } from '@/utils/calculator/common'
+import type { CalcResultGroup } from '@/features/calculator/presentation/common'
 import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,

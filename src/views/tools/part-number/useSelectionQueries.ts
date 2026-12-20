@@ -1,5 +1,5 @@
-import type { RuleCategory as PartCategory } from '@/data/part-number/types'
-import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
+import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
+import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { type SelectionActions } from './selectionActions'
 import type { Ref } from 'vue'
 import type { BusinessInput } from '@/features/materials/engine'

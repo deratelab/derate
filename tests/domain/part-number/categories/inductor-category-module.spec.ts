@@ -17,11 +17,11 @@ import {
   extractInductorSpec as extractFromCategoryModule,
   projectInductorTypedSpec,
   type InductorSpec
-} from '@/data/part-number/categories/inductor'
+} from '@/features/materials/part-number/categories/inductor'
 import { evaluateMaterialLibrarySpec } from '../../../part-number/support/material-business'
-import { buildCandidateRequest } from '@/data/part-number/field-semantics'
+import { buildCandidateRequest } from '@/features/materials/part-number/field-semantics'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../../part-number/support/parsed-part'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 
 
 
@@ -34,7 +34,7 @@ function requireSpec(text: string): InductorSpec {
 
 describe('品类解析与编码契约', () => {
   it('PN 注册与解析不受迁移影响（规则目录未搬动）', () => {
-    expect(existsSync(resolve(process.cwd(), 'src/data/part-number/rules/inductor/tdk.definitions.ts'))).toBe(true)
+    expect(existsSync(resolve(process.cwd(), 'src/domain/part-number/rules/inductor/tdk.definitions.ts'))).toBe(true)
     expect(existsSync(resolve(process.cwd(), 'src/data/part-number/rules/inductor/tdk.ts'))).toBe(false)
     expect(parsePartNumber('SPM5030T-2R2M')?.category).toBe('inductor')
   })
@@ -166,7 +166,7 @@ describe('承重反例（迁移若丢字段/压平维度必须被观测到）', 
   it('品类模块无反向依赖：facade 不再从 composable 导入电感能力', () => {
     expect(existsSync(resolve(process.cwd(), 'src/data/part-number/module.ts'))).toBe(false)
     for (const file of ['index.ts', 'spec.ts', 'projection.ts']) {
-      const source = readFileSync(resolve(process.cwd(), 'src/data/part-number/categories/inductor', file), 'utf8')
+      const source = readFileSync(resolve(process.cwd(), 'src/features/materials/part-number/categories/inductor', file), 'utf8')
       expect(source, file).not.toMatch(/from '@\/data\/part-number\/module'/)
       expect(source, file).not.toContain('routing-adoption')
       expect(source, file).not.toContain('routing-shadow')

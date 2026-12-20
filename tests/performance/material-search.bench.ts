@@ -4,8 +4,8 @@ import {
   evaluateBusinessKeywords,
   evaluateBusinessPoolAsync,
   type BusinessFact
-} from '@/data/part-number/candidate-evaluation'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+} from '@/features/materials/part-number/candidate-evaluation'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 
 // Reject partial, empty or truncated runs before treating their timings as comparable.
 function checkPool(result: { complete: boolean; totalCount: number | null }, expected: number) {

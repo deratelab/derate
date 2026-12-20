@@ -18,14 +18,14 @@
  * 本文件不断言通用 `normalizeSize` / evaluator 契约变更。
  */
 import { describe, expect, it } from 'vitest'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
-import { parsedBusinessFact } from '@/data/part-number/candidate-sources'
-import { projectInductorParams } from '@/data/part-number/categories/inductor/projection'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
+import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
+import { projectInductorParams } from '@/features/materials/part-number/categories/inductor/projection'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
 import { partDatabase } from '../support/historical-reference-catalog'
-import { normalizeSize } from '@/utils/units'
-import type { CandidateRequest } from '@/data/part-number/request'
-import type { ParsedParam } from '@/data/part-number/types'
+import { normalizeSize } from '@/shared/units/component-units'
+import type { CandidateRequest } from '@/domain/part-number/request'
+import type { ParsedParam } from '@/domain/part-number/types'
 
 import { evaluateMaterialLibraryRequest } from '../support/historical-material-business'
 

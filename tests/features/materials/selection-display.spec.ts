@@ -4,18 +4,18 @@ import { BusinessEngine, type BusinessInput } from '@/features/materials/engine'
 import { MaterialApplication } from '@/features/materials/material-application'
 import { WorkbenchSession } from '@/features/materials/workbench-session'
 import type { BusinessComputationPort } from '@/features/materials/worker-client'
-import { materialRules } from '@/data/part-number/rule-core/defaults'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import {
   autoRecommendationIdentityForEntry,
   defaultAutoRecommendationConfig,
   type AutoRecommendationSnapshot
-} from '@/data/part-number/auto-recommendation-preferences'
+} from '@/features/materials/part-number/auto-recommendation-preferences'
 import { specMatchTooltipText } from '@/views/tools/part-number/panels/businessCandidateDisplay'
-import { createRuleRegistry } from '@/data/part-number/rule-core'
-import { parsedBusinessFact } from '@/data/part-number/candidate-sources'
+import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
+import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
 import { catalogFactFixture } from '../catalog/record-fixture'
-import { evaluateBusinessPool } from '@/data/part-number/candidate-evaluation'
+import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
 
 const defaults = {
   facts: [],

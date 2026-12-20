@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateLc, calculateLcResponse, defaultLcInput, formatLcResult, lcGainDb } from '@/utils/calculator/lc-filter'
+import { calculateLc, calculateLcResponse, defaultLcInput, formatLcResult, lcGainDb } from '@/features/calculator/presentation/lc-filter'
 
 describe('LC 滤波器计算器', () => {
   const base = defaultLcInput()

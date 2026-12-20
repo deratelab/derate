@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../part-number/support/parsed-part'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 import { evaluateMaterialLibraryText } from '../../part-number/support/material-business'
 import { pnBusinessParseCases, pnForcedCategoryCases } from '../../part-number/support/editable-fixtures'
 

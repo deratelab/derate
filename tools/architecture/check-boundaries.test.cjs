@@ -118,3 +118,21 @@ test('production source cannot depend on test or tool helpers; inert documentati
       "export const label = 'tests/support/fixture'"
   }), ['runtime-to-tooling', 'runtime-to-tooling'])
 })
+
+
+test('named rule and unit gateways do not expose private rule matrix shards', () => {
+  const own = {
+    'src/domain/part-number/index.ts': 'export type Marker = true',
+    'src/domain/part-number/rule-core/business-parser.ts': "export const parse = 1",
+    'src/domain/part-number/rules/mlcc/cctc-tcc-matrix/0603.ts': 'export const shard = 1',
+    'src/shared/units/index.ts': 'export type Marker = true',
+    'src/shared/units/component-units.ts': 'export const unit = 1'
+  }
+  assert.deepEqual(rules({ ...own, 'src/views/Use.ts':
+    "import { parse } from '@/domain/part-number/rule-core/business-parser'\n" +
+    "import { unit } from '@/shared/units/component-units'"
+  }), [])
+  assert.deepEqual(rules({ ...own, 'src/views/Use.ts':
+    "import { shard } from '@/domain/part-number/rules/mlcc/cctc-tcc-matrix/0603'"
+  }), ['private-module-import'])
+})

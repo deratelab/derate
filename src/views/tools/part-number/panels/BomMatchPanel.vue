@@ -9,7 +9,7 @@
 import { computed, ref, toRefs, watch } from 'vue'
 import type { BomInputDraft } from '../sessionView'
 import { ArrowDown, ArrowUp, UploadFilled } from '@element-plus/icons-vue'
-import type { RuleCategory as PartCategory } from '@/data/part-number/types'
+import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import CandidateResults from './CandidateResults.vue'
 import CandidatePoolPaging from './CandidatePoolPaging.vue'
 import type { BusinessCandidateRow } from './businessCandidateDisplay'

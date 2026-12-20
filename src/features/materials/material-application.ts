@@ -1,5 +1,5 @@
 import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
-import type { LocalCatalogDetail } from '@/data/catalog/local-catalog'
+import type { LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
 /** Business entries share one application-lifetime memory session and computation port. */
 import {
   WorkbenchSession,
@@ -9,16 +9,16 @@ import {
 } from './workbench-session'
 import type { BusinessComputationPort } from './worker-client'
 import type { BusinessInput, BusinessRunView } from './engine'
-import type { BusinessFact, BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import type { BusinessFact, BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import type { ImportedSheet } from './files/parser'
-import type { PartCategory } from '@/data/part-number/types'
+import type { PartCategory } from '@/domain/part-number/types'
 import { readSelectionImport, type SelectionImportReport } from './selection-import'
 import type { PreferenceCapture, BusinessRecommendation, CandidateGroupOffsets } from './candidate-display'
 import { snapshot, type BusinessContext } from './application-context'
 import { CandidatePoolOwnership } from './candidate-pool-ownership'
 import { MaterialSelection } from './material-selection'
 import { executeMaterialBatch, type BatchResult, type BomBatchResult } from './material-batch'
-import type { CatalogDetailPage } from '@/data/catalog/association'
+import type { CatalogDetailPage } from '@/features/catalog-records/association'
 export type { BusinessContext } from './application-context'
 export { SELECTION_HISTORY_LIMIT } from './application-context'
 export type CatalogApplicationDetails = CatalogDetailPage & { readonly recommendations: readonly (BusinessRecommendation | null)[] }

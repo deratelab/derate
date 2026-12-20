@@ -8,13 +8,9 @@
 import { reactive, computed, getCurrentInstance, onBeforeUnmount, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { calculateSnubber, type SnubberInput, type SnubberResult } from '@/domain/electrical'
-import {
-  checkSnubberParts,
-  formatSnubberResult,
-  formatSpecFormValue,
-  quantizeESeries,
-  recommendCapacitorVoltageV
-} from '@/utils/calculator'
+import { checkSnubberParts, formatSnubberResult } from '@/features/calculator/presentation/rc-snubber'
+import { formatSpecFormValue } from './presentation/e-series'
+import { quantizeESeries, recommendCapacitorVoltageV } from '@/domain/electrical'
 import { useCalcInputPanel, type PanelDraft } from './useCalcInputPanel'
 import CalcInputPanel, { type InputField, type UnitOption } from './CalcInputPanel.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
@@ -24,7 +20,7 @@ import BoundPartBadge from './BoundPartBadge.vue'
 import CalcLinkButton from './CalcLinkButton.vue'
 import RcRingingGuide from './RcRingingGuide.vue'
 import RcParasiticCapacitanceEstimate from './RcParasiticCapacitanceEstimate.vue'
-import type { CalcResultGroup } from '@/utils/calculator/common'
+import type { CalcResultGroup } from '@/features/calculator/presentation/common'
 import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,

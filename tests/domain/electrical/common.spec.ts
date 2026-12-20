@@ -10,7 +10,7 @@ import {
   formatResistance,
   formatCapacitance,
   formatInductance
-} from '@/utils/calculator/common'
+} from '@/features/calculator/presentation/common'
 
 describe('单位换算 parseValue', () => {
   it('kΩ 换算为 Ω', () => {

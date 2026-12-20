@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createManufacturerPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { createManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { partDatabase } from '../../part-number/support/reference-catalog'
 import {
   evaluateMaterialLibrarySpec,

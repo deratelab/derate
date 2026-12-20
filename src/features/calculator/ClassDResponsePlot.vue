@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { lcGainDb } from '@/utils/calculator/lc-filter'
-import type { ClassDResponse } from '@/utils/calculator/class-d-filter'
+import { lcGainDb } from '@/features/calculator/presentation/lc-filter'
+import type { ClassDResponse } from '@/features/calculator/presentation/class-d-filter'
 
 const props = defineProps<{ responses: ClassDResponse[] }>()
 const audio = ref(false)

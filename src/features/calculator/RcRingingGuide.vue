@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { SnubberInput } from '@/domain/electrical'
-import { numericItem } from '@/utils/calculator/selection-display'
+import { numericItem } from '@/features/calculator/presentation/selection-display'
 
 const props = defineProps<{ input: SnubberInput | null; stale: boolean }>()
 const hasPositiveOvershoot = computed(() => !props.input || props.input.vpeak > props.input.vdc)

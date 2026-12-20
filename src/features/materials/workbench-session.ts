@@ -1,20 +1,20 @@
-import { hasVerifiedLocalCatalogFact } from '../../data/catalog/local-catalog-projection'
-import type { CandidateRequest } from '../../data/part-number/request'
-import type { PartCategory } from '../../data/part-number/types'
-import type { BusinessFact } from '../../data/part-number/candidate-evaluation'
-import type { CandidateFacts } from '../../data/part-number/candidate-facts'
+import { hasVerifiedLocalCatalogFact } from '@/features/catalog-records/local-catalog-projection'
+import type { CandidateRequest } from '@/domain/part-number/request'
+import type { PartCategory } from '@/domain/part-number/types'
+import type { BusinessFact } from './part-number/candidate-evaluation'
+import type { CandidateFacts } from '@/domain/part-number/candidate-facts'
 import {
   defaultManufacturerConfig,
   canonicalizeConfig,
   MANUFACTURER_IDS,
   type ManufacturerConfig,
   type ManufacturerId
-} from '../../data/part-number/manufacturer-policy'
+} from '@/domain/part-number/manufacturer-policy'
 import {
   SELECTION_COLUMN_DEFS,
   defaultColumnSelection,
   type SelectionColumnKey
-} from '../../data/part-number/selection-columns'
+} from './part-number/selection-columns'
 
 export const SESSION_LIMITS = Object.freeze({
   rows: 20_000,

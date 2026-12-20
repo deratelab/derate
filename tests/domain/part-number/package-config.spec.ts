@@ -8,19 +8,19 @@ import {
   getReelCount,
   getPower,
   LOW_RESISTANCE_THRESHOLD_OHM
-} from '@/data/part-number/package-config'
-import { extractResistorSpec } from '@/data/part-number/categories/resistor'
+} from '@/domain/part-number/package-config'
+import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
 import {
   buildEntrySummary,
   buildPackingText,
   buildPartSummary,
   buildResistorParseDescription,
   formatResistanceSummary
-} from '@/utils/part-summary'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+} from '@/features/materials/part-number/part-summary'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../part-number/support/parsed-part'
-import { formatFractionalPower } from '@/utils/units'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
+import { formatFractionalPower } from '@/shared/units/component-units'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 import { generateResistorRule } from '../../part-number/support/material-business'
 
 // ═══════════════════════════════════════════

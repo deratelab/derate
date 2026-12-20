@@ -1,10 +1,10 @@
-import type { RuleCapability } from '@/data/part-number/rule-core/types'
-import type { PartCategory, PartDatabaseEntry } from '@/data/part-number/types'
+import type { RuleCapability } from '@/domain/part-number/rule-core/types'
+import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
 import {
   autoRecommendationIdentityForEntry,
   type AutoRecommendationNamespace
-} from '@/data/part-number/auto-recommendation-preferences'
-import { resolveManufacturerId, manufacturerLabel, type ManufacturerId } from '@/data/part-number/manufacturer-policy'
+} from '@/features/materials/part-number/auto-recommendation-preferences'
+import { resolveManufacturerId, manufacturerLabel, type ManufacturerId } from '@/domain/part-number/manufacturer-policy'
 
 export interface ManufacturerPreferenceDielectric {
   key: string

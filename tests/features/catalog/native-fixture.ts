@@ -9,7 +9,7 @@ import {
   type LocalCatalogSnapshot,
   type LocalCatalogSummary,
   type LocalCatalogUsage
-} from '@/data/catalog/local-catalog'
+} from '@/features/catalog-records/local-catalog'
 
 export type CatalogSchemaKey = LocalCatalogRecord['schemaKey']
 

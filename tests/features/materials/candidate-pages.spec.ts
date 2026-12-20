@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { readCandidatePages } from '@/features/materials/candidate-pages'
 import { WorkbenchSession } from '@/features/materials/workbench-session'
 

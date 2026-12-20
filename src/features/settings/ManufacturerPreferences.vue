@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
+import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import {
   canonicalizeAutoRecommendationConfig,
   defaultAutoRecommendationConfig,
@@ -9,11 +9,11 @@ import {
   type AutoRecommendationConfig,
   type AutoRecommendationManufacturerConfig,
   type AutoRecommendationMode
-} from '@/data/part-number/auto-recommendation-preferences'
-import { materialRuleCapabilities } from '@/data/part-number/rule-core/capabilities'
+} from '@/features/materials/part-number/auto-recommendation-preferences'
+import { materialRuleCapabilities } from '@/domain/part-number/rule-core/capabilities'
 import { getCatalogApplication } from '@/features/catalog'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
-import type { AutoRecommendationNamespace } from '@/data/part-number/auto-recommendation-preferences'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
+import type { AutoRecommendationNamespace } from '@/features/materials/part-number/auto-recommendation-preferences'
 import { useDesktopSettingsStoreWithOut } from './desktopSettings'
 import {
   addRulePreferenceTargets,
@@ -67,7 +67,7 @@ const dirty = computed(
 
 defineExpose({ hasUnsavedChanges: () => dirty.value })
 
-function touchedKey(category: import('@/data/part-number/types').PartCategory, manufacturerKey: string): string {
+function touchedKey(category: import('@/domain/part-number/types').PartCategory, manufacturerKey: string): string {
   return JSON.stringify([category, manufacturerKey])
 }
 

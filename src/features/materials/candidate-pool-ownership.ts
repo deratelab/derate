@@ -1,6 +1,6 @@
-import type { LocalCatalogRules } from '@/data/catalog/local-catalog-projection'
+import type { LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
 import { holdLocalCatalogDetails } from '@/infrastructure/catalog/read'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import type { BusinessComputationPort } from './worker-client'
 import type { BusinessRunView } from './engine'
 import type { PreferenceCapture } from './candidate-display'

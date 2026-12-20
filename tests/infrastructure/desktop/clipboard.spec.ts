@@ -7,7 +7,7 @@
  * 多次并发写入互不干扰），并确认 helper 不持有任何业务状态、不读取全局剪贴板。
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { writeTextToClipboard } from '@/utils/clipboard'
+import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 
 function setClipboard(value: unknown) {
   Object.defineProperty(navigator, 'clipboard', { value, configurable: true })

@@ -8,18 +8,18 @@
  * - 真实保留候选的来源与三态信任（`catalog-verified` / `unverified` / `history-only`），绝不将草稿或规则候选伪装为原厂核验。
  */
 import { shallowRef, type ShallowRef } from 'vue'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
 import { readLocalCatalogDetail } from '@/infrastructure/catalog/read'
-import { hasVerifiedLocalCatalogFact, ruleCatalogKey } from '@/data/catalog/local-catalog-projection'
+import { hasVerifiedLocalCatalogFact, ruleCatalogKey } from '@/features/catalog-records/local-catalog-projection'
 import {
   sameLocalCatalogProjection,
   type CatalogCustomParameter,
   type LocalCatalogDetail,
   type LocalCatalogItem
-} from '@/data/catalog/local-catalog'
-import { CURRENT_VALUE, parseCurrentAmps } from '@/data/part-number/capability-model'
-import { canonicalManufacturerName } from '@/data/part-number/manufacturer-policy'
+} from '@/features/catalog-records/local-catalog'
+import { CURRENT_VALUE, parseCurrentAmps } from '@/domain/part-number/capability-model'
+import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
 import {
   parseCapacitance,
   parseCurrent,
@@ -28,9 +28,9 @@ import {
   parseInductance,
   parsePower,
   parseVoltage
-} from '@/utils/units'
-import { extractResistorSpec } from '@/data/part-number/categories/resistor/spec'
-import { buildEntrySummary } from '@/utils/part-summary'
+} from '@/shared/units/component-units'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
+import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import type { CalculatorLinkageFormFields } from './calculator-linkage-contract'
 
 export type CalculatorId =

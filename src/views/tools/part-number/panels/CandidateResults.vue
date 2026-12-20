@@ -6,11 +6,11 @@
  * 展示层只读 decision/comparison，不重算 score、资格或推荐，也不构造旧 MatchResult。
  */
 import { computed, ref } from 'vue'
-import { mayAuthorizeLocalCatalog } from '@/data/catalog/local-catalog-projection'
-import { canonicalManufacturerName } from '@/data/part-number/manufacturer-policy'
+import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
+import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
 import { ElMessage } from 'element-plus'
 import { CopyDocument } from '@element-plus/icons-vue'
-import { writeTextToClipboard } from '@/utils/clipboard'
+import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import {
   candidateEvidenceOf,
   entrySummaryFor,

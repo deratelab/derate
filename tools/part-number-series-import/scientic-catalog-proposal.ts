@@ -15,7 +15,7 @@
  * - **复用 SI-3**：四分类、单位归一、同 PN 聚合与 fail-closed 全部走 `buildCatalogProposal`，
  *   不新建第二套差分逻辑；evaluator 由调用方用现有 `evaluateSearch/evaluateSpec/evaluateContext` 执行。
  */
-import type { PartCategory, PartDatabaseEntry } from '../../src/data/part-number/types'
+import type { PartCategory, PartDatabaseEntry } from '../../src/domain/part-number/types'
 import type { ConfirmedFieldEvidence, ConfirmedSkuRecord, FieldEvidence, SeriesImportReport } from './types'
 import {
   buildCatalogProposal,

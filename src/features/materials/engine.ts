@@ -9,7 +9,7 @@ import {
   submittedSpecFields,
   type BusinessFormInput,
   type BusinessBomInput
-} from '../../data/part-number/input-understanding'
+} from './part-number/input-understanding'
 import {
   evaluateBusinessPoolAsync,
   BusinessFactIndex,
@@ -17,27 +17,27 @@ import {
   evaluateBusinessKeywords,
   type BusinessFact,
   type BusinessDecision
-} from '../../data/part-number/candidate-evaluation'
+} from './part-number/candidate-evaluation'
 import {
   generatedBusinessFact,
   parsedBusinessFact,
   parsedBusinessCandidate
-} from '../../data/part-number/candidate-sources'
-import type { BusinessParseMatch } from '../../data/part-number/rule-core/business-parser'
-import type { RuleRegistry } from '../../data/part-number/rule-core/types'
-import type { BusinessParseResult } from '../../data/part-number/rule-core/business-parser'
-import type { PartCategory, SpecScoreField } from '../../data/part-number/types'
-import type { CandidateRequest } from '../../data/part-number/request'
+} from './part-number/candidate-sources'
+import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business-parser'
+import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
+import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
+import type { PartCategory, SpecScoreField } from '@/domain/part-number/types'
+import type { CandidateRequest } from '@/domain/part-number/request'
 import {
   type ManufacturerPolicySnapshot,
   type ManufacturerId
-} from '../../data/part-number/manufacturer-policy'
-import { projectResistorParams } from '../../data/part-number/categories/resistor/projection'
-import { projectMlccParams } from '../../data/part-number/categories/mlcc/projection'
-import { projectInductorParams } from '../../data/part-number/categories/inductor/projection'
-import { buildCandidateRequest } from '../../data/part-number/field-semantics'
-import { readBomDecisionScore } from '../../data/part-number/bom-decision'
-import type { SpecUnderstanding } from '../../data/part-number/spec-understanding-core'
+} from '@/domain/part-number/manufacturer-policy'
+import { projectResistorParams } from './part-number/categories/resistor/projection'
+import { projectMlccParams } from './part-number/categories/mlcc/projection'
+import { projectInductorParams } from './part-number/categories/inductor/projection'
+import { buildCandidateRequest } from './part-number/field-semantics'
+import { readBomDecisionScore } from './part-number/bom-decision'
+import type { SpecUnderstanding } from './part-number/spec-understanding-core'
 import {
   buildCandidateDisplayIndex,
   readCandidateDisplayPage,
@@ -51,9 +51,9 @@ import {
   verifyLocalCatalogFact,
   type LocalCatalogRuleVerification,
   type LocalCatalogRules
-} from '../../data/catalog/local-catalog-projection'
-import type { LocalCatalogItem } from '../../data/catalog/local-catalog'
-import { catalogAssociationKey, associationRuleCandidate, type CatalogDetailPage } from '../../data/catalog/association'
+} from '@/features/catalog-records/local-catalog-projection'
+import type { LocalCatalogItem } from '@/features/catalog-records/local-catalog'
+import { catalogAssociationKey, associationRuleCandidate, type CatalogDetailPage } from '@/features/catalog-records/association'
 const understandingEvidence = (value: SpecUnderstanding) => ({
   intent: value.intent,
   categoryEvidence: value.categoryEvidence,

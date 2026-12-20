@@ -1,5 +1,5 @@
 import { expect } from 'vitest'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 
 /** 只共享断言，不从 Catalog 或 parser 推导 expected/SKU。 */
 export function expectExactQueryFirst(pns: readonly string[], partNumber: string): void {

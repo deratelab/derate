@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { createGrAgRule } from '@/data/part-number/rule-core'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
-import { readResistorParams } from '@/data/part-number/categories/resistor/projection'
+import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
+import { readResistorParams } from '@/features/materials/part-number/categories/resistor/projection'
 import { generationCases } from '../../../part-number/support/editable-fixtures'
 
 // B1 literal oracle retained against the sole current GR implementation.

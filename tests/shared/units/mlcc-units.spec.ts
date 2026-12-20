@@ -5,7 +5,7 @@ import {
   parseVoltage,
   fmtMlccSize,
   normalizeSize
-} from '@/utils/units'
+} from '@/shared/units/component-units'
 
 describe('容值解析 parseCapacitance', () => {
   it('支持 pF/nF/μF/µF/uF 换算为 F', () => {

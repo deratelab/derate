@@ -1,8 +1,8 @@
 import { computed, ref, shallowRef, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { CatalogApplicationState } from '@/features/catalog'
-import { formatCatalogUserError } from '@/data/catalog/read'
-import type { BusinessFact } from '@/data/part-number/candidate-evaluation'
+import { formatCatalogUserError } from '@/features/catalog-records/read'
+import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import type { CatalogApplicationDetails, MaterialApplication } from '@/features/materials/material-application'
 import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
 

@@ -11,12 +11,12 @@
  * 防止「下拉可选但解析为空」的选项集/解析器漂移。
  */
 import { describe, expect, it } from 'vitest'
-import { PACKAGE_POWER_OPTIONS } from '@/data/part-number/package-config'
-import { parsePower } from '@/utils/units'
-import { extractResistorSpec, GR_TOL_CODE_BY_TEXT, toleranceDisplayLabel } from '@/data/part-number/categories/resistor'
-import { extractInductorSpec } from '@/data/part-number/categories/inductor'
-import { extractMlccSpec } from '@/data/part-number/categories/mlcc'
-import { specFromMlccFormFields } from '@/data/part-number/categories/mlcc'
+import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
+import { parsePower } from '@/shared/units/component-units'
+import { extractResistorSpec, GR_TOL_CODE_BY_TEXT, toleranceDisplayLabel } from '@/features/materials/part-number/categories/resistor'
+import { extractInductorSpec } from '@/features/materials/part-number/categories/inductor'
+import { extractMlccSpec } from '@/features/materials/part-number/categories/mlcc'
+import { specFromMlccFormFields } from '@/features/materials/part-number/categories/mlcc'
 
 // 与 SpecMatchPanel.vue 保持一致（选项集契约见 docs/architecture.md#resistor-input-boundaries）
 // 注意：数组元素为「纯文本 value」（如 '±1%'），下拉显示标签由 toleranceDisplayLabel

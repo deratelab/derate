@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatQuantity, parseFarad, parseOhm, shiftDecimal } from '@/data/part-number/rule-core'
+import { formatQuantity, parseFarad, parseOhm, shiftDecimal } from '@/domain/part-number/rule-core/semantics'
 
 describe('CategorySemantics quantities', () => {
   it('keeps decimal strings and converts units exactly', () => {

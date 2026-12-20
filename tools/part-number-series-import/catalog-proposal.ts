@@ -10,7 +10,7 @@
  * - **不建立第二套 evaluator**：series-import workflow 将明确标记为
  *   `bundled-unverified` 的 development facts 交给现有 V2 evaluator；提案始终 `applied: false`。
  */
-import type { PartCategory, PartDatabaseEntry } from '../../src/data/part-number/types'
+import type { PartCategory, PartDatabaseEntry } from '../../src/domain/part-number/types'
 import type { ConfirmedSkuRecord, FieldEvidence, SeriesImportReport } from './types'
 import type { SeriesAdapter } from './adapters/types'
 

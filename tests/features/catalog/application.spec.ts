@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { invoke } from '@tauri-apps/api/core'
 import { CatalogApplication } from '@/features/catalog'
-import { formatCatalogUserError, isCatalogErrorMessage } from '@/data/catalog/read'
+import { formatCatalogUserError, isCatalogErrorMessage } from '@/features/catalog-records/read'
 import { catalogNativeFixture } from './native-fixture'
 
 function ownerHarness(native = true) {

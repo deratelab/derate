@@ -36,9 +36,9 @@ import { expectExactQueryFirst, expectUniqueCatalogEntries } from '../../support
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
 import { partDatabase } from '../support/historical-reference-catalog'
 import { evaluateMaterialLibraryRequest, evaluateMaterialLibraryText } from '../support/historical-material-business'
-import type { CandidateRequest } from '@/data/part-number/request'
-import type { RuleCategory as PartCategory } from '@/data/part-number/types'
-import { normalizeSize } from '@/utils/units'
+import type { CandidateRequest } from '@/domain/part-number/request'
+import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
+import { normalizeSize } from '@/shared/units/component-units'
 
 /** 代表查询走正式查询入口（硬约束口径不变） */
 /** 完整 PN 使用显式 identity 请求；text 入口只处理描述/规格/关键词。 */

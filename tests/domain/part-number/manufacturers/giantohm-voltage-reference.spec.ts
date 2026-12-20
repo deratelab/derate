@@ -10,9 +10,9 @@ import {
   GR_MWV_TABLE,
   resolveEntryVoltageScope,
   type GrMwvRow
-} from '@/data/part-number/categories/resistor'
-import type { PartDatabaseEntry, PartCategory } from '@/data/part-number/types'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+} from '@/features/materials/part-number/categories/resistor'
+import type { PartDatabaseEntry, PartCategory } from '@/domain/part-number/types'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { runMaterialBusiness } from '../../../part-number/support/material-business'
 import { evaluateMaterialLibraryBom, evaluateMaterialLibraryText } from '../../../part-number/support/material-business'
 

@@ -30,7 +30,7 @@ import { describe, expect, it } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from './support/parsed-part'
 import { evaluateMaterialLibraryText, evaluateMaterialLibrarySpec, evaluateMaterialLibraryRequest } from './support/historical-material-business'
 import { partDatabase } from './support/historical-reference-catalog'
-import type { ParsedPart } from '@/data/part-number/types'
+import type { ParsedPart } from '@/domain/part-number/types'
 
 /** 从 ParsedPart 取某个参数值 */
 function param(parsed: ParsedPart | null, name: string): string | undefined {

@@ -1,8 +1,9 @@
 import { describe, it, expect } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
-import { createRuleRegistry, cctcRule } from '@/data/part-number/rule-core'
-import { createGrAgRule } from '@/data/part-number/rule-core/gr-ag'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
+import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
+import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../catalog/record-fixture'
 const registry = createRuleRegistry([cctcRule, createGrAgRule('GR'), createGrAgRule('AG')])
 const defaults = {
@@ -396,8 +397,8 @@ const distinctTargetInterpretations: ReadonlyArray<
   readonly [
     string,
     (
-      match: import('@/data/part-number/rule-core/business-parser').BusinessParseMatch
-    ) => import('@/data/part-number/rule-core/business-parser').BusinessParseMatch
+      match: import('@/domain/part-number/rule-core/business-parser').BusinessParseMatch
+    ) => import('@/domain/part-number/rule-core/business-parser').BusinessParseMatch
   ]
 > = [
   ['rule id', (match) => ({ ...match, ruleId: 'another-rule' })],
@@ -422,7 +423,7 @@ it.each(distinctTargetInterpretations)(
   'rejects local target interpretations with a different %s',
   async (_label, change) => {
     const partNumber = 'TCC0603X7R104K500CT'
-    const altered: import('@/data/part-number/rule-core/types').RuleRegistry = {
+    const altered: import('@/domain/part-number/rule-core/types').RuleRegistry = {
       ...registry,
       parse(input) {
         const parsed = registry.parse!(input)

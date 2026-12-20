@@ -7,8 +7,8 @@
  * - 生成阶段的显式配置（series / 描述缺失时的封装 / 功率=0）由用例给出，不让 parser 猜；
  * - 失败信息包含 executionId / caseId / executionPath / input / expected / actual。
  */
-import type { ResistorSpec } from '@/data/part-number/categories/resistor'
-import {extractResistorSpec} from '@/data/part-number/categories/resistor'
+import type { ResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import {extractResistorSpec} from '@/features/materials/part-number/categories/resistor'
 // 副作用：注册厂商规则（PART_NUMBER_RULES 执行路径需要）
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
 import type { ExpectedSpec } from '../audit/types'

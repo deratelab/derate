@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
-import type { LocalCatalogDetail } from '@/data/catalog/local-catalog'
+import type { LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
 
 const nativeDetails = vi.hoisted(() => new Map<string, LocalCatalogDetail>())
 vi.mock('@tauri-apps/api/core', () => ({
@@ -21,19 +21,20 @@ import { WorkbenchSession } from '@/features/materials/workbench-session'
 import { BusinessEngine } from '@/features/materials/engine'
 import type { BusinessComputationPort } from '@/features/materials/worker-client'
 import type { BusinessRunView } from '@/features/materials/engine'
-import type { BusinessDecision, BusinessFact } from '@/data/part-number/candidate-evaluation'
-import type { CandidateRequest } from '@/data/part-number/request'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
-import { createRuleRegistry, cctcRule } from '@/data/part-number/rule-core'
-import { createGrAgRule } from '@/data/part-number/rule-core/gr-ag'
-import { createManufacturerPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import type { BusinessDecision, BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
+import type { CandidateRequest } from '@/domain/part-number/request'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
+import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
+import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
+import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
+import { createManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import {
   autoRecommendationIdentityForEntry,
   canonicalizeAutoRecommendationConfig,
   defaultAutoRecommendationConfig,
   type AutoRecommendationNamespace,
   type AutoRecommendationSnapshot
-} from '@/data/part-number/auto-recommendation-preferences'
+} from '@/features/materials/part-number/auto-recommendation-preferences'
 import { catalogFactFixture, catalogPairFixture } from '../catalog/record-fixture'
 import { parseImport } from '@/features/materials/files/parser'
 function harness(

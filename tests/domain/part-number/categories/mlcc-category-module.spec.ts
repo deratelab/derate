@@ -19,7 +19,7 @@ import {
   normalizeMlccDielectric,
   projectMlccTypedSpec,
   type MlccSpec
-} from '@/data/part-number/categories/mlcc'
+} from '@/features/materials/part-number/categories/mlcc'
 import { evaluateMaterialLibrarySpec } from '../../../part-number/support/material-business'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../../part-number/support/parsed-part'
 
@@ -40,7 +40,7 @@ describe('单一实现（旧路径已退役）', () => {
   })
 
   it('PN 注册与解析不受迁移影响（规则目录未搬动）', () => {
-    expect(existsSync(resolve(process.cwd(), 'src/data/part-number/rules/mlcc/samsung.definitions.ts'))).toBe(true)
+    expect(existsSync(resolve(process.cwd(), 'src/domain/part-number/rules/mlcc/samsung.definitions.ts'))).toBe(true)
     expect(existsSync(resolve(process.cwd(), 'src/data/part-number/rules/mlcc/samsung.ts'))).toBe(false)
     const samsung = parsePartNumber('CL10B104KB8NNNC')
     expect(samsung?.category).toBe('mlcc')
@@ -142,7 +142,7 @@ describe('承重反例（迁移若丢字段必须被观测到）', () => {
     expect(existsSync(resolve(process.cwd(), 'src/data/part-number/module.ts'))).toBe(false)
     const files = ['index.ts', 'spec.ts', 'projection.ts']
     for (const file of files) {
-      const source = readFileSync(resolve(process.cwd(), 'src/data/part-number/categories/mlcc', file), 'utf8')
+      const source = readFileSync(resolve(process.cwd(), 'src/features/materials/part-number/categories/mlcc', file), 'utf8')
       expect(source, file).not.toMatch(/from '@\/data\/part-number\/module'/)
       expect(source, file).not.toContain('routing-adoption')
       expect(source, file).not.toContain('routing-shadow')

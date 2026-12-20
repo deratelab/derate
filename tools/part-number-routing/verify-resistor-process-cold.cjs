@@ -22,12 +22,13 @@ const MODE = SMOKE ? 'smoke' : 'full'
 fs.mkdirSync(RUN_DIR, { recursive: true })
 const entry = `
 export { BusinessEngine } from './src/features/materials/engine';
-export { createRuleRegistry, cctcRule } from './src/data/part-number/rule-core';
-export { createGrAgRule } from './src/data/part-number/rule-core/gr-ag';
-export { bundledBusinessFacts } from './src/data/part-number/candidate-sources';
+export { createRuleRegistry } from './src/domain/part-number/rule-core/registry'
+export { cctcRule } from './src/domain/part-number/rule-core/mlcc-cctc';
+export { createGrAgRule } from './src/domain/part-number/rule-core/gr-ag';
+export { bundledBusinessFacts } from './src/features/materials/part-number/candidate-sources';
 import referenceCatalog from './tests/fixtures/part-number/synthetic-catalog/parts.json'
 export const partDatabase = referenceCatalog;
-export { createAllEnabledPolicySnapshot } from './src/data/part-number/manufacturer-policy';`
+export { createAllEnabledPolicySnapshot } from './src/domain/part-number/manufacturer-policy';`
 await build({
   stdin: { contents: entry, resolveDir: process.cwd(), loader: 'ts' },
   bundle: true, platform: 'node', format: 'cjs', outfile: path.join(RUN_DIR, 'resistor-cold-bundle.cjs'),
@@ -101,21 +102,21 @@ for (let i = 0; i < 3; i++) {
 }
 assert.equal(new Set(samples.map(s => s.pid)).size, 3)
 const implementation = Object.fromEntries([
-  'src/data/part-number/rule-core/gr-ag.ts',
-  'src/data/part-number/rule-core/registry.ts',
-  'src/data/part-number/rule-core/business-parser.ts',
+  'src/domain/part-number/rule-core/gr-ag.ts',
+  'src/domain/part-number/rule-core/registry.ts',
+  'src/domain/part-number/rule-core/business-parser.ts',
   'src/features/materials/engine.ts',
-  'src/data/part-number/candidate-sources.ts',
-  'src/data/part-number/candidate-evaluation.ts',
-  'src/data/part-number/input-understanding.ts',
-  'src/data/part-number/categories/resistor/spec.ts',
-  'src/data/part-number/categories/resistor/projection.ts',
-  'src/data/part-number/categories/resistor/semantics.ts',
-  'src/data/part-number/categories/resistor/encoding.ts',
-  'src/data/part-number/categories/resistor/expansion-policy.ts',
+  'src/features/materials/part-number/candidate-sources.ts',
+  'src/features/materials/part-number/candidate-evaluation.ts',
+  'src/features/materials/part-number/input-understanding.ts',
+  'src/domain/part-number/categories/resistor/spec.ts',
+  'src/features/materials/part-number/categories/resistor/projection.ts',
+  'src/domain/part-number/categories/resistor/semantics.ts',
+  'src/domain/part-number/categories/resistor/encoding.ts',
+  'src/domain/part-number/categories/resistor/expansion-policy.ts',
   'tests/fixtures/part-number/synthetic-catalog/parts.json',
-  'src/data/part-number/package-config.ts',
-  'src/data/part-number/manufacturer-policy.ts'
+  'src/domain/part-number/package-config.ts',
+  'src/domain/part-number/manufacturer-policy.ts'
 ].map(file => [file, fs.existsSync(file) ? crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex') : 'MISSING']))
 const output = process.argv[2] || path.join(RUN_DIR, 'resistor-process-cold.json')
 fs.writeFileSync(output, JSON.stringify({ mode: MODE, warmup: WARMUP, iterations: ITERATIONS, implementation, samples }, null, 2))

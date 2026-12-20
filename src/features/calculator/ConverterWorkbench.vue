@@ -6,8 +6,8 @@ import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
 import type { InputField } from './CalcInputPanel.vue'
-import { calculateBuck } from '@/utils/calculator/buck'
-import { calculateBoost } from '@/utils/calculator/boost'
+import { calculateBuck } from '@/features/calculator/presentation/buck'
+import { calculateBoost } from '@/features/calculator/presentation/boost'
 import { calculateFeedback, referenceFeedback } from '@/domain/electrical'
 import {
   pairFeedback,
@@ -19,11 +19,11 @@ import {
   formatSpecFormValue,
   quantizeResistorPowerTier,
   recommendCapacitorVoltageV
-} from '@/utils/calculator/e-series'
-import { formatPower } from '@/utils/calculator/common'
+} from '@/features/calculator/presentation/e-series'
+import { formatPower } from '@/features/calculator/presentation/common'
 import { changeDraftUnit } from './changeDraftUnit'
 import { numOrRaw } from './formPreset'
-import { classifyNumber } from '@/utils/calculator/numeric-draft'
+import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
 import {
   evaluateBuckSelection,
   evaluateBoostSelection,
@@ -33,8 +33,8 @@ import {
   feedbackGroups,
   formatFeedbackDeviation,
   selectionGroups
-} from '@/utils/calculator/selection-display'
-import { calcPresetErrorMessage, resolveCalcPresetNamespace } from '@/utils/calcPreset'
+} from '@/features/calculator/presentation/selection-display'
+import { calcPresetErrorMessage, resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,

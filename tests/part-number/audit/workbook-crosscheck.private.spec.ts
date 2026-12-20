@@ -8,15 +8,15 @@
 import { readFileSync } from 'fs'
 import { test, expect } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
-import {extractResistorSpec} from '@/data/part-number/categories/resistor'
-import { formatOhm, formatFractionalPower, parsePower } from '@/utils/units'
+import {extractResistorSpec} from '@/features/materials/part-number/categories/resistor'
+import { formatOhm, formatFractionalPower, parsePower } from '@/shared/units/component-units'
 import { decodePn, encodePn, oraclePower, readDescObservation } from './pn-oracle'
 import { fixtureFile, fixtureOut } from './crosscheck-fixtures'
 import { generateResistorRule, materialGrRule } from '../support/historical-material-business'
-import { understandBusinessForm } from '@/data/part-number/input-understanding'
-import { evaluateBusinessPool } from '@/data/part-number/candidate-evaluation'
-import { generatedBusinessFact } from '@/data/part-number/candidate-sources'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { understandBusinessForm } from '@/features/materials/part-number/input-understanding'
+import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
+import { generatedBusinessFact } from '@/features/materials/part-number/candidate-sources'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 
 const CSV = fixtureFile('gaintOhm.csv')
 

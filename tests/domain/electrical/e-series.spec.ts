@@ -7,8 +7,8 @@ import {
   quantizeESeries,
   quantizeResistorPowerTier,
   recommendCapacitorVoltageV
-} from '@/utils/calculator/e-series'
-import { PACKAGE_POWER_OPTIONS } from '@/data/part-number/package-config'
+} from '@/features/calculator/presentation/e-series'
+import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
 
 describe('E12 / E24 / E96 标准值序列与规格格式化', () => {
   it('标准序列长度与边界值准确', () => {

@@ -14,7 +14,7 @@ import { toolRegistry } from '../router/registry'
 import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '../router/settings-navigation'
 import { useFilteredTools } from './usePermissionGuard'
 import { themes, setTheme, type ThemeMode } from '@/composables/useDesktopTheme'
-import { releaseConfig } from '@/utils/releaseConfig'
+import { releaseConfig } from '@/infrastructure/desktop/releaseConfig'
 import { openAdminWindow } from '@/composables/useAdminWindow'
 
 export const toolSearchVisibleKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('tool-search-visible')

@@ -2,9 +2,9 @@ import { it, expect } from 'vitest'
 import { buildSync } from 'esbuild'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
-import { BUSINESS_RULE_IDENTITIES } from '@/data/part-number/rule-core/business-identities'
-import { existingRuleInventory } from '@/data/part-number/rule-core/business-parser'
-import { GR_AG_CONTENT_HASH } from '@/data/part-number/rule-core/gr-ag'
+import { BUSINESS_RULE_IDENTITIES } from '@/domain/part-number/rule-core/business-identities'
+import { existingRuleInventory } from '@/domain/part-number/rule-core/business-parser'
+import { GR_AG_CONTENT_HASH } from '@/domain/part-number/rule-core/gr-ag'
 
 it('binds all 30 manufacturer rules to their pure runtime asset closure without an old parser dependency', () => {
   expect(Object.keys(BUSINESS_RULE_IDENTITIES).sort()).toEqual(
@@ -38,7 +38,7 @@ it('binds all 30 manufacturer rules to their pure runtime asset closure without 
 })
 
 it('binds the GR/AG generator to its actual pure encoding and package assets', () => {
-  const source = 'src/data/part-number/rule-core/gr-ag.ts'
+  const source = 'src/domain/part-number/rule-core/gr-ag.ts'
   const build = buildSync({
     entryPoints: [source],
     bundle: true,

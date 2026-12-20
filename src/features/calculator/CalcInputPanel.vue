@@ -12,8 +12,8 @@
 import { reactive, computed, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { classifyNumber } from '@/utils/calculator/numeric-draft'
-import { calcPresetErrorMessage, resolveCalcPresetNamespace, type CalcPresetPayload } from '@/utils/calcPreset'
+import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
+import { calcPresetErrorMessage, resolveCalcPresetNamespace, type CalcPresetPayload } from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 
 defineOptions({ name: 'CalcInputPanel' })

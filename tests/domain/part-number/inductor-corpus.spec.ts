@@ -15,11 +15,11 @@
  * - **负例必须证明「不得静默错值」**：不支持的编码返回 `null`，不落入通用兜底产出错误核心值。
  */
 import { describe, expect, it } from 'vitest'
-import { parsedBusinessFact } from '@/data/part-number/candidate-sources'
-import { evaluateBusinessPool } from '@/data/part-number/candidate-evaluation'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
+import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../part-number/support/parsed-part'
-import { parseBusinessPartNumber } from '@/data/part-number/rule-core/business-parser'
+import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 import { pnForcedCategoryCases, pnParamCases, type PnParamCase } from '../../part-number/support/editable-fixtures'
 
 // 副作用：注册全部厂商规则（含电感 Murata / TDK / Würth / Sunlord）

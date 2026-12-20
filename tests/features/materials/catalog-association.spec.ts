@@ -1,15 +1,15 @@
 import { describe, expect, it } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
-import { materialRules } from '@/data/part-number/rule-core/defaults'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
-import { catalogAssociationKey } from '@/data/catalog/association'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import { catalogAssociationKey } from '@/features/catalog-records/association'
 import {
   syntheticCatalogPair,
   syntheticCatalogSnapshot,
   syntheticVerifiedResistorCohort
 } from '../catalog/native-fixture'
-import { projectLocalCatalog, verifyLocalCatalogFact } from '@/data/catalog/local-catalog-projection'
-import type { RuleCandidate } from '@/data/part-number/rule-core/types'
+import { projectLocalCatalog, verifyLocalCatalogFact } from '@/features/catalog-records/local-catalog-projection'
+import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
 
 const input = {
   kind: 'form' as const,

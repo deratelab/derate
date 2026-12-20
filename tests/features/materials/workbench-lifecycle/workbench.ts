@@ -76,7 +76,7 @@ vi.mock('@/infrastructure/material-files/native', () => ({
   },
   saveBusinessExport: (name: string, bytes: Uint8Array) => mocks.save(name, bytes)
 }))
-vi.mock('@/utils/clipboard', () => ({ writeTextToClipboard: (text: string) => mocks.clipboard(text) }))
+vi.mock('@/infrastructure/desktop/clipboard', () => ({ writeTextToClipboard: (text: string) => mocks.clipboard(text) }))
 vi.mock('@/features/materials/worker-client', () => ({
   createBusinessWorkerClient: () => mocks.computation
 }))

@@ -12,7 +12,9 @@ export type MaintenanceLevel = 1 | 2 | 3
 
 /** 核心实现：资格、字段裁决、schema/API、共享投影、evaluator/runtime 行为 */
 const CORE_PATTERNS: readonly RegExp[] = [
-  /^src\/data\/part-number\//,
+  /^src\/(?:data|domain)\/part-number\//,
+  /^src\/features\/(?:materials\/part-number|catalog-records)\//,
+  /^src\/shared\/units\/component-units\.ts$/,
   /^tools\/part-number-series-import\//,
   /^tests\/part-number\//
 ]

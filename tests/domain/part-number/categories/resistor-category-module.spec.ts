@@ -22,9 +22,9 @@ import {
   projectResistorTypedSpec,
   resolveSpecPower,
   type ResistorSpec
-} from '@/data/part-number/categories/resistor'
-import {tolToGRCode} from '@/data/part-number/categories/resistor'
-import { normalizeToleranceKey as normalizeToleranceKeyFromUnits } from '@/utils/units'
+} from '@/features/materials/part-number/categories/resistor'
+import {tolToGRCode} from '@/features/materials/part-number/categories/resistor'
+import { normalizeToleranceKey as normalizeToleranceKeyFromUnits } from '@/shared/units/component-units'
 import { evaluateMaterialLibrarySpec } from '../../../part-number/support/material-business'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../../part-number/support/parsed-part'
 import { generateResistorRule, runMaterialBusiness } from '../../../part-number/support/material-business'
@@ -40,7 +40,7 @@ function requireSpec(text: string): ResistorSpec {
 
 describe('品类解析与编码契约', () => {
   it('PN 注册与解析不受迁移影响（规则目录未搬动）', () => {
-    expect(existsSync(resolve(process.cwd(), 'src/data/part-number/rules/resistor/index.definitions.ts'))).toBe(true)
+    expect(existsSync(resolve(process.cwd(), 'src/domain/part-number/rules/resistor/index.definitions.ts'))).toBe(true)
     expect(existsSync(resolve(process.cwd(), 'src/data/part-number/rules/resistor/index.ts'))).toBe(false)
     expect(parsePartNumber('RC0603FR-0710KL')?.category).toBe('resistor')
     expect(parsePartNumber('GR0402F10KT5G00')?.category).toBe('resistor')
@@ -196,7 +196,7 @@ describe('承重反例（迁移若丢字段/换序/被覆盖必须被观测到�
 
   it('GR RuleCore 使用同一份电阻静态定义', () => {
     expect(existsSync(resolve(process.cwd(), 'src/composables/partNumber/usePartMatch.ts'))).toBe(false)
-    const ruleCore = readFileSync(resolve(process.cwd(), 'src/data/part-number/rule-core/gr-ag.ts'), 'utf8')
+    const ruleCore = readFileSync(resolve(process.cwd(), 'src/domain/part-number/rule-core/gr-ag.ts'), 'utf8')
     expect(ruleCore).toContain("from '../rules/resistor/index.definitions'")
     expect(ruleCore).not.toMatch(/from ['"].*part-number\/(module|parser|candidate-evaluator)/)
   })
@@ -204,7 +204,8 @@ describe('承重反例（迁移若丢字段/换序/被覆盖必须被观测到�
   it('品类模块无反向依赖：解析、投影和编码不加载应用或治理层', () => {
     expect(existsSync(resolve(process.cwd(), 'src/data/part-number/categories/index.ts'))).toBe(false)
     for (const file of ['index.ts', 'spec.ts', 'projection.ts', 'encoding.ts', 'semantics.ts', 'expansion-policy.ts']) {
-      const source = readFileSync(resolve(process.cwd(), 'src/data/part-number/categories/resistor', file), 'utf8')
+      const family = file === 'index.ts' || file === 'projection.ts' ? 'features/materials' : 'domain'
+      const source = readFileSync(resolve(process.cwd(), `src/${family}/part-number/categories/resistor`, file), 'utf8')
       expect(source, file).not.toMatch(/from '@\/data\/part-number\/module'/)
       expect(source, file).not.toContain('routing-adoption')
       expect(source, file).not.toContain('routing-shadow')
@@ -216,7 +217,7 @@ describe('承重反例（迁移若丢字段/换序/被覆盖必须被观测到�
 })
 
 /**
- * A02-6 / AT-09（第一片）：domain 层（`src/data/**`）不得再向 legacy composable
+ * A02-6 / AT-09（第一片）：domain 与 Catalog / Materials 模块不得再向 legacy composable
  * 取类型；type / runtime / dynamic 依赖全部归零，不保留例外。
  *
  * 取证方式：TypeScript AST（覆盖 import / type re-export / dynamic import），
@@ -303,7 +304,9 @@ describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
         else if (entry.isFile() && abs.endsWith('.ts')) out.push(...collectEdges(relOf(abs), readFileSync(abs, 'utf8')))
       }
     }
-    walk(resolve(APP_ROOT, 'src/data'))
+    walk(resolve(APP_ROOT, 'src/features/catalog-records'))
+    walk(resolve(APP_ROOT, 'src/domain'))
+    walk(resolve(APP_ROOT, 'src/shared/units'))
     walk(resolve(APP_ROOT, 'src/features/materials'))
     return out
   }
@@ -319,7 +322,7 @@ describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
       "export type { ReferenceReason } from '@/composables/partNumber/usePartMatch';",
       "const dynLegacy = () => import('@/composables/partNumber/usePartMatch');",
       "const requiredLegacy = require('@/composables/partNumber/usePartMatch');",
-      "const dynAllowed = () => import('@/utils/units');"
+      "const dynAllowed = () => import('@/shared/units/component-units');"
     ].join('\n')
     const edges = collectEdges('synthetic.ts', synthetic)
     const legacy = edges.filter((e) => (e.to ?? '').startsWith(LEGACY_PREFIX))
@@ -333,27 +336,27 @@ describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
       expect.arrayContaining(['matchResistor', 'MatchResult', 'ReferenceReason'])
     )
     // 正常例（非 legacy 目标）不得被算作违界
-    expect(edges.filter((e) => e.to === '@/utils/units')).toHaveLength(1)
+    expect(edges.filter((e) => e.to === '@/shared/units/component-units')).toHaveLength(1)
   })
 
   it('domain 对 legacy composable 的 type / runtime / dynamic 反向依赖全部为 0', () => {
     const edges = domainEdges()
     expect(edges.filter((edge) => (edge.to ?? '').startsWith(LEGACY_PREFIX))).toEqual([])
     // 扫描范围仍覆盖真实 domain，而不是依赖文件删除使断言空转。
-    expect(edges.some((edge) => edge.from === 'src/data/part-number/categories/resistor/expansion-policy.ts')).toBe(true)
-    expect(edges.some((edge) => edge.from === 'src/data/part-number/categories/resistor/semantics.ts')).toBe(true)
+    expect(edges.some((edge) => edge.from === 'src/domain/part-number/categories/resistor/expansion-policy.ts')).toBe(true)
+    expect(edges.some((edge) => edge.from === 'src/domain/part-number/categories/resistor/semantics.ts')).toBe(true)
     expect(existsSync(resolve(APP_ROOT, 'src/composables/partNumber/usePartMatch.ts'))).toBe(false)
   })
 
   it('P0 契约叶层不反向依赖编排 / evaluator / 品类注册表 / 入口', () => {
     // 共享叶层：请求、Catalog 视图、候选事实、品类契约、能力模型
     const leaves = [
-      'src/data/part-number/request.ts',
-      'src/data/part-number/catalog-context.ts',
-      'src/data/part-number/candidate-facts.ts',
-      'src/data/part-number/category-contract.ts',
-      'src/data/part-number/field-semantics.ts',
-      'src/data/part-number/capability-model.ts'
+      'src/domain/part-number/request.ts',
+      'src/features/materials/part-number/catalog-context.ts',
+      'src/domain/part-number/candidate-facts.ts',
+      'src/features/materials/part-number/category-contract.ts',
+      'src/features/materials/part-number/field-semantics.ts',
+      'src/domain/part-number/capability-model.ts'
     ]
     const forbidden = /^(\.\/(module|fuzzy-search|search-query|spec-understanding|candidate-evaluator|input-context|input-identity|input-type-resolver|categories\/index)|@\/views\/|@\/composables\/|@\/stores\/)/
     let leafEdges = 0
@@ -370,7 +373,7 @@ describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
     }
     // 断言不空转：叶层确有模块边（如 request → capability-model 的类型依赖）
     expect(leafEdges).toBeGreaterThan(0)
-    const requestEdge = edgesOf('src/data/part-number/candidate-facts.ts').filter(
+    const requestEdge = edgesOf('src/domain/part-number/candidate-facts.ts').filter(
       (edge) => edge.to === './request'
     )
     expect(requestEdge.some((edge) => edge.kind === 'type' && edge.names.includes('CandidateRequest'))).toBe(true)
@@ -378,7 +381,7 @@ describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
 
   it('P2 三品类运行时不得反向依赖查询/编排/evaluator/UI', () => {
     const categoryEdges = domainEdges().filter(edge =>
-      edge.from.startsWith('src/data/part-number/categories/') && edge.kind === 'value')
+      /^src\/(?:data|domain)\/part-number\/categories\//.test(edge.from) && edge.kind === 'value')
     expect(categoryEdges.length).toBeGreaterThan(0)
     for (const edge of categoryEdges) {
       const target = edge.to?.startsWith('@/')
@@ -406,7 +409,7 @@ describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
     const forbidden = /(?:^|\/)part-number\/(module|parser|fuzzy-search|spec-understanding|candidate-evaluator|input-context|input-identity|input-type-resolver|category-detect)(?:\.ts)?$/
     const violation = collectEdges('src/features/materials/example.ts', "import { value } from '@/data/part-number/module'")
     expect(violation.some((edge) => forbidden.test(edge.to ?? ''))).toBe(true)
-    const materialEdges = domainEdges().filter((edge) => (edge.from.startsWith('src/features/materials/') || edge.from.startsWith('src/data/part-number/rule-core/')))
+    const materialEdges = domainEdges().filter((edge) => (edge.from.startsWith('src/features/materials/') || edge.from.startsWith('src/domain/part-number/rule-core/')))
     expect(materialEdges.some((edge) => edge.from.startsWith('src/features/materials/'))).toBe(true)
     for (const edge of materialEdges) {
       expect(forbidden.test(edge.to ?? ''), `${edge.from} -> ${edge.to}`).toBe(false)
@@ -415,13 +418,13 @@ describe('A02-6 domain 依赖方向（TS AST 取证）', () => {
 
   it('tolerance normalizer 归 units 叶层，结果类型直接来自 canonical 类型层', () => {
     // P3：评分/能力比较事实移到 candidate-facts，normalizer 仍只来自 units 叶层
-    const facts = edgesOf('src/data/part-number/candidate-facts.ts')
-    const unitsEdges = facts.filter((e) => e.to === '@/utils/units')
+    const facts = edgesOf('src/domain/part-number/candidate-facts.ts')
+    const unitsEdges = facts.filter((e) => e.to === '@/shared/units/component-units')
     expect(unitsEdges, 'normalizer 只能来自 utils 叶层').toHaveLength(1)
     expect(unitsEdges[0].kind).toBe('value')
     expect(unitsEdges[0].names).toContain('normalizeToleranceKey')
-    for (const file of ['candidate-facts.ts', 'field-semantics.ts']) {
-      const edges = edgesOf(`src/data/part-number/${file}`)
+    for (const file of ['src/domain/part-number/candidate-facts.ts', 'src/features/materials/part-number/field-semantics.ts']) {
+      const edges = edgesOf(file)
       expect(edges.filter((edge) => (edge.to ?? '').startsWith(LEGACY_PREFIX)), file).toEqual([])
     }
     expect(existsSync(resolve(APP_ROOT, 'src/data/part-number/candidate-evaluator.ts'))).toBe(false)

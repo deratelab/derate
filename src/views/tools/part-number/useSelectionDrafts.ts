@@ -1,8 +1,8 @@
 import { computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { SpecFormState } from './panels/spec-form-state'
-import type { RuleCategory as PartCategory } from '@/data/part-number/types'
-import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
+import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
+import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import type { MaterialWorkspaceTarget } from './materialWorkspaceNavigation'
 import { emptySpecForm, type CategoryRecentQuery, type SmartRecentQuery, type materialSessionView } from './sessionView'
 

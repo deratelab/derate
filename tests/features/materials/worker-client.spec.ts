@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { createBusinessWorkerClient } from '@/features/materials/worker-client'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import type { BusinessRun } from '@/features/materials/engine'
 type Message = {
   operation: string

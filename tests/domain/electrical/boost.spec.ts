@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateBoost, defaultBoostInput, formatBoostResult } from '@/utils/calculator/boost'
+import { calculateBoost, defaultBoostInput, formatBoostResult } from '@/features/calculator/presentation/boost'
 
 describe('BOOST 升压计算器', () => {
   const input = defaultBoostInput()

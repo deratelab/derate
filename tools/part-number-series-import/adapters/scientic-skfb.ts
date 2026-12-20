@@ -23,7 +23,7 @@ export const scienticSkfbAdapter: SeriesAdapter = {
   series: 'SKFB',
   parserCoverage: {
     mode: 'EXACT_ONLY',
-  adapterPath: 'src/data/part-number/rules/inductor/scientic-skfb.definitions.ts',
+  adapterPath: 'src/domain/part-number/rules/inductor/scientic-skfb.definitions.ts',
     supportedLayouts: [
       '仅逐条锚定的四条完整 PN 字面量：SKFB160808PB2R2M、SKFB201210PL1R0MH01、SKFB252010PL2R2M、SKFB322512-2R2M',
       'H01 只作为 SKFB201210PL1R0MH01 的不透明后缀，不泛化为 Hxx',

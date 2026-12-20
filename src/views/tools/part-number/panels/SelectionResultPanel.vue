@@ -7,10 +7,10 @@
  * 不持有第二套 Selection 集合，不把移除误做成会话清空。
  */
 import { computed } from 'vue'
-import { mayAuthorizeLocalCatalog } from '@/data/catalog/local-catalog-projection'
+import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, CopyDocument } from '@element-plus/icons-vue'
-import { writeTextToClipboard } from '@/utils/clipboard'
+import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
 import type { WorkbenchSnapshot } from '@/features/materials/workbench-session'
 import { businessSelectionOutput, selectionLabels } from '@/features/materials/selection-output'
@@ -22,7 +22,7 @@ import {
   toggleColumnVisible,
   type SelectionColumnDef,
   type SelectionColumnKey
-} from '@/data/part-number/selection-columns'
+} from '@/features/materials/part-number/selection-columns'
 
 defineOptions({ name: 'SelectionResultPanel' })
 

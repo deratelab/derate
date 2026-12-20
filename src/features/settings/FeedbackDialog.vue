@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
-import { releaseConfig } from '@/utils/releaseConfig'
+import { releaseConfig } from '@/infrastructure/desktop/releaseConfig'
 import { ElMessage } from 'element-plus'
 import {
   FEEDBACK_MAX_DESCRIPTION_BYTES,
@@ -15,7 +15,7 @@ import {
   submitFeedbackJson,
   type FeedbackContext,
   type FeedbackKind
-} from '@/utils/feedback'
+} from '@/features/settings/feedback'
 
 defineOptions({ name: 'FeedbackDialog' })
 

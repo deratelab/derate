@@ -5,7 +5,7 @@ import {
   emptyWorkbenchSnapshot,
   validateSessionSnapshot
 } from '@/features/materials/workbench-session'
-import { SELECTION_COLUMN_DEFS } from '@/data/part-number/selection-columns'
+import { SELECTION_COLUMN_DEFS } from '@/features/materials/part-number/selection-columns'
 import { businessSelectionOutput } from '@/features/materials/selection-output'
 const source = {
   id: 'history-file',

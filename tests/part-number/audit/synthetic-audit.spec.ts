@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractResistorSpec } from '@/data/part-number/categories/resistor'
+import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
 import { buildAudit, loadRawRecords, type AuditTextSource } from './data-audit'
 import { createCorpusContext } from '../corpus/context'
 import { buildCorpusRegistry } from '../corpus/registry'

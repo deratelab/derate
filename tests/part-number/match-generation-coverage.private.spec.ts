@@ -20,11 +20,11 @@
  */
 import { describe, expect, it } from 'vitest'
 import { partDatabase } from './support/historical-reference-catalog'
-import { extractResistorSpec } from '@/data/part-number/categories/resistor'
-import { extractMlccSpec } from '@/data/part-number/categories/mlcc'
-import type { PartCategory, PartDatabaseEntry } from '@/data/part-number/types'
+import { extractResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import { extractMlccSpec } from '@/features/materials/part-number/categories/mlcc'
+import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
 import { evaluateMaterialLibraryText, evaluateMaterialLibrarySpec, evaluateMaterialLibraryBom, classifyMaterialInput, runMaterialBusiness, materialRegistry } from './support/historical-material-business'
-import { bundledBusinessFacts } from '@/data/part-number/candidate-sources'
+import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
 import { representativePns } from './support/editable-fixtures'
 
 type MaterialDecision = ReturnType<typeof evaluateMaterialLibraryText>['decisions'][number]

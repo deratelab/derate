@@ -1,10 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import {
-  createRuleRegistry,
-  createGrAgRule,
-  cctcRule,
-  CCTC_RULE_ID
-} from '@/data/part-number/rule-core'
+import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
+import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
+import { cctcRule, CCTC_RULE_ID } from '@/domain/part-number/rule-core/mlcc-cctc'
 const gr = createGrAgRule('GR')
 const ag = createGrAgRule('AG')
 const registry = createRuleRegistry([gr, ag, cctcRule])

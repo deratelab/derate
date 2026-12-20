@@ -1,9 +1,9 @@
 /** Application-lifetime owner of the native Catalog 1.0 projection. */
-import { catalogErrorCode, type CatalogSourceSummary } from '@/data/catalog/read'
-import type { LocalCatalogSummary } from '@/data/catalog/local-catalog'
+import { catalogErrorCode, type CatalogSourceSummary } from '@/features/catalog-records/read'
+import type { LocalCatalogSummary } from '@/features/catalog-records/local-catalog'
 import { invoke } from '@tauri-apps/api/core'
-import type { LocalCatalogProjection } from '@/data/catalog/local-catalog-projection'
-import { LOCAL_CATALOG_CHANGE_EVENT, LOCAL_CATALOG_CHANGING_EVENT } from '@/data/catalog/events'
+import type { LocalCatalogProjection } from '@/features/catalog-records/local-catalog-projection'
+import { LOCAL_CATALOG_CHANGE_EVENT, LOCAL_CATALOG_CHANGING_EVENT } from '@/features/catalog-records/events'
 import { loadLocalCatalogProjection, readLocalCatalogSummary } from '@/infrastructure/catalog/read'
 export const hasNativeCatalog = () =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window

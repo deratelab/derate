@@ -326,7 +326,7 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
               .evaluate((filesOnly) =>
                 Promise.all([
                   import('/src/features/materials/selection-output.ts'),
-                  import('/src/data/part-number/selection-columns.ts'),
+                  import('/src/features/materials/part-number/selection-columns.ts'),
                   import('/src/features/settings/DesktopSettings.vue'),
                   import('/src/views/tools/part-number/PartSelectionTool.vue'),
                   ...(filesOnly ? [] : [import('/src/features/calculator/BuckCalculator.vue')])

@@ -14,9 +14,9 @@
  */
 import { describe, expect, it } from 'vitest'
 import { writeFileSync } from 'fs'
-import type { ResistorSpec } from '@/data/part-number/categories/resistor'
-import {extractResistorSpec} from '@/data/part-number/categories/resistor'
-import { PACKAGE_SIZES, getPower, getSpq } from '@/data/part-number/package-config'
+import type { ResistorSpec } from '@/features/materials/part-number/categories/resistor'
+import {extractResistorSpec} from '@/features/materials/part-number/categories/resistor'
+import { PACKAGE_SIZES, getPower, getSpq } from '@/domain/part-number/package-config'
 import { fixtureOut } from './audit/crosscheck-fixtures'
 import { AUDIT_SOURCES, buildAudit } from './audit/data-audit'
 import {
@@ -48,10 +48,10 @@ import {
 import { buildPnGroups } from './audit/pn-groups'
 import { selectRepresentativePns } from './audit/representative-pns'
 import type { PnCase, PnGroup } from './audit/types'
-import { createGrAgRule } from '@/data/part-number/rule-core/gr-ag'
-import { createRuleRegistry } from '@/data/part-number/rule-core'
+import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
+import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
 import { BusinessEngine } from '@/features/materials/engine'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { generationCases } from './support/editable-fixtures'
 
 // ── 一次性构建审计 / 模板 / 代表组 / 用例（确定性，纯函数） ──

@@ -21,7 +21,7 @@ export const cctcTccAdapter: SeriesAdapter = {
   series: 'TCC',
   parserCoverage: {
     mode: 'SPARSE_MATRIX',
-    adapterPath: 'src/data/part-number/rules/mlcc/cctc-tcc.definitions.ts',
+    adapterPath: 'src/domain/part-number/rules/mlcc/cctc-tcc.definitions.ts',
     supportedLayouts: [
       '八段有限语法 + 同一稀疏联合矩阵完整成员；不从分段码表做笛卡尔拼接',
       '矩阵成员用于 RuleCore 解析/生成，不提升为逐 PN SKU 证据或可订购事实',

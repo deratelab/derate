@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { understandBusinessBom } from '@/data/part-number/input-understanding'
-import { createRuleRegistry, createGrAgRule, cctcRule } from '@/data/part-number/rule-core'
+import { understandBusinessBom } from '@/features/materials/part-number/input-understanding'
+import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
+import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
+import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
 import { readEvidenceFile } from '../../../tools/part-number-series-import/evidence-paths'
 
 const historicalBom = JSON.parse(readEvidenceFile(

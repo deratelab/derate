@@ -1,9 +1,9 @@
 import { createHash } from 'node:crypto'
 import { describe, expect, it, vi } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
-import { materialRules } from '@/data/part-number/rule-core/defaults'
-import { createAllEnabledPolicySnapshot } from '@/data/part-number/manufacturer-policy'
-import type { RuleRegistry } from '@/data/part-number/rule-core/types'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
 import { readEvidenceFile } from '../../tools/part-number-series-import/evidence-paths'
 
 const historicalBom = JSON.parse(readEvidenceFile(

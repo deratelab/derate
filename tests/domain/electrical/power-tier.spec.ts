@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import { calculateDivider, calculateLdo, selectResistorPowerTier } from '@/domain/electrical'
-import { defaultLdoInput } from '@/utils/calculator/ldo'
+import { defaultLdoInput } from '@/features/calculator/presentation/ldo'
 
 describe('resistor power tier policy boundary', () => {
   it('uses ordered caller ratings, accepts equality, and stops after the first covering rating', () => {

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import { evaluateMaterialLibraryRequest, evaluateMaterialLibraryText } from '../../../part-number/support/material-business'
-import {extractResistorSpec, tolToGRCode, getPackageCode} from '@/data/part-number/categories/resistor'
-import { extractInductorSpec } from '@/data/part-number/categories/inductor'
-import { formatOhm } from '@/utils/units'
-import { bundledBusinessFacts } from '@/data/part-number/candidate-sources'
+import {extractResistorSpec, tolToGRCode, getPackageCode} from '@/features/materials/part-number/categories/resistor'
+import { extractInductorSpec } from '@/features/materials/part-number/categories/inductor'
+import { formatOhm } from '@/shared/units/component-units'
+import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
 import { encodePn } from '../../../part-number/audit/pn-oracle'
 import {
   generateResistorRule,

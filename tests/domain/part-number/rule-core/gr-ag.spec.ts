@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { generateGrAg } from '@/data/part-number/rule-core/gr-ag'
+import { generateGrAg } from '@/domain/part-number/rule-core/gr-ag'
 import { generationCases } from '../../../part-number/support/editable-fixtures'
 
 // 数据：tests/fixtures/part-number/editable/generation.json#consumer=gr-ag-api

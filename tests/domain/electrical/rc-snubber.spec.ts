@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { calculateSnubber, estimateSnubberParasiticCapacitance, snubberEnergyPower } from '@/domain/electrical'
-import { calculateSnubber as calculateFromLegacyEntry, checkSnubberParts, defaultSnubberInput, formatSnubberResult } from '@/utils/calculator/rc-snubber'
+import { calculateSnubber as calculateFromLegacyEntry, checkSnubberParts, defaultSnubberInput, formatSnubberResult } from '@/features/calculator/presentation/rc-snubber'
 
 describe('RC 吸收电路计算器', () => {
   const result = calculateSnubber(defaultSnubberInput())

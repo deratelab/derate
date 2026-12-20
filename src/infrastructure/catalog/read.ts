@@ -3,11 +3,11 @@ import {
   beginLocalCatalogSnapshot, decodeLocalCatalogDetail, localCatalogSummary,
   type LocalCatalogDetail, type LocalCatalogIdentity, type LocalCatalogItem,
   type LocalCatalogSnapshot, type LocalCatalogSummary
-} from '@/data/catalog/local-catalog'
+} from '@/features/catalog-records/local-catalog'
 import {
   hasVerifiedLocalCatalogFact, mayAuthorizeLocalCatalog, projectLocalCatalog, type LocalCatalogRules
-} from '@/data/catalog/local-catalog-projection'
-import type { BusinessFact } from '@/data/part-number/candidate-evaluation'
+} from '@/features/catalog-records/local-catalog-projection'
+import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 
 /** The only read/lease mapping for generation-fenced Catalog snapshots. */
 export async function readLocalCatalogSummary(call: typeof invoke = invoke): Promise<LocalCatalogSummary> {

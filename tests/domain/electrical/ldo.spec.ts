@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { calculateLdo, defaultLdoInput, formatLdoResult } from '@/utils/calculator/ldo'
+import { calculateLdo, defaultLdoInput, formatLdoResult } from '@/features/calculator/presentation/ldo'
 
 describe('LDO 功耗、热耗散与固定/可调双模式引擎', () => {
   it('默认可调模式正确计算压差、功耗、结温与 E96 反馈', () => {

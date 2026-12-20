@@ -1,9 +1,9 @@
-import { partToRow } from '../../data/part-number/selection-row'
-import { resolveBomFieldRole } from '../../data/part-number/bom-field-roles'
+import { partToRow } from './part-number/selection-row'
+import { resolveBomFieldRole } from './part-number/bom-field-roles'
 import {
   SELECTION_COLUMN_DEFS,
   resolveEffectiveColumnKeys
-} from '../../data/part-number/selection-columns'
+} from './part-number/selection-columns'
 import type { BusinessSelection, BusinessEntry, WorkbenchSnapshot } from './workbench-session'
 import type { SourceCell } from './files/parser'
 export function businessSelectionOutput(document: WorkbenchSnapshot) {

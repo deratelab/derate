@@ -26,14 +26,14 @@
 import { describe, expect, it } from 'vitest'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../support/parsed-part'
 import { partDatabase } from '../support/historical-reference-catalog'
-import type { MlccSpec } from '@/data/part-number/categories/mlcc'
-import type { ParsedPart } from '@/data/part-number/types'
-import { extractMlccSpec, specFromMlccFormFields } from '@/data/part-number/categories/mlcc/spec'
-import { parseSearchQuery } from '@/data/part-number/search-query'
+import type { MlccSpec } from '@/features/materials/part-number/categories/mlcc'
+import type { ParsedPart } from '@/domain/part-number/types'
+import { extractMlccSpec, specFromMlccFormFields } from '@/features/materials/part-number/categories/mlcc/spec'
+import { parseSearchQuery } from '@/features/materials/part-number/search-query'
 import { collectMaterialCategorySignals, evaluateMaterialLibrarySpec, evaluateMaterialLibraryText, evaluateMaterialLibraryRequest, type MaterialLibraryEvaluation } from '../support/historical-material-business'
-import { createManufacturerPolicySnapshot } from '@/data/part-number/manufacturer-policy'
-import type { PartDatabaseEntry } from '@/data/part-number/types'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import { createManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import type { PartDatabaseEntry } from '@/domain/part-number/types'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 
 describe('CCTC 新增承认书与介质约束', () => {
   it.each([

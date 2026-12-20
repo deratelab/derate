@@ -7,11 +7,11 @@
  */
 import { computed, shallowRef, watch } from 'vue'
 import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
-import { sameLocalCatalogProjection, type LocalCatalogDetail, type LocalCatalogItem } from '@/data/catalog/local-catalog'
+import { sameLocalCatalogProjection, type LocalCatalogDetail, type LocalCatalogItem } from '@/features/catalog-records/local-catalog'
 import CatalogRecordDetails from './CatalogRecordDetails.vue'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import type { BusinessRecommendation } from '@/features/materials/material-application'
-import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { candidateDetailsView, MISSING } from './businessCandidateDisplay'
 
 defineOptions({ name: 'CandidateDetails' })

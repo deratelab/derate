@@ -1,4 +1,4 @@
-import type { BusinessFact } from '@/data/part-number/candidate-evaluation'
+import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import type { BusinessRunView } from '@/features/materials/engine'
 import type { BusinessCandidateRow, CandidateGroupKey } from './businessCandidateDisplay'
 
