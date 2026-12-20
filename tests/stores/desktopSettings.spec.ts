@@ -10,7 +10,7 @@ import {
   parseStoredSettings,
   serializeSettings,
   useDesktopSettingsStoreWithOut
-} from '@/stores/desktopSettings'
+} from '@/features/settings/desktopSettings'
 import { DEFAULT_MANUFACTURER_CONFIG } from '@/data/part-number/manufacturer-policy'
 import { AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY as AUTO_KEY, defaultAutoRecommendationConfig } from '@/data/part-number/auto-recommendation-preferences'
 

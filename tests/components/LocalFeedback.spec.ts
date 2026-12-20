@@ -27,8 +27,8 @@ vi.mock('element-plus', async (importOriginal) => {
   }
 })
 
-import DiagnosticSettings from '@/views/settings/DiagnosticSettings.vue'
-import FeedbackDialog from '@/components/FeedbackDialog.vue'
+import DiagnosticSettings from '@/features/settings/DiagnosticSettings.vue'
+import FeedbackDialog from '@/features/settings/FeedbackDialog.vue'
 import { disposeCatalogApplication } from '@/data/catalog/application'
 import { localSummaryFixture } from '../catalog/record-fixture'
 import { FEEDBACK_SCHEMA_VERSION } from '@/utils/feedback'

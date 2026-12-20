@@ -23,7 +23,7 @@ import BomMatchPanel from './panels/BomMatchPanel.vue'
 import CandidateDetails from './panels/CandidateDetails.vue'
 import SelectionResultPanel from './panels/SelectionResultPanel.vue'
 import DisplaySettingsStatus from './panels/DisplaySettingsStatus.vue'
-import FeedbackDialog from '@/components/FeedbackDialog.vue'
+import FeedbackDialog from '@/features/settings/FeedbackDialog.vue'
 import type { FeedbackContext } from '@/utils/feedback'
 import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import { hasCheckedCandidates, type UiRun } from './panels/ui-run'
@@ -49,7 +49,7 @@ import { formatSpreadsheetError } from '@/features/materials/files/format'
 import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
 import { canonicalManufacturerName } from '@/data/part-number/manufacturer-policy'
 import { buildEntrySummary } from '@/utils/part-summary'
-import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
+import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 
 defineOptions({ name: 'PartSelectionTool' })
 

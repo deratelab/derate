@@ -3,7 +3,7 @@ import { defineAsyncComponent, ref } from 'vue'
 import PartSelectionTool from '@/views/tools/part-number/PartSelectionTool.vue'
 
 const CatalogMaintenance = defineAsyncComponent(
-  () => import('@/views/settings/CatalogMaintenance.vue')
+  () => import('@/features/settings/CatalogMaintenance.vue')
 )
 const maintenance = ref(false)
 </script>

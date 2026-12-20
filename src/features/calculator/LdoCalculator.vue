@@ -7,10 +7,10 @@
 import { computed, getCurrentInstance, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import CalculatorPageLayout from '@/components/tool/CalculatorPageLayout.vue'
-import CalcPresetMenu from '@/components/tool/CalcPresetMenu.vue'
-import CalcResultPanel from '@/components/tool/CalcResultPanel.vue'
-import type { InputField } from '@/components/tool/CalcInputPanel.vue'
+import CalculatorPageLayout from './CalculatorPageLayout.vue'
+import CalcPresetMenu from './CalcPresetMenu.vue'
+import CalcResultPanel from './CalcResultPanel.vue'
+import type { InputField } from './CalcInputPanel.vue'
 import BoundPartBadge from './BoundPartBadge.vue'
 import CalcLinkButton from './CalcLinkButton.vue'
 import { changeDraftUnit } from './changeDraftUnit'
@@ -29,7 +29,7 @@ import { formatSpecFormValue } from '@/utils/calculator/e-series'
 import { formatPower, formatResistance, formatVoltage } from '@/utils/calculator/common'
 import { formatFeedbackDeviation } from '@/utils/calculator/selection-display'
 import { resolveCalcPresetNamespace } from '@/utils/calcPreset'
-import { useCalcPreset } from '@/composables/useCalcPreset'
+import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,

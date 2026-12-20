@@ -5,7 +5,7 @@ const runtime=vi.hoisted(()=>({invoke:vi.fn()}))
 vi.mock('@tauri-apps/api/core',()=>({invoke:(...args:unknown[])=>runtime.invoke(...args)}))
 vi.mock('@tauri-apps/api/app',()=>({getVersion:async()=>'0.1.0'}))
 vi.mock('@/composables/useUpdater',()=>({updaterState:{status:'idle',progress:0},checkForUpdate:vi.fn(),relaunchToUpdate:vi.fn()}))
-import ApplicationInfo from '@/views/settings/ApplicationInfo.vue'
+import ApplicationInfo from '@/features/settings/ApplicationInfo.vue'
 import {disposeCatalogApplication,getCatalogApplication}from '@/data/catalog/application'
 import { catalogNativeFixture } from '../catalog/native-fixture'
 const stubs={ElTag:{template:'<span><slot/></span>'},ElSwitch:true,ElButton:{template:'<button><slot/></button>'}}

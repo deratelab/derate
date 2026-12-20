@@ -327,9 +327,9 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
                 Promise.all([
                   import('/src/features/materials/selection-output.ts'),
                   import('/src/data/part-number/selection-columns.ts'),
-                  import('/src/views/settings/DesktopSettings.vue'),
+                  import('/src/features/settings/DesktopSettings.vue'),
                   import('/src/views/tools/part-number/PartSelectionTool.vue'),
-                  ...(filesOnly ? [] : [import('/src/views/tools/circuit-calc/BuckCalculator.vue')])
+                  ...(filesOnly ? [] : [import('/src/features/calculator/BuckCalculator.vue')])
                 ]).then(async () => {
                   // The File Worker loads its own module graph. Opening the file UI or
                   // importing the renderer module cannot warm that graph; the first

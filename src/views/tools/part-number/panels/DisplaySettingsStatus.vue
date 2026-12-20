@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
+import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 
 const settings = useDesktopSettingsStoreWithOut()
 const hint = computed(() => {

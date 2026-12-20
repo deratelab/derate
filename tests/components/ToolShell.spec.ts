@@ -18,7 +18,7 @@ import * as sass from 'sass'
 import ToolShell from '@/app/shell/ToolShell.vue'
 import ToolSearchDialog from '@/app/shell/navigation/ToolSearchDialog.vue'
 import WorkspaceSidebar from '@/app/shell/navigation/WorkspaceSidebar.vue'
-import CalculatorPageLayout from '@/components/tool/CalculatorPageLayout.vue'
+import CalculatorPageLayout from '@/features/calculator/CalculatorPageLayout.vue'
 import {
   buildCalculatorNavGroups,
   buildWorkspaces,
@@ -31,7 +31,7 @@ import { DEFAULT_TOOL_ROUTE } from '@/app/router/paths'
 import { SETTINGS_ENTRY } from '@/app/router/settings-navigation'
 import { updaterState } from '@/composables/useUpdater'
 import { openToolSearchKey, useGlobalShortcuts } from '@/app/shell/useGlobalShortcuts'
-import { resolveToolIcon } from '@/utils/icon'
+import { resolveToolIcon } from '@/components/ui/icon'
 import { installResizeObserver } from '../support/dom'
 
 // ── jsdom polyfill + 可控 matchMedia ──

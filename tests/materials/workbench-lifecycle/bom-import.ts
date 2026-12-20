@@ -3,7 +3,7 @@ import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { getMaterialService } from '@/features/materials/application-service'
 import { parseImport, type ImportedSheet } from '@/features/materials/files/parser'
 import { materialSessionView } from '@/views/tools/part-number/sessionView'
-import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
+import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { mocks, completedView, mountPage, deferred } from './workbench'
 import { importHistoryForOutput, openOutput } from './output-drawer'
 

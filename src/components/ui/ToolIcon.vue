@@ -6,7 +6,7 @@
  * 图标未收录时回退为工具名称首字符。
  */
 import { computed } from 'vue'
-import { iconFallbackText, resolveToolIcon } from '@/utils/icon'
+import { iconFallbackText, resolveToolIcon } from './icon'
 
 const props = defineProps<{
   /** 工具注册表图标名（`ep:xxx` 或裸组件名） */

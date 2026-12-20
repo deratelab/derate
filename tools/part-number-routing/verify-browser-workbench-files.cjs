@@ -5,7 +5,7 @@ const fs = require('node:fs')
 const path = require('node:path')
 module.exports = async function verifyFiles(page, receipt) {
   const inspect = async code => page.evaluate(async code => {
-    const settings = (await import('/src/stores/desktopSettings.ts')).useDesktopSettingsStoreWithOut()
+    const settings = (await import('/src/features/settings/desktopSettings.ts')).useDesktopSettingsStoreWithOut()
     const service = window.__wbGetService()
     const view = (await import('/src/views/tools/part-number/sessionView.ts')).materialSessionView(service.workspace)
     return new Function('settings', 'service', 'view', 'return (' + code + ')(settings, service, view)')(settings, service, view)
@@ -15,7 +15,7 @@ module.exports = async function verifyFiles(page, receipt) {
   await page.getByRole('heading', { name: '电子物料选型', exact: true }).waitFor()
   // Fault injection touches only this browser context's Storage methods and isolated keys.
   await page.evaluate(async () => {
-    const settings = (await import('/src/stores/desktopSettings.ts')).useDesktopSettingsStoreWithOut()
+    const settings = (await import('/src/features/settings/desktopSettings.ts')).useDesktopSettingsStoreWithOut()
     localStorage.setItem('tool-material-display-settings:v1', '{bad display')
     settings.initializeDisplaySettings()
   })
@@ -96,7 +96,7 @@ module.exports = async function verifyFiles(page, receipt) {
       if (key === 'tool-material-display-settings:v1') throw new Error('browser quota fault')
       return window.__filesStorageWrite.call(this, key, value)
     }
-    ;(await import('/src/stores/desktopSettings.ts')).useDesktopSettingsStoreWithOut().persistDisplaySettings()
+    ;(await import('/src/features/settings/desktopSettings.ts')).useDesktopSettingsStoreWithOut().persistDisplaySettings()
   })
   const containsWorkbook = new Workbook()
   const bomData = containsWorkbook.addWorksheet('进口清单')

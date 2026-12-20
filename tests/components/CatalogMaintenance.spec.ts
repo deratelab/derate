@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import DesktopSettings from '@/views/settings/DesktopSettings.vue'
+import DesktopSettings from '@/features/settings/DesktopSettings.vue'
 import CandidateDetails from '@/views/tools/part-number/panels/CandidateDetails.vue'
 import CatalogRecordDetails from '@/views/tools/part-number/panels/CatalogRecordDetails.vue'
 import { disposeCatalogApplication } from '@/data/catalog/application'
@@ -36,7 +36,7 @@ vi.mock('element-plus', () => ({
   ElMessage: { success: vi.fn(), warning: vi.fn(), info: vi.fn() },
   ElMessageBox: { confirm: (...args: unknown[]) => mocks.confirm(...args) }
 }))
-vi.mock('@/stores/desktopSettings', () => ({
+vi.mock('@/features/settings/desktopSettings', () => ({
   useDesktopSettingsStoreWithOut: () => ({
     revision: 0,
     config: { resistor: [], mlcc: [], inductor: [] },

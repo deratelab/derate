@@ -1,4 +1,4 @@
-import type { UnitOption } from '@/components/tool/CalcInputPanel.vue'
+import type { UnitOption } from './CalcInputPanel.vue'
 import { numericItem } from '@/utils/calculator/selection-display'
 
 export type ConverterPartKey = 'l' | 'cin' | 'cout' | 'rt' | 'rb'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { serialRecordsToText, type SerialLogRecord } from '@/utils/serial-log'
+import { serialRecordsToText, type SerialLogRecord } from '@/features/serial/serial-log'
 
 const sample: SerialLogRecord[] = [
   { direction: 'in', time: '10:00:00.123', text: 'hello', hex: '68 65 6C 6C 6F' },

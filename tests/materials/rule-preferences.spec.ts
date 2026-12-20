@@ -3,7 +3,7 @@ import { materialRules } from '@/data/part-number/rule-core/defaults'
 import {
   addRulePreferenceTargets,
   buildManufacturerPreferenceTargets
-} from '@/views/settings/manufacturerPreferences'
+} from '@/features/settings/manufacturerPreferences'
 import { autoRecommendationIdentityForEntry } from '@/data/part-number/auto-recommendation-preferences'
 
 it('offers actual rule capabilities without Catalog facts and keeps their preference namespace separate', () => {

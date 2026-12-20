@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import CatalogLocalMaintenance from '@/views/settings/CatalogLocalMaintenance.vue'
-import CatalogMaintenance from '@/views/settings/CatalogMaintenance.vue'
+import CatalogLocalMaintenance from '@/features/settings/CatalogLocalMaintenance.vue'
+import CatalogMaintenance from '@/features/settings/CatalogMaintenance.vue'
 
 const api = vi.hoisted(() => ({ invoke: vi.fn(), refreshCatalog: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: api.invoke }))

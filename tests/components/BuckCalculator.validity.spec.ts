@@ -2,12 +2,12 @@
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ElementPlus, { ElMessage } from 'element-plus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import Buck from '@/views/tools/circuit-calc/BuckCalculator.vue'
-import CalcResultPanel from '@/components/tool/CalcResultPanel.vue'
+import Buck from '@/features/calculator/BuckCalculator.vue'
+import CalcResultPanel from '@/features/calculator/CalcResultPanel.vue'
 import * as selection from '@/domain/electrical'
 import type { CalcResultGroup } from '@/utils/calculator/common'
 import { installResizeObserver } from '../support/dom'
-import { clearCalculatorSessionDraft } from '@/views/tools/circuit-calc/calculator-session-draft'
+import { clearCalculatorSessionDraft } from '@/features/calculator/calculator-session-draft'
 
 vi.mock('vue-router', () => ({ useRoute: () => ({ name: 'buck-calculator' }) }))
 installResizeObserver()

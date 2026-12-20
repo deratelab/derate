@@ -16,7 +16,7 @@ import {
   readSerialData,
   saveSerialLog,
   onSerialData
-} from '@/composables/useSerialPort'
+} from '@/features/serial/useSerialPort'
 
 describe('useSerialPort 桥接层', () => {
   beforeEach(() => {

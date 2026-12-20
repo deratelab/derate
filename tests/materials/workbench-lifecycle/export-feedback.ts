@@ -1,6 +1,6 @@
 import { it, expect, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
-import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
+import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { parseImport, exportTable } from '@/features/materials/files/parser'
 import { materialSessionView } from '@/views/tools/part-number/sessionView'
 import { mocks, mountPage, deferred } from './workbench'

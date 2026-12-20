@@ -14,7 +14,7 @@ import { materialRuleCapabilities } from '@/data/part-number/rule-core/capabilit
 import { getCatalogApplication } from '@/data/catalog/application'
 import type { PartDatabaseEntry } from '@/data/part-number/types'
 import type { AutoRecommendationNamespace } from '@/data/part-number/auto-recommendation-preferences'
-import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
+import { useDesktopSettingsStoreWithOut } from './desktopSettings'
 import {
   addRulePreferenceTargets,
   buildManufacturerPreferenceTargets,

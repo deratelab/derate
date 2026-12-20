@@ -3,15 +3,15 @@ import { nextTick } from 'vue'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import Lc from '@/views/tools/circuit-calc/LcFilterCalculator.vue'
-import Rc from '@/views/tools/circuit-calc/RcSnubberCalculator.vue'
-import Ripple from '@/views/tools/circuit-calc/RippleEstimator.vue'
-import CalcResultPanel from '@/components/tool/CalcResultPanel.vue'
+import Lc from '@/features/calculator/LcFilterCalculator.vue'
+import Rc from '@/features/calculator/RcSnubberCalculator.vue'
+import Ripple from '@/features/calculator/RippleEstimator.vue'
+import CalcResultPanel from '@/features/calculator/CalcResultPanel.vue'
 import {
   clearCalculatorLinkage,
   getActiveCalculatorLinkage
 } from '@/features/materials/calculator-linkage'
-import { clearCalculatorSessionDraft } from '@/views/tools/circuit-calc/calculator-session-draft'
+import { clearCalculatorSessionDraft } from '@/features/calculator/calculator-session-draft'
 import { installResizeObserver } from '../support/dom'
 
 const route = vi.hoisted(() => ({ name: 'calculator-test', path: '/calculator-test' }))

@@ -3,7 +3,7 @@ import { releaseConfig } from '@/utils/releaseConfig'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import ApplicationInfo from './ApplicationInfo.vue'
-import FeedbackDialog from '@/components/FeedbackDialog.vue'
+import FeedbackDialog from './FeedbackDialog.vue'
 import { diagnosticState, exportDiagnostics, refreshDiagnosticsStatus } from '@/utils/diagnostics'
 import { getCatalogApplication } from '@/data/catalog/application'
 defineOptions({ name: 'DiagnosticSettings' })

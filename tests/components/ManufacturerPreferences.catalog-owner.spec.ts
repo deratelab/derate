@@ -4,9 +4,9 @@ import {mount,flushPromises}from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 const native=vi.hoisted(()=>({invoke:vi.fn()}))
 vi.mock('@tauri-apps/api/core',()=>({invoke:(...args:unknown[])=>native.invoke(...args)}))
-import ManufacturerPreferences from '@/views/settings/ManufacturerPreferences.vue'
+import ManufacturerPreferences from '@/features/settings/ManufacturerPreferences.vue'
 import {disposeCatalogApplication,getCatalogApplication}from '@/data/catalog/application'
-import {useDesktopSettingsStoreWithOut}from '@/stores/desktopSettings'
+import {useDesktopSettingsStoreWithOut}from '@/features/settings/desktopSettings'
 import {AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY,defaultAutoRecommendationConfig}from '@/data/part-number/auto-recommendation-preferences'
 import { catalogNativeFixture } from '../catalog/native-fixture'
 beforeEach(()=>{useDesktopSettingsStoreWithOut().resetForTests();localStorage.clear()})

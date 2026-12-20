@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
-import SerialPortTool from '@/views/tools/SerialPortTool.vue'
-import { useSerialToolStoreWithOut } from '@/stores/serialTool'
+import SerialPortTool from '@/features/serial/SerialPortTool.vue'
+import { useSerialToolStoreWithOut } from '@/features/serial/serialTool'
 import { installResizeObserver } from '../../support/dom'
 
 // ── jsdom polyfill：Element Plus 依赖 ResizeObserver / matchMedia ──

@@ -29,7 +29,7 @@ export function createToolRoutes(): RouteRecordRaw[] {
 const settingsRoute: RouteRecordRaw = {
   path: 'settings',
   name: SETTINGS_ENTRY.name,
-  component: () => import('@/views/settings/DesktopSettings.vue'),
+  component: () => import('@/features/settings/DesktopSettings.vue'),
   meta: {
     title: SETTINGS_ENTRY.title,
     icon: SETTINGS_ENTRY.icon,
@@ -66,7 +66,7 @@ const unknownToolRoute: RouteRecordRaw = {
 export const toolLayoutRoute: RouteRecordRaw = {
   path: '/tools',
   name: 'Tools',
-  component: () => import('../shell/ToolShell.vue'),
+  component: () => import('@/app/shell/ToolShell.vue'),
   redirect: DEFAULT_TOOL_ROUTE,
   children: [...createToolRoutes(), legacyRippleRedirectRoute, settingsRoute, unknownToolRoute],
   meta: {

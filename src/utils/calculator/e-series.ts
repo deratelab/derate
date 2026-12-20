@@ -1,5 +1,5 @@
 import { PACKAGE_POWER_OPTIONS } from '@/data/part-number/package-config'
-import { parsePower } from '../units'
+import { parsePower } from '@/utils/units'
 import { selectResistorPowerTier, type QuantizedPowerTier } from '@/domain/electrical'
 
 export { type ESeriesName, E12, E24, E96, E_SERIES_TABLES, type ESeriesQuantization, quantizeESeries, STANDARD_CAPACITOR_VOLTAGES_V, recommendCapacitorVoltageV, type QuantizedPowerTier } from '@/domain/electrical'

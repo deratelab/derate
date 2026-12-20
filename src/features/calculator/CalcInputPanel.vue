@@ -14,7 +14,7 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { classifyNumber } from '@/utils/calculator/numeric-draft'
 import { calcPresetErrorMessage, resolveCalcPresetNamespace, type CalcPresetPayload } from '@/utils/calcPreset'
-import { useCalcPreset } from '@/composables/useCalcPreset'
+import { useCalcPreset } from './useCalcPreset'
 
 defineOptions({ name: 'CalcInputPanel' })
 

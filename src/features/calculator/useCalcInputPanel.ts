@@ -1,5 +1,5 @@
 import { computed, ref, unref } from 'vue'
-import type CalcInputPanel from '@/components/tool/CalcInputPanel.vue'
+import type CalcInputPanel from './CalcInputPanel.vue'
 
 type Values = Record<string, number | string>
 type Scales = Record<string, number>

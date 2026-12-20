@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
-import ClassDFilterDesigner from '@/views/tools/circuit-calc/ClassDFilterDesigner.vue'
-import { clearCalculatorSessionDraft } from '@/views/tools/circuit-calc/calculator-session-draft'
+import ClassDFilterDesigner from '@/features/calculator/ClassDFilterDesigner.vue'
+import { clearCalculatorSessionDraft } from '@/features/calculator/calculator-session-draft'
 
 const mounted: VueWrapper[] = []
 function setup() {

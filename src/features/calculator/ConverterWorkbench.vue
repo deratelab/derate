@@ -2,10 +2,10 @@
 import { computed, getCurrentInstance, nextTick, onBeforeUnmount, reactive, ref, unref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import CalculatorPageLayout from '@/components/tool/CalculatorPageLayout.vue'
-import CalcPresetMenu from '@/components/tool/CalcPresetMenu.vue'
-import CalcResultPanel from '@/components/tool/CalcResultPanel.vue'
-import type { InputField } from '@/components/tool/CalcInputPanel.vue'
+import CalculatorPageLayout from './CalculatorPageLayout.vue'
+import CalcPresetMenu from './CalcPresetMenu.vue'
+import CalcResultPanel from './CalcResultPanel.vue'
+import type { InputField } from './CalcInputPanel.vue'
 import { calculateBuck } from '@/utils/calculator/buck'
 import { calculateBoost } from '@/utils/calculator/boost'
 import { calculateFeedback, referenceFeedback } from '@/domain/electrical'
@@ -35,7 +35,7 @@ import {
   selectionGroups
 } from '@/utils/calculator/selection-display'
 import { calcPresetErrorMessage, resolveCalcPresetNamespace } from '@/utils/calcPreset'
-import { useCalcPreset } from '@/composables/useCalcPreset'
+import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,

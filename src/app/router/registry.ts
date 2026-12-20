@@ -33,7 +33,7 @@ export const toolRegistry: ToolModule[] = [
     offlineCompatible: true,
     priority: 20,
     features: ['offline'],
-    component: () => import('@/views/tools/circuit-calc/BuckCalculator.vue')
+    component: () => import('@/features/calculator/BuckCalculator.vue')
   },
   {
     id: 'boost-calculator',
@@ -45,7 +45,7 @@ export const toolRegistry: ToolModule[] = [
     offlineCompatible: true,
     priority: 21,
     features: ['offline'],
-    component: () => import('@/views/tools/circuit-calc/BoostCalculator.vue')
+    component: () => import('@/features/calculator/BoostCalculator.vue')
   },
   {
     id: 'lc-filter-calculator',
@@ -57,7 +57,7 @@ export const toolRegistry: ToolModule[] = [
     offlineCompatible: true,
     priority: 22,
     features: ['offline'],
-    component: () => import('@/views/tools/circuit-calc/LcFilterCalculator.vue')
+    component: () => import('@/features/calculator/LcFilterCalculator.vue')
   },
   {
     id: 'rc-snubber-calculator',
@@ -69,7 +69,7 @@ export const toolRegistry: ToolModule[] = [
     offlineCompatible: true,
     priority: 23,
     features: ['offline'],
-    component: () => import('@/views/tools/circuit-calc/RcSnubberCalculator.vue')
+    component: () => import('@/features/calculator/RcSnubberCalculator.vue')
   },
   {
     id: 'class-d-lc-filter',
@@ -81,7 +81,7 @@ export const toolRegistry: ToolModule[] = [
     offlineCompatible: true,
     priority: 25,
     features: ['offline'],
-    component: () => import('@/views/tools/circuit-calc/ClassDFilterDesigner.vue')
+    component: () => import('@/features/calculator/ClassDFilterDesigner.vue')
   },
   {
     id: 'ldo-calculator',
@@ -93,7 +93,7 @@ export const toolRegistry: ToolModule[] = [
     offlineCompatible: true,
     priority: 26,
     features: ['offline'],
-    component: () => import('@/views/tools/circuit-calc/LdoCalculator.vue')
+    component: () => import('@/features/calculator/LdoCalculator.vue')
   },
   {
     id: 'resistor-network-calculator',
@@ -105,7 +105,7 @@ export const toolRegistry: ToolModule[] = [
     offlineCompatible: true,
     priority: 27,
     features: ['offline'],
-    component: () => import('@/views/tools/circuit-calc/ResistorNetworkCalculator.vue')
+    component: () => import('@/features/calculator/ResistorNetworkCalculator.vue')
   },
 
   // ═══════════════════════════════════════════════════════
@@ -121,6 +121,6 @@ export const toolRegistry: ToolModule[] = [
     offlineCompatible: true,
     priority: 30,
     features: ['offline', 'hardware'],
-    component: () => import('@/views/tools/SerialPortTool.vue')
+    component: () => import('@/features/serial/SerialPortTool.vue')
   }
 ]

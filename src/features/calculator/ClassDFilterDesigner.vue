@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, getCurrentInstance, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
-import CalculatorPageLayout from '@/components/tool/CalculatorPageLayout.vue'
-import CalcPresetMenu from '@/components/tool/CalcPresetMenu.vue'
-import type { InputField } from '@/components/tool/CalcInputPanel.vue'
+import CalculatorPageLayout from './CalculatorPageLayout.vue'
+import CalcPresetMenu from './CalcPresetMenu.vue'
+import type { InputField } from './CalcInputPanel.vue'
 import BoundPartBadge from './BoundPartBadge.vue'
 import CalcLinkButton from './CalcLinkButton.vue'
 import {
@@ -17,7 +17,7 @@ import { numOrRaw, readFormPreset, reportPresetSave } from './formPreset'
 import { classifyNumber } from '@/utils/calculator/numeric-draft'
 import { formatLcResponseFrequency } from '@/utils/calculator/lc-filter'
 import { resolveCalcPresetNamespace } from '@/utils/calcPreset'
-import { useCalcPreset } from '@/composables/useCalcPreset'
+import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,

@@ -3,7 +3,7 @@ import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
 import '@/styles/index.scss'
 import { createMemoryHistory, createRouter } from 'vue-router'
-import { setupStore } from '../pinia'
+import { setupStore } from '@/app/pinia'
 import WorkbenchValidationShell from './WorkbenchValidationShell.vue'
 import PartSelectionTool from '@/views/tools/part-number/PartSelectionTool.vue'
 

@@ -2,7 +2,7 @@ import { computed, ref } from 'vue'
 import type { SelectionColumnKey } from '@/data/part-number/selection-columns'
 import type { MaterialService } from '@/features/materials'
 import { businessSelectionOutput } from '@/features/materials/selection-output'
-import type { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
+import type { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { writeTextToClipboard } from '@/utils/clipboard'
 import type { SelectionActions } from './selectionActions'
 

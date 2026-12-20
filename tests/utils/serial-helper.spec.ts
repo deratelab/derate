@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { countHexBytes, validateLoopConfig } from '@/utils/serial-helper'
+import { countHexBytes, validateLoopConfig } from '@/features/serial/serial-helper'
 
 describe('countHexBytes 空格分隔 Hex 字节计数', () => {
   it('空串 / 空白返回 0', () => {

@@ -2,7 +2,7 @@ import { expect, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { catalogFactFixture } from '../../catalog/record-fixture'
 import { defaultAutoRecommendationConfig } from '@/data/part-number/auto-recommendation-preferences'
-import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
+import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { type BusinessDecision } from '@/data/part-number/candidate-evaluation'
 import { mocks, completedView } from './workbench'
 
