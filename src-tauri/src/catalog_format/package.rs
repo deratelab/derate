@@ -2,10 +2,12 @@
 use super::error::{CatalogError, Result};
 use serde::Deserialize;
 use serde_json::Value;
+#[cfg(feature = "desktop")]
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 
-pub fn sha256_hex(bytes: &[u8]) -> String {
+#[cfg(feature = "desktop")]
+pub(crate) fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
@@ -86,7 +88,7 @@ pub(super) struct Parameter {
 }
 
 pub(super) fn parameter_definitions() -> Result<HashMap<String, Vec<Parameter>>> {
-    Ok(serde_json::from_str(include_str!("parameters.json"))?)
+    Ok(serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/catalog/parameters.json")))?)
 }
 
 impl Parameter {

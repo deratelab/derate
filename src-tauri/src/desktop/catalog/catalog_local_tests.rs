@@ -1,5 +1,5 @@
 use super::*;
-use crate::catalog::catalog_store::Usage;
+use crate::desktop::catalog::catalog_store::Usage;
 use serde_json::json;
 use std::{fs, io::Cursor, path::PathBuf};
 
@@ -49,7 +49,7 @@ fn input_at(id: &str, ver: &str, utc: &str, status: &str, clock: Duration) -> Cu
          "generatedAt":utc,"parts":[row],"documents":documents})
     .to_string();
     let mut result = Cursor::new(Vec::new());
-    crate::catalog::exchange::pack(source.as_bytes(), &mut result, clock).unwrap();
+    crate::desktop::catalog::exchange::pack(source.as_bytes(), &mut result, clock).unwrap();
     result
 }
 
@@ -184,12 +184,12 @@ fn validation_seed_is_reproducible_reference_only_and_explicitly_restored() {
     let scratch = Scratch::new();
     let p = scratch.open();
     let utc = SEED_REFERENCE_NOW;
-    let source = include_bytes!("../resources/catalog/seed-source.json");
+    let source = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/catalog/seed-source.json"));
     let mut expected = Cursor::new(Vec::new());
-    crate::catalog::exchange::pack(&source[..], &mut expected, utc).unwrap();
+    crate::desktop::catalog::exchange::pack(&source[..], &mut expected, utc).unwrap();
     assert_eq!(
         expected.into_inner(),
-        include_bytes!("../resources/catalog/seed.zip")
+        include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/catalog/seed.zip"))
     );
     p.install_seed_if_empty(utc).unwrap();
     assert_eq!(p.database.generation().unwrap(), 1);
@@ -392,7 +392,7 @@ fn isolated_catalog_capacity_baseline() {
             // The CLI itself caps source JSON at 16 MiB. Build an independent wire fixture
             // to exercise the desktop payload guard on a valid package from another producer.
             let input: serde_json::Value = serde_json::from_str(&source).unwrap();
-            bytes = Cursor::new(crate::catalog::catalog_store_tests::archive(
+            bytes = Cursor::new(crate::desktop::catalog::catalog_store_tests::archive(
                 id,
                 "v1",
                 utc,
@@ -401,7 +401,7 @@ fn isolated_catalog_capacity_baseline() {
             ));
             Ok(())
         } else {
-            crate::catalog::exchange::pack(source.as_bytes(), &mut bytes, NOW).map(|_| ())
+            crate::desktop::catalog::exchange::pack(source.as_bytes(), &mut bytes, NOW).map(|_| ())
         };
         let elapsed = start.elapsed().as_secs_f64() * 1000.0;
         (packed.map(|_| bytes), elapsed, source.len())
@@ -856,7 +856,7 @@ fn catalog_transition_keeps_precedence_and_history_through_cold_restart() {
 
 #[test]
 fn retired_unknown_and_mixed_archives_leave_mounts_and_generation_unchanged() {
-    use crate::catalog::archive_test_fixtures::{
+    use crate::desktop::catalog::archive_test_fixtures::{
         all_rejection_counterexamples, valid_minimal_v1,
     };
     let scratch = Scratch::new();

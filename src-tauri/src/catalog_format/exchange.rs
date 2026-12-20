@@ -268,7 +268,7 @@ fn header(map: &Fields, now: Duration, extra: &[&str]) -> Result<()> {
     check_clock(field(map, "generatedAt", 30)?, now)
 }
 
-pub(super) fn check_clock(generated_at: &str, now: Duration) -> Result<()> {
+pub(crate) fn check_clock(generated_at: &str, now: Duration) -> Result<()> {
     let latest = now
         .checked_add(Duration::from_secs(24 * 3600))
         .ok_or_else(|| invalid("clock out of range"))?;
@@ -506,17 +506,17 @@ fn part<'a>(
 #[derive(Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Receipt {
-    pub(super) archive_sha256: String,
-    pub(super) package_id: String,
-    pub(super) version: String,
-    pub(super) generated_at: String,
+    pub(crate) archive_sha256: String,
+    pub(crate) package_id: String,
+    pub(crate) version: String,
+    pub(crate) generated_at: String,
     document_count: usize,
-    pub(super) part_count: usize,
+    pub(crate) part_count: usize,
     draft_count: usize,
     verified_count: usize,
     tombstone_count: usize,
     #[serde(skip)]
-    pub(super) manifest: Value,
+    pub(crate) manifest: Value,
 }
 
 fn bytes_hash(reader: &mut (impl Read + Seek), len: u64) -> Result<String> {
@@ -632,7 +632,7 @@ pub fn validate(reader: &mut (impl Read + Seek), now: Duration) -> Result<Receip
 
 /// Callbacks are provisional: the caller must isolate staged rows and
 /// discard them on any error (including the final archive hash check).
-pub(super) fn visit(
+pub(crate) fn visit(
     reader: &mut (impl Read + Seek),
     now: Duration,
     mut on_document: impl FnMut(&Value) -> Result<()>,

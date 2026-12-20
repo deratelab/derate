@@ -1,17 +1,5 @@
 //! Headless command-line frontend to the Catalog 1.0 codec.
-#[path = "../../catalog/error.rs"]
-mod error;
-#[path = "../../catalog/exchange.rs"]
-mod exchange;
-// The desktop consumes additional fields from these same shared wire/reader modules.
-#[allow(dead_code)]
-#[path = "../../catalog/package.rs"]
-mod package;
-#[allow(dead_code)]
-#[path = "../../catalog/zip_safety.rs"]
-mod zip_safety;
-
-use error::{CatalogError, Result};
+use derate_lib::catalog_format::{pack, validate, CatalogError, Result};
 use std::{
     env, fs,
     path::{Path, PathBuf},
@@ -96,7 +84,7 @@ fn run() -> Result<()> {
         [cmd, input] if cmd == "validate" => {
             let path = Path::new(input);
             let result = with_path(
-                regular(path).and_then(|mut f| exchange::validate(&mut f, clock()?)),
+                regular(path).and_then(|mut f| validate(&mut f, clock()?)),
                 path,
             )?;
             println!("{}", serde_json::to_string(&result)?);
@@ -108,7 +96,7 @@ fn run() -> Result<()> {
             let (tmp, mut file) = with_path(stage(output), output)?;
             // Ensure the handle closes before temporary cleanup on error.
             let result = match with_path(
-                clock().and_then(|now| exchange::pack(input, &mut file, now)),
+                clock().and_then(|now| pack(input, &mut file, now)),
                 source,
             ) {
                 Ok(result) => result,

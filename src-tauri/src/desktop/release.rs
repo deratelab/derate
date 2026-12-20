@@ -104,7 +104,7 @@ mod tests {
 
     #[test]
     fn public_has_no_remote_admin_or_updater_and_does_not_authorize_remote_window() {
-        let config = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let config = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tauri.conf.json"))).unwrap();
         assert!(admin_endpoint(&config).is_none());
         assert!(!updater_enabled(&config));
         assert_eq!(authorize_main("remote-admin"), Err("window-denied"));
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn external_admin_uses_only_an_explicit_sanitized_https_build_url() {
-        let mut raw: Value = serde_json::from_str(include_str!("../tauri.conf.json")).unwrap();
+        let mut raw: Value = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tauri.conf.json"))).unwrap();
         for url in [
             "",
             "https://example.test/?credential=bad",

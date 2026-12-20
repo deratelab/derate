@@ -417,7 +417,7 @@ fn source_replacement_requires_explicit_consent_and_revokes_selection() {
 
 #[test]
 fn malformed_or_legacy_input_does_not_mutate_active_library_and_external_cannot_use_seed_id() {
-    use crate::catalog::archive_test_fixtures::{
+    use crate::desktop::catalog::archive_test_fixtures::{
         all_rejection_counterexamples, valid_minimal_v1,
     };
     let scratch = Scratch::new();
@@ -752,7 +752,7 @@ fn reserved_legacy_conversion_id_is_rejected_while_user_lite_names_work() {
     let scratch = Scratch::new();
     let db = scratch.open();
     let legacy_named = stage(
-        crate::catalog::catalog_store::LEGACY_CONVERSION_ID,
+        crate::desktop::catalog::catalog_store::LEGACY_CONVERSION_ID,
         "v1",
         OLD,
         &[],

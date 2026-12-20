@@ -1,5 +1,5 @@
 use super::*;
-use crate::catalog::{
+use crate::desktop::catalog::{
     catalog_local::LocalPipeline,
     catalog_store::{CatalogDatabase, Mutation, Source, StagedArchive},
     exchange,
@@ -110,7 +110,7 @@ fn create_minimal_legacy_db(path: &Path, user_version: i64, ddl: &str) {
 }
 
 fn stage_pack(id: &str, version: &str, stamp: &str, count: usize, mfr: &str) -> StagedArchive {
-    let doc_sha = crate::catalog::package::sha256_hex(format!("{id}-{version}").as_bytes());
+    let doc_sha = crate::desktop::catalog::package::sha256_hex(format!("{id}-{version}").as_bytes());
     let doc = json!({
         "id": "doc-1",
         "mfr": mfr,

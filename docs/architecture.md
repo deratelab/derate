@@ -28,7 +28,8 @@
 | `src/data/part-number/` | 输入语义、厂家有限身份映射、品类字段/能力、规则解析与生成；不依赖 UI/store |
 | `src/features/catalog/`、`src/infrastructure/catalog/` | 唯一前端 Catalog owner 管理状态与冻结快照；原生读写、租约及命令 DTO 单独映射 |
 | `src/data/catalog/local-catalog.ts`、`local-catalog-projection.ts`、`verification.ts`、`association.ts` | 传输无关的领域校验、事实身份和只读规则比较；计算 Worker 不引入 Tauri IPC |
-| `src-tauri/catalog/` | ZIP/参数/证据验证、预览 token、版本仲裁、原子存储、主窗口 IPC |
+| `src-tauri/src/catalog_format/` | 桌面与无头 CLI 共用的 ZIP、参数与证据格式库 |
+| `src-tauri/src/desktop/` | 正式/验证宿主、预览 token、版本仲裁、SQLite 原子存储与主窗口 IPC |
 | `src/features/materials/selection-output.ts`、`src/data/part-number/selection-row.ts` | 当前显示列和导出共用投影；不从显示文本反推业务数值 |
 
 Worker 与业务会话随应用存在；普通导航不销毁在途工作。每个料号行只有一个已接受的候选池，偏好和独立目标验证缓存随池维护。成功替换或显式释放先撤销旧池所有权；失败的替换不抹掉上次可复核的结果，也不允许基于失败批次自动选用。晚到的分页、核验和选型提交不能使用已撤销的池。清空整份工作会话时结束旧 Worker 代次、释放旧数据；下一次显式操作可启动新代次。工作内容只在内存中，不提供持久工作区保存/恢复。设置、Catalog、诊断、用户显式文件导入导出分别持久化。远程管理后台由独立 WebviewWindow 加载 `VITE_REMOTE_ADMIN_URL` 并自行认证，主窗口不桥接其 token；`VITE_*` 不保存 Secret。
@@ -117,7 +118,7 @@ BOM 只允许一个前向补充阶段：首阶段明确因缺核心阻断，或�
 
 普通桌面和隔离验证版均使用 [Catalog 1.0](catalog-package.md) 与纯 SQLite v6，ZIP 按 `manifest.json`、`documents.jsonl`、`parts.jsonl` 三成员及原始字节摘要校验。无头 `pack`/`validate` 共用 Rust 读取器。旧包、混装包、保留历史转换 ID 与未知版本均拒绝。无外部服务依赖，不访问包内 URL。
 
-[Catalog v6 持久化](../src-tauri/catalog/catalog_store.rs) 先流式验证并隔离暂存，然后按代数、不可变版本、来源和顺序在事务内复核。高优先级 draft 与 tombstone 遮蔽低优先级记录。同代详情复核包摘要与证据；旧版本的显式使用不清历史、不能恢复旧授权。不同厂家、未授权或来源不明记录不得自动选用。
+[Catalog v6 持久化](../src-tauri/src/desktop/catalog/catalog_store.rs) 先流式验证并隔离暂存，然后按代数、不可变版本、来源和顺序在事务内复核。高优先级 draft 与 tombstone 遮蔽低优先级记录。同代详情复核包摘要与证据；旧版本的显式使用不清历史、不能恢复旧授权。不同厂家、未授权或来源不明记录不得自动选用。
 
 普通桌面与隔离验证版共用独立路径 `<app_root>/catalog/catalog.sqlite3` 与宿主锁 `<app_root>/catalog/catalog-host.lock`。新库首启自动挂载内置参考 Seed（`embedded` / `reference`）。禁用或卸载后重启不自动复活。显式恢复 Seed 按版本与摘要比较升级旧版、同包幂等、同号异摘要拒绝，不替换其他挂载或授权。验证版必须指定隔离临时目录。
 
@@ -133,9 +134,9 @@ Worker 每个驻留快照只收一次 facts，策略上下文通过 factsId 引�
 
 ## SQLite v6、预检与 Catalog IPC
 
-数据库模式定义于 [catalog_schema.sql](../src-tauri/catalog/catalog_schema.sql)。[只读预检](../src-tauri/catalog/catalog_schema.rs) 核对文件组、版本、DDL 和包元数据。新建时临时库全检后无覆盖发布。正常重开无有效 WAL 时用 `immutable=1`，有 WAL 和共享内存时用 `mode=ro&readonly_shm=1` 读取已提交内容，避免改写 `-shm`。WAL 缺少共享内存时仅在 128 MiB 预算内隔离复制并全检。非空回滚日志、硬链接、版本或结构不匹配均停止打开并提示保全原件。轻量预检不遍历全部器件，原生摘要在统计挂载时核对有效投影和遮蔽关系。
+数据库模式定义于 [catalog_schema.sql](../src-tauri/src/desktop/catalog/catalog_schema.sql)。[只读预检](../src-tauri/src/desktop/catalog/catalog_schema.rs) 核对文件组、版本、DDL 和包元数据。新建时临时库全检后无覆盖发布。正常重开无有效 WAL 时用 `immutable=1`，有 WAL 和共享内存时用 `mode=ro&readonly_shm=1` 读取已提交内容，避免改写 `-shm`。WAL 缺少共享内存时仅在 128 MiB 预算内隔离复制并全检。非空回滚日志、硬链接、版本或结构不匹配均停止打开并提示保全原件。轻量预检不遍历全部器件，原生摘要在统计挂载时核对有效投影和遮蔽关系。
 
-原生权威边界见 [Catalog IPC](../src-tauri/catalog/catalog_local_host.rs)，仅限 main 视窗、使用阻塞线程池；选包由原生文件选择器授权，包解析无远端访问。
+原生权威边界见 [Catalog IPC](../src-tauri/src/desktop/catalog/catalog_local_host.rs)，仅限 main 视窗、使用阻塞线程池；选包由原生文件选择器授权，包解析无远端访问。
 
 | IPC | 职责 |
 |---|---|

@@ -3,6 +3,7 @@
 const EOCD_LENGTH: usize = 22;
 const MAX_ZIP_COMMENT: usize = 65_535;
 const EOCD_SIGNATURE: &[u8; 4] = b"PK\x05\x06";
+#[cfg(feature = "desktop")]
 const CENTRAL_SIGNATURE: &[u8; 4] = b"PK\x01\x02";
 
 fn read_u16(bytes: &[u8], offset: usize) -> Option<u16> {
@@ -55,6 +56,7 @@ pub(super) fn central_directory(tail: &[u8], len: u64) -> Option<(u64, u64, u64)
     }
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn central_entry_counts(bytes: &[u8]) -> Option<(u64, u64)> {
     let tail_start = bytes.len().saturating_sub(END_SEARCH_BYTES as usize);
     let (directory_offset, directory_size, entries) =
@@ -88,6 +90,7 @@ pub(crate) fn central_entry_counts(bytes: &[u8]) -> Option<(u64, u64)> {
     Some((entries, actual_entries))
 }
 
+#[cfg(feature = "desktop")]
 pub(crate) fn declared_entry_count(bytes: &[u8]) -> Option<u64> {
     central_entry_counts(bytes).map(|(declared, _actual)| declared)
 }

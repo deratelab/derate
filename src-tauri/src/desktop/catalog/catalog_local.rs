@@ -20,7 +20,7 @@ use std::{
 #[cfg(not(test))]
 const BUNDLED_SEED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/derate-seed.zip"));
 #[cfg(test)]
-const BUNDLED_SEED: &[u8] = include_bytes!("../resources/catalog/seed.zip");
+const BUNDLED_SEED: &[u8] = include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/resources/catalog/seed.zip"));
 
 const IMPORT_LIMIT: usize = 4;
 const IMPORT_TTL: Duration = Duration::from_secs(120);

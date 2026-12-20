@@ -8,7 +8,7 @@ use std::{
 };
 use zip::{write::SimpleFileOptions, CompressionMethod, ZipArchive, ZipWriter};
 
-#[path = "../catalog/archive_test_fixtures.rs"]
+#[path = "support/catalog_archives.rs"]
 mod archive_test_fixtures;
 
 const PROTOCOL: &str = "derate.catalog/1.0";

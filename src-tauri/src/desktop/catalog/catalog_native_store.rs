@@ -576,7 +576,7 @@ fn read_evidence_documents(connection: &Connection, part: &NativeRecord) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::catalog::{
+    use crate::desktop::catalog::{
         catalog_store::{Mutation, Source, StagedArchive, Usage},
         exchange,
     };
