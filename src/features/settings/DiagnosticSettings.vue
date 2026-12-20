@@ -1,5 +1,4 @@
 <script setup lang="ts">
-import { releaseConfig } from '@/infrastructure/desktop/releaseConfig'
 import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import ApplicationInfo from './ApplicationInfo.vue'
@@ -51,7 +50,7 @@ async function exportDiagnosticBundle(): Promise<void> {
       <h4>本机诊断导出与主动反馈</h4>
       <p class="diag-desc">
         <strong>本机诊断导出</strong>仅保存脱敏运行日志到本地，不自动上传；
-        <strong>主动反馈</strong>可主动复制或导出为 JSON<span v-if="releaseConfig.feedbackUrl">，也可选择发送到反馈服务</span>。
+        <strong>主动反馈</strong>可主动复制或导出为 JSON。
       </p>
       <div class="diagnostic-actions">
         <el-button :disabled="!diagnosticsAvailable || exportingDiagnostics" @click="exportDiagnosticBundle">

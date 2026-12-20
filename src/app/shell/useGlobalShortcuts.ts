@@ -14,8 +14,6 @@ import { toolRegistry } from '../router/registry'
 import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '../router/settings-navigation'
 import { useFilteredTools } from './usePermissionGuard'
 import { themes, setTheme, type ThemeMode } from '@/composables/useDesktopTheme'
-import { releaseConfig } from '@/infrastructure/desktop/releaseConfig'
-import { openAdminWindow } from '@/composables/useAdminWindow'
 
 export const toolSearchVisibleKey: InjectionKey<Readonly<Ref<boolean>>> = Symbol('tool-search-visible')
 export const openToolSearchKey: InjectionKey<() => void> = Symbol('open-tool-search')
@@ -39,17 +37,11 @@ const settingsSections: ToolSearchEntry[] = SETTINGS_SECTIONS.map((section) => (
   keywords: section.keywords
 }))
 
-const commands: ToolSearchEntry[] = [
-  ...Object.entries(themes).map(([mode, label]) => ({
-    id: 'theme-' + mode, name: label + '主题', description: '切换外观',
-    icon: 'ep:monitor', route: '', keywords: '主题 外观 theme ' + mode,
-    action: () => setTheme(mode as ThemeMode)
-  })),
-  ...(releaseConfig.remoteAdminUrl ? [{
-    id: 'admin-window', name: '管理后台', description: '在独立窗口打开',
-    icon: 'ep:office-building', route: '', action: () => void openAdminWindow()
-  }] : [])
-]
+const commands: ToolSearchEntry[] = Object.entries(themes).map(([mode, label]) => ({
+  id: 'theme-' + mode, name: label + '主题', description: '切换外观',
+  icon: 'ep:monitor', route: '', keywords: '主题 外观 theme ' + mode,
+  action: () => setTheme(mode as ThemeMode)
+}))
 
 /** Ctrl+1..5 对应的 e.code 值 */
 const QUICK_TOOL_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'] as const

@@ -76,10 +76,6 @@
       "windows": {
         "installMode": "passive"
       }
-    },
-    "derateBuild": {
-      "remoteAdminUrl": "",
-      "validationIdentifier": "io.github.deratelab.derate.validation"
     }
   }
 }

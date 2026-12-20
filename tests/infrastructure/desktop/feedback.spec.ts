@@ -9,8 +9,7 @@ import {
   FEEDBACK_SCHEMA_VERSION,
   buildFeedbackPayload,
   exportFeedbackJsonFile,
-  fetchSanitizedDiagnosticsSnapshot,
-  submitFeedbackJson
+  fetchSanitizedDiagnosticsSnapshot
 } from '@/features/settings/feedback'
 
 describe('Contextual active feedback (partbench.feedback/1.0)', () => {
@@ -93,26 +92,5 @@ describe('Contextual active feedback (partbench.feedback/1.0)', () => {
 
     ipc.mockResolvedValueOnce(null)
     expect(await exportFeedbackJsonFile('{"schema_version":"partbench.feedback/1.0"}')).toBe('cancelled')
-  })
-  it('sends only to an explicit HTTPS overlay endpoint and uses the exact preview without credentials', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
-    vi.stubGlobal('fetch', fetchMock)
-    try {
-      const preview = '{"install_id":null}'
-      for (const value of ['', 'http://feedback.example.test', 'https://name:pw@feedback.example.test']) {
-        vi.stubEnv('VITE_FEEDBACK_ENDPOINT', value)
-        await expect(submitFeedbackJson(preview)).resolves.toBe(false)
-      }
-      expect(fetchMock).not.toHaveBeenCalled()
-      vi.stubEnv('VITE_FEEDBACK_ENDPOINT', 'https://feedback.example.test/inbox')
-      await expect(submitFeedbackJson(preview)).resolves.toBe(true)
-      expect(fetchMock).toHaveBeenCalledTimes(1)
-      expect(fetchMock).toHaveBeenCalledWith('https://feedback.example.test/inbox', expect.objectContaining({
-        method: 'POST', body: preview, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer'
-      }))
-    } finally {
-      vi.unstubAllGlobals()
-      vi.unstubAllEnvs()
-    }
   })
 })

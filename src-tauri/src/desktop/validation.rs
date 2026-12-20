@@ -5,9 +5,7 @@ use tauri::Manager;
 pub(super) fn run() {
     tauri::Builder::default()
         .setup(|app| {
-            if super::release::validation_identifier(app.config())
-                != Some(app.config().identifier.as_str())
-            {
+            if app.config().identifier != "io.github.deratelab.derate.validation" {
                 return Err("validation identity required".into());
             }
             app.manage(attach(app.handle())?);

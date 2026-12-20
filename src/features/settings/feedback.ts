@@ -8,7 +8,6 @@
  * - 公开版仅本地复制或导出；私有构建仅允许主动提交。
  */
 import { invoke } from '@tauri-apps/api/core'
-import { releaseConfig } from '@/infrastructure/desktop/releaseConfig'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 const textEncoder = new TextEncoder()
 
@@ -216,28 +215,4 @@ export async function exportFeedbackJsonFile(
     // 浏览器环境或非原生运行时回退到浏览器文件下载
   }
   return triggerBrowserJsonDownload(json, 'derate-feedback.json') ? 'exported' : 'failed'
-}
-
-/** Only an explicit private-build UI action may send the exact preview. */
-export async function submitFeedbackJson(json: string): Promise<boolean> {
-  const endpoint = releaseConfig.feedbackUrl
-  if (!endpoint || utf8ByteLength(json) > FEEDBACK_MAX_TOTAL_BYTES) return false
-  const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 3000)
-  try {
-    const response = await fetch(endpoint, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: json,
-      credentials: 'omit',
-      redirect: 'error',
-      referrerPolicy: 'no-referrer',
-      signal: controller.signal
-    })
-    return response.ok
-  } catch {
-    return false
-  } finally {
-    clearTimeout(timeout)
-  }
 }

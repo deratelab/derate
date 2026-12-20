@@ -672,7 +672,7 @@ mod tests {
     #[test]
     fn serial_commands_are_main_window_only() {
         assert!(window_allowed("main").is_ok());
-        for label in ["admin", "remote-admin", "", "main-other"] {
+        for label in ["secondary", "other-webview", "", "main-other"] {
             assert_eq!(window_allowed(label).unwrap_err(), "window-denied");
         }
     }
@@ -774,7 +774,7 @@ mod tests {
     #[test]
     fn destroy_rejects_inflight_install_and_subsequent_reopen() {
         let state = SerialState::default();
-        assert!(!state.mark_main_destroyed("remote-admin"));
+        assert!(!state.mark_main_destroyed("other-webview"));
         let (send, receive) = mpsc::channel();
         let result = state.replace_connection(|| {
             let connection = start_connection(ChannelReader(receive), std::io::sink(), |_| {})?;
@@ -805,7 +805,7 @@ mod tests {
                 start_connection(ChannelReader(receive), std::io::sink(), |_| {})
             })
             .unwrap();
-        state.on_window_destroyed("remote-admin");
+        state.on_window_destroyed("other-webview");
         assert!(state.connection.lock().unwrap().is_some());
         // Hold the lock across the hook. Synchronous close would deadlock here.
         let active = state.connection.lock().unwrap();

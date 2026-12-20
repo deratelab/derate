@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
-import { releaseConfig } from '@/infrastructure/desktop/releaseConfig'
 import { ElMessage } from 'element-plus'
 import {
   FEEDBACK_MAX_DESCRIPTION_BYTES,
@@ -12,10 +11,9 @@ import {
   exportFeedbackJsonFile,
   fetchSanitizedDiagnosticsSnapshot,
   utf8ByteLength,
-  submitFeedbackJson,
   type FeedbackContext,
   type FeedbackKind
-} from '@/features/settings/feedback'
+} from './feedback'
 
 defineOptions({ name: 'FeedbackDialog' })
 
@@ -51,8 +49,7 @@ const diagnosticsUnavailable = ref(false)
 const previewExpanded = ref(false)
 const exporting = ref(false)
 const copying = ref(false)
-const submitting = ref(false)
-const submitNotice = ref<{ tone: 'info' | 'warning' | 'success'; text: string } | null>(null)
+const actionNotice = ref<{ tone: 'info' | 'warning' | 'success'; text: string } | null>(null)
 const appVersion = ref('0.1.0')
 const descriptionBytes = computed(() => utf8ByteLength(description.value.trim()))
 const diagnosticsBytes = computed(() =>
@@ -74,7 +71,7 @@ const previewJson = computed(() => (builtPreview.value.ok ? builtPreview.value.j
 const validationMessage = computed(() =>
   !builtPreview.value.ok && description.value.trim().length > 0 ? builtPreview.value.message : ''
 )
-const canSubmitOrExport = computed(() => builtPreview.value.ok && !diagnosticsLoading.value)
+const canCopyOrExport = computed(() => builtPreview.value.ok && !diagnosticsLoading.value)
 
 const contextSummaryChips = computed(() => {
   const chips: string[] = []
@@ -97,7 +94,7 @@ watch(
     diagnosticsText.value = null
     diagnosticsUnavailable.value = false
     previewExpanded.value = false
-    submitNotice.value = null
+    actionNotice.value = null
     void getVersion()
       .then((version) => {
         if (version) appVersion.value = version
@@ -133,22 +130,11 @@ async function handleCopyJson(): Promise<void> {
   const outcome = await copyFeedbackJson(current.json)
   copying.value = false
   if (outcome.ok) {
-    submitNotice.value = { tone: 'success', text: '已复制脱敏反馈 JSON 到剪贴板。' }
+    actionNotice.value = { tone: 'success', text: '已复制脱敏反馈 JSON 到剪贴板。' }
     ElMessage.success({ message: '已复制脱敏 JSON', customClass: 'wb-message' })
   } else {
-    submitNotice.value = { tone: 'warning', text: `复制失败：${outcome.reason ?? '请改用导出反馈文件'}` }
+    actionNotice.value = { tone: 'warning', text: `复制失败：${outcome.reason ?? '请改用导出反馈文件'}` }
   }
-}
-
-async function handleRemoteSubmit(): Promise<void> {
-  const current = builtPreview.value
-  if (!current.ok || !releaseConfig.feedbackUrl || submitting.value || diagnosticsLoading.value) return
-  submitting.value = true
-  const ok = await submitFeedbackJson(current.json)
-  submitting.value = false
-  submitNotice.value = ok
-    ? { tone: 'success', text: '反馈已发送。' }
-    : { tone: 'warning', text: '未能确认发送成功。可复制 JSON 或导出反馈文件。' }
 }
 
 async function handleExportJson(): Promise<void> {
@@ -158,12 +144,12 @@ async function handleExportJson(): Promise<void> {
   const outcome = await exportFeedbackJsonFile(current.json)
   exporting.value = false
   if (outcome === 'exported') {
-    submitNotice.value = { tone: 'success', text: '反馈文件已导出（derate-feedback.json）。' }
+    actionNotice.value = { tone: 'success', text: '反馈文件已导出（derate-feedback.json）。' }
     ElMessage.success({ message: '反馈文件已导出', customClass: 'wb-message' })
   } else if (outcome === 'cancelled') {
-    submitNotice.value = { tone: 'info', text: '已取消导出反馈文件。' }
+    actionNotice.value = { tone: 'info', text: '已取消导出反馈文件。' }
   } else {
-    submitNotice.value = { tone: 'warning', text: '导出反馈文件失败，可尝试复制脱敏 JSON。' }
+    actionNotice.value = { tone: 'warning', text: '导出反馈文件失败，可尝试复制脱敏 JSON。' }
   }
 }
 </script>
@@ -179,7 +165,7 @@ async function handleExportJson(): Promise<void> {
   >
     <div class="fb-body" data-testid="feedback-dialog">
       <p class="fb-lead">
-        所见即所传：您可以自由修改或删减以下内容，可预览并主动复制或导出
+        所见即所导出：您可以自由修改或删减以下内容，可预览并主动复制或导出
         <code>partbench.feedback/1.0</code> 脱敏载荷。
       </p>
 
@@ -203,7 +189,7 @@ async function handleExportJson(): Promise<void> {
           type="textarea"
           :rows="5"
           resize="vertical"
-          placeholder="请描述缺失的器件规格、期望结果或遇到的问题（可删除不希望提交的信息）"
+          placeholder="请描述缺失的器件规格、期望结果或遇到的问题（可删除不希望导出的信息）"
           data-testid="feedback-description"
         />
         <p v-if="validationMessage" class="fb-error" role="alert">{{ validationMessage }}</p>
@@ -240,35 +226,27 @@ async function handleExportJson(): Promise<void> {
         }}</pre>
       </div>
 
-      <p v-if="releaseConfig.feedbackUrl" class="fb-offline-note">只有点击「发送到反馈服务」才会上传当前预览 JSON；也可仅复制或导出。</p>
-      <p v-else class="fb-offline-note" data-testid="feedback-offline-note">
+      <p class="fb-offline-note" data-testid="feedback-offline-note">
         反馈仅保存在本地，不会发起任何网络请求；您可以复制脱敏 JSON 或导出反馈文件后手动提交。
       </p>
 
       <p
-        v-if="submitNotice"
+        v-if="actionNotice"
         class="fb-notice"
-        :class="`is-${submitNotice.tone}`"
+        :class="`is-${actionNotice.tone}`"
         role="status"
         data-testid="feedback-submit-notice"
       >
-        {{ submitNotice.text }}
+        {{ actionNotice.text }}
       </p>
     </div>
 
     <template #footer>
-      <el-button
-        v-if="releaseConfig.feedbackUrl"
-        data-testid="feedback-submit-remote"
-        :disabled="!canSubmitOrExport"
-        :loading="submitting"
-        @click="handleRemoteSubmit"
-      >发送到反馈服务</el-button>
       <div class="fb-footer">
         <el-button @click="visible = false">关闭</el-button>
         <div class="fb-footer-actions">
           <el-button
-            :disabled="!canSubmitOrExport || copying"
+            :disabled="!canCopyOrExport || copying"
             data-testid="feedback-copy-json"
             @click="handleCopyJson"
           >
@@ -276,7 +254,7 @@ async function handleExportJson(): Promise<void> {
           </el-button>
           <el-button
             type="primary"
-            :disabled="!canSubmitOrExport || exporting"
+            :disabled="!canCopyOrExport || exporting"
             data-testid="feedback-export-json"
             @click="handleExportJson"
           >

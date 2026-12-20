@@ -131,7 +131,6 @@ describe('Local feedback and diagnostics', () => {
     await textarea.setValue('用户删改后的缺失规格说明：需要 10uH 车规功率电感')
     expect((wrapper.get('[data-testid="feedback-include-diagnostics"] input').element as HTMLInputElement).checked).toBe(false)
     expect(wrapper.find('[data-testid="feedback-offline-note"]').exists()).toBe(true)
-    expect(wrapper.find('[data-testid="feedback-submit-remote"]').exists()).toBe(false)
 
     // 复制脱敏 JSON 产出严格合法的 partbench.feedback/1.0
     await wrapper.get('[data-testid="feedback-copy-json"]').trigger('click')
@@ -188,7 +187,6 @@ describe('Local feedback and diagnostics', () => {
     await flushPromises()
     const edited = preview()
     expect(JSON.parse(edited)).toMatchObject({ description: '更新后的草稿', install_id: null })
-    expect(wrapper.find('[data-testid="feedback-submit-remote"]').exists()).toBe(false)
     await wrapper.get('[data-testid="feedback-copy-json"]').trigger('click')
     await flushPromises()
     expect(runtime.clipboardWrite).toHaveBeenLastCalledWith(edited)
@@ -196,27 +194,30 @@ describe('Local feedback and diagnostics', () => {
     wrapper.unmount()
   })
 
-  it('shows a private send action but never sends until it is clicked', async () => {
-    const fetchMock = vi.fn().mockResolvedValue({ ok: true })
+  it('never sends a network request when previewing, copying or exporting feedback', async () => {
+    const fetchMock = vi.fn()
     vi.stubGlobal('fetch', fetchMock)
-    vi.stubEnv('VITE_FEEDBACK_ENDPOINT', 'https://feedback.example.test/inbox')
     const wrapper = mount(FeedbackDialog, {
-      props: { modelValue: true, context: { workspace: 'settings' }, initialDescription: '私有反馈草稿' },
+      props: { modelValue: true, context: { workspace: 'settings' }, initialDescription: '本地反馈草稿' },
       global: { stubs: uiStubs }
     })
     try {
       await flushPromises()
       await wrapper.get('[data-testid="feedback-toggle-preview"]').trigger('click')
       const preview = wrapper.get('[data-testid="feedback-json-preview"]').text()
-      expect(fetchMock).not.toHaveBeenCalled()
-      await wrapper.get('[data-testid="feedback-submit-remote"]').trigger('click')
+      expect(wrapper.get('[data-testid="feedback-offline-note"]').text()).toContain('不会发起任何网络请求')
+      expect(wrapper.findAll('.fb-footer button').map((button) => button.text())).toEqual([
+        '关闭', '复制脱敏 JSON', '导出反馈文件'
+      ])
+      await wrapper.get('[data-testid="feedback-copy-json"]').trigger('click')
+      await wrapper.get('[data-testid="feedback-export-json"]').trigger('click')
       await flushPromises()
-      expect(fetchMock).toHaveBeenCalledTimes(1)
-      expect(fetchMock).toHaveBeenCalledWith('https://feedback.example.test/inbox', expect.objectContaining({ body: preview }))
+      expect(runtime.clipboardWrite).toHaveBeenCalledWith(preview)
+      expect(runtime.invoke).toHaveBeenCalledWith('feedback_export', { payloadJson: preview })
+      expect(fetchMock).not.toHaveBeenCalled()
     } finally {
       wrapper.unmount()
       vi.unstubAllGlobals()
-      vi.unstubAllEnvs()
     }
   })
 })

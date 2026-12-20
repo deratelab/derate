@@ -36,7 +36,7 @@ Derate is an offline electronics workbench built with Tauri 2, Vue 3, TypeScript
 - Keep search visibility, automatic recommendation, and manual selection separate. The bundled Seed is reference-only. Verified automatic selection requires an eligible record from an authorized external Catalog source. Exclude Catalog drafts, revoked records, and shadowed records from automatic recommendations and generation.
 - BOM matching may fill an empty target with an eligible rule-generated draft. Keep it unverified and never mark it as recommended.
 - Rust controls file access, imports, and SQLite writes. Leave rejected databases and their companion files untouched. Minimize IPC permissions and isolate validation from production. Keep private configuration and signing material out of public builds.
-- Preserve the app identifier, product name, storage keys and formats, and the public/overlay update configuration contract (public builds keep an empty updater public key and no background updates; private overlays inject updater keys and channels). Explain the impact and recovery plan and obtain approval before breaking compatibility.
+- Preserve the app identifier, product name, storage keys and formats, and the single checked-in release configuration (the current release has no update channel, updater key, or background checks). Explain the impact and recovery plan and obtain approval before breaking compatibility.
 
 ## Development and verification
 

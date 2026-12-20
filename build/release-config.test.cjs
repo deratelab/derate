@@ -1,65 +1,71 @@
 'use strict'
+
 const assert = require('node:assert/strict')
-const fs = require('node:fs')
-const os = require('node:os')
+const { spawnSync } = require('node:child_process')
 const path = require('node:path')
 const { test } = require('node:test')
-const { mergePatch, resolveRelease } = require('./release-config.cjs')
+const { resolveRelease } = require('./release-config.cjs')
+const capability = require('../src-tauri/capabilities/default.json')
+const run = (args, env = process.env) => spawnSync(process.execPath, [path.join(__dirname, 'release.cjs'), ...args], { encoding: 'utf8', env })
 
-test('JSON merge replaces arrays and does not pollute object prototypes', () => {
-  assert.deepEqual(mergePatch({ arr: [1] }, { arr: [] }).arr, [])
-  assert.throws(() => mergePatch({}, JSON.parse('{"__proto__":{"bad":1}}')), /Unsafe/)
-  assert.equal(Object.prototype.bad, undefined)
-})
-
-function withConfig(config, check) {
-  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'derate-config-test-'))
-  const file = path.join(folder, 'overlay.json')
-  try {
-    fs.writeFileSync(file, JSON.stringify(config))
-    check(file)
-  } finally {
-    fs.unlinkSync(file)
-    fs.rmdirSync(folder)
-  }
-}
-
-test('public defaults and validation isolation do not activate legacy env vars', () => {
-  for (const validation of [false, true]) {
-    const { config, frontend } = resolveRelease({ validation })
+test('release identity and static assets are fixed; validation only has an isolated local window', () => {
+  const standard = resolveRelease()
+  const validation = resolveRelease({ validation: true })
+  assert.equal(standard.identifier, 'io.github.deratelab.derate')
+  assert.equal(standard.mainBinaryName, 'derate')
+  assert.equal(validation.identifier, 'io.github.deratelab.derate.validation')
+  assert.equal(validation.mainBinaryName, 'derate-validation')
+  assert.equal(validation.build.frontendDist, '../dist')
+  assert.match(validation.build.beforeDevCommand, /--mode workbench-validation(?: |$)/)
+  assert.equal(validation.app.windows[0].url, 'workbench-validation.html')
+  for (const config of [standard, validation]) {
+    assert.equal(config.app.windows.length, 1)
+    assert.equal(config.app.windows[0].label ?? 'main', 'main')
+    assert.equal(config.app.windows[0].title, config.productName)
+    assert.equal(config.bundle.windows.nsis.installMode, 'currentUser')
+    assert.deepEqual(Object.keys(config.plugins), ['updater'])
     assert.deepEqual(config.plugins.updater.endpoints, [])
     assert.equal(config.plugins.updater.pubkey, '')
-    assert.equal(frontend.updaterEnabled, false)
-    assert.equal(frontend.remoteAdminUrl, '')
-    assert.equal(frontend.feedbackUrl, '')
-    assert.equal(config.identifier, validation ? 'io.github.deratelab.derate.validation' : 'io.github.deratelab.derate')
-    assert.equal(config.app.windows[0].title, config.productName)
+    assert.equal(config.bundle.createUpdaterArtifacts, false)
+    assert.equal(config.app.security.csp.split(';').map(item => item.trim()).find(item => item.startsWith('connect-src ')),
+      "connect-src 'self' ipc: http://ipc.localhost")
+  }
+  assert.deepEqual(validation.bundle.icon, standard.bundle.icon)
+})
+
+test('main-window capability only grants the expected existing operations', () => {
+  assert.deepEqual(capability.windows, ['main'])
+  assert.equal(capability.remote, undefined)
+  assert.deepEqual(capability.permissions, [
+    'core:default', 'core:window:default', 'core:window:allow-show', 'core:window:allow-set-focus',
+    'core:window:allow-minimize',
+    'core:window:allow-close', 'core:window:allow-start-dragging',
+    'core:window:allow-start-resize-dragging', 'core:window:allow-toggle-maximize',
+    'updater:default', 'process:allow-restart'
+  ])
+})
+
+test('release wrapper rejects user-supplied config and feature flags before launching Tauri', () => {
+  for (const flags of [
+    ['inspect', '--config', 'external.json'],
+    ['build', '--', '--config=external.json'],
+    ['build', '--validation', '--', '-c', 'external.json'],
+    ['dev', '--', '--features=workbench-validation'],
+    ['dev', '--', '-Fworkbench-validation'],
+    ['inspect', '--validation', '--validation']
+  ]) {
+    const result = run(flags)
+    assert.equal(result.status, 1, flags.join(' '))
+    assert.match(result.stderr, /^Derate release:/)
+    assert.equal(result.stdout, '')
   }
 })
 
-test('explicit overlay updates exact CSP origin and leaves base permissions intact', () => {
-  const overlay = { plugins: { derateBuild: { feedbackUrl: 'https://feedback.example.test/intake' },
-    updater: { endpoints: ['https://first.example.test/latest', 'https://second.example.test/latest'], pubkey: 'fixture' } } }
-  withConfig(overlay, file => {
-    const { config, frontend } = resolveRelease({ overlayFile: file })
-    const base = resolveRelease().config.app.security
-    assert.deepEqual(config.plugins.updater.endpoints, overlay.plugins.updater.endpoints)
-    assert.ok(frontend.updaterEnabled)
-    assert.equal(config.app.security.csp.replace(' https://feedback.example.test', ''), base.csp)
-    assert.equal(frontend.feedbackUrl, 'https://feedback.example.test/intake')
-  })
-})
-
-test('invalid endpoints, updater half-config and mismatched validation identity fail closed', () => {
-  const malformed = [
-    [{ plugins: { derateBuild: { remoteAdminUrl: 'https://example.test/?password=x' } } }, false],
-    [{ plugins: { derateBuild: { feedbackUrl: 'https://user:token@example.test/intake' } } }, false],
-    [{ plugins: { updater: { endpoints: ['https://example.test/latest'], pubkey: '' } } }, false],
-    [{ identifier: 'io.github.deratelab.other.validation' }, true],
-    [{ plugins: { derateBuild: { remoteAdminUrl: 'https://example.test/admin' } } }, true],
-    [{ build: { beforeBuildCommand: 'unapproved' } }, false],
-  ]
-  for (const [patch, validation] of malformed) {
-    withConfig(patch, file => assert.throws(() => resolveRelease({ overlayFile: file, validation })))
+test('inspection ignores outside native configuration and reports the checked-in profiles', () => {
+  const env = { ...process.env, TAURI_CONFIG: JSON.stringify({ identifier: 'example.invalid.override' }) }
+  for (const validation of [false, true]) {
+    const result = run(['inspect', ...(validation ? ['--validation'] : [])], env)
+    assert.equal(result.status, 0, result.stderr)
+    assert.deepEqual(JSON.parse(result.stdout), resolveRelease({ validation }))
   }
 })

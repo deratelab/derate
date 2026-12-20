@@ -243,7 +243,7 @@ mod tests {
     #[test]
     fn only_main_window_has_local_authority() {
         assert!(allow_label("main").is_ok());
-        for label in ["admin", "remote-admin", "", "main-child", "Main"] {
+        for label in ["secondary", "other-webview", "", "main-child", "Main"] {
             assert_eq!(allow_label(label).unwrap_err().code, "window-denied");
         }
     }

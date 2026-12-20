@@ -17,8 +17,6 @@ interface ImportMetaEnv {
   readonly VITE_DROP_CONSOLE: string
   readonly VITE_SOURCEMAP: string
   readonly VITE_OUT_DIR: string
-  readonly VITE_REMOTE_ADMIN_URL: string
-  readonly VITE_FEEDBACK_ENDPOINT: string
   readonly VITE_UPDATER_ENABLED: string
 }
 

@@ -17,7 +17,6 @@ pub(super) fn run() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             release::open_derate_releases,
-            release::open_remote_admin,
             commands::serial::scan_serial_ports,
             commands::serial::open_serial_port,
             commands::serial::close_serial_port,

@@ -6,6 +6,7 @@
   "version": "0.1.0",
   "build": {
     "frontendDist": "../dist",
+    "beforeDevCommand": "pnpm exec vite --mode workbench-validation --port 5173",
     "beforeBuildCommand": "pnpm exec vite build --mode workbench-validation"
   },
   "app": {

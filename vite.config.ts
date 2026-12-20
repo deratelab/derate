@@ -1,6 +1,7 @@
 import { sourceAlias } from './build/source-alias'
 import {resolve} from 'path'
-import {readFileSync} from 'node:fs'
+import desktopConfig from './src-tauri/tauri.conf.json'
+import validationConfig from './src-tauri/tauri.validation.conf.json'
 import type {ConfigEnv, UserConfig} from 'vite'
 import {loadEnv} from 'vite'
 import {createVitePlugins} from './build/vite'
@@ -19,30 +20,25 @@ function pathResolve(dir: string) {
 export default ({mode, command}: ConfigEnv): UserConfig => {
     // 统一使用配置函数收到的 mode 参数加载环境变量（原实现手工解析 process.argv，脆弱且难读）
     const env = command === 'build' ? process.env : loadEnv(mode, root)
-    const releasePath = process.env.DERATE_RELEASE_FRONTEND
-    const release = releasePath
-        ? JSON.parse(readFileSync(releasePath, 'utf8'))
-        : {appTitle: mode === 'workbench-validation' ? 'Derate Validation' : 'Derate', remoteAdminUrl: '', feedbackUrl: '', updaterEnabled: false}
+    const host = mode === 'workbench-validation' ? validationConfig : desktopConfig
     const base = env.VITE_BASE_PATH || '/'
     const releaseEnv = {
-        VITE_APP_TITLE: release.appTitle,
-        VITE_REMOTE_ADMIN_URL: release.remoteAdminUrl,
-        VITE_FEEDBACK_ENDPOINT: release.feedbackUrl,
-        VITE_UPDATER_ENABLED: String(release.updaterEnabled),
+        VITE_APP_TITLE: host.productName,
+        VITE_UPDATER_ENABLED: String(host.plugins.updater.endpoints.length > 0),
         VITE_BASE_PATH: base
     }
-    const htmlTitle = String(release.appTitle).replace(/[&<>"']/g, character =>
+    const htmlTitle = host.productName.replace(/[&<>"']/g, character =>
         ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[character] || character)
     const proxyTarget = env.VITE_DEV_PROXY_TARGET?.trim()
     return {
         base,
         root: root,
-        // Production only consumes scoped wrapper inputs, not local deployment dotenv files.
+        // Production does not consume machine-local dotenv files.
         envDir: command === 'build' ? pathResolve('build/vite') : root,
         envPrefix: mode === 'test' ? 'VITE_' : 'DERATE_PUBLIC_BUILD_UNUSED_',
         define: mode === 'test' ? {} : Object.fromEntries(Object.entries(releaseEnv).map(
             ([key, value]) => ['import.meta.env.' + key, JSON.stringify(value)])),
-        publicDir: process.env.DERATE_RELEASE_PUBLIC_DIR || 'public',
+        publicDir: 'public',
         // 服务端渲染
         server: {
             port: Number(env.VITE_PORT || 5173),

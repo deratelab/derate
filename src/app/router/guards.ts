@@ -1,10 +1,4 @@
-/**
- * Tauri 桌面应用路由守卫（工具台壳）
- *
- * 登录方案 B：主窗口仅承载本地工具台（/tools/*，免登录、离线可用）。
- * 管理后台在独立 WebviewWindow 打开远端页面，会话由远端窗口自持，
- * 主窗口不处理后台 token 守卫，也不存在后台路由。
- */
+/** 本地工具台仅接受根路径与工具路由。 */
 import { DEFAULT_TOOL_ROUTE } from './paths'
 import type { NavigationGuardNext, RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import { useTitle } from './useTitle'

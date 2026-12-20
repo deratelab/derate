@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { switchTheme } = require('./verify-browser-workbench-settings.cjs')
 
 module.exports = async function verifyLocalFeedback(page, receipt) {
-  // 1. 默认空端点：切页 + 电容规格匹配 0 候选 -> 标题下无跳动状态行、无障碍 live region 保留、零反馈/遥测外发
+  // 1. 离线反馈：切页 + 电容规格匹配 0 候选 -> 标题下无跳动状态行、无障碍 live region 保留、零反馈/遥测外发
   await page.getByRole('button', { name: '电路计算', exact: true }).click()
   await page.waitForFunction(() => location.pathname.startsWith('/tools/circuit-calc/'))
   await page.getByRole('button', { name: '物料选型', exact: true }).click()
@@ -61,7 +61,7 @@ module.exports = async function verifyLocalFeedback(page, receipt) {
   const diagCheckbox = dialog.locator('[data-testid="feedback-include-diagnostics"] input[type="checkbox"]')
   assert.equal(await diagCheckbox.isChecked(), false, '脱敏运行诊断默认必须未勾选')
   assert.equal(await dialog.getByTestId('feedback-offline-note').isVisible(), true)
-  assert.equal(await dialog.getByTestId('feedback-submit-remote').count(), 0)
+  assert.deepEqual(await page.locator('.feedback-dialog .fb-footer button').allTextContents().then(labels => labels.map(label => label.trim())), ['关闭', '复制脱敏 JSON', '导出反馈文件'])
 
   for (const [themeLabel, expectDark] of [['深色', true], ['浅色', false]]) {
     await page.evaluate((dark) => {
