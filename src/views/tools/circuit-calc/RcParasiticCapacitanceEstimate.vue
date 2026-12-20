@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive } from 'vue'
-import { estimateSnubberParasiticCapacitance } from '@/utils/calculator/rc-snubber'
+import { estimateSnubberParasiticCapacitance } from '@/domain/electrical'
 import { numericItem } from '@/utils/calculator/selection-display'
 
 const emit = defineEmits<{ (event: 'adopt', capacitance: number): void }>()

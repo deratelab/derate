@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
-import type { SnubberInput } from '@/utils/calculator/rc-snubber'
+import type { SnubberInput } from '@/domain/electrical'
 import { numericItem } from '@/utils/calculator/selection-display'
 
 const props = defineProps<{ input: SnubberInput | null; stale: boolean }>()

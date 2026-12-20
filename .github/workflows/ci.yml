@@ -64,6 +64,11 @@ jobs:
           git --version
           command -v ssh-keygen
 
+      - name: Check shared and domain architecture boundaries
+        run: |
+          node --test tools/architecture/check-boundaries.test.cjs
+          node tools/architecture/check-boundaries.cjs
+
       - name: Build public frontend
         run: pnpm build:tools
 

@@ -7,15 +7,13 @@
  */
 import { reactive, computed, getCurrentInstance, onBeforeUnmount, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { calculateSnubber, type SnubberInput, type SnubberResult } from '@/domain/electrical'
 import {
-  calculateSnubber,
   checkSnubberParts,
   formatSnubberResult,
   formatSpecFormValue,
   quantizeESeries,
-  recommendCapacitorVoltageV,
-  type SnubberInput,
-  type SnubberResult
+  recommendCapacitorVoltageV
 } from '@/utils/calculator'
 import { useCalcInputPanel, type PanelDraft } from './useCalcInputPanel'
 import CalcInputPanel, { type InputField, type UnitOption } from '@/components/tool/CalcInputPanel.vue'

@@ -39,6 +39,12 @@ Worker 与业务会话随应用存在；普通导航不销毁在途工作。每�
 <a id="approved-input-pipeline"></a>
 <a id="category-boundaries"></a>
 
+### 纯模块公开入口
+
+`src/shared/<模块>/index.ts` 与 `src/domain/<模块>/index.ts` 显式导出公开符号。模块内部可以使用相对路径；跨模块（包括旧页面）只走公开入口。shared 不依赖 domain；两层都不依赖 Vue、Tauri、旧视图、平台 I/O 或应用状态。电气领域的 RC 吸收以 SI 输入输出，默认草稿、格式化、复制与选型联动仍由计算器侧负责。既有单位模块留在原处。
+
+本地运行 `node tools/architecture/check-boundaries.cjs`；Public CI 同时运行同目录 Node 正反例。检查复用 TypeScript 解析及严格配置路径、Vue SFC script 和 script setup；报告来源、行号、命中的模块与规则。已迁移层拒绝非字面量动态加载和 Worker 入口，运行时循环（含字面量动态导入）与类型边分开；未迁移层的内部旧债、计算式动态入口和模板装配不由这条门禁证明。
+
 ## 输入、品类与规则
 
 输入 owner 保留原文、字段身份、来源 PN、类别、诊断和明确提交字段；表单直接构造请求，不拼文本重解析。目标完整 PN 查询与描述中的来源 PN 不同，后者不能成为目标身份硬约束。BOM 的自由文本、整行、结构字段入口显式区分；数量、位号和未知列不能变成规格。非法、冲突、未决与真正 missing 分开，不能靠宽松子串、默认值或候选事实救成有效输入。

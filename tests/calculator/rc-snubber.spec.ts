@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { calculateSnubber, defaultSnubberInput, estimateSnubberParasiticCapacitance, formatSnubberResult } from '@/utils/calculator/rc-snubber'
+import { calculateSnubber, estimateSnubberParasiticCapacitance, snubberEnergyPower } from '@/domain/electrical'
+import { calculateSnubber as calculateFromLegacyEntry, checkSnubberParts, defaultSnubberInput, formatSnubberResult } from '@/utils/calculator/rc-snubber'
 
 describe('RC 吸收电路计算器', () => {
   const result = calculateSnubber(defaultSnubberInput())
@@ -18,6 +19,15 @@ describe('RC 吸收电路计算器', () => {
     const labels = formatSnubberResult(result).flatMap(group => group.items.map(item => item.label))
     expect(labels).toContain('ΔV 能量功率估算')
     expect(labels.join('')).not.toMatch(/总吸收损耗|额定功率/)
+  })
+
+  it('兼容入口仍使用同一纯计算函数，实选电容只影响独立能量估算', () => {
+    const input = defaultSnubberInput()
+    expect(calculateFromLegacyEntry).toBe(calculateSnubber)
+    expect(snubberEnergyPower(100e-12, 36, 100e3)).toBeCloseTo(0.01296, 12)
+    expect(snubberEnergyPower(100e-12, 0, 100e3)).toBe(0)
+    expect(checkSnubberParts(input, result, { rs: 0, cs: 100e-12 })[0].items.map(item => item.value))
+      .toEqual(['0 Ω', '100.00 pF', '13.0 mW'])
   })
 
   it('格式化结果非空', () => {
