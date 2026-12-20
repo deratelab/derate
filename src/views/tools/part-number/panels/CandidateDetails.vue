@@ -6,7 +6,7 @@
  * 不调用 evaluator、不重算公差/bounds/current、不覆盖结果、不引入编辑语义。
  */
 import { computed, shallowRef, watch } from 'vue'
-import { readRetainedLocalCatalogDetail } from '@/data/catalog/local-catalog-projection'
+import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
 import { sameLocalCatalogProjection, type LocalCatalogDetail, type LocalCatalogItem } from '@/data/catalog/local-catalog'
 import CatalogRecordDetails from './CatalogRecordDetails.vue'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'

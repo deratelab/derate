@@ -42,8 +42,8 @@ import {
   type SmartParseScope,
   type SmartQueryIntent
 } from './sessionView'
-import { getMaterialService } from '@/features/materials/application-service'
-import { getCatalogApplication, type CatalogApplicationState } from '@/data/catalog/application'
+import { getMaterialService } from '@/features/materials'
+import { getCatalogApplication, type CatalogApplicationState } from '@/features/catalog'
 import { formatCatalogUserError, isCatalogErrorMessage } from '@/data/catalog/read'
 import { formatSpreadsheetError } from '@/features/materials/files/format'
 import { PART_CATEGORY_LABELS } from '@/data/part-number/category-labels'
@@ -54,7 +54,7 @@ import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
 defineOptions({ name: 'PartSelectionTool' })
 
 const service = getMaterialService()
-const { workspace, application, files } = service
+const { workspace, application, files, saveSelectionExport } = service
 
 const feedbackVisible = ref(false)
 const feedbackTitle = ref('反馈缺失规格')
@@ -144,7 +144,7 @@ const {
 const {
   resultDrawerVisible, resultColumnKeys, selectionCount, updateColumns, confirmSelection,
   removeSelection, clearSelections, exportSelection, copySelection
-} = useSelectionOutput({ sessionView, application, files, settingsStore, act })
+} = useSelectionOutput({ sessionView, application, files, saveSelectionExport, settingsStore, act })
 const actions = { sessionView, application, busy, act, loadRun, currentRun }
 const {
   activeSmartDraft, activeSmartRecentQueries, resetCategoryForm, replaceCategoryForm,

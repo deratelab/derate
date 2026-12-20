@@ -1,86 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { invoke } from '@tauri-apps/api/core'
+import { catalogMaintenanceIpc, type Change, type ImportPreview, type Lookup, type Mount, type RecoveryPreview, type Summary } from '@/infrastructure/catalog/maintenance'
+import { LOCAL_CATALOG_CHANGE_EVENT, LOCAL_CATALOG_CHANGING_EVENT } from '@/data/catalog/events'
 import { catalogErrorCode, formatCatalogUserError } from '@/data/catalog/read'
 import { formatLocalDateTime } from '@/utils/catalog-display'
-
-interface Mount {
-  packageId: string
-  version: string
-  archiveSha256: string
-  sourceId: string
-  usage: 'reference' | 'selection'
-  enabled: boolean
-  priority: number
-  generatedAt: string
-  partCount: number
-  origin: 'external' | 'embedded'
-  shadowedCount: number
-}
-
-interface History {
-  packageId: string
-  sourceId: string
-  generatedAt: string
-  versions: number
-  versionIds: string[]
-}
-
-interface Summary {
-  protocolVersion: 'derate.catalog/1.0'
-  generation: number
-  mounts: Mount[]
-  history: History[]
-  counts: Record<'draft' | 'verified' | 'tombstone', number>
-  snapshotKey: string
-  legacyDetected?: boolean
-}
-
-interface VersionPoint {
-  version: string
-  generatedAt: string
-  archiveSha256: string
-}
-
-interface ImportPreview {
-  token: string
-  expectedGeneration: number
-  packageId: string
-  version: string
-  archiveSha256: string
-  generatedAt: string
-  partCount: number
-  sourceChanged: boolean
-  current?: VersionPoint | null
-  highest?: VersionPoint | null
-  olderDirection?: 'backward' | 'forward' | 'same-time' | 'unmounted' | null
-  impact: Record<'added' | 'overridden' | 'shadowed' | 'draft' | 'tombstone', number> & {
-    retiredWinners?: number
-  }
-}
-
-interface RecoveryPreview extends Omit<History, 'versions' | 'versionIds'> {
-  versions: string[]
-  token: string
-  expectedGeneration: number
-}
-
-interface Lookup {
-  partKey: string
-  packageId: string
-  version: string
-  record: {
-    status: 'draft' | 'verified' | 'tombstone'
-    series?: string | null
-    seriesName?: string | null
-  }
-}
-
-type Change =
-  | { kind: 'usage'; packageId: string; usage: Mount['usage'] }
-  | { kind: 'enabled'; packageId: string; enabled: boolean }
-  | { kind: 'unmount'; packageId: string }
-  | { kind: 'reorder'; packageIds: string[] }
 
 const summary = shallowRef<Summary>()
 const preview = shallowRef<ImportPreview>()
@@ -152,7 +75,7 @@ function userError(reason: unknown) {
 }
 
 async function refresh(minimum?: number) {
-  const result = await invoke<Summary>('catalog_local_summary')
+  const result = await catalogMaintenanceIpc.summary()
   if (
     result?.protocolVersion !== 'derate.catalog/1.0' ||
     !Number.isSafeInteger(result.generation) ||
@@ -199,18 +122,18 @@ const currentGeneration = () => {
 }
 
 function discard(token: string): Promise<void> {
-  return invoke('catalog_local_discard', { token })
+  return catalogMaintenanceIpc.discard({ token })
 }
 
 // Fence in-flight workbench selection before sending a write, not after it returns.
 async function commitNative(write: () => Promise<number>): Promise<number> {
-  window.dispatchEvent(new CustomEvent('derate-local-catalog-changing'))
+  window.dispatchEvent(new CustomEvent(LOCAL_CATALOG_CHANGING_EVENT))
   let generation: number | undefined
   try {
     generation = await write()
     return generation
   } finally {
-    window.dispatchEvent(new CustomEvent('derate-local-catalog-changed', { detail: generation }))
+    window.dispatchEvent(new CustomEvent(LOCAL_CATALOG_CHANGE_EVENT, { detail: generation }))
   }
 }
 
@@ -230,7 +153,7 @@ async function choose() {
   if (!canManage.value) return
   await run(async () => {
     const expectedGeneration = currentGeneration()
-    const result = await invoke<ImportPreview | null>('catalog_local_preview', {
+    const result = await catalogMaintenanceIpc.preview({
       expectedGeneration
     })
     if (!result) return
@@ -267,7 +190,7 @@ function confirmImport() {
     // A confirmation is single-use, including an unsuccessful attempt.
     preview.value = undefined
     const result = await commitNative(() =>
-      invoke<number>('catalog_local_confirm', {
+      catalogMaintenanceIpc.confirm({
         token: item.token,
         replaceSource: item.sourceChanged && replaceConfirmed.value,
         ...(item.olderDirection ? { useOlderVersion: true } : {})
@@ -290,7 +213,7 @@ function change(value: Change) {
   if (!canManage.value) return
   return run(async () => {
     const generation = await commitNative(() =>
-      invoke<number>('catalog_local_change', {
+      catalogMaintenanceIpc.change({
         expectedGeneration: currentGeneration(),
         change: value
       })
@@ -303,7 +226,7 @@ function restoreSeed() {
   if (!canManage.value || seedEnabled.value) return
   return run(async () => {
     const generation = await commitNative(() =>
-      invoke<number>('catalog_local_seed_restore', {
+      catalogMaintenanceIpc.restoreSeed({
         expectedGeneration: currentGeneration()
       })
     )
@@ -331,7 +254,7 @@ function startRecovery(packageId: string) {
   if (!canManage.value || !external(packageId)) return
   return run(async () => {
     const expectedGeneration = currentGeneration()
-    const result = await invoke<RecoveryPreview>('catalog_local_history_preview', {
+    const result = await catalogMaintenanceIpc.previewHistory({
       expectedGeneration,
       packageId
     })
@@ -365,7 +288,7 @@ function confirmRecovery() {
   return run(async () => {
     recovery.value = undefined
     const generation = await commitNative(() =>
-      invoke<number>('catalog_local_history_confirm', { token: item.token })
+      catalogMaintenanceIpc.confirmHistory({ token: item.token })
     )
     await afterMutation(generation, '包历史已清除；重新挂载后需要重新授权。')
   })
@@ -377,7 +300,7 @@ function search() {
     lookup.value = undefined
     const partKey = exactKey.value
     const expectedGeneration = currentGeneration()
-    const result = await invoke<Lookup | null>('catalog_local_lookup', {
+    const result = await catalogMaintenanceIpc.lookup({
       expectedGeneration,
       partKey
     })

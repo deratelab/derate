@@ -1,5 +1,4 @@
-/** Generation-fenced Catalog 1.0 read port. Never trusts displayed metadata as an identity. */
-import { invoke } from '@tauri-apps/api/core'
+/** Transport-independent Catalog 1.0 wire validation and evidence identity. */
 
 export const LOCAL_CATALOG_PROTOCOL = 'derate.catalog/1.0' as const
 export const LOCAL_CATALOG_PART_LIMIT = 20_000
@@ -254,10 +253,8 @@ function fence(value: LocalCatalogSummary): string {
   return JSON.stringify([value.generation, value.snapshotKey, value.counts, value.mounts])
 }
 
-export async function readLocalCatalogSnapshot(
-  call: typeof invoke = invoke
-): Promise<LocalCatalogSnapshot> {
-  const summary = localCatalogSummary(await call<unknown>('catalog_local_summary'))
+/** One decode transaction for a native read, independent of the calling transport. */
+export function beginLocalCatalogSnapshot(summary: LocalCatalogSummary) {
   const counts = count(summary.counts)
   const total = counts.draft + counts.verified + counts.tombstone
   invariant(total <= LOCAL_CATALOG_PART_LIMIT, 'catalog-local-projection-limit')
@@ -267,30 +264,40 @@ export async function readLocalCatalogSnapshot(
   const projected = { draft: 0, verified: 0, tombstone: 0 }
   let bytes = 0
   const encoder = new TextEncoder()
-  while (parties.length < total) {
-    const offset = parties.length
-    const page = object(await call<unknown>('catalog_local_parts', {
-      expectedGeneration: summary.generation, offset, limit: PAGE_SIZE
-    }))
-    invariant(page.generation === summary.generation, 'stale-generation')
-    invariant(page.total === total && page.offset === offset && Array.isArray(page.parts) &&
-      page.parts.length > 0 && page.parts.length <= PAGE_SIZE &&
-      offset + page.parts.length <= total)
-    for (const raw of page.parts as unknown[]) {
-      const row = item(raw)
-      invariant(!claimed.has(row.partKey) && sameMount(row, sourceById.get(row.packageId)))
-      bytes += encoder.encode(JSON.stringify(row)).length
-      invariant(bytes <= MAX_PROJECTION_BYTES, 'catalog-local-projection-limit')
-      claimed.add(row.partKey)
-      projected[row.record.status] += 1
-      parties.push(row)
+  return {
+    generation: summary.generation,
+    pageSize: PAGE_SIZE,
+    get nextOffset() {
+      return parties.length
+    },
+    total,
+    append(raw: unknown) {
+      const offset = parties.length
+      const page = object(raw)
+      invariant(page.generation === summary.generation, 'stale-generation')
+      invariant(page.total === total && page.offset === offset && Array.isArray(page.parts) &&
+        page.parts.length > 0 && page.parts.length <= PAGE_SIZE &&
+        offset + page.parts.length <= total)
+      for (const raw of page.parts as unknown[]) {
+        const row = item(raw)
+        invariant(!claimed.has(row.partKey) && sameMount(row, sourceById.get(row.packageId)))
+        bytes += encoder.encode(JSON.stringify(row)).length
+        invariant(bytes <= MAX_PROJECTION_BYTES, 'catalog-local-projection-limit')
+        claimed.add(row.partKey)
+        projected[row.record.status] += 1
+        parties.push(row)
+      }
+    },
+    assertCounts(): void {
+      for (const status of STATUS) invariant(projected[status] === counts[status])
+    },
+    finish(raw: unknown): LocalCatalogSnapshot {
+      const final = localCatalogSummary(raw)
+      invariant(fence(summary) === fence(final), 'stale-generation')
+      return { summary, parts: parties, blockedKeys: parties
+        .filter((row) => row.record.status === 'tombstone').map((row) => row.partKey) }
     }
   }
-  for (const status of STATUS) invariant(projected[status] === counts[status])
-  const final = localCatalogSummary(await call<unknown>('catalog_local_summary'))
-  invariant(fence(summary) === fence(final), 'stale-generation')
-  return { summary, parts: parties, blockedKeys: parties
-    .filter((row) => row.record.status === 'tombstone').map((row) => row.partKey) }
 }
 
 export function localCatalogIdentity(item: LocalCatalogItem, generation: number) {
@@ -370,15 +377,7 @@ export function sameLocalCatalogProjection(slim: LocalCatalogItem, detail: Local
   return equal(slim.record, record)
 }
 
-export async function readLocalCatalogDetail(
-  identity: LocalCatalogIdentity,
-  call: typeof invoke = invoke,
-  snapshotToken?: string
-): Promise<LocalCatalogDetail> {
-  const { generation, ...key } = identity
-  const raw = await call<unknown>('catalog_local_part', {
-    expectedGeneration: generation, ...key, ...(snapshotToken ? { snapshotToken } : {})
-  })
+export function decodeLocalCatalogDetail(raw: unknown, key: Omit<LocalCatalogIdentity, 'generation'>): LocalCatalogDetail {
   const response = object(raw)
   const detail = item(response, true)
   invariant(detail.partKey === key.partKey && detail.packageId === key.packageId &&

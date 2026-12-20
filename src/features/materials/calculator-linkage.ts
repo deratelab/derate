@@ -9,10 +9,10 @@
  */
 import { shallowRef, type ShallowRef } from 'vue'
 import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
-import { getCatalogApplication, hasNativeCatalog } from '@/data/catalog/application'
+import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
+import { readLocalCatalogDetail } from '@/infrastructure/catalog/read'
 import { hasVerifiedLocalCatalogFact, ruleCatalogKey } from '@/data/catalog/local-catalog-projection'
 import {
-  readLocalCatalogDetail,
   sameLocalCatalogProjection,
   type CatalogCustomParameter,
   type LocalCatalogDetail,

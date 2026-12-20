@@ -1,28 +1,23 @@
 /** Slim Worker facts and generation-bound evidence hydration for the optional Catalog 1.0 host. */
 import { canonicalPackageCode } from '@/utils/units'
-import type { RuleCandidate } from '../part-number/rule-core/types'
-import { invoke } from '@tauri-apps/api/core'
-import { lifecycleAllowsAutoRecommendation } from '../part-number/catalog-authority'
-import type { BusinessFact } from '../part-number/candidate-evaluation'
-import { MANUFACTURER_IDENTITIES, resolveManufacturerId } from '../part-number/manufacturer-policy'
-import type { PartDatabaseEntry } from '../part-number/types'
+import type { RuleCandidate } from '@/data/part-number/rule-core/types'
+import { lifecycleAllowsAutoRecommendation } from '@/data/part-number/catalog-authority'
+import type { BusinessFact } from '@/data/part-number/candidate-evaluation'
+import { MANUFACTURER_IDENTITIES, resolveManufacturerId } from '@/data/part-number/manufacturer-policy'
+import type { PartDatabaseEntry } from '@/data/part-number/types'
 import { decimalKey, type FieldComparison } from './verification'
 import {
   hasLocalCatalogEvidence,
   localCatalogIdentity,
   localCatalogPartKey,
-  readLocalCatalogDetail,
-  readLocalCatalogSnapshot,
   sameLocalCatalogProjection,
   type LocalCatalogDetail,
-  type LocalCatalogIdentity,
   type LocalCatalogItem,
   type LocalCatalogSnapshot
 } from './local-catalog'
 
 const SUPPORTED = new Set(['resistor', 'mlcc', 'inductor'])
-export const LOCAL_CATALOG_CHANGING_EVENT = 'derate-local-catalog-changing'
-export const LOCAL_CATALOG_CHANGE_EVENT = 'derate-local-catalog-changed'
+export { LOCAL_CATALOG_CHANGE_EVENT, LOCAL_CATALOG_CHANGING_EVENT } from './events'
 export interface LocalCatalogRules {
   readonly generation: number
   readonly key: string
@@ -288,76 +283,4 @@ export function hasVerifiedLocalCatalogFact(fact: Pick<BusinessFact, 'source' | 
   const detail = fact.evidence.catalogDetail as LocalCatalogDetail | undefined
   const item = fact.evidence.localCatalogItem as LocalCatalogItem
   return !!detail && sameLocalCatalogProjection(item, detail) && hasLocalCatalogEvidence(detail)
-}
-
-export async function hydrateLocalCatalogFact(
-  fact: BusinessFact,
-  call: typeof invoke = invoke
-): Promise<BusinessFact> {
-  if (fact.source !== 'catalog-local') return fact
-  if (!mayAuthorizeLocalCatalog(fact)) throw new Error('catalog-local-authorization-invalid')
-  const item = fact.evidence.localCatalogItem as LocalCatalogItem
-  const { partKey, packageId, version, archiveSha256 } = item
-  const catalogDetail = await readLocalCatalogDetail({
-    partKey, packageId, version, archiveSha256, generation: fact.evidence.generation as number
-  }, call)
-  const hydrated = { ...fact, evidence: { ...fact.evidence, catalogDetail } }
-  if (!hasVerifiedLocalCatalogFact(hydrated)) throw new Error('catalog-local-evidence-invalid')
-  return hydrated
-}
-
-interface LocalCatalogLease {
-  readonly scope: string
-  readonly token: Promise<string>
-  count: number
-}
-const detailLeases = new Map<number, LocalCatalogLease>()
-
-/** One native lease per retained generation, shared by all current Workbench pools. */
-export async function holdLocalCatalogDetails(
-  scope: LocalCatalogRules,
-  call: typeof invoke = invoke
-): Promise<() => Promise<void>> {
-  const generation = scope.generation
-  const current = detailLeases.get(generation)
-  if (current && current.scope !== scope.key) throw new Error('catalog-local-refresh-required')
-  const lease = current ?? {
-    scope: scope.key,
-    token: call<string>('catalog_local_hold', { expectedGeneration: generation }).then(token => {
-      if (typeof token !== 'string' || !token) throw new Error('catalog-local-lease-invalid')
-      return token
-    }),
-    count: 0
-  }
-  if (!current) detailLeases.set(generation, lease)
-  lease.count++
-  try {
-    await lease.token
-  } catch (error) {
-    lease.count--
-    if (!lease.count && detailLeases.get(generation) === lease) detailLeases.delete(generation)
-    throw error
-  }
-  let released = false
-  return async () => {
-    if (released) return
-    released = true
-    if (--lease.count === 0 && detailLeases.get(generation) === lease) {
-      detailLeases.delete(generation)
-      await call('catalog_local_release', { token: await lease.token })
-    }
-  }
-}
-
-/** Only explanation uses retained authority; selection always hydrates without a lease. */
-export async function readRetainedLocalCatalogDetail(
-  identity: LocalCatalogIdentity,
-  call: typeof invoke = invoke
-): Promise<LocalCatalogDetail> {
-  const lease = detailLeases.get(identity.generation)
-  return readLocalCatalogDetail(identity, call, lease ? await lease.token : undefined)
-}
-
-export async function loadLocalCatalogProjection(call: typeof invoke = invoke) {
-  return projectLocalCatalog(await readLocalCatalogSnapshot(call))
 }

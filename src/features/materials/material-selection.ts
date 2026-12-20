@@ -1,13 +1,13 @@
 import {
   hasVerifiedLocalCatalogFact,
-  hydrateLocalCatalogFact,
   mayAuthorizeLocalCatalog
-} from '../../data/catalog/local-catalog-projection'
+} from '@/data/catalog/local-catalog-projection'
+import { hydrateLocalCatalogFact } from '@/infrastructure/catalog/read'
 import { lifecycleAllowsAutoRecommendation } from '@/data/part-number/catalog-authority'
-import type { BusinessDecision } from '../../data/part-number/candidate-evaluation'
-import type { ManufacturerPolicySnapshot } from '../../data/part-number/manufacturer-policy'
-import type { CandidateRequest } from '../../data/part-number/request'
-import { readBomDecisionScore } from '../../data/part-number/bom-decision'
+import type { BusinessDecision } from '@/data/part-number/candidate-evaluation'
+import type { ManufacturerPolicySnapshot } from '@/data/part-number/manufacturer-policy'
+import type { CandidateRequest } from '@/data/part-number/request'
+import { readBomDecisionScore } from '@/data/part-number/bom-decision'
 import type { BusinessRow, BusinessSelection, WorkbenchSession } from './workbench-session'
 import type { BusinessInput, BusinessRunView } from './engine'
 import type { BusinessComputationPort } from './worker-client'

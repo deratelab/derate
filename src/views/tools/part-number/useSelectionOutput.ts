@@ -1,19 +1,18 @@
 import { computed, ref } from 'vue'
 import type { SelectionColumnKey } from '@/data/part-number/selection-columns'
-import type { MaterialService } from '@/features/materials/application-service'
-import { saveBusinessExport } from '@/features/materials/native'
+import type { MaterialService } from '@/features/materials'
 import { businessSelectionOutput } from '@/features/materials/selection-output'
 import type { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
 import { writeTextToClipboard } from '@/utils/clipboard'
 import type { SelectionActions } from './selectionActions'
 
-type SelectionOutputPort = Pick<MaterialService, 'application' | 'files'> &
+type SelectionOutputPort = Pick<MaterialService, 'application' | 'files' | 'saveSelectionExport'> &
   Pick<SelectionActions, 'sessionView' | 'act'> & {
     settingsStore: Pick<ReturnType<typeof useDesktopSettingsStoreWithOut>, 'applySelectionColumns'>
   }
 
 /** Drawer and output effects; rows and selection mutations remain owned by WorkbenchSession. */
-export function useSelectionOutput({ sessionView, application, files, settingsStore, act }: SelectionOutputPort) {
+export function useSelectionOutput({ sessionView, application, files, saveSelectionExport, settingsStore, act }: SelectionOutputPort) {
   const { document, error, notice } = sessionView
   const resultDrawerVisible = ref(false)
   const resultColumnKeys = computed<SelectionColumnKey[]>(() => [...document.value.settings.columns])
@@ -54,7 +53,7 @@ export function useSelectionOutput({ sessionView, application, files, settingsSt
         const matrix = businessSelectionOutput(document.value)
         const result = await files.export(matrix.headers, matrix.rows, format)
         if (!isSessionCurrent()) return
-        const saved = await saveBusinessExport(`选型清单.${format}`, result.bytes)
+        const saved = await saveSelectionExport(`选型清单.${format}`, result.bytes)
         if (!isCurrent()) return
         notice.value = saved ? `已导出 ${format}` : '已取消导出'
         if (saved && result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')

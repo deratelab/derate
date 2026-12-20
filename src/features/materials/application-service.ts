@@ -10,10 +10,10 @@
 import { WorkbenchSession } from './workbench-session'
 import { MaterialApplication, type BusinessContext } from './material-application'
 import { createBusinessWorkerClient, type BusinessComputationPort } from './worker-client'
-import { businessImportPort } from './native'
+import { businessImportPort, saveBusinessExport } from './native'
 import { FileService } from './files/client'
-import { getCatalogApplication } from '../../data/catalog/application'
-import { createManufacturerPolicySnapshot } from '../../data/part-number/manufacturer-policy'
+import { getCatalogApplication } from '@/features/catalog'
+import { createManufacturerPolicySnapshot } from '@/data/part-number/manufacturer-policy'
 import { useDesktopSettingsStoreWithOut } from '@/stores/desktopSettings'
 
 export interface MaterialService {
@@ -21,6 +21,7 @@ export interface MaterialService {
   readonly computation: BusinessComputationPort & { dispose(): void }
   readonly application: MaterialApplication
   readonly files: FileService
+  readonly saveSelectionExport: typeof saveBusinessExport
   /** 应用退出：取消在途任务、终止 Worker，保留迟到写守卫。 */
   dispose(): void
 }
@@ -65,6 +66,7 @@ function createService(): MaterialService {
     computation,
     application,
     files,
+    saveSelectionExport: saveBusinessExport,
     dispose() {
       void application.dispose()
       workspace.dispose()

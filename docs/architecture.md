@@ -26,8 +26,8 @@
 | `src/features/materials/material-application.ts`、`application-service.ts` | 应用级会话、请求执行、自动/人工操作、新鲜度与迟到结果围栏 |
 | `src/features/materials/engine.ts`、`candidate-display.ts` | 完整候选池、去重、统一评价、稳定排序、分组与有界详情 |
 | `src/data/part-number/` | 输入语义、厂家有限身份映射、品类字段/能力、规则解析与生成；不依赖 UI/store |
-| `src/data/catalog/application.ts`、`read.ts` | 唯一前端 Catalog owner、摘要、预览、重置、有序读取与冻结快照 |
-| `src/data/catalog/local-catalog.ts`、`local-catalog-projection.ts`、`verification.ts`、`association.ts` | wire 类型、入库事实身份及只读规则比较，不自行写库 |
+| `src/features/catalog/`、`src/infrastructure/catalog/` | 唯一前端 Catalog owner 管理状态与冻结快照；原生读写、租约及命令 DTO 单独映射 |
+| `src/data/catalog/local-catalog.ts`、`local-catalog-projection.ts`、`verification.ts`、`association.ts` | 传输无关的领域校验、事实身份和只读规则比较；计算 Worker 不引入 Tauri IPC |
 | `src-tauri/catalog/` | ZIP/参数/证据验证、预览 token、版本仲裁、原子存储、主窗口 IPC |
 | `src/features/materials/selection-output.ts`、`src/data/part-number/selection-row.ts` | 当前显示列和导出共用投影；不从显示文本反推业务数值 |
 

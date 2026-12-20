@@ -1,22 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { invoke } from '@tauri-apps/api/core'
 import {
+  holdLocalCatalogDetails, hydrateLocalCatalogFact, readLocalCatalogDetail,
+  readLocalCatalogSnapshot, readRetainedLocalCatalogDetail
+} from '@/infrastructure/catalog/read'
+import {
   hasLocalCatalogEvidence,
   localCatalogPartKey,
   localCatalogSummary,
-  readLocalCatalogDetail,
-  readLocalCatalogSnapshot,
   type LocalCatalogDetail,
   type LocalCatalogItem,
   type LocalCatalogSummary
 } from '@/data/catalog/local-catalog'
 import {
   hasVerifiedLocalCatalogFact,
-  holdLocalCatalogDetails,
-  hydrateLocalCatalogFact,
   mayAuthorizeLocalCatalog,
-  projectLocalCatalog,
-  readRetainedLocalCatalogDetail
+  projectLocalCatalog
 } from '@/data/catalog/local-catalog-projection'
 import {
   autoRecommendationIdentityForEntry,
