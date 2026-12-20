@@ -24,7 +24,7 @@ import {
   type LdoInput,
   type LdoOutputMode
 } from '@/utils/calculator/ldo'
-import { pairFeedback, type FeedbackAnchor, type FeedbackPairStatus } from '@/utils/calculator/feedback-pair'
+import { pairFeedback, type FeedbackAnchor, type FeedbackPairStatus } from '@/domain/electrical'
 import { formatSpecFormValue } from '@/utils/calculator/e-series'
 import { formatPower, formatResistance, formatVoltage } from '@/utils/calculator/common'
 import { formatFeedbackDeviation } from '@/utils/calculator/selection-display'

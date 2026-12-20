@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { calculateFeedback, referenceFeedback } from '@/utils/calculator/feedback'
+import { calculateFeedback, referenceFeedback } from '@/domain/electrical'
 import {
   evaluateBuckSelection,
   evaluateBoostSelection,
   type SelectedParts
-} from '@/utils/calculator/selection'
+} from '@/domain/electrical'
 import {
   feedbackGroups,
   formatCcmRatio,

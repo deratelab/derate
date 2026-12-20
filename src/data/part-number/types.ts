@@ -64,9 +64,8 @@ export interface PartPattern {
 }
 
 import type { MlccCatalogFacts } from './categories/mlcc/catalog-facts'
-import type { ResistorCatalogFacts } from './categories/resistor/catalog-facts'
+import type { CatalogLifecycleStatus, ResistorCatalogFacts } from '@/domain/part-number'
 import type { ManufacturerId } from './manufacturer-policy'
-import type { CatalogLifecycleStatus } from './catalog-types'
 
 /** 型号数据库条目 (用于搜索匹配) */
 export interface PartDatabaseEntry {

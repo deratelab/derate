@@ -1,4 +1,4 @@
-import { assertNumbers } from './common'
+import { assertNumbers } from '@/shared/numbers'
 import { E96 } from './e-series'
 
 export type FeedbackAnchor = 'rt' | 'rb'

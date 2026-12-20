@@ -1,4 +1,4 @@
-import { assertNumbers, positive } from './common'
+import { assertNumbers, positive } from '@/shared/numbers'
 import type { BuckInput } from './buck'
 import type { BoostInput } from './boost'
 

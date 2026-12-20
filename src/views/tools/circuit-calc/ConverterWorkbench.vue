@@ -8,13 +8,13 @@ import CalcResultPanel from '@/components/tool/CalcResultPanel.vue'
 import type { InputField } from '@/components/tool/CalcInputPanel.vue'
 import { calculateBuck } from '@/utils/calculator/buck'
 import { calculateBoost } from '@/utils/calculator/boost'
-import { calculateFeedback, referenceFeedback } from '@/utils/calculator/feedback'
+import { calculateFeedback, referenceFeedback } from '@/domain/electrical'
 import {
   pairFeedback,
   withinFeedbackTarget,
   type FeedbackAnchor,
   type FeedbackPairStatus
-} from '@/utils/calculator/feedback-pair'
+} from '@/domain/electrical'
 import {
   formatSpecFormValue,
   quantizeResistorPowerTier,
@@ -28,7 +28,7 @@ import {
   evaluateBuckSelection,
   evaluateBoostSelection,
   type RippleCheck
-} from '@/utils/calculator/selection'
+} from '@/domain/electrical'
 import {
   feedbackGroups,
   formatFeedbackDeviation,

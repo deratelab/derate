@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { calculateFeedback } from '@/utils/calculator/feedback'
-import { pairFeedback, withinFeedbackTarget } from '@/utils/calculator/feedback-pair'
+import { calculateFeedback } from '@/domain/electrical'
+import { pairFeedback, withinFeedbackTarget } from '@/domain/electrical'
 
 describe('E96 反馈自动选配', () => {
   it('按两种锚定方向选配，保留用户手调阻值', () => {

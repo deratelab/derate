@@ -1,4 +1,4 @@
-import { assertNumbers, positive } from './common'
+import { assertNumbers, positive } from '@/shared/numbers'
 
 export interface FeedbackResult {
   rt: number

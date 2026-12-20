@@ -1,6 +1,5 @@
 import { checkedGroups, formatValue, type CalcResultGroup, type CalcResult } from './common'
-import type { FeedbackResult } from './feedback'
-import type { SelectionResult, RippleCheck } from './selection'
+import type { FeedbackResult, RippleCheck, SelectionResult } from '@/domain/electrical'
 /** 分压的微安/微瓦也须通过现有显示归零保护。 */
 export function numericItem(label: string, n: number, unit: string, precision = 3): CalcResult {
   const formatted = unit ? formatValue(Math.abs(n), unit, precision) : String(Math.abs(n))
