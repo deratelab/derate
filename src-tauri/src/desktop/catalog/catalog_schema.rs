@@ -453,7 +453,7 @@ fn sqlite_readonly_uri(path: &Path, immutable: bool) -> Result<String> {
     let slash = raw.replace('\\', "/");
     #[cfg(unix)]
     let slash = raw;
-    let stripped = slash.strip_prefix('/').unwrap_or(&slash);
+    let stripped = slash.strip_prefix('/').unwrap_or(slash.as_ref());
     let mut encoded = String::with_capacity(stripped.len() + 32);
     encoded.push_str("file:///");
     for ch in stripped.chars() {
