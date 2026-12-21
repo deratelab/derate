@@ -52,6 +52,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'visible-rows', ids: readonly string[]): void
   (e: 'batch-match', text: string, category: PartCategory | null): void
+  (e: 'import-mapped', category: PartCategory | null): void
   (e: 'import-file', category: PartCategory | null): void
   (e: 'import-selection'): void
   (e: 'run-row', id: string): void
@@ -145,6 +146,7 @@ function onTargetChange(row: BomRowView, value: string): void {
         <el-option label="电感" value="inductor" />
       </el-select>
       <div class="toolbar-spacer"></div>
+      <el-button size="small" :disabled="busy" @click="emit('import-mapped', category)">自定义导入</el-button>
       <el-popover placement="bottom-start" :width="460" trigger="click">
         <template #reference>
           <el-button size="small">查看示例</el-button>

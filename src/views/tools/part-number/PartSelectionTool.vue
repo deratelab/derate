@@ -152,7 +152,7 @@ const {
 } = useSelectionQueries(actions, navigate, srStatus)
 
 const {
-  bomRows, bomOptionsView, setVisibleBomRows, batchBom, importBomFile, importBomToken, importSelectionImport,
+  bomRows, bomOptionsView, setVisibleBomRows, batchBom, importBomFile, importBomMapped, importBomToken, importSelectionImport,
   runBomRow, openBomCandidates, closeBomCandidates, autoBomRow, autoBomSelected,
   applyBomCandidate, manualApplyBom
 } = useBomSelection(actions, { files, candidateRowsOf })
@@ -713,6 +713,7 @@ onUnmounted(() => {
             @visible-rows="setVisibleBomRows"
             @batch-match="batchBom"
             @import-file="importBomFile"
+            @import-mapped="importBomMapped"
             @import-selection="importSelectionImport"
             @run-row="runBomRow"
             @auto-row="autoBomRow"

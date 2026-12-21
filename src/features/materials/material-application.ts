@@ -1,3 +1,4 @@
+import { validateBomOverrides, type BomColumnOverrides } from './files/bom-columns'
 import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
 import type { LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
 /** Business entries share one application-lifetime memory session and computation port. */
@@ -159,8 +160,10 @@ export class MaterialApplication {
   async importSheet(
     source: BusinessSource,
     sheet: ImportedSheet,
-    category?: PartCategory
+    category?: PartCategory,
+    overrides?: BomColumnOverrides
   ): Promise<readonly string[]> {
+    if (overrides) validateBomOverrides(sheet, overrides)
     const rows: BusinessRow[] = sheet.rows.map((row) => ({
       id: `${source.id}:${row.rowNumber}`,
       entry: 'import',
@@ -169,12 +172,16 @@ export class MaterialApplication {
         rowNumber: row.rowNumber,
         cells: row.cells,
         diagnostics: sheet.diagnostics,
+        ...(overrides ? { columnRoles: overrides } : {}),
         input: {
           kind: 'bom',
           input: {
             context: 'STRUCTURED_BOM_FIELDS',
             category,
-            fields: row.cells.map((cell) => ({ name: cell.name, value: cell.display }))
+            fields: row.cells.flatMap((cell) => {
+              const role = overrides?.[cell.column]
+              return role === 'unknown' ? [] : [{ name: role ?? cell.name, value: cell.display }]
+            })
           }
         }
       }),

@@ -1,14 +1,56 @@
 /** Material file codec. Invoked in a disposable Worker after native resource preflight. */
 import { FILE_LIMITS, checkShape, checkText, type ExportedTable, type ImportedSheet } from './contract'
+import { inferBomHeader } from './bom-columns'
 import { rejectLegacyXls, type SpreadsheetFileFormat } from './format'
 
 export { FILE_LIMITS } from './contract'
 export type { ImportedSheet, SourceCell, SourceRow } from './contract'
 export type FileFormat = SpreadsheetFileFormat | 'tsv'
 
-/** Strict quoted delimited text; no type inference, formula execution or delimiter guessing. */
-function delimited(text: string, separator: string): string[][] {
-  const rows: string[][] = []
+export interface ImportLayout {
+  readonly encoding?: 'utf-8' | 'gbk' | 'utf-16le'
+  readonly separator?: ',' | ';' | '\t'
+  readonly headerRow?: number
+  readonly worksheet?: string
+}
+function decodeText(bytes: Uint8Array, selected?: ImportLayout['encoding']): string {
+  if (bytes[0] === 0xfe && bytes[1] === 0xff) throw new Error('file-encoding-invalid')
+  const bom = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le'
+    : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8' : undefined
+  const length = Math.min(bytes.length, 512)
+  let oddZeros = 0, evenZeros = 0
+  for (let i = 0; i < length; i++) {
+    if (bytes[i] === 0) i % 2 ? oddZeros++ : evenZeros++
+  }
+  if (bom && selected && selected !== bom) throw new Error('file-encoding-conflict')
+  const names = [selected ?? bom ?? (oddZeros > 2 && oddZeros * 4 >= length && evenZeros === 0 ? 'utf-16le' : 'utf-8')]
+  if (!bom && !selected && names[0] === 'utf-8') names.push('gbk')
+  for (const name of names) {
+    if (name === 'gbk') {
+      // WHATWG implementations may accept private-use single bytes. Reject malformed
+      // multibyte sequences before decoding instead of inferring a permissive codepage.
+      let wellFormed = true
+      for (let i = 0; i < bytes.length; i++) {
+        if (bytes[i] < 0x80) continue
+        const lead = bytes[i], trail = bytes[++i]
+        if (lead < 0x81 || lead > 0xfe || trail === undefined || trail < 0x40 || trail > 0xfe || trail === 0x7f) {
+          wellFormed = false
+          break
+        }
+      }
+      if (!wellFormed) continue
+    }
+    try {
+      const text = new TextDecoder(name, { fatal: true }).decode(bytes)
+      if (!text.includes('\0')) return text
+    } catch { /* Try the next strictly decodable encoding. */ }
+  }
+  throw new Error('file-encoding-invalid')
+}
+/** Strict quoted delimited text without formula execution or value coercion. */
+function delimited(text: string, separator: string): { fields: string[]; line: number }[] {
+  const rows: { fields: string[]; line: number }[] = []
+  let physical = 1, start = 1
   let row: string[] = []
   let value = ''
   let quoted = false
@@ -22,7 +64,7 @@ function delimited(text: string, separator: string): string[][] {
   }
   function line() {
     cell()
-    rows.push(row)
+    rows.push({ fields: row, line: start })
     maxColumns = Math.max(maxColumns, row.length)
     checkShape(rows.length, maxColumns)
     row = []
@@ -38,7 +80,10 @@ function delimited(text: string, separator: string): string[][] {
           quoted = false
           closed = true
         }
-      } else value += ch
+      } else {
+        value += ch
+        if (ch === '\n' || (ch === '\r' && text[i + 1] !== '\n')) physical++
+      }
     } else if (ch === '"' && !value && !closed) {
       quoted = true
     } else if (ch === separator) {
@@ -46,6 +91,7 @@ function delimited(text: string, separator: string): string[][] {
     } else if (ch === '\r' || ch === '\n') {
       if (ch === '\r' && text[i + 1] === '\n') i++
       line()
+      start = ++physical
     } else {
       if (closed || ch === '"') throw new Error('file-delimited-invalid')
       value += ch
@@ -56,36 +102,49 @@ function delimited(text: string, separator: string): string[][] {
   if (value || row.length || closed) line()
   return rows
 }
-export async function parseImport(bytes: Uint8Array, format: FileFormat): Promise<ImportedSheet> {
+export async function parseImport(bytes: Uint8Array, format: FileFormat, layout: ImportLayout = {}): Promise<ImportedSheet> {
   if (bytes.byteLength > FILE_LIMITS.bytes) throw new Error('file-limit')
   rejectLegacyXls(bytes, format)
-  if (format !== 'xlsx') {
-    if (format !== 'csv' && format !== 'tsv') throw new Error('file-format-unsupported')
-    const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '')
-    const data = delimited(text, format === 'csv' ? ',' : '\t')
-    const columnCount = Math.max(0, ...data.map((row) => row.length))
-    checkShape(data.length, columnCount)
-    const header = Array.from({ length: columnCount }, (_, i) => data[0]?.[i] ?? '')
-    return {
-      header,
-      columnCount,
-      diagnostics: [],
-      rows: data.slice(1).map((row, index) => ({
-        rowNumber: index + 2,
-        cells: header.map((name, column) => ({
-          column,
-          name,
-          rawValue: row[column] ?? null,
-          display: row[column] ?? '',
-          empty: row[column] === undefined || row[column] === ''
-        }))
-      }))
-    }
+  if (format === 'xlsx') {
+    const { readWorkbook } = await import('./xlsx-codec')
+    return readWorkbook(bytes, layout)
   }
-  const { readWorkbook } = await import('./xlsx-codec')
-  return readWorkbook(bytes)
+  if (format !== 'csv' && format !== 'tsv') throw new Error('file-format-unsupported')
+  const text = decodeText(bytes, layout.encoding)
+  const fallback = format === 'csv' ? ',' : '\t'
+  let data: ReturnType<typeof delimited>
+  if (layout.separator || format === 'tsv') data = delimited(text, layout.separator ?? fallback)
+  else {
+    const plausible = []
+    for (const separator of [',', ';', '\t']) {
+      try {
+        const rows = delimited(text, separator)
+        if (rows.some((row) => row.fields.length > 1)) plausible.push(rows)
+      } catch (reason) {
+        if (!(reason instanceof Error) || reason.message !== 'file-delimited-invalid') throw reason
+      }
+    }
+    if (plausible.length > 1) throw new Error('file-delimiter-ambiguous')
+    data = plausible[0] ?? delimited(text, fallback)
+  }
+  const columnCount = data.reduce((max, row) => Math.max(max, row.fields.length), 0)
+  checkShape(data.length, columnCount)
+  const index = layout.headerRow === undefined ? inferBomHeader(data.slice(0, 16).map(row => row.fields)) : data.findIndex((row) => row.line === layout.headerRow)
+  if (index < 0) throw new Error('file-header-invalid')
+  const header = Array.from({ length: columnCount }, (_, i) => data[index]?.fields[i] ?? '')
+  return {
+    header,
+    columnCount,
+    diagnostics: [],
+    rows: data.slice(index + 1).map(({ fields, line }) => ({
+      rowNumber: line,
+      cells: header.map((name, column) => ({
+        column, name, rawValue: fields[column] ?? null, display: fields[column] ?? '',
+        empty: fields[column] === undefined || fields[column] === ''
+      }))
+    }))
+  }
 }
-
 export async function exportTable(
   header: readonly string[],
   rows: readonly (readonly string[])[],

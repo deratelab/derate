@@ -1,3 +1,5 @@
+import { previewBomColumns } from '@/features/materials/files/bom-columns'
+import { configureBomLayout, confirmBomColumns } from './bomImportDialogs'
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
@@ -213,7 +215,7 @@ export function useBomSelection(
   }
 
   type ImportSource =
-    | { kind: 'file'; category: PartCategory | null }
+    | { kind: 'file'; category: PartCategory | null; mapped?: boolean }
     | { kind: 'drop'; token: string }
     | { kind: 'history' }
 
@@ -221,9 +223,12 @@ export function useBomSelection(
     await act(
       async (isCurrent, isSessionCurrent) => {
         const { signal } = new AbortController()
+        const mapped = source.kind === 'file' && source.mapped
+        const layout = mapped ? await configureBomLayout() : undefined
+        if (layout === null || !isSessionCurrent()) return
         const result = source.kind === 'drop'
           ? await files.consume(source.token, signal)
-          : await files.choose(signal)
+          : await files.choose(signal, layout)
         if (!isSessionCurrent()) return
         if (!result) {
           if (isCurrent()) bomNotice.value = '已取消导入'
@@ -249,8 +254,11 @@ export function useBomSelection(
           bomNotice.value = `历史记录：可读取 ${report.supportedCount} 行，未支持 ${report.unsupportedCount} 行；仅作历史展示，不产生新确认资格`
           return
         }
+        const needsReview = mapped || previewBomColumns(result.sheet).some((column) => column.ambiguous)
+        const roles = needsReview ? await confirmBomColumns(result.sheet) : undefined
+        if (roles === null || !isSessionCurrent()) return
         const ids = await application.importSheet(
-          artifact, result.sheet, source.kind === 'file' ? source.category ?? undefined : undefined
+          artifact, result.sheet, source.kind === 'file' ? source.category ?? undefined : undefined, roles
         )
 
         if (!isCurrent()) return
@@ -367,6 +375,7 @@ export function useBomSelection(
     bomRows, bomOptionsView, setVisibleBomRows, batchBom, runBomRow, openBomCandidates, closeBomCandidates,
     autoBomRow, autoBomSelected, applyBomCandidate, manualApplyBom,
     importBomFile: (category: PartCategory | null) => importRows({ kind: 'file', category }),
+    importBomMapped: (category: PartCategory | null) => importRows({ kind: 'file', category, mapped: true }),
     importBomToken: (token: string) => importRows({ kind: 'drop', token }),
     importSelectionImport: () => importRows({ kind: 'history' })
   }

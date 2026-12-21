@@ -8,6 +8,42 @@ import { mocks, completedView, mountPage, deferred } from './workbench'
 import { importHistoryForOutput, openOutput } from './output-drawer'
 
 export function bomImportCases(): void {
+  it('previews duplicate BOM columns before atomic admission and leaves nothing on dismissal', async () => {
+    const page = await mountPage()
+    const service = getMaterialService()
+    const sheet = await parseImport(new TextEncoder().encode('MPN,MPN\nA,B'), 'csv')
+    const choose = vi.spyOn(service.files, 'choose').mockResolvedValue({
+      artifact: { name: 'duplicate.csv', format: 'csv', sha256: 'b'.repeat(64) },
+      sheet
+    })
+    await page.get('[data-testid="material-tab-bom"]').trigger('click')
+    await flushPromises()
+    const open = () => page.get('[data-testid="material-view-bom"] .bom-upload').trigger('click')
+    const dialog = () => Array.from(document.body.querySelectorAll('.el-message-box')).at(-1)
+    const buttons = () => dialog()?.querySelectorAll<HTMLButtonElement>('.el-message-box__btns button')
+    await open()
+    await vi.waitFor(() => expect(dialog()?.querySelectorAll('select')).toHaveLength(2))
+    expect(service.workspace.current.rows).toHaveLength(0)
+    buttons()?.[0].click()
+    await vi.waitFor(() => expect(materialSessionView(service.workspace).activeActions.value).toBe(0))
+    expect(service.workspace.current.sources).toHaveLength(0)
+    await open()
+    await vi.waitFor(() => expect(dialog()?.querySelectorAll('select')).toHaveLength(2))
+    const first = dialog()?.querySelector('select')
+    if (!first) throw new Error('missing column role control')
+    first.value = 'unknown'
+    first.dispatchEvent(new Event('change', { bubbles: true }))
+    buttons()?.[1].click()
+    await vi.waitFor(() => expect(service.workspace.current.rows).toHaveLength(1))
+    const row = service.workspace.current.rows[0]
+    expect(row.source).toMatchObject({
+      rowNumber: 2,
+      cells: [{ column: 0, rawValue: 'A' }, { column: 1, rawValue: 'B' }],
+      input: { input: { fields: [{ name: 'MPN', value: 'B' }] } }
+    })
+    choose.mockRestore()
+  })
+
   it('loads only the current BOM page, discards late reads, and retains cross-page selected IDs', async () => {
     mocks.computation.run.mockImplementation(async (run: { id: string }) => ({
       ...completedView(), id: run.id, availableCount: 1, totalCount: 1

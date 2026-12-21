@@ -1,5 +1,5 @@
 import { isSpreadsheetFileFormat, rejectLegacyXls, type SpreadsheetFileFormat } from './format'
-import type { FileFormat, ImportedSheet } from './parser'
+import type { FileFormat, ImportedSheet, ImportLayout } from './parser'
 export interface NativeImportArtifact {
   readonly name: string
   readonly format: SpreadsheetFileFormat
@@ -18,21 +18,23 @@ export class FileService {
     this.active?.abort()
   }
   async choose(
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    layout?: ImportLayout
   ): Promise<{ artifact: Omit<NativeImportArtifact, 'bytes'>; sheet: ImportedSheet } | null> {
     return this.guard(async (active) => {
       const token = await this.native.choose()
       if (token === null) return null
-      return this.parseToken(token, active)
+      return this.parseToken(token, active, layout)
     }, signal)
   }
   async consume(
     token: string,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    layout?: ImportLayout
   ): Promise<{ artifact: Omit<NativeImportArtifact, 'bytes'>; sheet: ImportedSheet }> {
-    return this.guard((active) => this.parseToken(token, active), signal)
+    return this.guard((active) => this.parseToken(token, active, layout), signal)
   }
-  private async parseToken(token: string, signal: AbortSignal) {
+  private async parseToken(token: string, signal: AbortSignal, layout?: ImportLayout) {
     if (signal.aborted) throw new Error('cancelled')
     const artifact = await this.native.consume(token, signal)
     if (signal.aborted) throw new Error('cancelled')
@@ -40,7 +42,7 @@ export class FileService {
     if (!isSpreadsheetFileFormat(artifact.format)) throw new Error('file-format-unsupported')
     const bytes = artifact.bytes.slice()
     const sheet = await this.run<ImportedSheet>(
-      { operation: 'parse', format: artifact.format, bytes: bytes.buffer },
+      { operation: 'parse', format: artifact.format, bytes: bytes.buffer, layout },
       signal,
       [bytes.buffer]
     )
