@@ -95,6 +95,12 @@ describe('Catalog 1.0 application owner', () => {
     expect(formatCatalogUserError({ ...failure, row: 'private data' })).not.toContain('private data')
     expect(formatCatalogUserError('unrecognized reason: ' + raw)).not.toContain(raw)
   })
+  it('maps a stringified Error prefix without displaying its internal diagnostic suffix', () => {
+    const raw = 'Error: catalog-profile-in-use: synthetic-private-detail'
+    expect(formatCatalogUserError(raw)).toContain('另一个工作台实例占用')
+    expect(formatCatalogUserError(raw)).not.toContain('synthetic-private-detail')
+    expect(formatCatalogUserError('unrelated reason: catalog-profile-in-use')).not.toContain('另一个工作台实例占用')
+  })
   it('maps Catalog diagnostic codes to user-facing messages', () => {
     expect(isCatalogErrorMessage('database-recovery-required')).toBe(true)
     expect(formatCatalogUserError('file-dialog-active')).not.toContain('file-dialog-active')

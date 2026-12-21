@@ -99,7 +99,9 @@ function catalogErrorLocation(reason: unknown): string {
  * 仅用于前端展示边界；底层原始错误码仍保留于 CatalogApplication.state.error 供内部诊断使用。
  */
 export function formatCatalogUserError(reason: unknown): string {
-  const raw = (typeof reason === 'string' ? reason : catalogErrorCode(reason)).trim()
+  const raw = (typeof reason === 'string' ? reason : catalogErrorCode(reason))
+    .trim()
+    .replace(/^Error:\s*/, '')
   if (!raw) return ''
   for (const [code, message] of CATALOG_ERROR_CODE_MESSAGES) {
     if (raw === code || raw.startsWith(code + ':')) return message + catalogErrorLocation(reason) + catalogErrorIdentity(reason)
