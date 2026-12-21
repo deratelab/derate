@@ -21,8 +21,8 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Self {
-        let path =
-            std::env::temp_dir().join(format!("derate-exchange-test-{}", uuid::Uuid::new_v4()));
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let path = base.join(format!("derate-exchange-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -1125,4 +1125,33 @@ fn unpack_failure_does_not_create_destination_or_leave_scratch() {
     );
     assert!(!dest.exists());
     assert_eq!(fs::read_dir(&s.0).unwrap().count(), 1);
+}
+
+#[test]
+fn unpack_rejects_a_linked_parent_directory() {
+    let s = Scratch::new();
+    let real = s.file("real");
+    let link = s.file("link");
+    fs::create_dir(&real).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    // Directory junctions exercise the reparse guard without requiring Developer Mode.
+    #[cfg(windows)]
+    assert!(Command::new("cmd.exe")
+        .current_dir(&s.0)
+        .args(["/d", "/c", "mklink", "/J", "link", "real"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let input = s.file("archive.zip");
+    let rows = format!("{MINIMAL_PART}\r\n");
+    let docs = b"";
+    let manifest = manifest(docs, rows.as_bytes());
+    write_archive(&input, &manifest, docs, rows.as_bytes());
+    let dest = link.join("unpacked");
+    let error = failure("unpack linked ancestor", cli("unpack", &input, Some(&dest)));
+    assert!(error.contains("output-path-invalid"), "{error}");
+    assert!(!real.join("unpacked").exists());
+    assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
 }
