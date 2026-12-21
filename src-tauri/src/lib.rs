@@ -5,7 +5,6 @@ pub mod catalog_format;
 mod desktop;
 
 #[cfg(feature = "desktop")]
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     desktop::run();
 }

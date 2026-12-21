@@ -6,8 +6,7 @@
  * 只投影 props，不持有路由或业务状态；导航通过 `navigate` 事件回传目标路由。
  */
 import { computed } from 'vue'
-import { Fold, Expand, Close, Download } from '@element-plus/icons-vue'
-import { updaterState, checkForUpdate, relaunchToUpdate } from '@/composables/useUpdater'
+import { Fold, Expand, Close } from '@element-plus/icons-vue'
 import ToolIcon from '@/components/ui/ToolIcon.vue'
 import { workspaceTargetRoute, type WorkspaceDef } from './workspaceNav'
 // 系统设置入口（同一 router 定义；非工具 registry 项）
@@ -112,22 +111,6 @@ function onWorkspace(workspace: WorkspaceDef) {
 
     <!-- 底部系统设置入口：展开态显示齿轮图标与「设置」文字，Rail 态仅保留图标并通过 tooltip 提示。 -->
     <div class="ws-footer">
-      <el-tooltip
-        v-if="updaterState.availableVersion"
-        v-bind="railTooltip"
-        :content="'新版本 v' + updaterState.availableVersion"
-        :disabled="expanded"
-      >
-        <button
-          class="ws-item ws-update"
-          aria-label="新版本"
-          :disabled="updaterState.status === 'downloading' || updaterState.status === 'checking'"
-          @click="updaterState.status === 'ready' ? relaunchToUpdate() : checkForUpdate()"
-        >
-          <el-icon class="ws-item-icon"><Download /></el-icon>
-          <span v-if="expanded">新版本</span>
-        </button>
-      </el-tooltip>
       <el-tooltip :content="SETTINGS_ENTRY.label" :disabled="expanded" v-bind="railTooltip">
         <button
           type="button"
@@ -245,19 +228,6 @@ function onWorkspace(workspace: WorkspaceDef) {
 .ws-footer {
   flex-shrink: 0;
   padding: 6px;
-}
-
-.ws-footer .ws-update {
-  width: fit-content;
-  margin: 0 0 6px;
-  color: var(--tool-wb-accent);
-  background: var(--tool-wb-selected);
-  border-radius: 20px;
-}
-
-.ws-sidebar--rail .ws-update {
-  width: 36px;
-  margin-inline: auto;
 }
 
 .ws-item {
