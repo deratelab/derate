@@ -346,6 +346,54 @@ fn restore_seed_upgrades_older_embedded_rejects_mismatch_and_preserves_external_
 }
 
 #[test]
+fn preview_locates_cross_package_schema_conflict_before_any_mutation() {
+    let scratch = Scratch::new();
+    let pipeline = scratch.open();
+    let time = Instant::now();
+    let mut first = input("first", "v1", "2024-12-01T00:00:00Z", "draft");
+    let p = pipeline.preview(&mut first, 0, NOW, time).unwrap();
+    pipeline.confirm(&p.token, false, NOW, time).unwrap();
+    let before = serde_json::to_value(pipeline.database.native_summary().unwrap()).unwrap();
+
+    let source = json!({
+        "protocolVersion": "derate.catalog/1.0", "packageId": "second",
+        "version": "v1", "generatedAt": "2024-12-01T00:00:00Z", "documents": [],
+        "parts": [{"mfr": "sample", "mpn": "TEST-R", "schemaKey": "mlcc", "status": "draft"}]
+    })
+    .to_string();
+    let mut second = Cursor::new(Vec::new());
+    crate::desktop::catalog::exchange::pack(source.as_bytes(), &mut second, NOW).unwrap();
+    let error = pipeline.preview(&mut second, 1, NOW, time).unwrap_err();
+    assert_eq!(error.code, "catalog-conflict");
+    assert_eq!(error.package_id.as_deref(), Some("second"));
+    assert_eq!(error.part_key.as_deref(), Some(KEY));
+    assert_eq!(pipeline.database.generation().unwrap(), 1);
+    assert_eq!(
+        serde_json::to_value(pipeline.database.native_summary().unwrap()).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn catalog_conflict_rejects_invalid_order_without_mutation() {
+    let scratch = Scratch::new();
+    let pipeline = scratch.open();
+    pipeline.install_seed_if_empty(SEED_REFERENCE_NOW).unwrap();
+    let before = serde_json::to_value(pipeline.database.native_summary().unwrap()).unwrap();
+    let rejected = pipeline
+        .database
+        .mutate(
+            1,
+            Mutation::Reorder(vec!["deratereference-seed".into(), "other".into()]),
+        )
+        .unwrap_err();
+    assert_eq!(rejected.code, "catalog-conflict");
+    assert_eq!(pipeline.database.generation().unwrap(), 1);
+    let after = serde_json::to_value(pipeline.database.native_summary().unwrap()).unwrap();
+    assert_eq!(after, before);
+}
+
+#[test]
 fn bundled_seed_enforces_exact_utc_nanosecond_future_clock_boundaries() {
     // Bundled seed generatedAt is 2026-12-19T00:00:00Z (Unix 1_797_638_400).
     // 24h earlier is 2026-12-18T00:00:00Z (Unix 1_797_552_000).
@@ -357,7 +405,9 @@ fn bundled_seed_enforces_exact_utc_nanosecond_future_clock_boundaries() {
     let rejected = StagedArchive::read(&mut Cursor::new(BUNDLED_SEED), too_early)
         .err()
         .expect("1ns past 24h future boundary must be rejected");
-    assert_eq!(rejected.code, "package-invalid");
+    assert_eq!(rejected.code, "catalog-generated-in-future");
+    assert_eq!(rejected.member, Some("manifest.json"));
+    assert_eq!(rejected.row, None);
 
     for (label, clock) in [
         ("2026-12-18T00:00:00Z", exact_24h_early),
@@ -921,4 +971,159 @@ fn retired_unknown_and_mixed_archives_leave_mounts_and_generation_unchanged() {
         p.lookup(1, KEY).unwrap().unwrap().record["status"],
         "verified"
     );
+}
+
+#[test]
+fn strict_upgrade_can_atomically_grant_only_the_new_verified_source() {
+    let scratch = Scratch::new();
+    let p = scratch.open();
+    let now = Instant::now();
+    let mut first = input("acme", "v1", "2024-12-01T00:00:00Z", "verified");
+    let mut second = input("acme", "v2", "2024-12-02T00:00:00Z", "verified");
+    let preview = p.preview(&mut first, 0, NOW, now).unwrap();
+    assert!(!preview.can_reauthorize_selection);
+    let error = p
+        .confirm_import_with_selection(&preview.token, false, false, true, NOW, now)
+        .unwrap_err();
+    assert_eq!(error.code, "catalog-selection-ineligible");
+    assert_eq!(p.database.generation().unwrap(), 0);
+    let preview = p.preview(&mut first, 0, NOW, now).unwrap();
+    assert_eq!(p.confirm(&preview.token, false, NOW, now).unwrap(), 1);
+    assert!(
+        !p.preview(&mut second, 1, NOW, now)
+            .unwrap()
+            .can_reauthorize_selection
+    );
+    assert_eq!(
+        p.change(
+            1,
+            Mutation::Usage {
+                package_id: "acme".into(),
+                usage: Usage::Selection
+            }
+        )
+        .unwrap(),
+        2
+    );
+    let preview = p.preview(&mut second, 2, NOW, now).unwrap();
+    assert!(preview.source_changed && preview.can_reauthorize_selection);
+    let expected = preview.archive_sha256.clone();
+    assert_eq!(
+        p.confirm_import_with_selection(&preview.token, false, false, true, NOW, now)
+            .unwrap_err()
+            .code,
+        "catalog-source-conflict"
+    );
+    let before = serde_json::to_value(p.database.native_summary().unwrap()).unwrap();
+    assert_eq!(before["mounts"][0]["version"], "v1");
+    assert_eq!(before["mounts"][0]["usage"], "selection");
+    let preview = p.preview(&mut second, 2, NOW, now).unwrap();
+    assert_eq!(
+        p.confirm_import_with_selection(&preview.token, true, false, true, NOW, now)
+            .unwrap(),
+        3
+    );
+    assert_eq!(
+        p.confirm_import_with_selection(&preview.token, true, false, true, NOW, now)
+            .unwrap_err()
+            .code,
+        "preview-invalid"
+    );
+    let old = p.preview(&mut first, 3, NOW, now).unwrap();
+    assert!(!old.can_reauthorize_selection);
+    assert_eq!(
+        p.confirm_import_with_selection(&old.token, true, true, true, NOW, now)
+            .unwrap_err()
+            .code,
+        "catalog-selection-ineligible"
+    );
+    let same = p.preview(&mut second, 3, NOW, now).unwrap();
+    assert!(!same.can_reauthorize_selection);
+    assert_eq!(p.confirm(&same.token, false, NOW, now).unwrap(), 3);
+    drop(p);
+    let restarted = scratch.open();
+    let after = serde_json::to_value(restarted.database.native_summary().unwrap()).unwrap();
+    assert_eq!(after["generation"], 3);
+    assert_eq!(after["mounts"][0]["version"], "v2");
+    assert_eq!(after["mounts"][0]["archiveSha256"], expected);
+    assert_eq!(after["mounts"][0]["usage"], "selection");
+}
+
+#[test]
+fn authorized_upgrade_rolls_back_on_storage_failure_and_stale_or_expired_tokens() {
+    let scratch = Scratch::new();
+    let p = scratch.open();
+    let now = Instant::now();
+    let mut first = input("acme", "v1", "2024-12-01T00:00:00Z", "verified");
+    let mut second = input("acme", "v2", "2024-12-02T00:00:00Z", "verified");
+    let preview = p.preview(&mut first, 0, NOW, now).unwrap();
+    p.confirm(&preview.token, false, NOW, now).unwrap();
+    p.change(
+        1,
+        Mutation::Usage {
+            package_id: "acme".into(),
+            usage: Usage::Selection,
+        },
+    )
+    .unwrap();
+    let preview = p.preview(&mut second, 2, NOW, now).unwrap();
+    assert_eq!(
+        p.confirm_import_with_selection(&preview.token, true, false, true, NOW, now + IMPORT_TTL)
+            .unwrap_err()
+            .code,
+        "preview-expired"
+    );
+    let before = serde_json::to_value(p.database.native_summary().unwrap()).unwrap();
+    let preview = p.preview(&mut second, 2, NOW, now).unwrap();
+    {
+        p.database
+            .lock()
+            .unwrap()
+            .execute_batch(
+                "CREATE TEMP TRIGGER simulate_mount_failure BEFORE UPDATE ON catalog_mount
+             BEGIN SELECT RAISE(ABORT,'synthetic mount write failure'); END;",
+            )
+            .unwrap();
+    }
+    assert!(p
+        .confirm_import_with_selection(&preview.token, true, false, true, NOW, now)
+        .is_err());
+    {
+        let conn = p.database.lock().unwrap();
+        let new: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM catalog_pack WHERE version='v2'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(new, 0);
+        conn.execute_batch("DROP TRIGGER simulate_mount_failure")
+            .unwrap();
+    }
+    assert_eq!(
+        serde_json::to_value(p.database.native_summary().unwrap()).unwrap(),
+        before
+    );
+    let stale = p.preview(&mut second, 2, NOW, now).unwrap();
+    p.change(
+        2,
+        Mutation::Usage {
+            package_id: "acme".into(),
+            usage: Usage::Reference,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        p.confirm_import_with_selection(&stale.token, true, false, true, NOW, now)
+            .unwrap_err()
+            .code,
+        "stale-generation"
+    );
+    let untrusted = p.preview(&mut second, 3, NOW, now).unwrap();
+    assert!(!untrusted.can_reauthorize_selection);
+    assert_eq!(p.confirm(&untrusted.token, true, NOW, now).unwrap(), 4);
+    let after = serde_json::to_value(p.database.native_summary().unwrap()).unwrap();
+    assert_eq!(after["mounts"][0]["version"], "v2");
+    assert_eq!(after["mounts"][0]["usage"], "reference");
 }

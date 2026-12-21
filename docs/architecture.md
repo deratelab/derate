@@ -2,6 +2,8 @@
 
 本文件是现行工程架构的唯一总入口。协作与授权见 [AGENTS.md](../AGENTS.md)，运行命令与修改定位见 [开发指南](development.md)，环境见 [README](../README.md)，发行操作见 [发布与在线更新](发布与在线更新.md)。当前源码、配置与可复现测试是实现证据；未实现的远程同步不视为现有能力。
 
+器件库维护的 IPC 只传稳定错误码、固定原因及可安全展示的规范成员名、物理行号和器件键。读取失败不展示本机路径、原始异常或私有记录。
+
 <a id="authority"></a>
 
 ## 规范权威与状态
@@ -16,7 +18,7 @@
 
 独立的 Tauri 2 + Vue 3 + Rust 应用；`@/` 只指本仓库 `src/`，依赖由两份 lockfile 固定。业务流为 UI → 应用服务 → Worker → 纯规则与统一评价；Rust 独立拥有原生文件授权、Catalog 导入及 SQLite。跨仓后端只作协议生产者参考，不是运行或测试依赖。
 
-原生开发与构建统一使用 `node build/release.cjs dev`、`node build/release.cjs build -- --no-bundle`，隔离验证使用 `node build/release.cjs build --validation -- --no-bundle`。发行构建不自动检查更新，设置页引导手动前往 GitHub Releases；反馈只支持本机预览、复制或导出，不联网。构建不应继承私有环境配置、签名材料或构建令牌。具体见[发布与在线更新](发布与在线更新.md)。
+原生开发与构建统一使用 `node build/release.cjs dev`、`node build/release.cjs build -- --no-bundle`，隔离验证使用 `node build/release.cjs build --validation -- --no-bundle`。发行构建不含在线更新插件或启动检查，设置页引导手动前往 GitHub Releases；反馈只支持本机预览、复制或导出，不联网。构建不应继承私有环境配置、签名材料或构建令牌。具体见[发布与在线更新](发布与在线更新.md)。
 
 | 边界 | 当前职责 |
 | --- | --- |

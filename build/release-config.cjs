@@ -17,11 +17,7 @@ function resolveRelease({ validation = false } = {}) {
     ...base, ...profile,
     build: { ...base.build, ...profile.build },
     app: { ...base.app, ...profile.app },
-    bundle: { ...base.bundle, ...profile.bundle },
-    plugins: {
-      ...base.plugins, ...profile.plugins,
-      updater: { ...base.plugins.updater, ...profile.plugins.updater }
-    }
+    bundle: { ...base.bundle, ...profile.bundle }
   }
 }
 

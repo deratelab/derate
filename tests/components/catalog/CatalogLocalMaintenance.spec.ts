@@ -95,6 +95,47 @@ afterEach(() => {
 })
 
 describe('Catalog 1.0 maintenance through renderer IPC', () => {
+  it('reports a safe member and physical row after a failed preview without attempting a write', async () => {
+    stubIPC({
+      catalog_local_summary: () => nativeSummary(),
+      catalog_local_preview: () => { throw { code: 'json-invalid', message: 'D:/test-data/synthetic-only.zip', member: 'parts.jsonl', row: 12 } }
+    })
+    const wrapper = track(local())
+    await flushPromises()
+    await getButton(wrapper, '选择 ZIP 并预览').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('parts.jsonl 第 12 行')
+    expect(wrapper.text()).not.toContain('synthetic-only.zip')
+    expect(api.invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['catalog_local_summary', 'catalog_local_preview'])
+    expect(wrapper.get('[data-testid="catalog-local-counts"]').text()).toContain('代数 7')
+  })
+
+  it('keeps replacement and optional new-source selection as separate confirmed intents', async () => {
+    let generation = 7
+    const current = { version: 'v1', generatedAt: GEN, archiveSha256: 'b'.repeat(64) }
+    stubIPC({
+      catalog_local_summary: () => nativeSummary(generation),
+      catalog_local_preview: () => ({ ...importPreview(), current, canReauthorizeSelection: true }),
+      catalog_local_confirm: () => ++generation
+    })
+    const wrapper = track(local())
+    await flushPromises()
+    await wrapper.get('[data-testid="catalog-local-choose"]').trigger('click')
+    await flushPromises()
+    const form = wrapper.get('[data-testid="catalog-local-preview"]')
+    const [replace, selection] = form.findAll('input')
+    expect((selection.element as HTMLInputElement).checked).toBe(false)
+    expect(selection.attributes('disabled')).toBeDefined()
+    expect(form.text()).toContain(current.archiveSha256)
+    expect(form.text()).toContain(HASH)
+    await replace.setValue(true)
+    await selection.setValue(true)
+    await getButton(wrapper, '确认导入').trigger('click')
+    await flushPromises()
+    expect(api.invoke).toHaveBeenCalledWith('catalog_local_confirm', {
+      token: 'owned-import', replaceSource: true, reauthorizeSelection: true
+    })
+  })
   it('orders mounts by effective precedence and sends a generation-fenced full reorder', async () => {
     let generation = 7
     stubIPC({

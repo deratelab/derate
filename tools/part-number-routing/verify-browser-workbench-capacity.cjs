@@ -1,12 +1,13 @@
 'use strict'
 
 const assert = require('node:assert/strict')
-const { spawn } = require('node:child_process')
+const { execFileSync, spawn } = require('node:child_process')
 const { createHash } = require('node:crypto')
 const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
+const { classifyCapacity } = require('./workbench-capacity-outcomes.cjs')
 
 const samples = [
   '电阻 1kΩ 0603 ±1% 0.1W',
@@ -18,8 +19,9 @@ const samples = [
   '电阻 0Ω 0603',
   '100nF 0603'
 ]
-const makeBom = (size) =>
+const makeBom = (size, unique) =>
   Array.from({ length: size }, (_, i) => {
+    if (unique) return '电阻 ' + (1200 + i) + 'Ω 0603 ±1% 0.1W'
     const variant = 1200 + (i % 1000)
     return i % 4 === 0 ? '电阻 ' + variant + 'Ω 0603 ±1% 0.1W' : samples[i % samples.length]
   }).join('\n')
@@ -30,6 +32,7 @@ const port = Number(process.env.DERATE_CAPACITY_PORT || 52337)
 const base = 'http://127.0.0.1:' + port
 const output = process.env.DERATE_CAPACITY_RECEIPT
 const budget = 25_000
+const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true }).trim()
 assert.ok(Number.isInteger(port) && port > 1024 && port < 65536)
 assert.ok(output, 'DERATE_CAPACITY_RECEIPT must name a local report file')
 
@@ -70,6 +73,12 @@ async function main() {
     const launcher = await launchBrowser()
     browser = launcher.browser
     const result = {
+      baseline: {
+        head: git('rev-parse', 'HEAD'),
+        tree: git('rev-parse', 'HEAD^{tree}'),
+        dirtyPaths: git('status', '--porcelain').split('\n').filter(Boolean),
+        harnessSha256: createHash('sha256').update(fs.readFileSync(__filename)).digest('hex')
+      },
       host: {
         os: os.platform(),
         release: os.release(),
@@ -98,13 +107,16 @@ async function main() {
       warm = false,
       sampleTraffic = false,
       manualCancel = false,
-      mixed = false
+      mixed = false,
+      unique = false,
+      expected = 'complete',
+      repeat = 1
     }) => {
       const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
       const page = await context.newPage()
       const errors = []
       page.on('pageerror', (error) => errors.push(error.message))
-      const text = makeBom(size)
+      const text = makeBom(size, unique)
       const fingerprint = createHash('sha256').update(text).digest('hex')
       try {
         await page.addInitScript(() => {
@@ -215,9 +227,11 @@ async function main() {
             let submitted = text
             let imported = []
             let importMs = null
+            let inputFileBytes = null
+            let inputFileSha256 = null
             if (mixed) {
               const importStarted = performance.now()
-              const { parseImport } = await import('/src/features/materials/files/parser.ts')
+              const { FileService } = await import('/src/features/materials/files/client.ts')
               const portion = Math.floor(size / 2)
               submitted = text
                 .split('\n')
@@ -234,16 +248,17 @@ async function main() {
                 new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
                 (ch) => ch.toString(16).padStart(2, '0')
               ).join('')
+              // Use the actual file Worker; the grant port supplies controlled synthetic bytes.
+              const fileService = new FileService({
+                choose: async () => 'synthetic-capacity-fixture',
+                consume: async () => ({ name: 'synthetic-capacity.csv', sha256: sha, format: 'csv', bytes })
+              })
+              const parsed = await fileService.choose()
+              if (!parsed) throw new Error('fixture file grant unexpectedly cancelled')
+              inputFileBytes = bytes.length
+              inputFileSha256 = sha
               imported = await application.importSheet(
-                {
-                  id: sha,
-                  name: 'synthetic-capacity.csv',
-                  sha256: sha,
-                  format: 'csv',
-                  evidence: {}
-                },
-                await parseImport(bytes, 'csv'),
-                'resistor'
+                { id: sha, ...parsed.artifact, evidence: {} }, parsed.sheet, 'resistor'
               )
               importMs = performance.now() - importStarted
             }
@@ -317,6 +332,8 @@ async function main() {
               summary: outcome,
               requestedRows: size,
               importMs,
+              inputFileBytes,
+              inputFileSha256,
               importedRows: imported.length,
               jobState: newest?.state ?? null,
               actualRows: rows.length,
@@ -364,6 +381,8 @@ async function main() {
           )
         }
         assert.deepEqual(errors, [])
+        if (mixed) assert.equal(stats.importedRows, Math.floor(size / 2))
+        const { observed, meetsExpectation } = classifyCapacity(stats, expected)
         result.samples.push({
           size,
           layer,
@@ -371,6 +390,11 @@ async function main() {
           sampleTraffic,
           manualCancel,
           mixed,
+          unique,
+          expected,
+          observed,
+          meetsExpectation,
+          repeat,
           fingerprint,
           inputBytes: Buffer.byteLength(text),
           ...stats
@@ -381,6 +405,10 @@ async function main() {
             size,
             layer,
             warm,
+            unique,
+            expected,
+            observed,
+            meetsExpectation,
             error: stats.error,
             totalMs: stats.totalMs,
             state: stats.jobState,
@@ -402,9 +430,22 @@ async function main() {
     await browserCase({ size: 100, layer: 'component' })
     await browserCase({ size: 100, layer: 'service', mixed: true })
     for (const size of [500, 1000, 5000, 10000, 20000, 20001])
-      await browserCase({ size, layer: 'service' })
+      await browserCase({ size, layer: 'service', expected: size > 20000 ? 'rejected' : 'complete' })
     await browserCase({ size: 500, layer: 'component', warm: true })
-    await browserCase({ size: 1000, layer: 'service', warm: true, manualCancel: true })
+    await browserCase({ size: 1000, layer: 'service', warm: true, manualCancel: true, expected: 'cancelled' })
+    await browserCase({ size: 1000, layer: 'service', unique: true })
+    await browserCase({ size: 5000, layer: 'service', unique: true })
+    for (const repeat of [2, 3]) {
+      await browserCase({ size: 100, layer: 'service', warm: true, sampleTraffic: true, repeat })
+      await browserCase({ size: 1000, layer: 'service', repeat })
+    }
+    result.verdict = {
+      collected: result.samples.length,
+      met: result.samples.filter(item => item.meetsExpectation).length,
+      unmet: result.samples.filter(item => !item.meetsExpectation).length,
+      nativeIpcMeasurement: 'not-collected: browser uses a synthetic FileService grant port'
+    }
+    persist()
   } finally {
     if (browser) await browser.close().catch(() => {})
     if (vite.exitCode === null) {

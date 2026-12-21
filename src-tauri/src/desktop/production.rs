@@ -12,9 +12,6 @@ pub(super) fn run() {
                     .on_window_destroyed(window.label());
             }
         })
-        // 应用内在线更新：updater 负责检查/下载/安装（配置见 tauri.conf.json plugins.updater），
-        // process 负责安装完成后 relaunch 重启
-        .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             release::open_derate_releases,
             commands::serial::scan_serial_ports,
@@ -47,10 +44,6 @@ pub(super) fn run() {
             catalog::host::local_commands::catalog_local_seed_restore,
         ])
         .setup(|app| {
-            if release::updater_enabled(app.config()) {
-                app.handle()
-                    .plugin(tauri_plugin_updater::Builder::new().build())?;
-            }
             if let Ok(path) = app.path().app_log_dir() {
                 tauri::async_runtime::spawn_blocking(move || {
                     let _ = std::fs::create_dir_all(&path);

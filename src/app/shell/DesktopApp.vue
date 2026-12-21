@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { onMounted, provide, watch } from 'vue'
+import { provide, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDesktopTheme } from '@/composables/useDesktopTheme'
 import { useOfflineMode } from './useOfflineMode'
 import { openToolSearchKey, useGlobalShortcuts } from './useGlobalShortcuts'
-import { startupAutoCheck } from '@/composables/useUpdater'
 import {
   registerLinkageNavigator,
   syncLinkageWithRoute
@@ -42,10 +41,6 @@ watch(
   },
   { immediate: true }
 )
-
-onMounted(() => {
-  startupAutoCheck()
-})
 </script>
 
 <template>

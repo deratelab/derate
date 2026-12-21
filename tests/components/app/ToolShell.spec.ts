@@ -29,7 +29,6 @@ import { toolRouter } from '@/app/router/index'
 import { toolRegistry } from '@/app/router/registry'
 import { DEFAULT_TOOL_ROUTE } from '@/app/router/paths'
 import { SETTINGS_ENTRY } from '@/app/router/settings-navigation'
-import { updaterState } from '@/composables/useUpdater'
 import { openToolSearchKey, useGlobalShortcuts } from '@/app/shell/useGlobalShortcuts'
 import { resolveToolIcon } from '@/components/ui/icon'
 import { installResizeObserver } from '../../support/dom'
@@ -538,22 +537,11 @@ describe('侧栏底部设置入口与限定生命周期保留', () => {
     await flushPromises()
     expect(direct.router.currentRoute.value.path).toBe(DEFAULT_TOOL_ROUTE)
   })
-  it('仅发现版本后显示更新入口，折叠时保留可读名称且不使用原生提示', async () => {
+  it('does not render a background update action in either sidebar mode', async () => {
     const { wrapper } = await mountRetentionShell('/tools/settings')
-    expect(wrapper.find('.ws-update').exists()).toBe(false)
-    try {
-      updaterState.availableVersion = '1.2.3'
-      await flushPromises()
-      expect(wrapper.get('.ws-update').text()).toBe('新版本')
-      await wrapper.get('.ws-toggle').trigger('click')
-      const update = wrapper.get('.ws-update')
-      expect(update.attributes('aria-label')).toBe('新版本')
-      expect(update.text()).toBe('')
-      expect(update.attributes('title')).toBeUndefined()
-      expect(update.find('[title], svg title').exists()).toBe(false)
-    } finally {
-      updaterState.availableVersion = ''
-    }
+    expect(wrapper.find('[aria-label="新版本"]').exists()).toBe(false)
+    await wrapper.get('.ws-toggle').trigger('click')
+    expect(wrapper.find('[aria-label="新版本"]').exists()).toBe(false)
   })
   it('底部设置入口展开态显示文字、Rail 态仅图标；激活态来自 route，不是工具 registry 项', async () => {
     const { wrapper, router } = await mountRetentionShell('/tools/part-number/selector')

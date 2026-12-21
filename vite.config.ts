@@ -24,7 +24,6 @@ export default ({mode, command}: ConfigEnv): UserConfig => {
     const base = env.VITE_BASE_PATH || '/'
     const releaseEnv = {
         VITE_APP_TITLE: host.productName,
-        VITE_UPDATER_ENABLED: String(host.plugins.updater.endpoints.length > 0),
         VITE_BASE_PATH: base
     }
     const htmlTitle = host.productName.replace(/[&<>"']/g, character =>

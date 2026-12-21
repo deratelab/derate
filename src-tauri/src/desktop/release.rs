@@ -6,17 +6,6 @@ use tauri::WebviewWindow;
 const RELEASES_URL: &str = "https://github.com/deratelab/derate/releases";
 
 #[cfg(any(test, not(feature = "workbench-validation")))]
-pub(crate) fn updater_enabled(config: &tauri::Config) -> bool {
-    config
-        .plugins
-        .0
-        .get("updater")
-        .and_then(|data| data.get("endpoints"))
-        .and_then(serde_json::Value::as_array)
-        .is_some_and(|endpoints| !endpoints.is_empty())
-}
-
-#[cfg(any(test, not(feature = "workbench-validation")))]
 fn authorize_main(label: &str) -> Result<(), &'static str> {
     if label == "main" {
         Ok(())
@@ -50,13 +39,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn public_has_manual_updates_and_only_authorizes_main() {
-        let config = serde_json::from_str(include_str!(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/tauri.conf.json"
-        )))
-        .unwrap();
-        assert!(!updater_enabled(&config));
+    fn manual_releases_only_authorizes_main() {
         assert_eq!(authorize_main("other-webview"), Err("window-denied"));
         assert_eq!(authorize_main("main"), Ok(()));
     }

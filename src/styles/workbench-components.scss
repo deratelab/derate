@@ -83,7 +83,7 @@
   //
   // ElMessage 挂在 document.body 上，是 body-mounted 浮层：本类由物料工作台的调用处通过
   // `customClass: 'wb-message'` 显式挂载，所以下面规则只命中工作台自己的提示。
-  // 应用其它页面（串口 / 电路计算 / 在线更新）不带该类，仍是 Element Plus 默认外观 ——
+  // 应用其它页面（串口 / 电路计算）不带该类，仍是 Element Plus 默认外观 ——
   // 因此这不是全局 message 覆盖。
   //
   // 为什么必须改（实测 fail-first，真实 Tauri + WebView2）：

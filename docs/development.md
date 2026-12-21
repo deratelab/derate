@@ -86,3 +86,17 @@ pnpm test:private
 在 POSIX shell 用 `export DERATE_EVIDENCE_DIR=/absolute/path/to/controlled-evidence`。私有入口主动校验原件清单、回放配置/对账清单与冻结 SHA-256；缺失、链接或字节漂移均报错，不回退到公开夹具。同时按固定哈希核对外置治理索引、11 个原始工件和两份冻结决议。公开工作簿审计、BOM 与测试参考库使用独立构造的合成夹具；私有模式复核历史语料行数、原字节与原断言。合成夹具只证明公共解析与裁决契约，不提升为原件或签发依据。
 
 历史说明、签名与原始哈希不重写。旧 Python 来源准备脚本若要求原路径布局，应仅在具授权的隔离工作副本内按历史相对位置布置原件和转录，不在公开工作树还原，也不把历史过程脚本视为当前测试入口。
+
+
+## Workbench and Catalog capacity baseline
+
+Run the browser probe on a free non-privileged loopback port, using only synthetic input and a fresh output path. In PowerShell:
+
+```powershell
+$env:DERATE_CAPACITY_PORT = '54237'
+$env:DERATE_CAPACITY_RECEIPT = '.agents/local-workbench-capacity.json'
+node tools/part-number-routing/verify-browser-workbench-capacity.cjs
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib isolated_catalog_capacity_baseline -- --ignored --nocapture
+```
+
+The probe checks worksheet/BOM physical row identity, terminal counters, explicit refusal at 20,001 rows, cancellation and retry, zero automatic selection from reference data, and resource release on clear. Its final JSON separates each measured condition from the outcome it actually observed. Process exit 0 means the observations were recorded, not that all workloads completed. Reuses and repeated runs must use the same build, machine and workload. Main-page JavaScript heap is not total browser or Worker memory, and sampled Worker JSON and native page serialization are not measured desktop IPC bytes. The limited timings are diagnostics, not latency guarantees. The Rust probe uses disposable databases only.

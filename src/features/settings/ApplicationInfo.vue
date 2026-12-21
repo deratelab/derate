@@ -1,11 +1,10 @@
 <script setup lang="ts">
 import { ref, computed, shallowRef, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
-import { DERATE_RELEASES_URL, releaseConfig } from '@/infrastructure/desktop/releaseConfig'
+import { DERATE_RELEASES_URL } from '@/infrastructure/desktop/releaseConfig'
 import { getVersion } from '@tauri-apps/api/app'
 import { getCatalogApplication } from '@/features/catalog'
 import { formatCatalogUserError } from '@/features/catalog-records/read'
-import { updaterState, checkForUpdate, relaunchToUpdate } from '@/composables/useUpdater'
 
 const isNative = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 const releasesError = ref(false)
@@ -43,19 +42,6 @@ onMounted(() => {
   void owner.refreshStatus()
   void getVersion().then(version => { appVersion.value = version }).catch(() => {})
 })
-
-const updaterText = computed(() => {
-  switch (updaterState.status) {
-    case 'checking':
-      return '检查更新中…'
-    case 'downloading':
-      return `更新下载中 ${updaterState.progress}%`
-    case 'ready':
-      return '重启完成更新'
-    default:
-      return '检查更新'
-  }
-})
 </script>
 
 <template>
@@ -64,14 +50,7 @@ const updaterText = computed(() => {
       <span class="application-version" data-testid="about-version">
         应用版本 {{ appVersion ? 'v' + appVersion : '暂不可用' }}
       </span>
-      <el-button
-        v-if="releaseConfig.updaterEnabled"
-        link
-        type="primary"
-        :disabled="updaterState.status === 'checking' || updaterState.status === 'downloading'"
-        @click="updaterState.status === 'ready' ? relaunchToUpdate() : checkForUpdate()"
-      >{{ updaterText }}</el-button>
-      <a v-else :href="DERATE_RELEASES_URL" target="_blank" rel="noopener noreferrer" @click="openReleases">前往 GitHub Releases 检查更新</a>
+      <a :href="DERATE_RELEASES_URL" target="_blank" rel="noopener noreferrer" @click="openReleases">前往 GitHub Releases 检查更新</a>
     </div>
     <p v-if="releasesError" role="status">无法打开浏览器，请手动访问 {{ DERATE_RELEASES_URL }}</p>
     <div class="status-catalog" :title="summaryDetail">

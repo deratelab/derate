@@ -29,13 +29,6 @@
   "bundle": {
     "targets": [
       "nsis"
-    ],
-    "createUpdaterArtifacts": false
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "",
-      "endpoints": []
-    }
+    ]
   }
 }

@@ -21,8 +21,8 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Self {
-        let path =
-            std::env::temp_dir().join(format!("derate-exchange-test-{}", uuid::Uuid::new_v4()));
+        let base = fs::canonicalize(std::env::temp_dir()).unwrap();
+        let path = base.join(format!("derate-exchange-test-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&path).unwrap();
         Self(path)
     }
@@ -1009,4 +1009,149 @@ fn default_public_seed_is_reproducible_and_matches_reference_document() {
         let expected_cov: std::collections::BTreeSet<_> = cov.iter().copied().collect();
         assert_eq!(covered, expected_cov, "{mpn} coveredFields");
     }
+}
+
+#[test]
+fn inspect_returns_manifest_and_original_counts() {
+    let s = Scratch::new();
+    let dest = s.file("inspection.zip");
+    let row = record("EXAMPLE-A");
+    let path = s.source(&source(vec![document()], vec![row]));
+    let accepted = success(cli("pack", &path, Some(&dest)));
+    let inspection = success(cli("inspect", &dest, None));
+    assert_eq!(inspection["receipt"], accepted);
+    assert_eq!(inspection["manifest"]["protocolVersion"], PROTOCOL);
+    assert_eq!(
+        inspection["manifest"]["files"]["parts.jsonl"]["sha256"]
+            .as_str()
+            .unwrap()
+            .len(),
+        64
+    );
+    let wrong = s.file("wrong.zip");
+    fs::write(&wrong, "not a ZIP").unwrap();
+    failure("inspect invalid package", cli("inspect", &wrong, None));
+}
+
+#[test]
+fn diff_returns_sorted_changes_and_preserves_archive_identity_conflicts() {
+    let s = Scratch::new();
+    let before = s.file("before.zip");
+    let after = s.file("after.zip");
+    let doc = document();
+    let first = source(
+        vec![doc.clone()],
+        vec![record("D"), record("B"), record("C")],
+    );
+    success(cli("pack", &s.source(&first), Some(&before)));
+    let mut row = record("B");
+    row["schemaKey"] = json!("resistor");
+    let mut next_doc = doc;
+    next_doc["title"] = json!("Synthetic description");
+    let next = source(vec![next_doc], vec![record("Z"), record("A"), row]);
+    success(cli("pack", &s.source(&next), Some(&after)));
+    let diff = success(cli("diff", &before, Some(&after)));
+    assert_eq!(diff["samePackage"], true);
+    assert_eq!(diff["sameArchive"], false);
+    assert_eq!(diff["versionIdentityConflict"], true);
+    assert_eq!(
+        diff["partChanges"]["added"],
+        json!(["samsung:A", "samsung:Z"])
+    );
+    assert_eq!(
+        diff["partChanges"]["removed"],
+        json!(["samsung:C", "samsung:D"])
+    );
+    assert_eq!(diff["partChanges"]["changed"], json!(["samsung:B"]));
+    assert_eq!(diff["documentChanges"]["changed"], json!(["doc-1"]));
+    assert_eq!(diff["schemaConflicts"], json!(["samsung:B"]));
+    let identical = success(cli("diff", &before, Some(&before)));
+    assert_eq!(identical["sameArchive"], true);
+    assert_eq!(identical["versionIdentityConflict"], false);
+    assert_eq!(
+        identical["partChanges"],
+        json!({"added":[],"removed":[],"changed":[]})
+    );
+    assert_eq!(
+        identical["documentChanges"],
+        json!({"added":[],"removed":[],"changed":[]})
+    );
+    let invalid = s.file("invalid.zip");
+    fs::write(&invalid, "invalid archive").unwrap();
+    failure("diff invalid package", cli("diff", &before, Some(&invalid)));
+}
+
+#[test]
+fn unpack_preserves_original_member_bytes_and_does_not_reuse_a_destination() {
+    let s = Scratch::new();
+    let input = s.file("archive.zip");
+    let dest = s.file("unpacked");
+    let rows = format!("{MINIMAL_PART}\r\n");
+    let docs = b"";
+    let manifest = manifest(docs, rows.as_bytes());
+    write_archive(&input, &manifest, docs, rows.as_bytes());
+    let initial = fs::read(&input).unwrap();
+    let actual = success(cli("unpack", &input, Some(&dest)));
+    assert_eq!(actual, success(cli("validate", &input, None)));
+    let mut archive = ZipArchive::new(fs::File::open(&input).unwrap()).unwrap();
+    for member in ["manifest.json", "documents.jsonl", "parts.jsonl"] {
+        let mut original = Vec::new();
+        archive
+            .by_name(member)
+            .unwrap()
+            .read_to_end(&mut original)
+            .unwrap();
+        assert_eq!(fs::read(dest.join(member)).unwrap(), original, "{member}");
+    }
+    let existing = dest.join("keep.txt");
+    fs::write(&existing, "owner data").unwrap();
+    assert!(
+        failure("unpack existing", cli("unpack", &input, Some(&dest))).contains("output-exists")
+    );
+    assert_eq!(fs::read_to_string(existing).unwrap(), "owner data");
+    assert_eq!(fs::read(&input).unwrap(), initial);
+    assert_eq!(fs::read_dir(dest).unwrap().count(), 4);
+}
+
+#[test]
+fn unpack_failure_does_not_create_destination_or_leave_scratch() {
+    let s = Scratch::new();
+    let archive = s.file("invalid.zip");
+    let dest = s.file("output");
+    fs::write(&archive, "not a ZIP").unwrap();
+    failure(
+        "unpack invalid archive",
+        cli("unpack", &archive, Some(&dest)),
+    );
+    assert!(!dest.exists());
+    assert_eq!(fs::read_dir(&s.0).unwrap().count(), 1);
+}
+
+#[test]
+fn unpack_rejects_a_linked_parent_directory() {
+    let s = Scratch::new();
+    let real = s.file("real");
+    let link = s.file("link");
+    fs::create_dir(&real).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    // Directory junctions exercise the reparse guard without requiring Developer Mode.
+    #[cfg(windows)]
+    assert!(Command::new("cmd.exe")
+        .current_dir(&s.0)
+        .args(["/d", "/c", "mklink", "/J", "link", "real"])
+        .output()
+        .unwrap()
+        .status
+        .success());
+    let input = s.file("archive.zip");
+    let rows = format!("{MINIMAL_PART}\r\n");
+    let docs = b"";
+    let manifest = manifest(docs, rows.as_bytes());
+    write_archive(&input, &manifest, docs, rows.as_bytes());
+    let dest = link.join("unpacked");
+    let error = failure("unpack linked ancestor", cli("unpack", &input, Some(&dest)));
+    assert!(error.contains("output-path-invalid"), "{error}");
+    assert!(!real.join("unpacked").exists());
+    assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
 }

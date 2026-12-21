@@ -77,26 +77,7 @@ module.exports = async function verifySettings(page, receipt, open) {
     assert.equal(await page.evaluate(() => document.documentElement.classList.contains('dark')), mode === 'dark')
     await verifyShell(page)
   }
-  await page.evaluate(async () => {
-    const { updaterState } = await import('/src/composables/useUpdater.ts')
-    updaterState.availableVersion = '1.2.3'
-  })
-  const update = page.locator('.ws-update')
-  await update.waitFor()
-  const toggle = page.locator('.ws-toggle')
-  await toggle.click()
-  await update.hover()
-  await page.locator('.ws-rail-tooltip:visible').filter({ hasText: '新版本' }).waitFor()
-  assert.equal(await page.locator('.ws-rail-tooltip:visible').count(), 1)
-  assert.equal(await update.evaluate(el => el.hasAttribute('title') || !!el.querySelector('[title]')), false)
-  const icon = await update.locator('svg').boundingBox()
-  assert.ok(Math.abs(icon.x + icon.width / 2 - 32) <= 1)
-  await toggle.click()
-  await page.evaluate(async () => {
-    const { updaterState } = await import('/src/composables/useUpdater.ts')
-    updaterState.availableVersion = ''
-  })
-  await update.waitFor({ state: 'detached' })
+  assert.equal(await page.locator('.ws-sidebar [aria-label="新版本"]').count(), 0)
   await theme.selectOption('system')
   for (const colorScheme of ['dark', 'light']) {
     await page.emulateMedia({ colorScheme })

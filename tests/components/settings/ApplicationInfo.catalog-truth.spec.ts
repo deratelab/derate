@@ -5,7 +5,6 @@ import {afterEach,beforeEach,describe,it,expect,vi}from 'vitest'
 const runtime=vi.hoisted(()=>({invoke:vi.fn()}))
 vi.mock('@tauri-apps/api/core',()=>({invoke:(...args:unknown[])=>runtime.invoke(...args)}))
 vi.mock('@tauri-apps/api/app',()=>({getVersion:async()=>'0.1.0'}))
-vi.mock('@/composables/useUpdater',()=>({updaterState:{status:'idle',progress:0},checkForUpdate:vi.fn(),relaunchToUpdate:vi.fn()}))
 import ApplicationInfo from '@/features/settings/ApplicationInfo.vue'
 import {disposeCatalogApplication,getCatalogApplication}from '@/features/catalog'
 import { catalogNativeFixture } from '../../features/catalog/native-fixture'
@@ -26,6 +25,19 @@ describe('readonly Catalog status',()=>{
   expect(wrapper.find('button.status-catalog').exists()).toBe(false)
   expect(wrapper.text()).not.toContain('料号更新');expect(worker).not.toHaveBeenCalled()
   wrapper.unmount();vi.unstubAllGlobals()
+ })
+ it('opens the fixed Releases destination only after a native click and explains failures',async()=>{
+  const wrapper=mount(ApplicationInfo,{global:{stubs}});await flushPromises()
+  const release=wrapper.get('a')
+  expect(release.attributes('rel')).toBe('noopener noreferrer')
+  expect(runtime.invoke.mock.calls.map(([command])=>command)).toEqual(['catalog_local_summary'])
+  await release.trigger('click');await flushPromises()
+  expect(runtime.invoke).toHaveBeenLastCalledWith('open_derate_releases')
+  expect(wrapper.find('[role=status]').exists()).toBe(false)
+  runtime.invoke.mockRejectedValueOnce(new Error('browser unavailable'))
+  await release.trigger('click');await flushPromises()
+  expect(wrapper.get('[role=status]').text()).toContain('https://github.com/deratelab/derate/releases')
+  wrapper.unmount()
  })
  it('shows draft-only seed as zero verified records',async()=>{
   runtime.invoke.mockResolvedValue(catalogNativeFixture('seed',1,'draft').summary)

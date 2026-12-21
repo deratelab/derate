@@ -23,10 +23,9 @@ test('release identity and static assets are fixed; validation only has an isola
     assert.equal(config.app.windows[0].label ?? 'main', 'main')
     assert.equal(config.app.windows[0].title, config.productName)
     assert.equal(config.bundle.windows.nsis.installMode, 'currentUser')
-    assert.deepEqual(Object.keys(config.plugins), ['updater'])
-    assert.deepEqual(config.plugins.updater.endpoints, [])
-    assert.equal(config.plugins.updater.pubkey, '')
-    assert.equal(config.bundle.createUpdaterArtifacts, false)
+    assert.equal(config.plugins, undefined)
+    assert.equal(config.bundle.createUpdaterArtifacts, undefined)
+    assert.equal(config.bundle.android, undefined)
     assert.equal(config.app.security.csp.split(';').map(item => item.trim()).find(item => item.startsWith('connect-src ')),
       "connect-src 'self' ipc: http://ipc.localhost")
   }
@@ -40,8 +39,7 @@ test('main-window capability only grants the expected existing operations', () =
     'core:default', 'core:window:default', 'core:window:allow-show', 'core:window:allow-set-focus',
     'core:window:allow-minimize',
     'core:window:allow-close', 'core:window:allow-start-dragging',
-    'core:window:allow-start-resize-dragging', 'core:window:allow-toggle-maximize',
-    'updater:default', 'process:allow-restart'
+    'core:window:allow-start-resize-dragging', 'core:window:allow-toggle-maximize'
   ])
 })
 

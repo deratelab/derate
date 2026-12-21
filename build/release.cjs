@@ -19,7 +19,6 @@ function main(args) {
   if (args.length && ['web', 'inspect'].includes(mode)) throw Error('Native flags require build or dev')
   if (mode === 'inspect') {
     const config = resolveRelease({ validation })
-    if (config.plugins.updater.pubkey) config.plugins.updater.pubkey = '(configured; withheld)'
     console.log(JSON.stringify(config, null, 2))
     return 0
   }

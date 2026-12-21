@@ -5,4 +5,7 @@ pub(crate) mod package;
 pub(crate) mod zip_safety;
 
 pub use error::{CatalogError, Result};
-pub use exchange::{pack, validate, Receipt, ARCHIVE_BYTES};
+pub use exchange::{
+    copy_validated_members, diff, inspect, pack, validate, Changes, Comparison, Inspection,
+    Receipt, ARCHIVE_BYTES,
+};

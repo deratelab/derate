@@ -38,7 +38,6 @@
     "copyright": "Copyright © 2026 Derate contributors",
     "shortDescription": "Derate",
     "longDescription": "Offline electronics workbench for part numbers, BOM matching, circuit calculators and serial diagnostics.",
-    "createUpdaterArtifacts": false,
     "resources": {
       "../LICENSE": "LICENSE",
       "../NOTICE": "NOTICE",
@@ -52,9 +51,6 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "android": {
-      "debugApplicationIdSuffix": ".debug"
-    },
     "windows": {
       "webviewInstallMode": {
         "type": "downloadBootstrapper"
@@ -66,15 +62,6 @@
           "English"
         ],
         "displayLanguageSelector": false
-      }
-    }
-  },
-  "plugins": {
-    "updater": {
-      "pubkey": "",
-      "endpoints": [],
-      "windows": {
-        "installMode": "passive"
       }
     }
   }
