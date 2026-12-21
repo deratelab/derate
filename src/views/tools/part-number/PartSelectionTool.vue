@@ -152,10 +152,10 @@ const {
 } = useSelectionQueries(actions, navigate, srStatus)
 
 const {
-  bomRows, bomOptionsView, batchBom, importBomFile, importBomToken, importSelectionImport,
+  bomRows, bomOptionsView, setVisibleBomRows, batchBom, importBomFile, importBomToken, importSelectionImport,
   runBomRow, openBomCandidates, closeBomCandidates, autoBomRow, autoBomSelected,
   applyBomCandidate, manualApplyBom
-} = useBomSelection(actions, { workspace, files, candidateRowsOf })
+} = useBomSelection(actions, { files, candidateRowsOf })
 
 const {
   activeLinkageSession, consumeCalculatorHandoffIfPending,
@@ -702,6 +702,7 @@ onUnmounted(() => {
         >
           <BomMatchPanel
             :draft="bomDraft"
+            :active="mainMode === 'bom'"
             :rows="bomRows"
             :candidate-run="bomCandidateRun"
             :candidate-row-id="bomCandidateRowId"
@@ -709,6 +710,7 @@ onUnmounted(() => {
             :busy="busy"
             :error="displayActionError(bomError)"
             :notice="bomNotice"
+            @visible-rows="setVisibleBomRows"
             @batch-match="batchBom"
             @import-file="importBomFile"
             @import-selection="importSelectionImport"

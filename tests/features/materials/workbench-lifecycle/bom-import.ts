@@ -8,6 +8,41 @@ import { mocks, completedView, mountPage, deferred } from './workbench'
 import { importHistoryForOutput, openOutput } from './output-drawer'
 
 export function bomImportCases(): void {
+  it('loads only the current BOM page, discards late reads, and retains cross-page selected IDs', async () => {
+    mocks.computation.run.mockImplementation(async (run: { id: string }) => ({
+      ...completedView(), id: run.id, availableCount: 1, totalCount: 1
+    }))
+    const firstRead = deferred<[]>()
+    mocks.computation.page.mockImplementationOnce(() => firstRead.promise)
+    const page = await mountPage()
+    const service = getMaterialService()
+    const auto = vi.spyOn(service.application, 'autoApply').mockResolvedValue({ outcome: 'exhausted', checked: 0 })
+    await page.get('[data-testid="material-tab-bom"]').trigger('click')
+    await flushPromises()
+    await page.get('[data-testid="material-view-bom"] textarea')
+      .setValue(Array.from({ length: 2 }, (_, i) => `R${i + 1} 10k 0603 1%`).join('\n'))
+    await page.get('[data-testid="material-view-bom"] textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await vi.waitFor(() => expect(auto).toHaveBeenCalledTimes(2), { timeout: 10000 })
+    const rows = service.workspace.current.rows
+    const draft = materialSessionView(service.workspace).bomDraft
+    const markVisible = async () => {
+      await page.get('[data-testid="bom-results"] .el-table__body input[type="checkbox"]').setValue(true)
+    }
+    expect(mocks.computation.page).toHaveBeenCalledTimes(1)
+    await markVisible()
+    page.findComponent({ name: 'BomMatchPanel' }).vm.$emit('visible-rows', [rows[1].id])
+    await vi.waitFor(() => expect(mocks.computation.page).toHaveBeenLastCalledWith(rows[1].lastRun?.id, 0, 8))
+    await page.get('[data-testid="bom-results"] .el-table__body').findAll('input[type="checkbox"]')[1]
+      .setValue(true)
+    expect(draft.selected).toEqual([rows[0].id, rows[1].id])
+    firstRead.resolve([])
+    await flushPromises()
+    expect(mocks.computation.page.mock.calls).toEqual([
+      [rows[0].lastRun?.id, 0, 8], [rows[1].lastRun?.id, 0, 8]
+    ])
+    auto.mockRestore()
+  }, 15000)
+
   it('BOM paste submits each non-empty physical line verbatim with its original line number', async () => {
     mocks.computation.run.mockImplementation(async (run: { id: string }) => ({
       ...completedView(),

@@ -1,4 +1,4 @@
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
@@ -12,7 +12,7 @@ import { type SelectionActions } from './selectionActions'
 
 export function useBomSelection(
   { application, sessionView, busy, act, loadRun, currentRun }: SelectionActions,
-  { workspace, files, candidateRowsOf }: Pick<MaterialService, 'workspace' | 'files'> & {
+  { files, candidateRowsOf }: Pick<MaterialService, 'files'> & {
     candidateRowsOf: (decisions: readonly BusinessDecision[], rowId: string) => BusinessCandidateRow[]
   }
 ) {
@@ -41,8 +41,13 @@ export function useBomSelection(
       return PART_CATEGORY_LABELS[input.input.category]
     return '未识别'
   }
+  const rowsById = computed(() => new Map(document.value.rows.map((row) => [row.id, row])))
+  const visibleIds = ref<readonly string[]>([])
+  function setVisibleBomRows(ids: readonly string[]): void {
+    visibleIds.value = ids
+  }
   const bomRows = computed<BomRowView[]>(() => {
-    const jobs = document.value.jobs.filter((job) => job.state === 'running')
+    const jobs = new Set(document.value.jobs.flatMap((job) => job.state === 'running' ? job.rowIds : []))
     return document.value.rows
       .filter(
         (row) =>
@@ -53,7 +58,7 @@ export function useBomSelection(
         const run = application.view(row.id)
         const selection = row.selection
         const lastRun = row.lastRun
-        const running = jobs.some((job) => job.rowIds.includes(row.id))
+        const running = jobs.has(row.id)
         const status = running ? '判定中'
           : lastRun?.summary.replacementOutcome === 'failed' ? '判定失败（保留上次结果）'
           : lastRun?.summary.replacementOutcome === 'unprocessed' ? '未处理（保留上次结果）'
@@ -95,28 +100,37 @@ export function useBomSelection(
     return result
   })
 
-  async function loadBomOptions(ids: readonly string[]): Promise<void> {
-    const next = { ...bomCandidateOptions.value }
-    for (const id of ids) {
+  // Observe primitive run identities, not every document write. Cancelling a page
+  // stops its serial reads; its one in-flight IPC result can no longer publish.
+  const visibleRuns = computed(() => JSON.stringify(busy.value ? [] : visibleIds.value.map((id) =>
+    [id, rowsById.value.get(id)?.lastRun?.id ?? null]
+  )))
+  watch(visibleRuns, async (_, __, onCleanup) => {
+    let active = true
+    onCleanup(() => { active = false })
+    const snapshot = visibleRuns.value
+    const isCurrentPage = () => active && visibleRuns.value === snapshot
+    bomCandidateOptions.value = {}
+    if (busy.value) return
+    for (const id of visibleIds.value) {
+      if (!isCurrentPage()) return
       const view = application.view(id)
-      if (!view || workspace.current.rows.find((row) => row.id === id)?.lastRun?.id !== view.id) {
-        delete next[id]
-        continue
+      if (!view?.availableCount || rowsById.value.get(id)?.lastRun?.id !== view.id) continue
+      try {
+        const decisions = await application.page(id, 0, 8)
+        if (!isCurrentPage()) return
+        if (application.view(id)?.id !== view.id) continue
+        bomCandidateOptions.value = { ...bomCandidateOptions.value, [id]: candidateRowsOf(decisions, id) }
+      } catch (reason) {
+        if (!isCurrentPage()) return
+        bomError.value = reason instanceof Error ? reason.message : String(reason)
       }
-      const decisions = view.availableCount ? await application.page(id, 0, 8) : []
-      if (workspace.current.rows.find((row) => row.id === id)?.lastRun?.id !== view.id)
-        throw new Error('session-view-superseded')
-      next[id] = candidateRowsOf(decisions, id)
     }
-    const rowIds = new Set(workspace.current.rows.map((row) => row.id))
-    bomCandidateOptions.value = Object.fromEntries(
-      Object.entries(next).filter(([id]) => rowIds.has(id))
-    )
-  }
+  }, { immediate: true })
 
   function requireRowRun(rowId: string): BusinessRunView {
     const existing = application.view(rowId)
-    if (!existing || existing.blocked || workspace.current.rows.find((row) => row.id === rowId)?.lastRun?.id !== existing.id)
+    if (!existing || existing.blocked || rowsById.value.get(rowId)?.lastRun?.id !== existing.id)
       throw new Error('row-pool-not-loaded')
     return existing
   }
@@ -142,7 +156,7 @@ export function useBomSelection(
               : `BOM 匹配未全部完成：共 ${summary.total} 行，完成 ${summary.completed}、部分完成 ${summary.partial}、受阻 ${summary.blocked}、失败 ${summary.failed}、取消 ${summary.cancelled}、未处理 ${summary.unprocessed}`
             if (failure) bomError.value = failure.cause instanceof Error ? failure.cause.message : String(failure.cause)
           }
-          await loadBomOptions(rowIds)
+
           return
         }
         let drafted = 0
@@ -161,7 +175,7 @@ export function useBomSelection(
             if (isCurrent()) bomError.value = `${failed} 行自动选用未完成：${reason instanceof Error ? reason.message : String(reason)}`
           }
         }
-        await loadBomOptions(rowIds)
+
         if (!isCurrent()) return
         if (textCount && imported.length)
           bomNotice.value = `已完成 ${textCount} 行文本与 ${imported.length} 行导入 BOM 匹配`
@@ -218,7 +232,7 @@ export function useBomSelection(
         const ids = await application.importSheet(
           artifact, result.sheet, source.kind === 'file' ? source.category ?? undefined : undefined
         )
-        await loadBomOptions(ids)
+
         if (!isCurrent()) return
         bomNotice.value = `已导入 ${ids.length} 行，保留来源列与物理行号`
       },
@@ -231,7 +245,7 @@ export function useBomSelection(
     await act(
       async (isCurrent) => {
         await application.runRow(rowId)
-        await loadBomOptions([rowId])
+
         const run = application.view(rowId)
         if (!isCurrent()) return
         bomNotice.value = run?.blocked
@@ -249,7 +263,7 @@ export function useBomSelection(
         await requireRowRun(rowId)
         bomCandidateRun.value = currentRun(await loadRun(rowId))
         bomCandidateRowId.value = rowId
-        await loadBomOptions([rowId])
+
       },
       (reason) => (bomError.value = reason)
     )
@@ -269,7 +283,7 @@ export function useBomSelection(
             : result.outcome === 'exhausted'
               ? '没有全部合格的自动候选'
               : '当前行判定受阻或候选池不完整'
-        await loadBomOptions([rowId])
+
       },
       (reason) => (bomError.value = reason)
     )
@@ -286,7 +300,7 @@ export function useBomSelection(
           if (result.outcome === 'selected') selected++
           else if (result.outcome === 'exhausted') exhausted++
           else blocked++
-          await loadBomOptions([id])
+
         }
         if (!isCurrent()) return
         bomNotice.value = `自动选型：选中 ${selected}，无合格 ${exhausted}，受阻 ${blocked}`
@@ -301,6 +315,7 @@ export function useBomSelection(
     if (!row) return
     await act(
       async (isCurrent) => {
+        requireRowRun(rowId)
         await application.saveDraft(
           rowId,
           row.decision,
@@ -321,7 +336,7 @@ export function useBomSelection(
           partNumber,
           '人工料号按目标 BOM 原始请求经当前规则判定验证并应用；保留来源与资格'
         )
-        await loadBomOptions([rowId])
+
         if (!isCurrent()) return
         bomNotice.value = `已验证并应用 ${found.fact.entry.partNumber}（草稿；库内核验选用需另行执行）`
       },
@@ -329,7 +344,7 @@ export function useBomSelection(
     )
   }
   return {
-    bomRows, bomOptionsView, batchBom, runBomRow, openBomCandidates, closeBomCandidates,
+    bomRows, bomOptionsView, setVisibleBomRows, batchBom, runBomRow, openBomCandidates, closeBomCandidates,
     autoBomRow, autoBomSelected, applyBomCandidate, manualApplyBom,
     importBomFile: (category: PartCategory | null) => importRows({ kind: 'file', category }),
     importBomToken: (token: string) => importRows({ kind: 'drop', token }),
