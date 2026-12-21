@@ -1,4 +1,4 @@
-import { computed, ref, watch } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
@@ -46,7 +46,7 @@ export function useBomSelection(
   function setVisibleBomRows(ids: readonly string[]): void {
     visibleIds.value = ids
   }
-  const bomRows = computed<BomRowView[]>(() => {
+  const liveBomRows = computed<BomRowView[]>(() => {
     const jobs = new Set(document.value.jobs.flatMap((job) => job.state === 'running' ? job.rowIds : []))
     return document.value.rows
       .filter(
@@ -87,6 +87,10 @@ export function useBomSelection(
         }
       })
   })
+  // The table keeps its initial running rows during a batch. Worker progress still
+  // commits to the workspace; avoid rebuilding 100 expensive table rows on each flush.
+  const batchRows = shallowRef<BomRowView[] | null>(null)
+  const bomRows = computed(() => batchRows.value ?? liveBomRows.value)
   const bomOptionsView = computed<Record<string, BomCandidateOption[]>>(() => {
     const result: Record<string, BomCandidateOption[]> = {}
     for (const [rowId, rows] of Object.entries(bomCandidateOptions.value))
@@ -139,57 +143,73 @@ export function useBomSelection(
     if (busy.value) return
     bomError.value = ''
     bomNotice.value = ''
-    await act(
-      async (isCurrent, isSessionCurrent) => {
-        const imported = document.value.rows
-          .filter((row) => {
-            if (row.entry !== 'import' || typeof row.source.selectionOf === 'string') return false
-            const input = row.source.input as BusinessInput | undefined
-            return input?.kind === 'bom' && input.input.context === 'STRUCTURED_BOM_FIELDS'
-          })
-          .map((row) => row.id)
-        const { rowIds, textCount, summary, failure } = await application.runBomBatch(text, category, imported)
-        if (!isSessionCurrent()) return
-        if (!summary.complete) {
-          if (isCurrent()) {
-            bomNotice.value = summary.total === 0 ? '没有可匹配的 BOM 行'
-              : `BOM 匹配未全部完成：共 ${summary.total} 行，完成 ${summary.completed}、部分完成 ${summary.partial}、受阻 ${summary.blocked}、失败 ${summary.failed}、取消 ${summary.cancelled}、未处理 ${summary.unprocessed}`
-            if (failure) bomError.value = failure.cause instanceof Error ? failure.cause.message : String(failure.cause)
-          }
-
-          return
-        }
-        let drafted = 0
-        let confirmed = 0
-        let retained = 0
-        let failed = 0
-        for (const id of rowIds) {
+    batchRows.value = liveBomRows.value
+    try {
+      await act(
+        async (isCurrent, isSessionCurrent) => {
+          const imported = document.value.rows
+            .filter((row) => {
+              if (row.entry !== 'import' || typeof row.source.selectionOf === 'string') return false
+              const input = row.source.input as BusinessInput | undefined
+              return input?.kind === 'bom' && input.input.context === 'STRUCTURED_BOM_FIELDS'
+            })
+            .map((row) => row.id)
+          let captured = false
+          const existingJobs = new Set(document.value.jobs.map((job) => job.id))
+          const stop = watch(document, (next) => {
+            if (!captured && isSessionCurrent() && next.jobs.some((job) =>
+              job.state === 'running' && !existingJobs.has(job.id)
+            )) {
+              captured = true
+              batchRows.value = liveBomRows.value
+            }
+          }, { flush: 'sync' })
+          const { rowIds, textCount, summary, failure } = await application.runBomBatch(text, category, imported)
+            .finally(stop)
           if (!isSessionCurrent()) return
-          try {
-            const result = await application.autoApply(id, 'bom-default')
-            if (result.outcome === 'drafted') drafted++
-            if (result.outcome === 'selected') confirmed++
-            if (result.outcome === 'retained') retained++
-          } catch (reason) {
-            failed++
-            if (isCurrent()) bomError.value = `${failed} 行自动选用未完成：${reason instanceof Error ? reason.message : String(reason)}`
-          }
-        }
+          if (!summary.complete) {
+            if (isCurrent()) {
+              bomNotice.value = summary.total === 0 ? '没有可匹配的 BOM 行'
+                : `BOM 匹配未全部完成：共 ${summary.total} 行，完成 ${summary.completed}、部分完成 ${summary.partial}、受阻 ${summary.blocked}、失败 ${summary.failed}、取消 ${summary.cancelled}、未处理 ${summary.unprocessed}`
+              if (failure) bomError.value = failure.cause instanceof Error ? failure.cause.message : String(failure.cause)
+            }
 
-        if (!isCurrent()) return
-        if (textCount && imported.length)
-          bomNotice.value = `已完成 ${textCount} 行文本与 ${imported.length} 行导入 BOM 匹配`
-        else if (textCount) bomNotice.value = `已完成 ${textCount} 行 BOM 匹配`
-        else bomNotice.value = `已完成 ${imported.length} 行导入 BOM 匹配`
-        const parts = [`自动填入草稿 ${drafted} 行`]
-        if (confirmed > 0) parts.push(`已核验应用 ${confirmed} 行`)
-        if (retained > 0) parts.push(`沿用原选型 ${retained} 行`)
-        bomNotice.value += `（${parts.join('，')}）`
-      },
-      (reason) => {
-        bomError.value = reason
-      }
-    )
+            return
+          }
+          let drafted = 0
+          let confirmed = 0
+          let retained = 0
+          let failed = 0
+          for (const id of rowIds) {
+            if (!isSessionCurrent()) return
+            try {
+              const result = await application.autoApply(id, 'bom-default')
+              if (result.outcome === 'drafted') drafted++
+              if (result.outcome === 'selected') confirmed++
+              if (result.outcome === 'retained') retained++
+            } catch (reason) {
+              failed++
+              if (isCurrent()) bomError.value = `${failed} 行自动选用未完成：${reason instanceof Error ? reason.message : String(reason)}`
+            }
+          }
+
+          if (!isCurrent()) return
+          if (textCount && imported.length)
+            bomNotice.value = `已完成 ${textCount} 行文本与 ${imported.length} 行导入 BOM 匹配`
+          else if (textCount) bomNotice.value = `已完成 ${textCount} 行 BOM 匹配`
+          else bomNotice.value = `已完成 ${imported.length} 行导入 BOM 匹配`
+          const parts = [`自动填入草稿 ${drafted} 行`]
+          if (confirmed > 0) parts.push(`已核验应用 ${confirmed} 行`)
+          if (retained > 0) parts.push(`沿用原选型 ${retained} 行`)
+          bomNotice.value += `（${parts.join('，')}）`
+        },
+        (reason) => {
+          bomError.value = reason
+        }
+      )
+    } finally {
+      batchRows.value = null
+    }
   }
 
   type ImportSource =

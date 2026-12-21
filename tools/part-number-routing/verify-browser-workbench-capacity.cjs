@@ -19,8 +19,9 @@ const samples = [
   '电阻 0Ω 0603',
   '100nF 0603'
 ]
-const makeBom = (size, unique) =>
+const makeBom = (size, unique, highRepeat) =>
   Array.from({ length: size }, (_, i) => {
+    if (highRepeat) return samples[0]
     if (unique) return '电阻 ' + (1200 + i) + 'Ω 0603 ±1% 0.1W'
     const variant = 1200 + (i % 1000)
     return i % 4 === 0 ? '电阻 ' + variant + 'Ω 0603 ±1% 0.1W' : samples[i % samples.length]
@@ -109,6 +110,8 @@ async function main() {
       manualCancel = false,
       mixed = false,
       unique = false,
+      highRepeat = false,
+      inspectPagination = false,
       expected = 'complete',
       repeat = 1
     }) => {
@@ -116,7 +119,7 @@ async function main() {
       const page = await context.newPage()
       const errors = []
       page.on('pageerror', (error) => errors.push(error.message))
-      const text = makeBom(size, unique)
+      const text = makeBom(size, unique, highRepeat)
       const fingerprint = createHash('sha256').update(text).digest('hex')
       try {
         await page.addInitScript(() => {
@@ -221,7 +224,7 @@ async function main() {
             .fill(text)
         }
         const stats = await page.evaluate(
-          async ({ layer, size, text, budget, warm, sampleTraffic, manualCancel, mixed }) => {
+          async ({ layer, size, text, budget, warm, sampleTraffic, manualCancel, mixed, inspectPagination }) => {
             const { application, workspace } = window.__capacityService
             if (warm) await application.runBomBatch('电阻 560Ω 0603 ±1% 0.1W', null, [])
             let submitted = text
@@ -349,6 +352,31 @@ async function main() {
               if (retry.failure || retry.summary.completed !== 1)
                 throw new Error('small retry after cancellation did not complete')
             }
+            if (inspectPagination) {
+              const view = document.querySelector('[data-testid="material-view-bom"]')
+              const checkboxes = () => [...view.querySelectorAll('.el-table__body input[type="checkbox"]')]
+              const waitFor = async (condition) => {
+                const end = performance.now() + 10_000
+                while (!condition() && performance.now() < end)
+                  await new Promise((resolve) => setTimeout(resolve, 20))
+                if (!condition()) throw new Error('BOM pagination did not settle')
+              }
+              const nextPage = view.querySelector('.el-pagination .btn-next')
+              const previousPage = view.querySelector('.el-pagination .btn-prev')
+              if (!nextPage || !previousPage) throw new Error('BOM pagination unavailable')
+              await waitFor(() => checkboxes().length === 100 && !checkboxes()[0].disabled)
+              checkboxes()[0].click()
+              nextPage.click()
+              await waitFor(() => checkboxes().length === 1 && !checkboxes()[0].disabled)
+              checkboxes()[0].click()
+              previousPage.click()
+              await waitFor(() => checkboxes().length === 100 && checkboxes()[0].checked)
+              const { materialSessionView } = await import('/src/views/tools/part-number/sessionView.ts')
+              const selected = materialSessionView(workspace).bomDraft.selected
+              if (selected.join(',') !== [rows[0].id, rows[100].id].join(','))
+                throw new Error('BOM cross-page selection changed physical row identity')
+              measurements.pagination = { pageSizes: [100, 1], retainedSelectedRows: selected.length }
+            }
             await application.clear()
             return {
               ...measurements,
@@ -359,7 +387,7 @@ async function main() {
               }
             }
           },
-          { layer, size, text, budget, warm, sampleTraffic, manualCancel, mixed }
+          { layer, size, text, budget, warm, sampleTraffic, manualCancel, mixed, inspectPagination }
         )
         assert.deepEqual(stats.afterClear, { rows: 0, jobs: 0, cancelOwners: 0 })
         assert.equal(stats.selections, 0)
@@ -391,6 +419,7 @@ async function main() {
           manualCancel,
           mixed,
           unique,
+          highRepeat,
           expected,
           observed,
           meetsExpectation,
@@ -406,6 +435,7 @@ async function main() {
             layer,
             warm,
             unique,
+          highRepeat,
             expected,
             observed,
             meetsExpectation,
@@ -425,19 +455,31 @@ async function main() {
     await primer.goto(base + '/tools/part-number-routing/workbench.html')
     await primer.waitForFunction(() => window.__wbReady === true)
     await primer.close()
-    await browserCase({ size: 100, layer: 'service' })
-    await browserCase({ size: 100, layer: 'service', warm: true, sampleTraffic: true })
-    await browserCase({ size: 100, layer: 'component' })
-    await browserCase({ size: 100, layer: 'service', mixed: true })
-    for (const size of [500, 1000, 5000, 10000, 20000, 20001])
-      await browserCase({ size, layer: 'service', expected: size > 20000 ? 'rejected' : 'complete' })
-    await browserCase({ size: 500, layer: 'component', warm: true })
-    await browserCase({ size: 1000, layer: 'service', warm: true, manualCancel: true, expected: 'cancelled' })
-    await browserCase({ size: 1000, layer: 'service', unique: true })
-    await browserCase({ size: 5000, layer: 'service', unique: true })
-    for (const repeat of [2, 3]) {
-      await browserCase({ size: 100, layer: 'service', warm: true, sampleTraffic: true, repeat })
-      await browserCase({ size: 1000, layer: 'service', repeat })
+    if (process.env.DERATE_CAPACITY_EXTENDED === '1') {
+      for (const size of [1000, 5000]) {
+        await browserCase({ size, layer: 'service', highRepeat: true })
+        await browserCase({ size, layer: 'service', unique: true })
+        await browserCase({ size, layer: 'service' })
+      }
+      await browserCase({ size: 101, layer: 'component', inspectPagination: true })
+      await browserCase({ size: 500, layer: 'component', warm: true })
+      await browserCase({ size: 1000, layer: 'service', warm: true, manualCancel: true, expected: 'cancelled' })
+      await browserCase({ size: 20001, layer: 'service', expected: 'rejected' })
+    } else {
+      await browserCase({ size: 100, layer: 'service' })
+      await browserCase({ size: 100, layer: 'service', warm: true, sampleTraffic: true })
+      await browserCase({ size: 100, layer: 'component' })
+      await browserCase({ size: 100, layer: 'service', mixed: true })
+      for (const size of [500, 1000, 5000, 10000, 20000, 20001])
+        await browserCase({ size, layer: 'service', expected: size > 20000 ? 'rejected' : 'complete' })
+      await browserCase({ size: 500, layer: 'component', warm: true })
+      await browserCase({ size: 1000, layer: 'service', warm: true, manualCancel: true, expected: 'cancelled' })
+      await browserCase({ size: 1000, layer: 'service', unique: true })
+      await browserCase({ size: 5000, layer: 'service', unique: true })
+      for (const repeat of [2, 3]) {
+        await browserCase({ size: 100, layer: 'service', warm: true, sampleTraffic: true, repeat })
+        await browserCase({ size: 1000, layer: 'service', repeat })
+      }
     }
     result.verdict = {
       collected: result.samples.length,
