@@ -66,8 +66,8 @@ fn invalid(message: impl Into<String>) -> CatalogError {
 fn limit(message: impl Into<String>) -> CatalogError {
     CatalogError::new("package-limit", message)
 }
-fn at(error: CatalogError, member: &str, row: usize) -> CatalogError {
-    CatalogError::new(&error.code, format!("{member}:{row}: {}", error.message))
+fn at(error: CatalogError, member: &'static str, row: usize) -> CatalogError {
+    error.located(member, Some(row))
 }
 fn zip_error(error: zip::result::ZipError) -> CatalogError {
     invalid(format!("ZIP: {error}"))
@@ -273,9 +273,11 @@ pub(crate) fn check_clock(generated_at: &str, now: Duration) -> Result<()> {
         .checked_add(Duration::from_secs(24 * 3600))
         .ok_or_else(|| invalid("clock out of range"))?;
     if utc(generated_at)? > latest.as_nanos() as i128 {
-        return Err(invalid(
+        return Err(CatalogError::new(
+            "catalog-generated-in-future",
             "generatedAt is more than 24 hours in the future; check clock",
-        ));
+        )
+        .located(MANIFEST, None));
     }
     Ok(())
 }
@@ -462,7 +464,8 @@ fn part<'a>(
             )?;
             let id = field(proof, "docId", 128)?;
             if docs.get(id).is_none_or(|owner| owner != mfr) {
-                return Err(invalid(
+                return Err(CatalogError::new(
+                    "catalog-evidence-document-conflict",
                     "evidence.docId has missing document or mismatched manufacturer",
                 ));
             }
@@ -548,7 +551,7 @@ fn member_limits(
 // are measured and hashed before trimming the record delimiter.
 fn jsonl(
     reader: impl Read,
-    name: &str,
+    name: &'static str,
     max: u64,
     expected: &Member,
     actual: &mut u64,
@@ -667,9 +670,11 @@ pub(crate) fn visit(
             "manifest actual size differs from declared ZIP size",
         ));
     }
-    let Unique(value) = serde_json::from_slice::<Unique>(&manifest)?;
-    let map = object(&value)?;
-    header(map, now, &["files"])?;
+    let manifest_error = |error: CatalogError| error.located(MANIFEST, None);
+    let Unique(value) = serde_json::from_slice::<Unique>(&manifest)
+        .map_err(|error| manifest_error(error.into()))?;
+    let map = object(&value).map_err(manifest_error)?;
+    header(map, now, &["files"]).map_err(manifest_error)?;
     let files = object(&map["files"])?;
     keys(files, &[DOCUMENTS, PARTS], &[])?;
     let declared = |name: &str, size| -> Result<Member> {
@@ -899,9 +904,32 @@ mod tests {
         let receipt = pack(&source[..], &mut archive, now).unwrap();
         assert_eq!(receipt.generated_at, "2024-02-29T00:00:00.123456789Z");
         assert_eq!(validate(&mut archive, now).unwrap(), receipt);
-        assert!(validate(&mut archive, now - Duration::from_nanos(1)).is_err());
+        let rejected = validate(&mut archive, now - Duration::from_nanos(1)).unwrap_err();
+        assert_eq!(rejected.code, "catalog-generated-in-future");
+        assert_eq!(rejected.member, Some(MANIFEST));
+        assert_eq!(rejected.row, None);
         assert_eq!(validate(&mut archive, now).unwrap(), receipt);
     }
+    #[test]
+    fn validation_error_locates_the_known_member_and_physical_row() {
+        let raw = b"{}\r\n{\n";
+        let expected = Member {
+            byte_length: raw.len() as u64,
+            sha256: format!("{:x}", Sha256::digest(raw)),
+        };
+        let error = jsonl(&raw[..], PARTS, raw.len() as u64, &expected, &mut 0, |_| {
+            Ok(())
+        })
+        .unwrap_err();
+        assert_eq!(error.code, "json-invalid");
+        assert_eq!(error.member, Some(PARTS));
+        assert_eq!(error.row, Some(2));
+        let shape = serde_json::to_value(&error).unwrap();
+        assert_eq!(shape["member"], PARTS);
+        assert_eq!(shape["row"], 2);
+        assert_eq!(CatalogError::new("unavailable", "test").row, None);
+    }
+
     #[test]
     fn canonical_pack_is_independent_of_json_object_insertion_order() {
         let first = br#"{"protocolVersion":"derate.catalog/1.0","packageId":"sample","version":"v1","generatedAt":"2024-02-28T00:00:00Z","extensions":{"z":{"b":2,"a":1},"a":[]}, "documents":[],"parts":[{"status":"draft","schemaKey":"mlcc","mpn":"A","mfr":"test"}]}"#;

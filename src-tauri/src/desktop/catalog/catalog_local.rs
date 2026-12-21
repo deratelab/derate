@@ -639,7 +639,8 @@ fn preview_impact(
                 return Err(error(
                     "catalog-conflict",
                     "same part identity has different schemas across enabled mounts",
-                ));
+                )
+                .for_part(id, &key));
             }
             stronger_other |= priority.is_none_or(|own| other_priority < own);
         }

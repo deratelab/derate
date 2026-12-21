@@ -73,6 +73,28 @@ describe('Catalog 1.0 application owner', () => {
     expect(owner.state.native).toBeNull()
     owner.dispose()
   })
+  it('distinguishes local capacity, conflicts and future times without exposing raw diagnostics', () => {
+    const raw = 'D:/test-data/synthetic-only.zip; database driver details'
+    const cases = [
+      ['catalog-local-budget', '快照容量'],
+      ['catalog-conflict', '状态与请求冲突'],
+      ['catalog-evidence-document-conflict', '厂家不符'],
+      ['catalog-version-immutable', '摘要不同'],
+      ['catalog-generated-in-future', '24 小时']
+    ]
+    for (const [code, label] of cases) {
+      expect(isCatalogErrorMessage(code)).toBe(true)
+      const result = formatCatalogUserError({ code, message: raw, member: raw })
+      expect(result).toContain(label)
+      expect(result).not.toContain(raw)
+      expect(result).not.toContain(code)
+    }
+    expect(formatCatalogUserError({ code: 'catalog-conflict', packageId: 'sample', partKey: 'test:ORBIT-R' })).toContain('sample / test:ORBIT-R')
+    const failure = { code: 'json-invalid', message: raw, member: 'parts.jsonl', row: 12 }
+    expect(formatCatalogUserError(failure)).toContain('parts.jsonl 第 12 行')
+    expect(formatCatalogUserError({ ...failure, row: 'private data' })).not.toContain('private data')
+    expect(formatCatalogUserError('unrecognized reason: ' + raw)).not.toContain(raw)
+  })
   it('maps Catalog diagnostic codes to user-facing messages', () => {
     expect(isCatalogErrorMessage('database-recovery-required')).toBe(true)
     expect(formatCatalogUserError('file-dialog-active')).not.toContain('file-dialog-active')

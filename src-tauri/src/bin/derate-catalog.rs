@@ -59,11 +59,9 @@ fn publish(path: &Path, temporary: &Temporary, file: fs::File) -> Result<()> {
 }
 
 fn with_path<T>(result: Result<T>, path: &Path) -> Result<T> {
-    result.map_err(|error| {
-        CatalogError::new(
-            &error.code,
-            format!("{}: {}", path.display(), error.message),
-        )
+    result.map_err(|mut error| {
+        error.message = format!("{}: {}", path.display(), error.message);
+        error
     })
 }
 

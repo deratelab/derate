@@ -21,13 +21,45 @@ fn local(window: &tauri::WebviewWindow, host: &Host) -> Result<Arc<LocalPipeline
     Ok(host.local.clone())
 }
 
+// Renderer errors expose a fixed reason, never raw IO/driver details.
+fn public_catalog_error(mut error: CatalogError) -> CatalogError {
+    error.message = match error.code.as_str() {
+        "catalog-conflict" => "catalog state or part schema conflict",
+        "catalog-local-budget" => "archive exceeds local snapshot budget",
+        "catalog-version-immutable" | "catalog-version-conflict" => {
+            "version identity conflicts with stored archive"
+        }
+        "catalog-generated-in-future" => "generatedAt is beyond the allowed 24-hour margin",
+        "catalog-evidence-document-conflict" => "missing document or mismatched manufacturer",
+        "json-invalid" => "invalid JSON payload",
+        "package-invalid" => "incorrect Catalog package format",
+        "file-unavailable" => "archive or local file unavailable",
+        _ => "catalog operation rejected",
+    }
+    .into();
+    if error.part_key.as_deref().is_some_and(|key| {
+        !key.bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b" :._+#-".contains(&b))
+    }) {
+        error.package_id = None;
+        error.part_key = None;
+    }
+    error
+}
+
+async fn blocking_local<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
+    blocking(work).await.map_err(public_catalog_error)
+}
+
 #[tauri::command]
 pub(crate) async fn catalog_local_summary(
     window: tauri::WebviewWindow,
     host: tauri::State<'_, Arc<Host>>,
 ) -> Result<NativeSummary> {
     let pipeline = local(&window, &host)?;
-    blocking(move || pipeline.database.native_summary()).await
+    blocking_local(move || pipeline.database.native_summary()).await
 }
 #[tauri::command]
 pub(crate) async fn catalog_local_parts(
@@ -38,7 +70,7 @@ pub(crate) async fn catalog_local_parts(
     limit: u32,
 ) -> Result<NativePage> {
     let pipeline = local(&window, &host)?;
-    blocking(move || {
+    blocking_local(move || {
         pipeline
             .database
             .native_page(expected_generation, offset, limit)
@@ -59,7 +91,7 @@ pub(crate) async fn catalog_local_part(
     snapshot_token: Option<String>,
 ) -> Result<Option<NativeDetail>> {
     let pipeline = local(&window, &host)?;
-    blocking(move || {
+    blocking_local(move || {
         pipeline.detail(
             &DetailIdentity {
                 expected_generation,
@@ -82,7 +114,7 @@ pub(crate) async fn catalog_local_lookup(
     part_key: String,
 ) -> Result<Option<NativeRecord>> {
     let pipeline = local(&window, &host)?;
-    blocking(move || pipeline.lookup(expected_generation, &part_key)).await
+    blocking_local(move || pipeline.lookup(expected_generation, &part_key)).await
 }
 #[tauri::command]
 pub(crate) async fn catalog_local_hold(
@@ -91,7 +123,7 @@ pub(crate) async fn catalog_local_hold(
     expected_generation: u64,
 ) -> Result<String> {
     let pipeline = local(&window, &host)?;
-    blocking(move || pipeline.hold(expected_generation, Instant::now())).await
+    blocking_local(move || pipeline.hold(expected_generation, Instant::now())).await
 }
 #[tauri::command]
 pub(crate) async fn catalog_local_release(
@@ -100,7 +132,7 @@ pub(crate) async fn catalog_local_release(
     token: String,
 ) -> Result<()> {
     let pipeline = local(&window, &host)?;
-    blocking(move || pipeline.release(&token)).await
+    blocking_local(move || pipeline.release(&token)).await
 }
 
 struct SelectedArchive {
@@ -171,7 +203,7 @@ pub(crate) async fn catalog_local_preview(
     let pipeline = local(&window, &host)?;
     let holder = host.inner().clone();
     let guard = holder.dialog()?;
-    blocking(move || {
+    blocking_local(move || {
         let _guard = guard;
         let Some(selected) = rfd::FileDialog::new()
             .add_filter("Derate Catalog 1.0", &["zip"])
@@ -200,7 +232,7 @@ pub(crate) async fn catalog_local_confirm(
     use_older_version: Option<bool>,
 ) -> Result<u64> {
     let pipeline = local(&window, &host)?;
-    blocking(move || {
+    blocking_local(move || {
         pipeline.confirm_import(
             &token,
             replace_source,
@@ -218,7 +250,7 @@ pub(crate) async fn catalog_local_discard(
     token: String,
 ) -> Result<()> {
     let pipeline = local(&window, &host)?;
-    blocking(move || pipeline.discard(&token)).await
+    blocking_local(move || pipeline.discard(&token)).await
 }
 
 #[derive(Deserialize)]
@@ -280,7 +312,7 @@ pub(crate) async fn catalog_local_change(
     change: WireChange,
 ) -> Result<u64> {
     let pipeline = local(&window, &host)?;
-    blocking(move || pipeline.change(expected_generation, change.into())).await
+    blocking_local(move || pipeline.change(expected_generation, change.into())).await
 }
 #[tauri::command]
 pub(crate) async fn catalog_local_history_preview(
@@ -290,8 +322,10 @@ pub(crate) async fn catalog_local_history_preview(
     package_id: String,
 ) -> Result<HistoryPreview> {
     let pipeline = local(&window, &host)?;
-    blocking(move || pipeline.history_preview(expected_generation, &package_id, Instant::now()))
-        .await
+    blocking_local(move || {
+        pipeline.history_preview(expected_generation, &package_id, Instant::now())
+    })
+    .await
 }
 #[tauri::command]
 pub(crate) async fn catalog_local_history_confirm(
@@ -300,7 +334,7 @@ pub(crate) async fn catalog_local_history_confirm(
     token: String,
 ) -> Result<u64> {
     let pipeline = local(&window, &host)?;
-    blocking(move || pipeline.history_confirm(&token, Instant::now())).await
+    blocking_local(move || pipeline.history_confirm(&token, Instant::now())).await
 }
 
 #[tauri::command]
@@ -310,5 +344,27 @@ pub(crate) async fn catalog_local_seed_restore(
     expected_generation: u64,
 ) -> Result<u64> {
     let pipeline = local(&window, &host)?;
-    blocking(move || pipeline.restore_seed(expected_generation, clock()?)).await
+    blocking_local(move || pipeline.restore_seed(expected_generation, clock()?)).await
+}
+
+#[cfg(test)]
+mod diagnostic_tests {
+    use super::*;
+
+    #[test]
+    fn catalog_renderer_error_keeps_only_safe_location_and_reason() {
+        let error = CatalogError::new("catalog-conflict", "C:/diagnostics/local-only")
+            .located("parts.jsonl", Some(2))
+            .for_part("sample", "test:TEST-R");
+        let value = serde_json::to_value(public_catalog_error(error)).unwrap();
+        assert_eq!(value["member"], "parts.jsonl");
+        assert_eq!(value["row"], 2);
+        assert_eq!(value["partKey"], "test:TEST-R");
+        assert_eq!(value["message"], "catalog state or part schema conflict");
+        let unknown = CatalogError::new("unknown", "driver details")
+            .for_part("sample", "test:/synthetic/invalid");
+        let safe = serde_json::to_value(public_catalog_error(unknown)).unwrap();
+        assert_eq!(safe["message"], "catalog operation rejected");
+        assert!(safe.get("partKey").is_none());
+    }
 }

@@ -346,6 +346,54 @@ fn restore_seed_upgrades_older_embedded_rejects_mismatch_and_preserves_external_
 }
 
 #[test]
+fn preview_locates_cross_package_schema_conflict_before_any_mutation() {
+    let scratch = Scratch::new();
+    let pipeline = scratch.open();
+    let time = Instant::now();
+    let mut first = input("first", "v1", "2024-12-01T00:00:00Z", "draft");
+    let p = pipeline.preview(&mut first, 0, NOW, time).unwrap();
+    pipeline.confirm(&p.token, false, NOW, time).unwrap();
+    let before = serde_json::to_value(pipeline.database.native_summary().unwrap()).unwrap();
+
+    let source = json!({
+        "protocolVersion": "derate.catalog/1.0", "packageId": "second",
+        "version": "v1", "generatedAt": "2024-12-01T00:00:00Z", "documents": [],
+        "parts": [{"mfr": "sample", "mpn": "TEST-R", "schemaKey": "mlcc", "status": "draft"}]
+    })
+    .to_string();
+    let mut second = Cursor::new(Vec::new());
+    crate::desktop::catalog::exchange::pack(source.as_bytes(), &mut second, NOW).unwrap();
+    let error = pipeline.preview(&mut second, 1, NOW, time).unwrap_err();
+    assert_eq!(error.code, "catalog-conflict");
+    assert_eq!(error.package_id.as_deref(), Some("second"));
+    assert_eq!(error.part_key.as_deref(), Some(KEY));
+    assert_eq!(pipeline.database.generation().unwrap(), 1);
+    assert_eq!(
+        serde_json::to_value(pipeline.database.native_summary().unwrap()).unwrap(),
+        before
+    );
+}
+
+#[test]
+fn catalog_conflict_rejects_invalid_order_without_mutation() {
+    let scratch = Scratch::new();
+    let pipeline = scratch.open();
+    pipeline.install_seed_if_empty(SEED_REFERENCE_NOW).unwrap();
+    let before = serde_json::to_value(pipeline.database.native_summary().unwrap()).unwrap();
+    let rejected = pipeline
+        .database
+        .mutate(
+            1,
+            Mutation::Reorder(vec!["deratereference-seed".into(), "other".into()]),
+        )
+        .unwrap_err();
+    assert_eq!(rejected.code, "catalog-conflict");
+    assert_eq!(pipeline.database.generation().unwrap(), 1);
+    let after = serde_json::to_value(pipeline.database.native_summary().unwrap()).unwrap();
+    assert_eq!(after, before);
+}
+
+#[test]
 fn bundled_seed_enforces_exact_utc_nanosecond_future_clock_boundaries() {
     // Bundled seed generatedAt is 2026-12-19T00:00:00Z (Unix 1_797_638_400).
     // 24h earlier is 2026-12-18T00:00:00Z (Unix 1_797_552_000).
@@ -357,7 +405,9 @@ fn bundled_seed_enforces_exact_utc_nanosecond_future_clock_boundaries() {
     let rejected = StagedArchive::read(&mut Cursor::new(BUNDLED_SEED), too_early)
         .err()
         .expect("1ns past 24h future boundary must be rejected");
-    assert_eq!(rejected.code, "package-invalid");
+    assert_eq!(rejected.code, "catalog-generated-in-future");
+    assert_eq!(rejected.member, Some("manifest.json"));
+    assert_eq!(rejected.row, None);
 
     for (label, clock) in [
         ("2026-12-18T00:00:00Z", exact_24h_early),

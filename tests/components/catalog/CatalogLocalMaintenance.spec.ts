@@ -95,6 +95,20 @@ afterEach(() => {
 })
 
 describe('Catalog 1.0 maintenance through renderer IPC', () => {
+  it('reports a safe member and physical row after a failed preview without attempting a write', async () => {
+    stubIPC({
+      catalog_local_summary: () => nativeSummary(),
+      catalog_local_preview: () => { throw { code: 'json-invalid', message: 'D:/test-data/synthetic-only.zip', member: 'parts.jsonl', row: 12 } }
+    })
+    const wrapper = track(local())
+    await flushPromises()
+    await getButton(wrapper, '选择 ZIP 并预览').trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('parts.jsonl 第 12 行')
+    expect(wrapper.text()).not.toContain('synthetic-only.zip')
+    expect(api.invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['catalog_local_summary', 'catalog_local_preview'])
+    expect(wrapper.get('[data-testid="catalog-local-counts"]').text()).toContain('代数 7')
+  })
   it('orders mounts by effective precedence and sends a generation-fenced full reorder', async () => {
     let generation = 7
     stubIPC({
