@@ -1,12 +1,13 @@
 //! Headless command-line frontend to the Catalog 1.0 codec.
-use derate_lib::catalog_format::{pack, validate, CatalogError, Result};
+use derate_lib::catalog_format::{diff, inspect, pack, validate, CatalogError, Result};
+#[path = "catalog_tools/unpack.rs"]
+mod catalog_unpack;
 use std::{
     env, fs,
     path::{Path, PathBuf},
     process::ExitCode,
 };
-const USAGE: &str =
-    "Usage:\n  derate-catalog validate PACKAGE.zip\n  derate-catalog pack SOURCE.json OUTPUT.zip";
+const USAGE: &str = "Usage:\n  derate-catalog validate PACKAGE.zip\n  derate-catalog pack SOURCE.json OUTPUT.zip\n  derate-catalog inspect PACKAGE.zip\n  derate-catalog diff BEFORE.zip AFTER.zip\n  derate-catalog unpack PACKAGE.zip NEW_DIRECTORY";
 
 fn regular(path: &Path) -> Result<fs::File> {
     let file = fs::File::open(path)?;
@@ -85,6 +86,31 @@ fn run() -> Result<()> {
                 regular(path).and_then(|mut f| validate(&mut f, clock()?)),
                 path,
             )?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        [cmd, input] if cmd == "inspect" => {
+            let path = Path::new(input);
+            let result = with_path(
+                regular(path).and_then(|mut file| inspect(&mut file, clock()?)),
+                path,
+            )?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        [cmd, before, after] if cmd == "diff" => {
+            let (before, after) = (Path::new(before), Path::new(after));
+            let (mut before, mut after) = (
+                with_path(regular(before), before)?,
+                with_path(regular(after), after)?,
+            );
+            let result = diff(&mut before, &mut after, clock()?)?;
+            println!("{}", serde_json::to_string(&result)?);
+            return Ok(());
+        }
+        [cmd, input, destination] if cmd == "unpack" => {
+            let result =
+                catalog_unpack::unpack(Path::new(input), Path::new(destination), clock()?)?;
             println!("{}", serde_json::to_string(&result)?);
             return Ok(());
         }

@@ -22,6 +22,10 @@ use super::zip_safety;
 #[path = "exchange_zip.rs"]
 mod container;
 
+#[path = "exchange_tools.rs"]
+mod tools;
+pub use tools::{copy_validated_members, diff, inspect, Changes, Comparison, Inspection};
+
 pub(super) const PROTOCOL: &str = "derate.catalog/1.0";
 const MANIFEST: &str = "manifest.json";
 const DOCUMENTS: &str = "documents.jsonl";
