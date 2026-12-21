@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { BusinessEngine } from '@/features/materials/engine'
+import { BusinessEngine, type BusinessRun } from '@/features/materials/engine'
 import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
 import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
 import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
@@ -471,4 +471,73 @@ it('keeps identical Catalog 1.0 records from two distinct manufacturer identitie
   expect(() => engine.verifyTarget(view.id, first.item.record.mpn)).toThrow(
     'target-identity-ambiguous'
   )
+})
+
+describe('equivalent BOM pool ownership', () => {
+  const runFor = (id: string, overrides: Partial<BusinessRun> = {}): BusinessRun => ({
+    ...defaults, id, reuseScope: 'batch', input: {
+      kind: 'bom', input: { context: 'FULL_BOM_ROW', text: '1kΩ 0603 1%', category: 'resistor' }
+    },
+    ...overrides
+  })
+  it('keeps exact output parity and charges the shared payload until its final independent handle is released', async () => {
+    const engine = new BusinessEngine(registry)
+    const uncached = new BusinessEngine(registry)
+    const fresh = await uncached.run(runFor('b', { reuseScope: undefined }), { aborted: false })
+    const first = await engine.run(runFor('a'), { aborted: false })
+    expect(first).toMatchObject({ complete: true, blocked: false })
+    const firstCharge = engine.poolUsage
+    expect(firstCharge.candidates).toBeGreaterThan(0)
+    const second = await engine.run(runFor('b'), { aborted: false })
+    expect(second).toEqual(fresh)
+    expect(engine.page('b', 0, 100)).toEqual(uncached.page('b', 0, 100))
+    expect(engine.page('b', 0, 1)[0]).toBe(engine.page('a', 0, 1)[0])
+    expect(Object.isFrozen(engine.page('b', 0, 1)[0])).toBe(true)
+    expect(engine.poolUsage.candidates).toBe(firstCharge.candidates)
+    expect(engine.poolUsage.bytes).toBeGreaterThan(firstCharge.bytes)
+    engine.release('a')
+    engine.release('a')
+    expect(() => engine.page('a', 0, 1)).toThrow('pool-not-found')
+    expect(engine.page('b', 0, 1)).toEqual(uncached.page('b', 0, 1))
+    expect(engine.poolUsage.candidates).toBe(firstCharge.candidates)
+    engine.release('b')
+    expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+  })
+  it('does not cross job, fact snapshot, Catalog generation or original row text boundaries', async () => {
+    const engine = new BusinessEngine(registry)
+    const variants: BusinessRun[] = [
+      runFor('snapshot', { facts: [] }),
+      runFor('another-job', { reuseScope: 'other' }),
+      runFor('changed-catalog', {
+        catalogRules: { key: 'the-next-generation', generation: 2, tombstones: [], ownedKeys: [] }
+      }),
+      runFor('explicit-zero', {
+        input: { kind: 'bom', input: { context: 'FULL_BOM_ROW', text: '0Ω 0603 1%', category: 'resistor' } }
+      })
+    ]
+    await engine.run(runFor('original'), { aborted: false })
+    const original = engine.page('original', 0, 1)[0]
+    for (const run of variants) {
+      const view = await engine.run(run, { aborted: false })
+      if (view.availableCount) expect(engine.page(run.id, 0, 1)[0]).not.toBe(original)
+      expect(view.id).toBe(run.id)
+      engine.release(run.id)
+    }
+    engine.release('original')
+    expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+  })
+  it('rejects an aborted reuse and does not replace a retained result under concurrent publication', async () => {
+    const engine = new BusinessEngine(registry)
+    const [first, second] = await Promise.all([
+      engine.run(runFor('first'), { aborted: false }), engine.run(runFor('second'), { aborted: false })
+    ])
+    expect({ ...first, id: second.id }).toEqual(second)
+    const before = engine.poolUsage
+    await expect(engine.run(runFor('cancelled'), { aborted: true })).rejects.toThrow('cancelled')
+    expect(engine.poolUsage).toEqual(before)
+    engine.release('first')
+    expect(engine.page('second', 0, 1).length).toBe(1)
+    engine.release('second')
+    expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+  })
 })

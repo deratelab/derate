@@ -169,7 +169,7 @@ export async function executeMaterialBatch(
         }
         view = await computation.run({
           id: current, input: row.input, facts: context.facts, catalogRules: context.catalogRules, policy: context.policy,
-          preferredManufacturers: context.preferredManufacturers, budgetMs: 30_000
+          preferredManufacturers: context.preferredManufacturers, budgetMs: 30_000, reuseScope: id
         })
       } catch (cause) {
         await pools.retire(current).catch(() => {})

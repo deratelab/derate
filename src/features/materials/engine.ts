@@ -100,6 +100,7 @@ export interface BusinessRun {
   readonly policy: ManufacturerPolicySnapshot
   readonly preferredManufacturers: readonly ManufacturerId[]
   readonly budgetMs: number
+  readonly reuseScope?: string
   readonly catalogRules?: LocalCatalogRules
 }
 export interface BusinessRunView {
@@ -181,7 +182,26 @@ class CatalogFactIndex extends BusinessFactIndex {
 }
 const MAX_FACTS = 50_000
 export const BUSINESS_POOL_BUDGET = Object.freeze({ bytes: 64 * 1024 * 1024, candidates: 250_000, active: 64, decodeBytes: 1024 * 1024, decodeReservation: 64 * 1024 })
+type EvaluatedPool = ReturnType<typeof evaluateBusinessPool>
+interface SharedBomResult {
+  readonly pool: EvaluatedPool
+  readonly view: BusinessRunView
+  readonly mode: 'identity' | 'spec' | 'text'
+  readonly explicitlySubmittedFields: readonly SpecScoreField[]
+  readonly rules: readonly BusinessFact[]
+  readonly payloadBytes: number
+  readonly candidates: number
+  refs: number
+}
+function freezeResult<T>(value: T): T {
+  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
+    Object.freeze(value)
+    for (const child of Object.values(value)) freezeResult(child)
+  }
+  return value
+}
 export class BusinessEngine {
+  private readonly sharedBomResults = new WeakMap<BusinessRun['facts'], Map<string, SharedBomResult>>()
   private readonly displayIndexes = new Map<
     string,
     { signature: string; index: ReadonlyMap<CandidateGroupKey, readonly number[]> }
@@ -198,41 +218,67 @@ export class BusinessEngine {
     }
     return index
   }
-  private readonly retainedContexts = new Map<BusinessRun['facts'], { bytes: number; refs: number }>()
-  private readonly retained = new Map<string, { bytes: number; candidates: number; facts: BusinessRun['facts'] }>()
+  private readonly retainedContexts = new Map<BusinessRun['facts'], { bytes: number; refs: number; sharedBytes: number; sharedCandidates: number }>()
+  private readonly retained = new Map<string, { bytes: number; candidates: number; facts: BusinessRun['facts']; sharedKey?: string }>()
   get poolUsage() {
-    return [...this.retained.values()].reduce((sum, item) => ({ bytes: sum.bytes + item.bytes, candidates: sum.candidates + item.candidates }), { bytes: [...this.retainedContexts.values()].reduce((sum, context) => sum + context.bytes, 0) + [...this.decodeCharges.values()].reduce((sum, bytes) => sum + bytes, 0), candidates: 0 })
+    return [...this.retained.values()].reduce((sum, item) => ({ bytes: sum.bytes + item.bytes, candidates: sum.candidates + item.candidates }), { bytes: [...this.retainedContexts.values()].reduce((sum, context) => sum + context.bytes + context.sharedBytes, 0) + [...this.decodeCharges.values()].reduce((sum, bytes) => sum + bytes, 0), candidates: [...this.retainedContexts.values()].reduce((sum, context) => sum + context.sharedCandidates, 0) })
   }
   private readonly detailContexts = new Map<string, { run: BusinessRun; rules: readonly BusinessFact[] }>()
-  private retain(id: string, pool: ReturnType<typeof evaluateBusinessPool>, run: BusinessRun, rules: readonly BusinessFact[] = []): void {
+  private bomReuseKey(run: BusinessRun): string | undefined {
+    if (!run.reuseScope || run.input.kind !== 'bom' || run.input.input.context !== 'FULL_BOM_ROW')
+      return undefined
+    // Share exact text only. Structured source fields and their location evidence are not canonicalized.
+    // The containing WeakMap keys by Worker fact-snapshot identity, not content similarity.
+    return JSON.stringify([
+      run.reuseScope, run.input, run.budgetMs, run.policy, run.preferredManufacturers, run.catalogRules,
+      this.registry.rules.map((rule) => rule.identity)
+    ])
+  }
+  private retain(
+    id: string,
+    pool: EvaluatedPool,
+    run: BusinessRun,
+    rules: readonly BusinessFact[] = [],
+    sharedKey?: string
+  ): { payloadBytes: number; candidates: number; rules: readonly BusinessFact[] } {
     const index = this.factIndex(run.facts)
-    const shared = this.retainedContexts.get(run.facts)
-    const contextBytes = shared ? 0 : index.factBytes + index.bytes + index.associationBytes
+    const context = this.retainedContexts.get(run.facts)
+    const result = sharedKey ? this.sharedBomResults.get(run.facts)?.get(sharedKey) : undefined
+    const contextBytes = context ? 0 : index.factBytes + index.bytes + index.associationBytes
     const measure = (value: unknown) => serializedBytes(value, index.sizes)
-    let bytes = 1024 + measure([run.input, run.policy, run.preferredManufacturers])
-    const pooledIds = new Set<string>()
-    for (let offset = 0; offset < pool.availableCount; offset += 1000) {
-      const page = pool.page(offset, 1000)
-      bytes += measure(page)
-      for (const decision of page) pooledIds.add(decision.fact.identity)
+    const rowBytes = 1024 + measure([run.input, run.policy, run.preferredManufacturers])
+    let payloadBytes = 0
+    let candidates = 0
+    let relatedRules: readonly BusinessFact[] = result?.rules ?? []
+    if (!result) {
+      const pooledIds = new Set<string>()
+      for (let offset = 0; offset < pool.availableCount; offset += 1000) {
+        const page = pool.page(offset, 1000)
+        payloadBytes += measure(page)
+        for (const decision of page) pooledIds.add(decision.fact.identity)
+      }
+      for (let offset = 0; offset < pool.opaqueCount; offset += 1000)
+        payloadBytes += measure(pool.opaquePage(offset, 1000))
+      relatedRules = rules.filter((fact) => {
+        const key = catalogAssociationKey(fact)
+        return key !== null && index.associations.has(key)
+      })
+      payloadBytes += relatedRules.length * 64 + measure(relatedRules.filter((fact) => !pooledIds.has(fact.identity)))
+      candidates = pool.availableCount + pool.opaqueCount
+      payloadBytes += candidates * 64
+      if (sharedKey) payloadBytes += measure(sharedKey)
     }
-    for (let offset = 0; offset < pool.opaqueCount; offset += 1000)
-      bytes += measure(pool.opaquePage(offset, 1000))
-    const relatedRules = rules.filter((fact) => {
-      const key = catalogAssociationKey(fact)
-      return key !== null && index.associations.has(key)
-    })
-    bytes += relatedRules.length * 64 + measure(relatedRules.filter((fact) => !pooledIds.has(fact.identity)))
-    const candidates = pool.availableCount + pool.opaqueCount
-    bytes += candidates * 64
+    const bytes = rowBytes + payloadBytes
     const usage = this.poolUsage
     if (usage.bytes + contextBytes + bytes > this.limits.bytes || usage.candidates + candidates > this.limits.candidates)
       throw new Error('business-pool-budget-exceeded')
-    this.retained.set(id, { bytes, candidates, facts: run.facts })
-    if (shared) shared.refs++
-    else this.retainedContexts.set(run.facts, { bytes: contextBytes, refs: 1 })
+    this.retained.set(id, { bytes: sharedKey ? rowBytes : bytes, candidates: sharedKey ? 0 : candidates, facts: run.facts, sharedKey })
+    if (context) context.refs++
+    else this.retainedContexts.set(run.facts, { bytes: contextBytes, refs: 1, sharedBytes: 0, sharedCandidates: 0 })
     this.pools.set(id, pool)
     this.detailContexts.set(id, { run, rules: relatedRules })
+    if (result) result.refs++
+    return { payloadBytes, candidates, rules: relatedRules }
   }
   private readonly active = new Set<string>()
   private readonly contexts = new Map<
@@ -437,7 +483,19 @@ export class BusinessEngine {
   constructor(private readonly registry: RuleRegistry, private readonly limits = BUSINESS_POOL_BUDGET) {}
   release(id: string): void {
     const retained = this.retained.get(id)
-    if (retained) { const context = this.retainedContexts.get(retained.facts); if (context && --context.refs === 0) this.retainedContexts.delete(retained.facts) }
+    if (retained) {
+      const context = this.retainedContexts.get(retained.facts)
+      if (context && retained.sharedKey) {
+        const results = this.sharedBomResults.get(retained.facts)
+        const result = results?.get(retained.sharedKey)
+        if (result && --result.refs === 0) {
+          results?.delete(retained.sharedKey)
+          context.sharedBytes -= result.payloadBytes
+          context.sharedCandidates -= result.candidates
+        }
+      }
+      if (context && --context.refs === 0) this.retainedContexts.delete(retained.facts)
+    }
     this.retained.delete(id)
     this.displayIndexes.delete(id)
     this.detailContexts.delete(id)
@@ -521,7 +579,18 @@ export class BusinessEngine {
     const parses = new Map<string, BusinessParseResult>()
     this.decodeCharges.set(parses, 0)
     try {
-      return await this.calculate(run, signal, parses)
+      const sharedKey = this.bomReuseKey(run)
+      const existing = sharedKey ? this.sharedBomResults.get(run.facts)?.get(sharedKey) : undefined
+      if (existing && sharedKey && existing.view.request) {
+        if (signal.aborted) throw new Error('cancelled')
+        this.retain(run.id, existing.pool, run, [], sharedKey)
+        this.contexts.set(run.id, {
+          run, parses, request: existing.view.request, mode: existing.mode, blocked: false,
+          explicitlySubmittedFields: new Set(existing.explicitlySubmittedFields)
+        })
+        return { ...existing.view, id: run.id }
+      }
+      return await this.calculate(run, signal, parses, sharedKey)
     } finally {
       this.active.delete(run.id)
       if (!this.contexts.has(run.id)) this.decodeCharges.delete(parses)
@@ -530,7 +599,8 @@ export class BusinessEngine {
   private async calculate(
     run: BusinessRun,
     signal: { aborted: boolean },
-    parses: Map<string, BusinessParseResult>
+    parses: Map<string, BusinessParseResult>,
+    sharedKey?: string
   ): Promise<BusinessRunView> {
     if (
       !Number.isSafeInteger(run.budgetMs) ||
@@ -912,9 +982,13 @@ export class BusinessEngine {
     }
 
     cancelled()
-    this.retain(run.id, pool, run, [...generated, ...parsedFacts, ...foldedRules.values()])
+    // Another caller may have completed the key while this run was evaluating.
+    // Keep its existing handles and budget intact; charge this already-computed result independently.
+    const resultKey = !blocked && pool.complete && sharedKey &&
+      !this.sharedBomResults.get(run.facts)?.has(sharedKey) ? sharedKey : undefined
+    const charge = this.retain(run.id, pool, run, [...generated, ...parsedFacts, ...foldedRules.values()], resultKey)
     this.contexts.set(run.id, { run, request, mode, blocked, explicitlySubmittedFields, parses })
-    return {
+    const view: BusinessRunView = {
       id: run.id,
       request,
       blocked,
@@ -927,5 +1001,23 @@ export class BusinessEngine {
       inputEvidence,
       ruleEvidence
     }
+    if (resultKey) {
+      // Snapshot verified fields remain run-local. Only immutable result data and its budget
+      // charge survive until the final published handle releases this exact result.
+      for (let offset = 0; offset < pool.availableCount; offset += 1000)
+        for (const decision of pool.page(offset, 1000)) freezeResult(decision)
+      for (let offset = 0; offset < pool.opaqueCount; offset += 1000)
+        for (const fact of pool.opaquePage(offset, 1000)) freezeResult(fact)
+      const results = this.sharedBomResults.get(run.facts) ?? new Map<string, SharedBomResult>()
+      results.set(resultKey, {
+        pool, view: freezeResult(view), mode, explicitlySubmittedFields: [...explicitlySubmittedFields],
+        ...charge, refs: 1
+      })
+      this.sharedBomResults.set(run.facts, results)
+      const context = this.retainedContexts.get(run.facts)!
+      context.sharedBytes += charge.payloadBytes
+      context.sharedCandidates += charge.candidates
+    }
+    return view
   }
 }
