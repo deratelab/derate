@@ -228,7 +228,7 @@ export function useBomSelection(
         if (layout === null || !isSessionCurrent()) return
         const result = source.kind === 'drop'
           ? await files.consume(source.token, signal)
-          : await files.choose(signal, layout)
+          : await files.choose(signal, layout, source.kind === 'file')
         if (!isSessionCurrent()) return
         if (!result) {
           if (isCurrent()) bomNotice.value = '已取消导入'

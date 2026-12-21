@@ -1,10 +1,10 @@
-/** Native files are limited to XLSX/CSV. TSV remains an internal clipboard codec. */
-export type SpreadsheetFileFormat = 'xlsx' | 'csv'
+/** BOM import supports XLSX/CSV and explicitly selected TSV. */
+export type SpreadsheetFileFormat = 'xlsx' | 'csv' | 'tsv'
 
 export const XLS_UNSUPPORTED = 'file-xls-unsupported'
 
 export function isSpreadsheetFileFormat(format: unknown): format is SpreadsheetFileFormat {
-  return format === 'xlsx' || format === 'csv'
+  return format === 'xlsx' || format === 'csv' || format === 'tsv'
 }
 
 export function rejectLegacyXls(bytes: Uint8Array, format?: unknown, filename?: string): void {

@@ -29,6 +29,15 @@ pub struct FileGrants {
 impl FileGrants {
     /// Called only after a native file picker / native drag event supplied an open File.
     pub fn grant(&mut self, file: File, name: String, window: &str) -> Result<String, String> {
+        self.grant_import(file, name, window, false)
+    }
+    pub(super) fn grant_import(
+        &mut self,
+        file: File,
+        name: String,
+        window: &str,
+        allow_tsv: bool,
+    ) -> Result<String, String> {
         if window != "main" {
             return Err("file-window-denied".into());
         }
@@ -37,7 +46,7 @@ impl FileGrants {
         if self.grants.len() >= 32 {
             return Err("file-grant-limit".into());
         }
-        extension(&name)?;
+        import_extension(&name, allow_tsv)?;
         let metadata = file.metadata().map_err(|e| e.to_string())?;
         if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES as u64 {
             return Err("file-limit".into());
@@ -111,6 +120,18 @@ pub(super) fn extension(name: &str) -> Result<String, String> {
     }
     Ok(ext)
 }
+fn import_extension(name: &str, allow_tsv: bool) -> Result<String, String> {
+    if allow_tsv
+        && std::path::Path::new(name)
+            .extension()
+            .and_then(|value| value.to_str())
+            .is_some_and(|name| name.eq_ignore_ascii_case("tsv"))
+    {
+        Ok("tsv".into())
+    } else {
+        extension(name)
+    }
+}
 fn is_legacy_xls(bytes: &[u8]) -> bool {
     // Detect old OLE compound files and raw BIFF BOF without parsing either format.
     bytes.starts_with(&[0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
@@ -133,7 +154,7 @@ pub fn read_import(
     name: String,
     cancel: &AtomicBool,
 ) -> Result<ImportArtifact, String> {
-    let format = extension(&name)?;
+    let format = import_extension(&name, true)?;
     let mut bytes = Vec::new();
     let mut buffer = [0u8; 8192];
     loop {
@@ -421,6 +442,43 @@ mod tests {
                 );
             }
         }
+        std::fs::remove_file(path).unwrap();
+    }
+    #[test]
+    fn tsv_is_only_admitted_through_the_explicit_bom_picker_grant() {
+        let path = std::env::temp_dir().join(format!("derate-tsv-{}.tsv", uuid::Uuid::new_v4()));
+        std::fs::write(&path, "MPN\tValue\nA\t0").unwrap();
+        let mut grants = FileGrants::default();
+        assert!(extension("export.tsv").is_err());
+        assert!(grants
+            .grant(File::open(&path).unwrap(), "board.tsv".into(), "main")
+            .is_err());
+        assert!(grants
+            .grant_import(
+                File::open(&path).unwrap(),
+                "board.tsv".into(),
+                "secondary",
+                true
+            )
+            .is_err());
+        let token = grants
+            .grant_import(File::open(&path).unwrap(), "board.tsv".into(), "main", true)
+            .unwrap();
+        let cancel = AtomicBool::new(false);
+        assert!(grants.consume(&token, "secondary", &cancel).is_err());
+        let artifact = grants.consume(&token, "main", &cancel).unwrap();
+        assert_eq!(artifact.format, "tsv");
+        assert_eq!(artifact.bytes, b"MPN\tValue\nA\t0");
+        assert!(grants.consume(&token, "main", &cancel).is_err());
+        let oversized = File::options().write(true).open(&path).unwrap();
+        oversized.set_len(MAX_FILE_BYTES as u64 + 1).unwrap();
+        drop(oversized);
+        assert_eq!(
+            grants
+                .grant_import(File::open(&path).unwrap(), "board.tsv".into(), "main", true)
+                .unwrap_err(),
+            "file-limit"
+        );
         std::fs::remove_file(path).unwrap();
     }
     #[test]

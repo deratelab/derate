@@ -8,7 +8,7 @@ export interface NativeImportArtifact {
 }
 /** An artifact is obtained only through the native grant port, never a frontend path. */
 export interface ImportPort {
-  choose(): Promise<string | null>
+  choose(allowTsv?: boolean): Promise<string | null>
   consume(token: string, signal?: AbortSignal): Promise<NativeImportArtifact>
 }
 export class FileService {
@@ -19,10 +19,11 @@ export class FileService {
   }
   async choose(
     signal?: AbortSignal,
-    layout?: ImportLayout
+    layout?: ImportLayout,
+    allowTsv = false
   ): Promise<{ artifact: Omit<NativeImportArtifact, 'bytes'>; sheet: ImportedSheet } | null> {
     return this.guard(async (active) => {
-      const token = await this.native.choose()
+      const token = await this.native.choose(allowTsv)
       if (token === null) return null
       return this.parseToken(token, active, layout)
     }, signal)

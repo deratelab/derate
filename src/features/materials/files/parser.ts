@@ -5,7 +5,7 @@ import { rejectLegacyXls, type SpreadsheetFileFormat } from './format'
 
 export { FILE_LIMITS } from './contract'
 export type { ImportedSheet, SourceCell, SourceRow } from './contract'
-export type FileFormat = SpreadsheetFileFormat | 'tsv'
+export type FileFormat = SpreadsheetFileFormat
 
 export interface ImportLayout {
   readonly encoding?: 'utf-8' | 'gbk' | 'utf-16le'
