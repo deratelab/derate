@@ -255,15 +255,17 @@ describe('portable import layout', () => {
     const workbook = new ExcelJS.Workbook()
     workbook.addWorksheet('Cover').addRow(['Instructions'])
     const parts = workbook.addWorksheet('Parts')
-    parts.addRow(['Board 7'])
-    parts.addRow(['MPN', 'Value'])
-    parts.addRow(['M123', 0])
+    parts.getCell('C1').value = 'Board 7'
+    parts.getCell('C2').value = 'MPN'
+    parts.getCell('D2').value = 'Value'
+    parts.getCell('C3').value = 'M123'
+    parts.getCell('D3').value = 0
     const bytes = new Uint8Array(await workbook.xlsx.writeBuffer())
     await expect(parseImport(bytes, 'xlsx', { worksheet: 'missing' })).rejects.toThrow('file-worksheet-invalid')
     const sheet = await parseImport(bytes, 'xlsx', { worksheet: 'Parts', headerRow: 2 })
     expect(sheet.header).toEqual(['MPN', 'Value'])
     expect(sheet.rows[0].rowNumber).toBe(3)
-    expect(sheet.rows[0].cells[1].rawValue).toBe(0)
+    expect(sheet.rows[0].cells[1]).toMatchObject({ rawValue: 0, column: 1, sourceColumn: 4 })
   })
   it('keeps duplicate labels and requires a unique role map by physical position', async () => {
     const sheet = await parseImport(new TextEncoder().encode('MPN,MPN\nA,B'), 'csv')

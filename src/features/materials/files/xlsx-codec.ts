@@ -113,21 +113,22 @@ export async function readWorkbook(bytes: Uint8Array, layout: ImportLayout = {})
   const date1904 = workbook.properties.date1904 === true
   function readCell(row: number, col: number, name = ''): SourceCell {
     const column = col - firstCol
+    const location = firstCol === 1 ? { column } : { column, sourceColumn: col }
     const cell = sheet.getCell(row, col)
     if ((cell.isMerged && cell.master.address !== cell.address) || cell.value == null) {
-      return { column, name, rawValue: null, display: '', empty: true }
+      return { ...location, name, rawValue: null, display: '', empty: true }
     }
     const formula = cell.formula
     // An absent cache is an empty cell; never calculate a formula or treat an
     // empty cache as numeric zero. Explicit cached 0/false/'' stay distinct.
     const value = recovered?.get(cell.address) ?? (formula ? cell.result : cell.value)
     if (formula && value == null) {
-      return { column, name, rawValue: null, display: '', empty: true }
+      return { ...location, name, rawValue: null, display: '', empty: true }
     }
     if (formula) diagnostics.add('formula-cached-value-only')
     const { rawValue, display } = displayCell(value, cell.numFmt, date1904)
     return {
-      column,
+      ...location,
       name,
       rawValue,
       display,
