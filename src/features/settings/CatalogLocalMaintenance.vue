@@ -14,6 +14,8 @@ const notice = ref('')
 const error = ref('')
 const replaceConfirmed = ref(false)
 const olderConfirmed = ref(false)
+const selectionReauthorized = ref(false)
+const canReauthorize = computed(() => preview.value?.canReauthorizeSelection === true)
 const cancelButton = ref<{ $el: HTMLButtonElement }>()
 const olderDirectionLabels = {
   backward: '比当前版本更旧，将向后切换。',
@@ -168,6 +170,7 @@ async function choose() {
     }
     replaceConfirmed.value = false
     olderConfirmed.value = false
+    selectionReauthorized.value = false
     preview.value = result
   })
   const current = preview.value
@@ -178,12 +181,17 @@ async function choose() {
   }
 }
 
+function clearUncheckedSelectionGrant() {
+  if (!replaceConfirmed.value) selectionReauthorized.value = false
+}
+
 function confirmImport() {
   const item = preview.value
   if (
     !item ||
     (item.sourceChanged && !replaceConfirmed.value) ||
-    (item.olderDirection && !olderConfirmed.value)
+    (item.olderDirection && !olderConfirmed.value) ||
+    (selectionReauthorized.value && (!item.canReauthorizeSelection || !replaceConfirmed.value))
   )
     return
   return run(async () => {
@@ -193,7 +201,10 @@ function confirmImport() {
       catalogMaintenanceIpc.confirm({
         token: item.token,
         replaceSource: item.sourceChanged && replaceConfirmed.value,
-        ...(item.olderDirection ? { useOlderVersion: true } : {})
+        ...(item.olderDirection ? { useOlderVersion: true } : {}),
+        ...(item.canReauthorizeSelection && selectionReauthorized.value && replaceConfirmed.value
+          ? { reauthorizeSelection: true }
+          : {})
       })
     )
     await afterMutation(result, item.olderDirection ? '已切换到所选历史版本。' : '已确认导入。')
@@ -466,9 +477,19 @@ onUnmounted(() => {
           </label>
         </div>
         <label v-if="preview.sourceChanged">
-          <input v-model="replaceConfirmed" type="checkbox" :disabled="busy" />
-          确认更换来源。撤销旧来源的选用授权，新来源仅供参考。
+          <input v-model="replaceConfirmed" type="checkbox" :disabled="busy" @change="clearUncheckedSelectionGrant" />
+          确认更换来源。撤销旧来源的选用授权，新来源默认仅供参考。
         </label>
+        <div v-if="canReauthorize" data-testid="catalog-local-reauthorize">
+          <p v-if="preview.current">
+            当前授权版本：{{ preview.current.version }} · <code>{{ preview.current.archiveSha256 }}</code>
+          </p>
+          <p>只有新来源中满足证据要求的记录能参与自动选用；不会恢复历史授权。</p>
+          <label>
+            <input v-model="selectionReauthorized" type="checkbox" :disabled="busy || !replaceConfirmed" />
+            同时授权此新版本选用
+          </label>
+        </div>
         <div class="cl-actions">
           <el-button
             :disabled="

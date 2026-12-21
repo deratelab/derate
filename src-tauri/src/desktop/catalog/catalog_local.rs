@@ -2,8 +2,8 @@
 use super::{
     catalog_native_store::{DetailIdentity, HistoryRecovery, NativeDetail, NativeRecord},
     catalog_store::{
-        check_generation, plan_version, CatalogDatabase, ImportApproval, Mutation, Source,
-        StagedArchive, VersionPlan, VersionPoint, LEGACY_CONVERSION_ID,
+        check_generation, plan_version, upgrade_can_reauthorize, CatalogDatabase, ImportApproval,
+        Mutation, Source, StagedArchive, VersionPlan, VersionPoint, LEGACY_CONVERSION_ID,
     },
     error::{CatalogError, Result},
 };
@@ -70,6 +70,7 @@ pub(crate) struct ImportPreview {
     pub(super) generated_at: String,
     pub(super) part_count: usize,
     pub(super) source_changed: bool,
+    pub(super) can_reauthorize_selection: bool,
     pub(super) current: Option<VersionPoint>,
     pub(super) highest: Option<VersionPoint>,
     pub(super) older_direction: Option<&'static str>,
@@ -92,6 +93,7 @@ enum Pending {
         source: Source,
         staged: StagedArchive,
         older: bool,
+        can_reauthorize_selection: bool,
     },
     History(HistoryRecovery),
 }
@@ -303,7 +305,7 @@ impl LocalPipeline {
         // A changed archive requires explicit confirmation and loses any old grant.
         let source = format!("archive:{}", r.archive_sha256);
         let _gate = lock(&self.operations)?;
-        let (source_changed, impact, version) =
+        let (source_changed, can_reauthorize_selection, impact, version) =
             preview_impact(&self.database, &staged, expected, &source)?;
         let mut result = ImportPreview {
             token: String::new(),
@@ -314,6 +316,7 @@ impl LocalPipeline {
             generated_at: r.generated_at.clone(),
             part_count: r.part_count,
             source_changed,
+            can_reauthorize_selection,
             current: version.current,
             highest: version.highest,
             older_direction: version.direction,
@@ -325,6 +328,7 @@ impl LocalPipeline {
                 source: Source::External(source),
                 staged,
                 older: version.older,
+                can_reauthorize_selection,
             },
             now,
         )?;
@@ -341,11 +345,31 @@ impl LocalPipeline {
         self.confirm_import(token, replace_source, false, utc_now, now)
     }
 
+    #[cfg(test)]
     pub(super) fn confirm_import(
         &self,
         token: &str,
         replace_source: bool,
         use_older_version: bool,
+        utc_now: Duration,
+        now: Instant,
+    ) -> Result<u64> {
+        self.confirm_import_with_selection(
+            token,
+            replace_source,
+            use_older_version,
+            false,
+            utc_now,
+            now,
+        )
+    }
+
+    pub(super) fn confirm_import_with_selection(
+        &self,
+        token: &str,
+        replace_source: bool,
+        use_older_version: bool,
+        reauthorize_selection: bool,
         utc_now: Duration,
         now: Instant,
     ) -> Result<u64> {
@@ -356,7 +380,14 @@ impl LocalPipeline {
                 source,
                 staged,
                 older,
+                can_reauthorize_selection,
             } => {
+                if reauthorize_selection && !can_reauthorize_selection {
+                    return Err(error(
+                        "catalog-selection-ineligible",
+                        "preview cannot grant selection",
+                    ));
+                }
                 if use_older_version && !older {
                     return Err(error(
                         "preview-invalid",
@@ -371,6 +402,7 @@ impl LocalPipeline {
                     ImportApproval {
                         replace_source,
                         use_older_version,
+                        reauthorize_selection,
                     },
                 )
             }
@@ -564,7 +596,7 @@ fn preview_impact(
     staged: &StagedArchive,
     expected: u64,
     source: &str,
-) -> Result<(bool, Impact, VersionPlan)> {
+) -> Result<(bool, bool, Impact, VersionPlan)> {
     let mut connection = db.lock()?;
     let tx = connection.transaction()?;
     check_generation(&tx, expected)?;
@@ -580,6 +612,7 @@ fn preview_impact(
     let source_changed =
         bound_source.is_some_and(|current| current != format!("external:{source}"));
     let version = plan_version(&tx, r, source_changed)?;
+    let can_reauthorize_selection = upgrade_can_reauthorize(&tx, r, source_changed, &version)?;
     let existing: Option<(String, bool, i64)> = tx
         .query_row(
             "SELECT version,enabled,priority FROM catalog_mount WHERE package_id=?1",
@@ -675,7 +708,7 @@ fn preview_impact(
     drop(old_exists);
     drop(other);
     tx.commit()?;
-    Ok((source_changed, impact, version))
+    Ok((source_changed, can_reauthorize_selection, impact, version))
 }
 
 #[cfg(test)]

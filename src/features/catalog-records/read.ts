@@ -47,6 +47,7 @@ const CATALOG_ERROR_CODE_MESSAGES: ReadonlyArray<readonly [string, string]> = [
   ['package-limit', '数据包超出格式大小或记录数限制，无法导入'],
   ['catalog-local-budget', '数据包超出本地全量快照容量，未导入；请缩小数据包'],
   ['catalog-evidence-document-conflict', '证据文档不存在或与器件厂家不符，未导入'],
+  ['catalog-selection-ineligible', '这次变更不能同时授予选用权限；可在挂载后单独授权'],
   ['catalog-conflict', '本地元器件库状态与请求冲突，未应用变更；请刷新后重试'],
   ['catalog-version-immutable', '已保存的同版本与此数据包摘要不同，未应用变更'],
   ['catalog-generated-in-future', '数据包生成时间超出当前时间 24 小时，请检查两端系统时钟'],

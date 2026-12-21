@@ -230,13 +230,15 @@ pub(crate) async fn catalog_local_confirm(
     token: String,
     replace_source: bool,
     use_older_version: Option<bool>,
+    reauthorize_selection: Option<bool>,
 ) -> Result<u64> {
     let pipeline = local(&window, &host)?;
     blocking_local(move || {
-        pipeline.confirm_import(
+        pipeline.confirm_import_with_selection(
             &token,
             replace_source,
             use_older_version.unwrap_or(false),
+            reauthorize_selection.unwrap_or(false),
             clock()?,
             Instant::now(),
         )

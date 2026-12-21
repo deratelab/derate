@@ -47,6 +47,7 @@ export interface ImportPreview {
   generatedAt: string
   partCount: number
   sourceChanged: boolean
+  canReauthorizeSelection: boolean
   current?: VersionPoint | null
   highest?: VersionPoint | null
   olderDirection?: 'backward' | 'forward' | 'same-time' | 'unmounted' | null
@@ -83,7 +84,7 @@ export const catalogMaintenanceIpc = {
   summary: () => invoke<Summary>('catalog_local_summary'),
   discard: (input: { token: string }) => invoke<void>('catalog_local_discard', input),
   preview: (input: { expectedGeneration: number }) => invoke<ImportPreview | null>('catalog_local_preview', input),
-  confirm: (input: { token: string; replaceSource: boolean; useOlderVersion?: boolean }) => invoke<number>('catalog_local_confirm', input),
+  confirm: (input: { token: string; replaceSource: boolean; useOlderVersion?: boolean; reauthorizeSelection?: boolean }) => invoke<number>('catalog_local_confirm', input),
   change: (input: { expectedGeneration: number; change: Change }) => invoke<number>('catalog_local_change', input),
   restoreSeed: (input: { expectedGeneration: number }) => invoke<number>('catalog_local_seed_restore', input),
   previewHistory: (input: { expectedGeneration: number; packageId: string }) => invoke<RecoveryPreview>('catalog_local_history_preview', input),

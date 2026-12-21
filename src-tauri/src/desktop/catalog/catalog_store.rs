@@ -224,6 +224,43 @@ pub(super) struct VersionPlan {
 pub(super) struct ImportApproval {
     pub(super) replace_source: bool,
     pub(super) use_older_version: bool,
+    pub(super) reauthorize_selection: bool,
+}
+
+pub(super) fn upgrade_can_reauthorize(
+    db: &Connection,
+    receipt: &Receipt,
+    source_changed: bool,
+    plan: &VersionPlan,
+) -> Result<bool> {
+    if !source_changed
+        || plan.no_op
+        || plan.older
+        || reserved(&receipt.package_id)
+        || receipt.package_id == LEGACY_CONVERSION_ID
+    {
+        return Ok(false);
+    }
+    let Some(previous) = &plan.current else {
+        return Ok(false);
+    };
+    if package::timestamp_order(&receipt.generated_at)? <= previous.order
+        || previous.archive_sha256 == receipt.archive_sha256
+    {
+        return Ok(false);
+    }
+    Ok(db
+        .prepare(
+            "SELECT 1 FROM catalog_mount m JOIN catalog_pack p USING(package_id,version)
+         WHERE m.package_id=?1 AND m.enabled=1 AND m.usage='selection'
+           AND p.origin='external' AND p.source_id=m.source_id
+           AND p.version=?2 AND p.archive_sha256=?3",
+        )?
+        .exists(params![
+            receipt.package_id,
+            previous.version,
+            previous.archive_sha256
+        ])?)
 }
 
 pub(super) fn plan_version(
@@ -529,6 +566,7 @@ impl CatalogDatabase {
             ImportApproval {
                 replace_source,
                 use_older_version: false,
+                reauthorize_selection: false,
             },
         )
     }
@@ -730,6 +768,18 @@ fn apply_in_connection(
             "explicit use of this older version is required",
         ));
     }
+    if approval.reauthorize_selection
+        && (!approval.replace_source
+            || approval.use_older_version
+            || origin != "external"
+            || source_id != format!("external:archive:{}", receipt.archive_sha256)
+            || !upgrade_can_reauthorize(&tx, receipt, source_changed, &plan)?)
+    {
+        return Err(failure(
+            "catalog-selection-ineligible",
+            "only an enabled authorized external mount may grant selection to its strict upgrade",
+        ));
+    }
     if plan.no_op {
         tx.commit()?;
         return Ok(expected);
@@ -762,9 +812,9 @@ fn apply_in_connection(
     if mount.is_some() {
         tx.execute(
             "UPDATE catalog_mount SET version=?2,source_id=?3,
-               usage=CASE WHEN source_id<>?3 THEN 'reference' ELSE usage END,
+               usage=CASE WHEN ?5 THEN 'selection' WHEN source_id<>?3 THEN 'reference' ELSE usage END,
                enabled=CASE WHEN ?4 THEN 1 ELSE enabled END WHERE package_id=?1",
-            params![id, version, source_id, builtin_upgrade],
+            params![id, version, source_id, builtin_upgrade, approval.reauthorize_selection],
         )?;
     } else {
         let old_ids = ordered_ids(&tx)?;
