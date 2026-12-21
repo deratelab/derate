@@ -1,3 +1,4 @@
+import type { EdaBomPreset } from '@/features/materials/files/eda-bom'
 import { h, reactive } from 'vue'
 import { ElMessageBox } from 'element-plus'
 import type { ImportLayout } from '@/features/materials/files/parser'
@@ -34,9 +35,10 @@ async function confirm(message: () => ReturnType<typeof h>, title: string): Prom
     throw reason
   }
 }
-export async function configureBomLayout(): Promise<ImportLayout | null> {
-  const state = reactive({ encoding: '', separator: '', worksheet: '', header: '' })
+export async function configureBomLayout(): Promise<(ImportLayout & { preset?: EdaBomPreset }) | null> {
+  const state = reactive({ encoding: '', separator: '', worksheet: '', header: '', preset: '' })
   if (!await confirm(() => h('div', [
+    select('EDA 预设', state.preset, [['', '通用表格'], ['kicad', 'KiCad'], ['altium', 'Altium'], ['easyeda', 'EasyEDA']], value => { state.preset = value }),
     select('文本编码', state.encoding, [['', '自动'], ['utf-8', 'UTF-8'], ['gbk', 'GBK'], ['utf-16le', 'UTF-16LE']], value => { state.encoding = value }),
     select('文本分隔符', state.separator, [['', '自动'], [',', '逗号'], [';', '分号'], ['\t', '制表符']], value => { state.separator = value }),
     field('XLSX 工作表名称（留空使用第一张）', state.worksheet, value => { state.worksheet = value }),
@@ -48,11 +50,12 @@ export async function configureBomLayout(): Promise<ImportLayout | null> {
     encoding: (state.encoding || undefined) as ImportLayout['encoding'],
     separator: (state.separator || undefined) as ImportLayout['separator'],
     worksheet: state.worksheet || undefined,
-    headerRow
+    headerRow,
+    preset: (state.preset || undefined) as EdaBomPreset | undefined
   }
 }
-export async function confirmBomColumns(sheet: ImportedSheet): Promise<BomColumnOverrides | null> {
-  const columns = previewBomColumns(sheet)
+export async function confirmBomColumns(sheet: ImportedSheet, preset?: EdaBomPreset): Promise<BomColumnOverrides | null> {
+  const columns = previewBomColumns(sheet, preset)
   const roles = reactive<Record<number, BomFieldRole>>({})
   if (!await confirm(() => h('div', columns.map(column =>
     select(`第 ${column.index + 1} 列 ${column.header || '（空表头）'}${column.sample ? '：' + column.sample : ''}`,

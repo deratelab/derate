@@ -8,6 +8,25 @@ import { mocks, completedView, mountPage, deferred } from './workbench'
 import { importHistoryForOutput, openOutput } from './output-drawer'
 
 export function bomImportCases(): void {
+  it('keeps EDA exclusions in the source but does not send them to the matcher or auto-select disputed rows', async () => {
+    const page = await mountPage()
+    const { application, workspace } = getMaterialService()
+    const sheet = await parseImport(new TextEncoder().encode(
+      'Designator,Value,Footprint,MPN,Qty,DNP\nR1,0Ω,R_0603_1608Metric,,1,yes\nR2,2kΩ,R_0603_1608Metric,ABC,1,no'
+    ), 'csv')
+    mocks.computation.run.mockImplementation(async (run: { id: string }) => ({ ...completedView(), id: run.id }))
+    const ids = await application.importSheet({ id: 'synthetic-eda', name: 'board.csv', sha256: 'd'.repeat(64), format: 'csv', evidence: {} }, sheet, 'resistor', {}, 'kicad')
+    await expect(application.runBomBatch('', null, ids)).rejects.toThrow('batch-import-input-unsupported')
+    const result = await application.runBomBatch('', null, ids.slice(1))
+    expect(ids).toEqual(['synthetic-eda:2', 'synthetic-eda:3'])
+    expect(result.summary.total).toBe(1)
+    expect(mocks.computation.run).toHaveBeenCalledTimes(1)
+    expect(workspace.current.rows[0].source).toMatchObject({ rowNumber: 2, eda: { excluded: true } })
+    expect((await application.autoApply(ids[1], 'bom-default')).outcome).toBe('blocked')
+    expect(workspace.current.rows.every(row => row.selection === null)).toBe(true)
+    expect(page.exists()).toBe(true)
+  })
+
   it('previews duplicate BOM columns before atomic admission and leaves nothing on dismissal', async () => {
     const page = await mountPage()
     const service = getMaterialService()

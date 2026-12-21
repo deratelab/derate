@@ -32,6 +32,7 @@ const props = withDefaults(
     candidateRowId?: string
     candidateOptions?: Record<string, BomCandidateOption[]>
     active?: boolean
+    edaReviewAvailable?: boolean
     busy?: boolean
     running?: boolean
     error?: string
@@ -42,6 +43,7 @@ const props = withDefaults(
     candidateRowId: '',
     candidateOptions: () => ({}),
     active: true,
+    edaReviewAvailable: false,
     busy: false,
     running: false,
     error: '',
@@ -52,6 +54,7 @@ const props = withDefaults(
 const emit = defineEmits<{
   (e: 'visible-rows', ids: readonly string[]): void
   (e: 'batch-match', text: string, category: PartCategory | null): void
+  (e: 'export-eda-review'): void
   (e: 'import-mapped', category: PartCategory | null): void
   (e: 'import-file', category: PartCategory | null): void
   (e: 'import-selection'): void
@@ -147,6 +150,7 @@ function onTargetChange(row: BomRowView, value: string): void {
       </el-select>
       <div class="toolbar-spacer"></div>
       <el-button size="small" :disabled="busy" @click="emit('import-mapped', category)">自定义导入</el-button>
+      <el-button v-if="edaReviewAvailable" size="small" :disabled="busy" @click="emit('export-eda-review')">导出审核表</el-button>
       <el-popover placement="bottom-start" :width="460" trigger="click">
         <template #reference>
           <el-button size="small">查看示例</el-button>

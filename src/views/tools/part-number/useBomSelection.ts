@@ -1,3 +1,4 @@
+import { edaReviewTable, type AuditedEdaRow } from '@/features/materials/files/eda-bom'
 import { previewBomColumns } from '@/features/materials/files/bom-columns'
 import { configureBomLayout, confirmBomColumns } from './bomImportDialogs'
 import { computed, ref, shallowRef, watch } from 'vue'
@@ -14,7 +15,7 @@ import { type SelectionActions } from './selectionActions'
 
 export function useBomSelection(
   { application, sessionView, busy, act, loadRun, currentRun }: SelectionActions,
-  { files, candidateRowsOf }: Pick<MaterialService, 'files'> & {
+  { files, saveSelectionExport, candidateRowsOf }: Pick<MaterialService, 'files' | 'saveSelectionExport'> & {
     candidateRowsOf: (decisions: readonly BusinessDecision[], rowId: string) => BusinessCandidateRow[]
   }
 ) {
@@ -61,7 +62,8 @@ export function useBomSelection(
         const selection = row.selection
         const lastRun = row.lastRun
         const running = jobs.has(row.id)
-        const status = running ? '判定中'
+        const eda = row.source.eda as { excluded: boolean; issues: readonly string[] } | undefined
+        const status = eda?.excluded ? '不装配（保留来源）' : !lastRun && eda?.issues.length ? '需人工核对' : running ? '判定中'
           : lastRun?.summary.replacementOutcome === 'failed' ? '判定失败（保留上次结果）'
           : lastRun?.summary.replacementOutcome === 'unprocessed' ? '未处理（保留上次结果）'
           : lastRun?.state === 'partial' ? '部分完成'
@@ -255,10 +257,10 @@ export function useBomSelection(
           return
         }
         const needsReview = mapped || previewBomColumns(result.sheet).some((column) => column.ambiguous)
-        const roles = needsReview ? await confirmBomColumns(result.sheet) : undefined
+        const roles = needsReview ? await confirmBomColumns(result.sheet, layout?.preset) : undefined
         if (roles === null || !isSessionCurrent()) return
         const ids = await application.importSheet(
-          artifact, result.sheet, source.kind === 'file' ? source.category ?? undefined : undefined, roles
+          artifact, result.sheet, source.kind === 'file' ? source.category ?? undefined : undefined, roles, layout?.preset
         )
 
         if (!isCurrent()) return
@@ -371,8 +373,27 @@ export function useBomSelection(
       (reason) => (bomError.value = reason)
     )
   }
+  const hasEdaRows = computed(() => document.value.rows.some((row) => row.source.eda))
+  async function exportEdaReview(): Promise<void> {
+    await act(async (isCurrent, isSessionCurrent) => {
+      const rows = document.value.rows.flatMap((row): AuditedEdaRow[] => {
+        const eda = row.source.eda as Pick<AuditedEdaRow, 'preset' | 'excluded' | 'issues'> | undefined
+        if (!eda || !Array.isArray(row.source.cells) || typeof row.source.rowNumber !== 'number' ||
+          typeof row.source.artifactId !== 'string') return []
+        return [{ ...eda, cells: row.source.cells as AuditedEdaRow['cells'], rowNumber: row.source.rowNumber,
+          artifactId: row.source.artifactId, selectedPartNumber: row.selection?.fact.entry.partNumber ?? '',
+          columnRoles: row.source.columnRoles as AuditedEdaRow['columnRoles'] }]
+      })
+      if (!rows.length) return
+      const matrix = edaReviewTable(rows)
+      const result = await files.export(matrix.headers, matrix.rows, 'csv')
+      if (!isSessionCurrent()) return
+      const saved = await saveSelectionExport('derate-bom-review.csv', result.bytes)
+      if (isCurrent()) bomNotice.value = saved ? '已导出 BOM 审核表' : '已取消保存'
+    }, (reason) => { bomError.value = reason }, 'bom')
+  }
   return {
-    bomRows, bomOptionsView, setVisibleBomRows, batchBom, runBomRow, openBomCandidates, closeBomCandidates,
+    bomRows, bomOptionsView, setVisibleBomRows, hasEdaRows, exportEdaReview, batchBom, runBomRow, openBomCandidates, closeBomCandidates,
     autoBomRow, autoBomSelected, applyBomCandidate, manualApplyBom,
     importBomFile: (category: PartCategory | null) => importRows({ kind: 'file', category }),
     importBomMapped: (category: PartCategory | null) => importRows({ kind: 'file', category, mapped: true }),

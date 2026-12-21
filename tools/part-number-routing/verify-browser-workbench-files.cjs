@@ -64,6 +64,7 @@ module.exports = async function verifyFiles(page, receipt) {
     probe.add = (token, text) => probe.addBytes(token, new TextEncoder().encode(text), token + '.csv', 'csv')
     window.__TAURI_INTERNALS__.invoke = async (command, args) => {
       if (command === 'material_file_choose') {
+        probe.actualPickerAllowsTsv = args?.allowTsv === true
         const choice = probe.choices.shift()
         if (choice === 'hold') return new Promise((resolve, reject) => { probe.pending = { resolve, reject } })
         return choice ?? null
@@ -275,6 +276,43 @@ module.exports = async function verifyFiles(page, receipt) {
       expectedBomRows.map(row => row.map(value => value.replace(/\r\n/g, '\n'))))
     receipt.cases.push({ entry: 'actual-bom-' + format + '-special-characters-blank-large-number', rows })
   }
+  const openMapped = async (token) => {
+    await choose(token)
+    await bom().getByRole('button', { name: '自定义导入', exact: true }).click()
+    const layout = page.getByRole('dialog', { name: '读取文件布局' })
+    await layout.getByLabel('EDA 预设').selectOption('kicad')
+    await layout.getByRole('button', { name: '确认', exact: true }).click()
+    return page.getByRole('dialog', { name: '确认 BOM 列角色' })
+  }
+  await page.evaluate(() => {
+    const input = 'Designator\tValue\tFootprint\tQty\tDNP\tNotes\nR1\t0Ω\tR_0603_1608Metric\t1\tyes\tfirst\nR2\t1kΩ\tR_0603_1608Metric\t1\tno\tsecond'
+    return window.__filesProbe.addBytes('board-tsv', new TextEncoder().encode(input), 'board.tsv', 'tsv')
+  })
+  const boardBefore = await inspect('(_settings,s) => s.workspace.current.rows.length')
+  let mapDialog = await openMapped('board-tsv')
+  await mapDialog.getByRole('button', { name: '取消', exact: true }).click()
+  assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), boardBefore)
+  mapDialog = await openMapped('board-tsv')
+  await mapDialog.getByRole('button', { name: '确认', exact: true }).click()
+  await page.waitForFunction(n => window.__wbGetService().workspace.current.rows.length === n + 2, boardBefore)
+  assert.equal(await page.evaluate(() => window.__filesProbe.actualPickerAllowsTsv), true)
+  const reviewed = await inspect('(_settings,s) => s.workspace.current.rows.slice(-2).map(row => ({id:row.id, excluded:row.source.eda.excluded, qty:row.source.cells[3].display, note:row.source.cells[5].display, sourceRow:row.source.rowNumber}))')
+  assert.deepEqual(reviewed.map(row => [row.excluded, row.qty, row.note, row.sourceRow]), [[true,'1','first',2],[false,'1','second',3]])
+  await inspect('async (_settings,s) => s.application.runRow(s.workspace.current.rows.at(-1).id)')
+  await bom().getByRole('button', { name: '导出审核表', exact: true }).click()
+  await bom().getByText('已导出 BOM 审核表', { exact: true }).waitFor()
+  await page.evaluate(async () => {
+    const { decodeFileFrame } = await import('/src/features/materials/files/frame.ts')
+    const { metadata, bytes } = decodeFileFrame(Uint8Array.from(window.__wbSaved.at(-1).frame).buffer)
+    await window.__filesProbe.addBytes('reviewed-board', bytes, metadata.name, 'csv')
+  })
+  mapDialog = await openMapped('reviewed-board')
+  await mapDialog.getByRole('button', { name: '确认', exact: true }).click()
+  await page.waitForFunction(n => window.__wbGetService().workspace.current.rows.length === n + 4, boardBefore)
+  const roundtrip = await inspect('(_settings,s) => s.workspace.current.rows.slice(-2).map(row => [row.source.eda.excluded,row.source.cells[1].display,row.source.cells[7].display,row.source.cells[9].display,row.source.cells[10].display])')
+  assert.deepEqual(roundtrip.map(row => row.slice(0,4)), [[true,'1','first','2'],[false,'1','second','3']])
+  assert.ok(roundtrip.every(row => row[4]))
+  receipt.cases.push({ entry: 'actual-eda-tsv-worker-layout-cancel-match-export-reimport', rows: roundtrip.length })
   await page.evaluate(() => { Storage.prototype.setItem = window.__filesStorageWrite })
   await page.locator('.ws-sidebar .ws-settings').click()
   await page.getByRole('button', { name: '厂家偏好', exact: true }).click()

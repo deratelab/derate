@@ -1,3 +1,4 @@
+import { prepareEdaBomRow, type EdaBomPreset } from './files/eda-bom'
 import { validateBomOverrides, type BomColumnOverrides } from './files/bom-columns'
 import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
 import type { LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
@@ -161,34 +162,40 @@ export class MaterialApplication {
     source: BusinessSource,
     sheet: ImportedSheet,
     category?: PartCategory,
-    overrides?: BomColumnOverrides
+    overrides?: BomColumnOverrides,
+    preset?: EdaBomPreset
   ): Promise<readonly string[]> {
-    if (overrides) validateBomOverrides(sheet, overrides)
-    const rows: BusinessRow[] = sheet.rows.map((row) => ({
-      id: `${source.id}:${row.rowNumber}`,
-      entry: 'import',
-      source: snapshot({
-        artifactId: source.id,
-        rowNumber: row.rowNumber,
-        cells: row.cells,
-        diagnostics: sheet.diagnostics,
-        ...(overrides ? { columnRoles: overrides } : {}),
-        input: {
-          kind: 'bom',
-          input: {
-            context: 'STRUCTURED_BOM_FIELDS',
-            category,
-            fields: row.cells.flatMap((cell) => {
-              const role = overrides?.[cell.column]
-              return role === 'unknown' ? [] : [{ name: role ?? cell.name, value: cell.display }]
-            })
+    if (overrides) validateBomOverrides(sheet, overrides, preset)
+    const rows: BusinessRow[] = sheet.rows.map((row) => {
+      const adapted = preset ? prepareEdaBomRow(row, preset, overrides) : undefined
+      const eda = adapted && { preset, excluded: adapted.excluded, issues: adapted.issues, allowAutomatic: adapted.allowAutomatic }
+      return {
+        id: `${source.id}:${row.rowNumber}`,
+        entry: 'import',
+        source: snapshot({
+          artifactId: source.id,
+          rowNumber: row.rowNumber,
+          cells: row.cells,
+          diagnostics: sheet.diagnostics,
+          ...(overrides ? { columnRoles: overrides } : {}),
+          ...(eda ? { eda } : {}),
+          input: eda?.excluded ? undefined : {
+            kind: 'bom',
+            input: {
+              context: 'STRUCTURED_BOM_FIELDS',
+              category,
+              fields: adapted?.fields ?? row.cells.flatMap((cell) => {
+                const role = overrides?.[cell.column]
+                return role === 'unknown' ? [] : [{ name: role ?? cell.name, value: cell.display }]
+              })
+            }
           }
-        }
-      }),
-      request: null,
-      ruleEvidence: [],
-      selection: null
-    }))
+        }),
+        request: null,
+        ruleEvidence: [],
+        selection: null
+      }
+    })
     await this.workspace.update((doc) => {
       const old = doc.sources.find((item) => item.id === source.id)
       if (old) {

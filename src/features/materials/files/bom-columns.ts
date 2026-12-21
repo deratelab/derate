@@ -1,3 +1,4 @@
+import { edaColumnRole, type EdaBomPreset } from './eda-bom'
 import { resolveBomFieldRole, type BomFieldRole } from '../part-number/bom-field-roles'
 import type { ImportedSheet } from './contract'
 
@@ -11,8 +12,8 @@ export interface BomColumn {
 export type BomColumnOverrides = Readonly<Record<number, BomFieldRole>>
 
 /** Review metadata only; the physical header/cells in the imported artifact stay immutable. */
-export function previewBomColumns(sheet: ImportedSheet): readonly BomColumn[] {
-  const inferred = sheet.header.map(resolveBomFieldRole)
+export function previewBomColumns(sheet: ImportedSheet, preset?: EdaBomPreset): readonly BomColumn[] {
+  const inferred = sheet.header.map(name => edaColumnRole(name, preset))
   const counts = new Map<BomFieldRole, number>()
   for (const role of inferred) counts.set(role, (counts.get(role) ?? 0) + 1)
   return sheet.header.map((header, index) => ({
@@ -22,9 +23,9 @@ export function previewBomColumns(sheet: ImportedSheet): readonly BomColumn[] {
   }))
 }
 
-export function validateBomOverrides(sheet: ImportedSheet, overrides: BomColumnOverrides): void {
+export function validateBomOverrides(sheet: ImportedSheet, overrides: BomColumnOverrides, preset?: EdaBomPreset): void {
   const seen = new Set<BomFieldRole>()
-  for (const column of previewBomColumns(sheet)) {
+  for (const column of previewBomColumns(sheet, preset)) {
     const role = overrides[column.index] ?? column.role
     if (role !== 'unknown' && seen.has(role)) throw new Error('file-column-role-ambiguous')
     seen.add(role)

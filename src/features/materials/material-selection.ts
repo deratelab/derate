@@ -416,6 +416,9 @@ export class MaterialSelection {
     const view = this.pools.view(rowId)
     if (!view || !view.complete || view.blocked) return { outcome: 'blocked', checked: 0 }
     const target = this.workspace.row(rowId)
+    const eda = target?.source.eda
+    if (eda && typeof eda === 'object' && 'allowAutomatic' in eda && eda.allowAutomatic !== true)
+      return { outcome: 'blocked', checked: 0 }
     const lastRun = target?.lastRun
     if (!target?.request || lastRun?.id !== view.id || lastRun.state !== 'completed' || lastRun.summary.replacementOutcome)
       return { outcome: 'blocked', checked: 0 }
