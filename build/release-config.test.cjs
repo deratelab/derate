@@ -6,6 +6,7 @@ const path = require('node:path')
 const { test } = require('node:test')
 const { resolveRelease } = require('./release-config.cjs')
 const capability = require('../src-tauri/capabilities/default.json')
+const packageVersion = require('../package.json').version
 const run = (args, env = process.env) => spawnSync(process.execPath, [path.join(__dirname, 'release.cjs'), ...args], { encoding: 'utf8', env })
 
 test('release identity and static assets are fixed; validation only has an isolated local window', () => {
@@ -65,5 +66,42 @@ test('inspection ignores outside native configuration and reports the checked-in
     const result = run(['inspect', ...(validation ? ['--validation'] : [])], env)
     assert.equal(result.status, 0, result.stderr)
     assert.deepEqual(JSON.parse(result.stdout), resolveRelease({ validation }))
+  }
+})
+
+test('version rehearsal checks every release manifest and lockfile against a target tag', () => {
+  const ok = run(['verify-version', '--tag', `v${packageVersion}`])
+  assert.equal(ok.status, 0, ok.stderr)
+  const report = JSON.parse(ok.stdout)
+  assert.equal(report.tag, `v${packageVersion}`)
+  assert.equal(report.version, packageVersion)
+  assert.equal(report.readOnly, true)
+  assert.deepEqual(report.files, {
+    'package.json': packageVersion,
+    'src-tauri/Cargo.toml': packageVersion,
+    'src-tauri/tauri.conf.json': packageVersion,
+    'src-tauri/tauri.validation.conf.json': packageVersion,
+    'src-tauri/Cargo.lock': packageVersion
+  })
+  for (const tag of ['v0.0.0', 'v9.9.9']) {
+    const mismatch = run(['verify-version', '--tag', tag])
+    assert.equal(mismatch.status, 1)
+    assert.match(mismatch.stderr, /^Derate release: Version mismatch/)
+    assert.equal(mismatch.stdout, '')
+  }
+  for (const args of [[], ['--tag'], ['--tag', packageVersion], ['--tag', 'v0.2']]) {
+    const invalid = run(['verify-version', ...args])
+    assert.equal(invalid.status, 1)
+    assert.match(invalid.stderr, /^Derate release:/)
+    assert.equal(invalid.stdout, '')
+  }
+})
+
+test('package-cli requires an explicit output directory before building', () => {
+  for (const args of [[], ['--output'], ['--output', 'dist-cli', '--extra']]) {
+    const result = run(['package-cli', ...args])
+    assert.equal(result.status, 1)
+    assert.match(result.stderr, /^Derate release: Usage:/)
+    assert.equal(result.stdout, '')
   }
 })
