@@ -1,0 +1,29 @@
+language: en-US
+
+reviews:
+  profile: chill
+  review_status: false
+  auto_review:
+    enabled: true
+    drafts: false
+    base_branches:
+      - main
+      - dev
+  path_filters:
+    - "!pnpm-lock.yaml"
+    - "!src-tauri/Cargo.lock"
+    - "!LICENSES/**"
+    - "!src-tauri/resources/catalog/**"
+  path_instructions:
+    - path: "src/domain/part-number/rules/**"
+      instructions: >-
+        This directory is bound by the frozen rule contentHash dependency closure.
+        Do not reformat, reorder, or normalize imports in these files. Any change to
+        rule sources or their dependencies must recompute and verify contentHash
+        against the actual files and preserve independent mutation tests.
+    - path: "src-tauri/src/desktop/catalog/**"
+      instructions: >-
+        This is the Rust SQLite v6 Catalog persistence layer. Flag any in-place DDL
+        change that lacks a versioned migration or guard, or that alters the v6
+        schema contract. Preserve schema validation, atomic import/reset, rollback,
+        and original-file preservation semantics.

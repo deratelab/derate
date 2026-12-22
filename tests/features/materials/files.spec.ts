@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest'
+import { previewBomColumns, validateBomOverrides } from '@/features/materials/files/bom-columns'
+import ExcelJS from 'virtual:derate-workbook'
 import { readFileSync } from 'node:fs'
 import { workbookFromXml, readWorkbookXml } from '../../fixtures/materials/workbook-fixture'
 import { parseImport, exportTable, FILE_LIMITS } from '@/features/materials/files/parser'
@@ -224,4 +226,54 @@ describe('real bounded file codecs', () => {
     await expect(parse('h\n' + 'a\n'.repeat(FILE_LIMITS.rows))).rejects.toThrow('file-shape-limit')
     await expect(parseImport(new Uint8Array([0xff]), 'csv')).rejects.toThrow()
   })
+})
+
+describe('portable import layout', () => {
+  it('takes a semicolon source, an explicit physical header, duplicate labels and quoted newlines', async () => {
+    const bytes = new TextEncoder().encode('Board v1\r\nValue;Value;Note\r\n10k;0;"one\ntwo"\r\n22k;3;end')
+    const sheet = await parseImport(bytes, 'csv', { headerRow: 2 })
+    expect(sheet.header).toEqual(['Value', 'Value', 'Note'])
+    expect(await parseImport(bytes, 'csv')).toEqual(sheet)
+    expect(sheet.rows.map((row) => row.rowNumber)).toEqual([3, 5])
+    expect(sheet.rows[0].cells.map(({ column, rawValue }) => [column, rawValue])).toEqual([[0, '10k'], [1, '0'], [2, 'one\ntwo']])
+  })
+  it('reads strict GBK and UTF-16LE, rejecting conflicting and invalid explicit encodings', async () => {
+    const gbk = Uint8Array.from([0xc1, 0xcf, 0x2c, 0x4d, 0x50, 0x4e, 10, 0x30, 0x2c, 0x58])
+    expect((await parseImport(gbk, 'csv')).header).toEqual(['料', 'MPN'])
+    await expect(parseImport(gbk, 'csv', { encoding: 'utf-8' })).rejects.toThrow('file-encoding-invalid')
+    const text = '值,MPN\n0,X'
+    const utf16 = Uint8Array.from([255, 254, ...text.split('').flatMap(c => [c.charCodeAt(0) & 255, c.charCodeAt(0) >> 8])])
+    expect((await parseImport(utf16, 'csv')).rows[0].cells[0].rawValue).toBe('0')
+    await expect(parseImport(utf16, 'csv', { encoding: 'gbk' })).rejects.toThrow('file-encoding-conflict')
+  })
+  it('does not pick between two separators without explicit input', async () => {
+    const bytes = new TextEncoder().encode('MPN,Value;Notes\nX,0;example')
+    await expect(parseImport(bytes, 'csv')).rejects.toThrow('file-delimiter-ambiguous')
+    expect((await parseImport(bytes, 'csv', { separator: ';' })).header).toEqual(['MPN,Value', 'Notes'])
+  })
+  it('selects a second worksheet and a physical header after a title', async () => {
+    const workbook = new ExcelJS.Workbook()
+    workbook.addWorksheet('Cover').addRow(['Instructions'])
+    const parts = workbook.addWorksheet('Parts')
+    parts.getCell('C1').value = 'Board 7'
+    parts.getCell('C2').value = 'MPN'
+    parts.getCell('D2').value = 'Value'
+    parts.getCell('C3').value = 'M123'
+    parts.getCell('D3').value = 0
+    const bytes = new Uint8Array(await workbook.xlsx.writeBuffer())
+    await expect(parseImport(bytes, 'xlsx', { worksheet: 'missing' })).rejects.toThrow('file-worksheet-invalid')
+    const sheet = await parseImport(bytes, 'xlsx', { worksheet: 'Parts', headerRow: 2 })
+    expect(sheet.header).toEqual(['MPN', 'Value'])
+    expect(sheet.rows[0].rowNumber).toBe(3)
+    expect(sheet.rows[0].cells[1]).toMatchObject({ rawValue: 0, column: 1, sourceColumn: 4 })
+  })
+  it('keeps duplicate labels and requires a unique role map by physical position', async () => {
+    const sheet = await parseImport(new TextEncoder().encode('MPN,MPN\nA,B'), 'csv')
+    expect(previewBomColumns(sheet).map(({ index, role, ambiguous }) => [index, role, ambiguous]))
+      .toEqual([[0, 'manufacturerPartNumber', true], [1, 'manufacturerPartNumber', true]])
+    expect(() => validateBomOverrides(sheet, {})).toThrow('file-column-role-ambiguous')
+    expect(() => validateBomOverrides(sheet, { 0: 'unknown', 1: 'manufacturerPartNumber' })).not.toThrow()
+    expect(sheet.rows[0].cells.map(cell => cell.rawValue)).toEqual(['A', 'B'])
+  })
+
 })

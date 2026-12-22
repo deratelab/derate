@@ -31,6 +31,8 @@ const props = withDefaults(
     candidateRun: UiRun | null
     candidateRowId?: string
     candidateOptions?: Record<string, BomCandidateOption[]>
+    active?: boolean
+    edaReviewAvailable?: boolean
     busy?: boolean
     running?: boolean
     error?: string
@@ -40,6 +42,8 @@ const props = withDefaults(
     draft: () => ({ typeMode: 'auto', text: '', inputCollapsed: false, selected: [] }),
     candidateRowId: '',
     candidateOptions: () => ({}),
+    active: true,
+    edaReviewAvailable: false,
     busy: false,
     running: false,
     error: '',
@@ -48,7 +52,10 @@ const props = withDefaults(
 )
 
 const emit = defineEmits<{
+  (e: 'visible-rows', ids: readonly string[]): void
   (e: 'batch-match', text: string, category: PartCategory | null): void
+  (e: 'export-eda-review'): void
+  (e: 'import-mapped', category: PartCategory | null): void
   (e: 'import-file', category: PartCategory | null): void
   (e: 'import-selection'): void
   (e: 'run-row', id: string): void
@@ -73,6 +80,9 @@ const pageSize = 100
 const page = ref(1)
 const pageCount = computed(() => Math.max(1, Math.ceil(props.rows.length / pageSize)))
 const visibleRows = computed(() => props.rows.slice((page.value - 1) * pageSize, page.value * pageSize))
+const visibleIds = computed(() => JSON.stringify(props.active ? visibleRows.value.map((row) => row.id) : []))
+watch(visibleIds, () => emit('visible-rows', props.active ? visibleRows.value.map((row) => row.id) : []), { immediate: true })
+const selectedIds = computed(() => new Set(selected.value))
 watch(pageCount, (count) => { page.value = Math.min(page.value, count) })
 const recognized = computed(() => props.rows.filter((row) => row.category !== '未识别').length)
 const verifiedCount = computed(
@@ -96,7 +106,7 @@ function importFile(): void {
   emit('import-file', category.value)
 }
 function toggleRow(id: string): void {
-  selected.value = selected.value.includes(id)
+  selected.value = selectedIds.value.has(id)
     ? selected.value.filter((item) => item !== id)
     : [...selected.value, id]
 }
@@ -139,6 +149,8 @@ function onTargetChange(row: BomRowView, value: string): void {
         <el-option label="电感" value="inductor" />
       </el-select>
       <div class="toolbar-spacer"></div>
+      <el-button size="small" :disabled="busy" @click="emit('import-mapped', category)">自定义导入</el-button>
+      <el-button v-if="edaReviewAvailable" size="small" :disabled="busy" @click="emit('export-eda-review')">导出审核表</el-button>
       <el-popover placement="bottom-start" :width="460" trigger="click">
         <template #reference>
           <el-button size="small">查看示例</el-button>
@@ -268,7 +280,7 @@ function onTargetChange(row: BomRowView, value: string): void {
           </template>
           <template #default="{ row }">
             <el-checkbox
-              :model-value="selected.includes(row.id)"
+              :model-value="selectedIds.has(row.id)"
               :aria-label="`勾选来源第${row.ordinal}行`"
               @change="toggleRow(row.id)"
             />

@@ -252,6 +252,7 @@ mod tests {
 #[tauri::command]
 pub(crate) async fn material_file_choose(
     window: tauri::WebviewWindow,
+    allow_tsv: Option<bool>,
     host: tauri::State<'_, Arc<Host>>,
 ) -> Result<Option<String>, String> {
     window_allowed(&window)?;
@@ -268,7 +269,14 @@ pub(crate) async fn material_file_choose(
         let _guard = guard;
         let Some(path) = rfd::FileDialog::new()
             .set_directory(&host.root)
-            .add_filter("BOM", &["xlsx", "csv"])
+            .add_filter(
+                "BOM",
+                if allow_tsv == Some(true) {
+                    &["xlsx", "csv", "tsv"][..]
+                } else {
+                    &["xlsx", "csv"][..]
+                },
+            )
             .add_filter("旧版 XLS（需转存）", &["xls"])
             .pick_file()
         else {
@@ -283,7 +291,7 @@ pub(crate) async fn material_file_choose(
         host.files
             .lock()
             .map_err(|_| "file-lock-failed")?
-            .grant(file, name, "main")
+            .grant_import(file, name, "main", allow_tsv == Some(true))
             .map(Some)
     })
     .await

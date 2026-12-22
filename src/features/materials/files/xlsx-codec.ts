@@ -1,4 +1,6 @@
 /** Loaded only by the XLSX operations of the disposable file worker. */
+import { inferBomHeader } from './bom-columns'
+import type { ImportLayout } from './parser'
 import type { CellValue } from 'exceljs'
 import ExcelJS from 'virtual:derate-workbook'
 import { format as excelDisplay } from 'ssf'
@@ -60,7 +62,7 @@ function displayCell(
   return { rawValue, display: checkText(display) }
 }
 
-export async function readWorkbook(bytes: Uint8Array): Promise<ImportedSheet> {
+export async function readWorkbook(bytes: Uint8Array, layout: ImportLayout = {}): Promise<ImportedSheet> {
   // A named .xlsx file must actually contain an OOXML ZIP; never accept CSV or
   // legacy binary files as an implicit fallback. Native has already preflighted
   // entry counts, expansion and XML before sending the byte frame to the worker.
@@ -73,8 +75,9 @@ export async function readWorkbook(bytes: Uint8Array): Promise<ImportedSheet> {
   } catch {
     throw new Error('xlsx-container-invalid')
   }
-  const sheet = workbook.worksheets[0]
-  if (!sheet) throw new Error('xlsx-container-invalid')
+  const selectedSheet = layout.worksheet === undefined ? workbook.worksheets[0] : workbook.getWorksheet(layout.worksheet)
+  if (!selectedSheet) throw new Error(layout.worksheet ? 'file-worksheet-invalid' : 'xlsx-container-invalid')
+  const sheet = selectedSheet
   checkShape(sheet.rowCount, sheet.columnCount)
 
   let firstRow = Infinity, firstCol = Infinity, lastRow = 0, lastCol = 0
@@ -95,6 +98,11 @@ export async function readWorkbook(bytes: Uint8Array): Promise<ImportedSheet> {
   })
   if (lastRow === 0) return { header: [], columnCount: 0, rows: [], diagnostics: [] }
   checkShape(lastRow, lastCol)
+  if (layout.headerRow !== undefined) {
+    if (!Number.isSafeInteger(layout.headerRow) || layout.headerRow < firstRow || layout.headerRow > lastRow)
+      throw new Error('file-header-invalid')
+    firstRow = layout.headerRow
+  }
   let recovered: ReadonlyMap<string, number | string> | undefined
   if (needsCacheMetadata.size) {
     const { recoverScalarCaches } = await import('./xlsx-cache-metadata')
@@ -105,21 +113,22 @@ export async function readWorkbook(bytes: Uint8Array): Promise<ImportedSheet> {
   const date1904 = workbook.properties.date1904 === true
   function readCell(row: number, col: number, name = ''): SourceCell {
     const column = col - firstCol
+    const location = firstCol === 1 ? { column } : { column, sourceColumn: col }
     const cell = sheet.getCell(row, col)
     if ((cell.isMerged && cell.master.address !== cell.address) || cell.value == null) {
-      return { column, name, rawValue: null, display: '', empty: true }
+      return { ...location, name, rawValue: null, display: '', empty: true }
     }
     const formula = cell.formula
     // An absent cache is an empty cell; never calculate a formula or treat an
     // empty cache as numeric zero. Explicit cached 0/false/'' stay distinct.
     const value = recovered?.get(cell.address) ?? (formula ? cell.result : cell.value)
     if (formula && value == null) {
-      return { column, name, rawValue: null, display: '', empty: true }
+      return { ...location, name, rawValue: null, display: '', empty: true }
     }
     if (formula) diagnostics.add('formula-cached-value-only')
     const { rawValue, display } = displayCell(value, cell.numFmt, date1904)
     return {
-      column,
+      ...location,
       name,
       rawValue,
       display,
@@ -127,7 +136,15 @@ export async function readWorkbook(bytes: Uint8Array): Promise<ImportedSheet> {
       ...(formula ? { formula: checkText(formula) } : {})
     }
   }
-  const header = Array.from({ length: columnCount }, (_, i) => readCell(firstRow, firstCol + i).display)
+  const displayHeader = (row: number) => Array.from({ length: columnCount }, (_, i) => readCell(row, firstCol + i).display)
+  if (layout.headerRow === undefined) {
+    firstRow += inferBomHeader(Array.from(
+      { length: Math.min(16, lastRow - firstRow + 1) }, (_, i) => displayHeader(firstRow + i)
+    ))
+  }
+  if (layout.worksheet === undefined && workbook.worksheets.length > 1)
+    diagnostics.add('worksheet-selection-available')
+  const header = displayHeader(firstRow)
   const rows: SourceRow[] = []
   for (let r = firstRow + 1; r <= lastRow; r++) {
     rows.push({

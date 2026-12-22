@@ -3,7 +3,7 @@ import type { ImportPort, NativeImportArtifact } from '@/features/materials/file
 import { decodeFileFrame, encodeFileFrame } from '@/features/materials/files/frame'
 import { isSpreadsheetFileFormat, rejectLegacyXls } from '@/features/materials/files/format'
 export const businessImportPort: ImportPort = {
-  choose: () => invoke<string | null>('material_file_choose'),
+  choose: (allowTsv) => invoke<string | null>('material_file_choose', { allowTsv }),
   async consume(token, signal) {
     const jobId = crypto.randomUUID()
     const cancel = () => {

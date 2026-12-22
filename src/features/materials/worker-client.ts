@@ -218,7 +218,7 @@ export function createBusinessWorkerClient(): BusinessComputationPort & { reset(
           throw new Error('cancelled')
         reservation.started = true
         const view = await call<BusinessRunView>('run', {
-          run: { id: run.id, input: run.input, budgetMs: run.budgetMs },
+          run: { id: run.id, input: run.input, budgetMs: run.budgetMs, reuseScope: run.reuseScope },
           contextId: context.id
         })
         if (epoch !== capturedEpoch || runs.get(run.id) !== reservation || reservation.aborted)

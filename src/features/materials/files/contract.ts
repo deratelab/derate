@@ -9,6 +9,8 @@ export const FILE_LIMITS = Object.freeze({
 
 export interface SourceCell {
   readonly column: number
+  /** Absolute, one-based worksheet column when the used range does not start at A. */
+  readonly sourceColumn?: number
   readonly name: string
   readonly rawValue: string | number | boolean | null
   readonly display: string

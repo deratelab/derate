@@ -8,6 +8,96 @@ import { mocks, completedView, mountPage, deferred } from './workbench'
 import { importHistoryForOutput, openOutput } from './output-drawer'
 
 export function bomImportCases(): void {
+  it('keeps EDA exclusions in the source but does not send them to the matcher or auto-select disputed rows', async () => {
+    const page = await mountPage()
+    const { application, workspace } = getMaterialService()
+    const sheet = await parseImport(new TextEncoder().encode(
+      'Designator,Value,Footprint,MPN,Qty,DNP\nR1,0Ω,R_0603_1608Metric,,1,yes\nR2,2kΩ,R_0603_1608Metric,ABC,1,no'
+    ), 'csv')
+    mocks.computation.run.mockImplementation(async (run: { id: string }) => ({ ...completedView(), id: run.id }))
+    const ids = await application.importSheet({ id: 'synthetic-eda', name: 'board.csv', sha256: 'd'.repeat(64), format: 'csv', evidence: {} }, sheet, 'resistor', {}, 'kicad')
+    await expect(application.runBomBatch('', null, ids)).rejects.toThrow('batch-import-input-unsupported')
+    const result = await application.runBomBatch('', null, ids.slice(1))
+    expect(ids).toEqual(['synthetic-eda:2', 'synthetic-eda:3'])
+    expect(result.summary.total).toBe(1)
+    expect(mocks.computation.run).toHaveBeenCalledTimes(1)
+    expect(workspace.current.rows[0].source).toMatchObject({ rowNumber: 2, eda: { excluded: true } })
+    expect((await application.autoApply(ids[1], 'bom-default')).outcome).toBe('blocked')
+    expect(workspace.current.rows.every(row => row.selection === null)).toBe(true)
+    expect(page.exists()).toBe(true)
+  })
+
+  it('previews duplicate BOM columns before atomic admission and leaves nothing on dismissal', async () => {
+    const page = await mountPage()
+    const service = getMaterialService()
+    const sheet = await parseImport(new TextEncoder().encode('MPN,MPN\nA,B'), 'csv')
+    const choose = vi.spyOn(service.files, 'choose').mockResolvedValue({
+      artifact: { name: 'duplicate.csv', format: 'csv', sha256: 'b'.repeat(64) },
+      sheet
+    })
+    await page.get('[data-testid="material-tab-bom"]').trigger('click')
+    await flushPromises()
+    const open = () => page.get('[data-testid="material-view-bom"] .bom-upload').trigger('click')
+    const dialog = () => Array.from(document.body.querySelectorAll('.el-message-box')).at(-1)
+    const buttons = () => dialog()?.querySelectorAll<HTMLButtonElement>('.el-message-box__btns button')
+    await open()
+    await vi.waitFor(() => expect(dialog()?.querySelectorAll('select')).toHaveLength(2))
+    expect(service.workspace.current.rows).toHaveLength(0)
+    buttons()?.[0].click()
+    await vi.waitFor(() => expect(materialSessionView(service.workspace).activeActions.value).toBe(0))
+    expect(service.workspace.current.sources).toHaveLength(0)
+    await open()
+    await vi.waitFor(() => expect(dialog()?.querySelectorAll('select')).toHaveLength(2))
+    const first = dialog()?.querySelector('select')
+    if (!first) throw new Error('missing column role control')
+    first.value = 'unknown'
+    first.dispatchEvent(new Event('change', { bubbles: true }))
+    buttons()?.[1].click()
+    await vi.waitFor(() => expect(service.workspace.current.rows).toHaveLength(1))
+    const row = service.workspace.current.rows[0]
+    expect(row.source).toMatchObject({
+      rowNumber: 2,
+      cells: [{ column: 0, rawValue: 'A' }, { column: 1, rawValue: 'B' }],
+      input: { input: { fields: [{ name: 'MPN', value: 'B' }] } }
+    })
+    choose.mockRestore()
+  })
+
+  it('loads only the current BOM page, discards late reads, and retains cross-page selected IDs', async () => {
+    mocks.computation.run.mockImplementation(async (run: { id: string }) => ({
+      ...completedView(), id: run.id, availableCount: 1, totalCount: 1
+    }))
+    const firstRead = deferred<[]>()
+    mocks.computation.page.mockImplementationOnce(() => firstRead.promise)
+    const page = await mountPage()
+    const service = getMaterialService()
+    const auto = vi.spyOn(service.application, 'autoApply').mockResolvedValue({ outcome: 'exhausted', checked: 0 })
+    await page.get('[data-testid="material-tab-bom"]').trigger('click')
+    await flushPromises()
+    await page.get('[data-testid="material-view-bom"] textarea')
+      .setValue(Array.from({ length: 2 }, (_, i) => `R${i + 1} 10k 0603 1%`).join('\n'))
+    await page.get('[data-testid="material-view-bom"] textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
+    await vi.waitFor(() => expect(auto).toHaveBeenCalledTimes(2), { timeout: 10000 })
+    const rows = service.workspace.current.rows
+    const draft = materialSessionView(service.workspace).bomDraft
+    const markVisible = async () => {
+      await page.get('[data-testid="bom-results"] .el-table__body input[type="checkbox"]').setValue(true)
+    }
+    expect(mocks.computation.page).toHaveBeenCalledTimes(1)
+    await markVisible()
+    page.findComponent({ name: 'BomMatchPanel' }).vm.$emit('visible-rows', [rows[1].id])
+    await vi.waitFor(() => expect(mocks.computation.page).toHaveBeenLastCalledWith(rows[1].lastRun?.id, 0, 8))
+    await page.get('[data-testid="bom-results"] .el-table__body').findAll('input[type="checkbox"]')[1]
+      .setValue(true)
+    expect(draft.selected).toEqual([rows[0].id, rows[1].id])
+    firstRead.resolve([])
+    await flushPromises()
+    expect(mocks.computation.page.mock.calls).toEqual([
+      [rows[0].lastRun?.id, 0, 8], [rows[1].lastRun?.id, 0, 8]
+    ])
+    auto.mockRestore()
+  }, 15000)
+
   it('BOM paste submits each non-empty physical line verbatim with its original line number', async () => {
     mocks.computation.run.mockImplementation(async (run: { id: string }) => ({
       ...completedView(),

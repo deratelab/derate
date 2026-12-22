@@ -152,10 +152,10 @@ const {
 } = useSelectionQueries(actions, navigate, srStatus)
 
 const {
-  bomRows, bomOptionsView, batchBom, importBomFile, importBomToken, importSelectionImport,
+  bomRows, bomOptionsView, setVisibleBomRows, hasEdaRows, exportEdaReview, batchBom, importBomFile, importBomMapped, importBomToken, importSelectionImport,
   runBomRow, openBomCandidates, closeBomCandidates, autoBomRow, autoBomSelected,
   applyBomCandidate, manualApplyBom
-} = useBomSelection(actions, { workspace, files, candidateRowsOf })
+} = useBomSelection(actions, { files, saveSelectionExport, candidateRowsOf })
 
 const {
   activeLinkageSession, consumeCalculatorHandoffIfPending,
@@ -702,6 +702,8 @@ onUnmounted(() => {
         >
           <BomMatchPanel
             :draft="bomDraft"
+            :active="mainMode === 'bom'"
+            :eda-review-available="hasEdaRows"
             :rows="bomRows"
             :candidate-run="bomCandidateRun"
             :candidate-row-id="bomCandidateRowId"
@@ -709,8 +711,11 @@ onUnmounted(() => {
             :busy="busy"
             :error="displayActionError(bomError)"
             :notice="bomNotice"
+            @visible-rows="setVisibleBomRows"
             @batch-match="batchBom"
             @import-file="importBomFile"
+            @import-mapped="importBomMapped"
+            @export-eda-review="exportEdaReview"
             @import-selection="importSelectionImport"
             @run-row="runBomRow"
             @auto-row="autoBomRow"
