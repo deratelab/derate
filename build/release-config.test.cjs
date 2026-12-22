@@ -2,6 +2,8 @@
 
 const assert = require('node:assert/strict')
 const { spawnSync } = require('node:child_process')
+const fs = require('node:fs')
+const os = require('node:os')
 const path = require('node:path')
 const { test } = require('node:test')
 const { resolveRelease } = require('./release-config.cjs')
@@ -103,5 +105,41 @@ test('package-cli requires an explicit output directory before building', () => 
     assert.equal(result.status, 1)
     assert.match(result.stderr, /^Derate release: Usage:/)
     assert.equal(result.stdout, '')
+  }
+})
+
+function findInvalidTauriBinEntries(binDir) {
+  const invalid = []
+  for (const entry of fs.readdirSync(binDir, { withFileTypes: true }).sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)) {
+    if (entry.isSymbolicLink()) {
+      invalid.push(entry.name)
+    } else if (entry.isFile()) {
+      if (!entry.name.endsWith('.rs')) invalid.push(entry.name)
+    } else if (entry.isDirectory()) {
+      const mainFile = path.join(binDir, entry.name, 'main.rs')
+      if (!fs.existsSync(mainFile) || !fs.lstatSync(mainFile).isFile()) invalid.push(entry.name)
+    } else {
+      invalid.push(entry.name)
+    }
+  }
+  return invalid
+}
+
+test('src-tauri/src/bin only contains valid Rust binary entry points for Tauri bundling', () => {
+  const binDir = path.resolve(__dirname, '..', 'src-tauri', 'src', 'bin')
+  assert.deepEqual(findInvalidTauriBinEntries(binDir), [])
+  assert.equal(fs.lstatSync(path.join(binDir, 'derate-catalog.rs')).isFile(), true)
+
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'derate-bin-guard-'))
+  try {
+    fs.writeFileSync(path.join(tempDir, 'valid.rs'), 'fn main() {}\n')
+    fs.mkdirSync(path.join(tempDir, 'nested-bin'))
+    fs.writeFileSync(path.join(tempDir, 'nested-bin', 'main.rs'), 'fn main() {}\n')
+    fs.mkdirSync(path.join(tempDir, 'helper-module'))
+    fs.writeFileSync(path.join(tempDir, 'helper-module', 'unpack.rs'), 'pub fn unpack() {}\n')
+    fs.writeFileSync(path.join(tempDir, 'README.md'), 'not a binary\n')
+    assert.deepEqual(findInvalidTauriBinEntries(tempDir), ['README.md', 'helper-module'])
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true })
   }
 })

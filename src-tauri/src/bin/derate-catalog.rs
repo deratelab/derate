@@ -1,6 +1,6 @@
 //! Headless command-line frontend to the Catalog 1.0 codec.
 use derate_lib::catalog_format::{diff, inspect, pack, validate, CatalogError, Result};
-#[path = "catalog_tools/unpack.rs"]
+#[path = "../catalog_cli/unpack.rs"]
 mod catalog_unpack;
 use std::{
     env, fs,
