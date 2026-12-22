@@ -1,13 +1,15 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { expect, it } from 'vitest'
 import type { SeriesImportReport } from '../../../tools/part-number-series-import/types'
 
 it('prepares independently authored local source bytes through the real CLI without a private archive', () => {
   const root = path.resolve(__dirname, '../../..')
-  const fixture = mkdtempSync(path.join(root, 'tests', 'fixtures', '.tmp-case-synthetic-source-'))
+  const agentDir = path.join(root, '.agent')
+  mkdirSync(agentDir, { recursive: true })
+  const fixture = mkdtempSync(path.join(agentDir, 'synthetic-prepare-'))
   try {
     const cli = path.join(root, 'tools', 'part-number-series-import', 'cli', 'series-import.cjs')
     const sourceFile = path.join(fixture, 'invented-source.txt')
