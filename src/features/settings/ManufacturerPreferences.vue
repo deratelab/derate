@@ -228,7 +228,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
       class="mp-category"
       :data-category="category"
     >
-      <h4>{{ PART_CATEGORY_LABELS[category] }}</h4>
+      <h4>{{ category === 'resistor' ? t('materials.resistor') : category === 'mlcc' ? t('materials.capacitor') : category === 'inductor' ? t('materials.inductor') : PART_CATEGORY_LABELS[category] }}</h4>
       <div v-for="target in targets[category]" :key="target.manufacturerId" class="mp-target">
         <h5>{{ target.label }}</h5>
         <p v-if="target.options.length === 0" class="mp-unavailable" role="status">

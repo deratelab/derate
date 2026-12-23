@@ -198,15 +198,19 @@ function retryPersist(): void {
           {{ tr(section.label, sectionEnglish[section.id]) }}
         </button>
         <div class="ds-theme" role="group" :aria-label="t('settings.appearance-theme')">
-          <label for="desktop-theme">{{ t('settings.appearance') }}</label>
-          <select id="desktop-theme" :value="themeMode" @change="changeTheme">
-            <option v-for="(label, mode) in themes" :key="mode" :value="mode">{{ tr(label, mode === 'system' ? 'System' : mode === 'dark' ? 'Dark' : 'Light') }}</option>
-          </select>
-          <label for="desktop-locale">{{ t('settings.language') }}</label>
-          <select id="desktop-locale" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value)">
-            <option value="zh-CN">简体中文</option>
-            <option value="en-US">English</option>
-          </select>
+          <div class="ds-pref-field">
+            <label for="desktop-theme">{{ t('settings.appearance') }}</label>
+            <select id="desktop-theme" :value="themeMode" @change="changeTheme">
+              <option v-for="(label, mode) in themes" :key="mode" :value="mode">{{ tr(label, mode === 'system' ? 'System' : mode === 'dark' ? 'Dark' : 'Light') }}</option>
+            </select>
+          </div>
+          <div class="ds-pref-field">
+            <label for="desktop-locale">{{ t('settings.language') }}</label>
+            <select id="desktop-locale" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value)">
+              <option value="zh-CN">简体中文</option>
+              <option value="en-US">English</option>
+            </select>
+          </div>
         </div>
       </nav>
 
@@ -218,7 +222,7 @@ function retryPersist(): void {
 
         <div v-for="category in PART_CATEGORIES" :key="category" class="ds-category">
           <div class="ds-category-head">
-            <span class="ds-category-label">{{ PART_CATEGORY_LABELS[category] }}</span>
+            <span class="ds-category-label">{{ category === 'resistor' ? t('materials.resistor') : category === 'mlcc' ? t('materials.capacitor') : category === 'inductor' ? t('materials.inductor') : PART_CATEGORY_LABELS[category] }}</span>
             <span v-if="draft[category].length === 0" class="ds-empty-hint">{{ t('settings.no-manufacturers-selected') }}</span>
           </div>
           <el-checkbox-group v-model="draft[category]" class="ds-checkbox-group">
@@ -308,7 +312,7 @@ function retryPersist(): void {
 }
 
 .ds-nav {
-  flex: 0 0 160px;
+  flex: 0 0 168px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -316,20 +320,48 @@ function retryPersist(): void {
 
 .ds-theme {
   display: flex;
-  padding: 12px 4px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 2px 4px;
   margin-top: 12px;
   font-size: 13px;
   border-top: 1px solid var(--tool-wb-border);
-  align-items: center;
-  justify-content: space-between;
+}
+
+.ds-pref-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ds-pref-field label {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--tool-wb-text-secondary, var(--el-text-color-secondary));
+  white-space: nowrap;
 }
 
 .ds-theme select {
-  padding: 5px;
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 13px;
   color: var(--tool-wb-text-primary);
+  cursor: pointer;
   background: var(--tool-wb-surface);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 6px;
+  border-radius: var(--tool-radius-control, 6px);
+  box-sizing: border-box;
+}
+
+.ds-theme select:hover {
+  border-color: var(--tool-wb-text-secondary, var(--el-border-color-hover));
+}
+
+.ds-theme select:focus-visible {
+  outline: 2px solid var(--tool-wb-accent, var(--el-color-primary));
+  outline-offset: 1px;
 }
 
 .ds-nav-item {
@@ -433,6 +465,15 @@ function retryPersist(): void {
   .ds-nav {
     flex-basis: auto;
     flex-flow: row wrap;
+  }
+
+  .ds-theme {
+    width: 100%;
+    flex-direction: row;
+  }
+
+  .ds-pref-field {
+    flex: 1 1 140px;
   }
 }
 </style>
