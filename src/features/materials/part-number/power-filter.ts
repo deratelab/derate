@@ -34,7 +34,7 @@ function quantity(text: string, kind: 'V' | 'A' | 'C'): number | undefined {
   if (!match) return undefined
   const suffix = match[2]
   if (suffix && suffix !== kind && suffix !== (kind === 'C' ? '°C' : 'm' + kind)) return undefined
-  const value = Number(match[1]) / (suffix === 'mV' || suffix === 'mA' ? 1000 : 1)
+  const value = suffix === 'mV' || suffix === 'mA' ? Number(`${match[1]}e-3`) : Number(match[1])
   return Number.isFinite(value) && (kind === 'C' ? value >= -273.15 : value > 0) ? value : undefined
 }
 
@@ -95,10 +95,20 @@ export function evaluatePowerFilter(
   }
   if (request.inputMin !== undefined || request.inputMax !== undefined) {
     const min = read('inputVoltageMinV'), max = read('inputVoltageMaxV')
-    check(['inputVoltageMinV', 'inputVoltageMaxV'], min === undefined || max === undefined || min > max
-      ? undefined
-      : (request.inputMin === undefined || (min <= request.inputMin && request.inputMin <= max)) &&
-        (request.inputMax === undefined || (min <= request.inputMax && request.inputMax <= max)))
+    let pass: boolean | undefined
+    if (min !== undefined && max !== undefined && min > max) {
+      pass = undefined
+    } else if (
+      (request.inputMin !== undefined &&
+        ((min !== undefined && request.inputMin < min) || (max !== undefined && request.inputMin > max))) ||
+      (request.inputMax !== undefined &&
+        ((min !== undefined && request.inputMax < min) || (max !== undefined && request.inputMax > max)))
+    ) {
+      pass = false
+    } else if (min !== undefined && max !== undefined) {
+      pass = true
+    }
+    check(['inputVoltageMinV', 'inputVoltageMaxV'], pass)
   }
   const mode = specs.outputMode
   if (request.outputMode !== undefined)
@@ -109,8 +119,18 @@ export function evaluatePowerFilter(
       check(['outputMode', 'outputVoltageV'], voltage === undefined ? undefined : voltage === request.outputVoltage)
     } else if (mode === 'adjustable') {
       const min = read('outputVoltageMinV'), max = read('outputVoltageMaxV')
-      check(['outputMode', 'outputVoltageMinV', 'outputVoltageMaxV'], min === undefined || max === undefined || min > max
-        ? undefined : min <= request.outputVoltage && request.outputVoltage <= max)
+      let pass: boolean | undefined
+      if (min !== undefined && max !== undefined && min > max) {
+        pass = undefined
+      } else if (
+        (min !== undefined && request.outputVoltage < min) ||
+        (max !== undefined && request.outputVoltage > max)
+      ) {
+        pass = false
+      } else if (min !== undefined && max !== undefined) {
+        pass = true
+      }
+      check(['outputMode', 'outputVoltageMinV', 'outputVoltageMaxV'], pass)
     } else check(['outputMode'], undefined)
   }
   if (request.outputCurrent !== undefined) {
@@ -131,7 +151,11 @@ export function evaluatePowerFilter(
         ? undefined : dropout <= request.maxDropout)
   }
   return {
-    status: issues.some(issue => issue.status === 'mismatch') ? 'mismatch' : issues.length ? 'unknown' : 'match',
+    status: issues.some(issue => issue.status === 'mismatch')
+      ? 'mismatch'
+      : issues.length || needed.size === 0
+        ? 'unknown'
+        : 'match',
     evidence: needed.size > 0 && [...needed].every(key => coveredFields.includes(key)) ? 'covered' : 'insufficient',
     issues
   }
