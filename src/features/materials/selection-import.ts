@@ -19,7 +19,13 @@ const exportCategoryAliases = new Map<string, PartCategory>(
   ])
 )
 const englishExportCategories: Readonly<Record<string, PartCategory>> = {
-  capacitor: 'mlcc', 'dc/dc': 'dcdc', charger: 'charger', 'charge management': 'charger'
+  capacitor: 'mlcc',
+  'capacitor (mlcc)': 'mlcc',
+  'dc/dc': 'dcdc',
+  'dc-dc': 'dcdc',
+  charger: 'charger',
+  'charge management': 'charger',
+  'battery charging': 'charger'
 }
 for (const [label, category] of Object.entries(englishExportCategories)) {
   exportCategoryAliases.set(label, category)

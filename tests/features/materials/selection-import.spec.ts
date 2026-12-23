@@ -121,11 +121,44 @@ it('maps stable English aliases without elevating trust and rejects mixed duplic
 })
 
 it.each(['csv', 'xlsx'] as const)('reads localized display categories in %s without changing historical authority', async format => {
-  const rows = [['Capacitor', '0002', '0'], ['DC/DC', '0003', '1'], ['Charge management', '0004', '2']]
+  const rows = [
+    ['Capacitor', '0002', '0'],
+    ['Capacitor (MLCC)', '0005', '3'],
+    ['DC/DC', '0003', '1'],
+    ['DC-DC', '0006', '4'],
+    ['Charge management', '0004', '2'],
+    ['Battery charging', '0007', '5']
+  ]
   const bytes = (await exportTable(['category', 'Part Number', 'quantity'], rows, format)).bytes
   const report = readSelectionImport({ ...source, format }, await parseImport(bytes, format))
-  expect(report.supportedCount).toBe(3)
-  expect(report.rows.map(row => row.selection?.fact.entry.category)).toEqual(['mlcc', 'dcdc', 'charger'])
+  expect(report.supportedCount).toBe(6)
+  expect(report.rows.map(row => row.selection?.fact.entry.category)).toEqual(['mlcc', 'mlcc', 'dcdc', 'dcdc', 'charger', 'charger'])
   expect(report.rows.every(row => row.selection?.trust === 'history-only' && !row.selection.recommended)).toBe(true)
   expect(report.rows[0].source.originalExportRow).toMatchObject({ '类别': 'Capacitor', '数量': '0' })
+})
+
+it('accepts all English UI column headers during re-import as history-only', async () => {
+  const englishHeaders = [
+    'Row', 'Category', 'Part number', 'Part description', 'Original description',
+    'Match score', 'Manufacturer', 'Structured specifications', 'Quantity',
+    'Recommended', 'Source', 'Notes', 'Source row'
+  ]
+  const row = [
+    '1', 'Capacitor (MLCC)', 'CL10B104KB8NNNC', '100nF 50V', '100nF 0603 X7R',
+    '95%', 'Samsung', '100nF', '10', 'Yes', 'Imported', 'Note', '2'
+  ]
+  const bytes = (await exportTable(englishHeaders, [row], 'csv')).bytes
+  const report = readSelectionImport(source, await parseImport(bytes, 'csv'))
+  expect(report).toMatchObject({ status: 'history-only', supportedCount: 1, unsupportedCount: 0 })
+  expect(report.rows[0].selection).toMatchObject({
+    trust: 'history-only',
+    recommended: false,
+    fact: { entry: { category: 'mlcc', partNumber: 'CL10B104KB8NNNC' } }
+  })
+  expect(report.rows[0].source.originalExportRow).toMatchObject({
+    '原始描述': '100nF 0603 X7R',
+    '匹配度': '95%',
+    '结构规格': '100nF',
+    '来源行号': '2'
+  })
 })

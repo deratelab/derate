@@ -67,8 +67,10 @@ const selectionImportAliases: ReadonlyMap<string, SelectionColumnKey> = new Map(
     [column.label.toLowerCase(), column.key] as const,
     [column.key.toLowerCase(), column.key] as const
   ]),
-  ['规格', 'spec'], ['part number', 'partNumber'], ['mpn', 'partNumber'], ['quantity', 'qty'],
-  ['bom source row', 'bomSourceRow'], ['part description', 'partDescription'], ['notes', 'remark']
+  ['规格', 'spec'], ['row', 'rowNumber'], ['part number', 'partNumber'], ['mpn', 'partNumber'],
+  ['original description', 'raw'], ['match score', 'score'], ['structured specifications', 'spec'],
+  ['quantity', 'qty'], ['bom source row', 'bomSourceRow'], ['source row', 'bomSourceRow'],
+  ['part description', 'partDescription'], ['notes', 'remark']
 ])
 export function selectionImportColumn(label: string): SelectionColumnKey | undefined {
   return selectionImportAliases.get(label.trim().toLowerCase())
