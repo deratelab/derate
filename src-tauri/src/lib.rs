@@ -8,3 +8,6 @@ mod desktop;
 pub fn run() {
     desktop::run();
 }
+
+#[cfg(feature = "desktop")]
+pub use desktop::catalog::catalog_readonly::query_profile;

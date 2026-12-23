@@ -440,7 +440,7 @@ pub(super) fn verify_full(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn sqlite_readonly_uri(path: &Path, immutable: bool) -> Result<String> {
+pub(super) fn sqlite_readonly_uri(path: &Path, immutable: bool) -> Result<String> {
     let abs = if path.is_absolute() {
         path.to_path_buf()
     } else {

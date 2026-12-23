@@ -222,6 +222,63 @@ fn native_record(row: &Row<'_>) -> rusqlite::Result<NativeRecord> {
     })
 }
 
+pub(super) fn read_effective_page(
+    tx: &Connection,
+    expected_generation: u64,
+    offset: u32,
+    limit: u32,
+) -> Result<NativePage> {
+    if !(1..=PAGE_ROWS).contains(&limit) {
+        return Err(failure(
+            "query-invalid",
+            "page size is outside the native budget",
+        ));
+    }
+    check_generation(tx, expected_generation)?;
+    let total = tx.query_row("SELECT count(*) FROM catalog_effective_part", [], |row| {
+        unsigned(row, 0)
+    })?;
+    if u64::from(offset) > total {
+        return Err(failure(
+            "query-invalid",
+            "page offset is beyond the snapshot",
+        ));
+    }
+    let parts = {
+        let query = format!(
+            "SELECT {FIELDS},
+               json_remove(r.raw_json,'$.documents','$.evidence','$.verification')
+               {ROW_FROM} ORDER BY e.part_key LIMIT ?1 OFFSET ?2"
+        );
+        let mut stmt = tx.prepare(&query)?;
+        let rows = stmt.query_map(params![limit, offset], native_record)?;
+        let mut parts = Vec::new();
+        let mut bytes = 256;
+        for row in rows {
+            let row = row?;
+            let size = serde_json::to_vec(&row)?.len();
+            if bytes + size + 1 > PAGE_BYTES {
+                if parts.is_empty() {
+                    return Err(failure(
+                        "package-limit",
+                        "one projected row exceeds the page byte budget",
+                    ));
+                }
+                break;
+            }
+            bytes += size + 1;
+            parts.push(row);
+        }
+        parts
+    };
+    Ok(NativePage {
+        generation: expected_generation,
+        total,
+        offset,
+        parts,
+    })
+}
+
 impl CatalogDatabase {
     pub(super) fn native_summary(&self) -> Result<NativeSummary> {
         let mut connection = self.lock()?;
@@ -295,49 +352,9 @@ impl CatalogDatabase {
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
         check_generation(&tx, expected_generation)?;
-        let total = tx.query_row("SELECT count(*) FROM catalog_effective_part", [], |row| {
-            unsigned(row, 0)
-        })?;
-        if u64::from(offset) > total {
-            return Err(failure(
-                "query-invalid",
-                "page offset is beyond the snapshot",
-            ));
-        }
-        let parts = {
-            let query = format!(
-                "SELECT {FIELDS},
-                   json_remove(r.raw_json,'$.documents','$.evidence','$.verification')
-                   {ROW_FROM} ORDER BY e.part_key LIMIT ?1 OFFSET ?2"
-            );
-            let mut stmt = tx.prepare(&query)?;
-            let rows = stmt.query_map(params![limit, offset], native_record)?;
-            let mut parts = Vec::new();
-            let mut bytes = 256;
-            for row in rows {
-                let row = row?;
-                let size = serde_json::to_vec(&row)?.len();
-                if bytes + size + 1 > PAGE_BYTES {
-                    if parts.is_empty() {
-                        return Err(failure(
-                            "package-limit",
-                            "one projected row exceeds the page byte budget",
-                        ));
-                    }
-                    break;
-                }
-                bytes += size + 1;
-                parts.push(row);
-            }
-            parts
-        };
+        let page = read_effective_page(&tx, expected_generation, offset, limit)?;
         tx.commit()?;
-        Ok(NativePage {
-            generation: expected_generation,
-            total,
-            offset,
-            parts,
-        })
+        Ok(page)
     }
 
     pub(super) fn native_lookup(

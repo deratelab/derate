@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
-const USAGE: &str = "Usage:\n  derate-catalog validate PACKAGE.zip\n  derate-catalog pack SOURCE.json OUTPUT.zip\n  derate-catalog inspect PACKAGE.zip\n  derate-catalog diff BEFORE.zip AFTER.zip\n  derate-catalog unpack PACKAGE.zip NEW_DIRECTORY";
+const USAGE: &str = "Usage:\n  derate-catalog validate PACKAGE.zip\n  derate-catalog pack SOURCE.json OUTPUT.zip\n  derate-catalog inspect PACKAGE.zip\n  derate-catalog diff BEFORE.zip AFTER.zip\n  derate-catalog unpack PACKAGE.zip NEW_DIRECTORY\n  derate-catalog query PROFILE GENERATION OFFSET LIMIT (desktop feature)";
 
 fn regular(path: &Path) -> Result<fs::File> {
     let file = fs::File::open(path)?;
@@ -130,6 +130,29 @@ fn run() -> Result<()> {
             with_path(publish(output, &tmp, file), output)?;
             println!("{}", serde_json::to_string(&result)?);
             return Ok(());
+        }
+        #[cfg(feature = "desktop")]
+        [cmd, profile, generation, offset, limit] if cmd == "query" => {
+            fn parse<T: std::str::FromStr>(arg: &std::ffi::OsStr) -> Result<T> {
+                arg.to_str()
+                    .and_then(|v| v.parse().ok())
+                    .ok_or_else(|| CatalogError::new("query-invalid", "invalid page argument"))
+            }
+            let value = derate_lib::query_profile(
+                Path::new(profile),
+                parse(generation)?,
+                parse(offset)?,
+                parse(limit)?,
+            )?;
+            println!("{}", serde_json::to_string(&value)?);
+            return Ok(());
+        }
+        #[cfg(not(feature = "desktop"))]
+        [cmd, ..] if cmd == "query" => {
+            return Err(CatalogError::new(
+                "query-unavailable",
+                "query requires the desktop feature",
+            ))
         }
         [arg] if matches!(arg.to_str(), Some("--help" | "-h")) => {
             println!("{USAGE}");
