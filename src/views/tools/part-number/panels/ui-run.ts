@@ -38,6 +38,7 @@ export interface BomRowView {
   status: string
   matchedPartNumber: string
   selectionIdentity: string
+  trustTone?: 'verified' | 'rule' | 'reference' | 'warning'
   selectionTrust: 'catalog-verified' | 'unverified' | 'history-only' | null
   matchedDescription: string
   candidateCount: number

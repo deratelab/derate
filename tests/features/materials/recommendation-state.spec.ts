@@ -5,6 +5,7 @@ import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacture
 import { recommendationState } from '@/features/materials/candidate-display'
 import {
   candidateDetailsView,
+  candidateTone,
   candidateEvidenceOf,
   isDefaultChecked,
   recommendationLabel
@@ -76,4 +77,11 @@ describe('one recommendation state across selection projections', () => {
     expect(candidateDetailsView(active, excluded)?.recommended).toBe('未推荐')
     expect(isDefaultChecked(row)).toBe(false)
   })
+})
+
+it('exposes four stable trust tones without upgrading reference or rule candidates', () => {
+  expect(candidateTone(active)).toBe('verified')
+  expect(candidateTone({ ...active, fact: { ...active.fact, source: 'bundled-unverified' } })).toBe('reference')
+  expect(candidateTone({ ...active, fact: { ...active.fact, source: 'rule-generated' } })).toBe('rule')
+  expect(candidateTone({ ...active, compatible: false })).toBe('warning')
 })

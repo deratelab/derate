@@ -1,3 +1,4 @@
+import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { edaReviewTable, type AuditedEdaRow } from '@/features/materials/files/eda-bom'
 import { previewBomColumns } from '@/features/materials/files/bom-columns'
 import { configureBomLayout, confirmBomColumns } from './bomImportDialogs'
@@ -86,6 +87,9 @@ export function useBomSelection(
           matchedPartNumber: selection?.fact.entry.partNumber ?? '',
           selectionIdentity: selection?.fact.identity ?? '',
           selectionTrust: selection?.trust ?? null,
+          trustTone: !category || eda?.issues.length || selection?.fact.evidence.ruleConflict ? 'warning'
+            : selection && mayAuthorizeLocalCatalog(selection.fact) ? 'verified'
+            : selection?.fact.source === 'rule-generated' || selection?.fact.source === 'rule-parsed' ? 'rule' : 'reference',
           matchedDescription: selection ? buildEntrySummary(selection.fact.entry) : '',
           candidateCount: run && lastRun?.id === run.id ? run.availableCount : 0,
           hasSelection: Boolean(selection),

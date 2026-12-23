@@ -128,6 +128,14 @@ async function copyCellText(text: string, label: string): Promise<void> {
 function onExportCommand(command: string | number | object): void {
   if (command === 'csv' || command === 'xlsx') emit('export', command)
 }
+function selectionTrustTone(index: number) {
+  const fact = selections.value[index]?.selection?.fact
+  if (!fact) return 'reference'
+  if (fact.evidence.ruleConflict) return 'warning'
+  if (mayAuthorizeLocalCatalog(fact)) return 'verified'
+  return fact.source === 'rule-generated' || fact.source === 'rule-parsed' ? 'rule' : 'reference'
+}
+
 function selectionRecommended(index: number): boolean {
   const selection = selections.value[index]?.selection
   return Boolean(selection?.recommended && selection.autoRecommendation?.allowed !== false)
@@ -228,7 +236,7 @@ function isHistory(index: number): boolean {
         width="64"
         fixed="left"
       >
-        <template #default="{ $index }">{{ $index + 1 }}</template>
+        <template #default="{ $index }"><span class="wb-tabular">{{ $index + 1 }}</span></template>
       </el-table-column>
       <el-table-column v-if="isVisible('category')" label="类别" width="72">
         <template #default="{ $index }">{{ cellValue($index, 'category') }}</template>
@@ -241,8 +249,8 @@ function isHistory(index: number): boolean {
       >
         <template #default="{ $index }">
           <span v-if="cellValue($index, 'partNumber')" class="pn-copy">
-            <span class="cell-text">{{ cellValue($index, 'partNumber') }}</span>
-            <small class="selection-trust">{{ selectionLabels(selections[$index].selection!, selections[$index].entry).userSelection }} · {{ selectionLabels(selections[$index].selection!, selections[$index].entry).trust }}</small>
+            <span class="cell-text wb-tabular">{{ cellValue($index, 'partNumber') }}</span>
+            <small class="selection-trust wb-trust-badge" :data-trust-tone="selectionTrustTone($index)">{{ selectionLabels(selections[$index].selection!, selections[$index].entry).userSelection }} · {{ selectionLabels(selections[$index].selection!, selections[$index].entry).trust }}</small>
             <el-button
               link
               size="small"
@@ -328,7 +336,7 @@ function isHistory(index: number): boolean {
         </template>
       </el-table-column>
       <el-table-column v-if="isVisible('qty')" label="数量" width="80">
-        <template #default="{ $index }">{{ cellValue($index, 'qty') }}</template>
+        <template #default="{ $index }"><span class="wb-tabular">{{ cellValue($index, 'qty') }}</span></template>
       </el-table-column>
       <el-table-column v-if="isVisible('recommended')" label="推荐" width="80">
         <template #default="{ $index }">

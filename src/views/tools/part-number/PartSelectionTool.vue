@@ -1024,9 +1024,10 @@ onUnmounted(() => {
   max-height: calc(100vh - 120px - var(--ps-header-height));
   padding: var(--tool-card-padding);
   overflow: auto;
-  background: var(--tool-wb-surface);
+  background: var(--tool-wb-raised);
   border: 1px solid var(--tool-wb-border);
   border-radius: var(--tool-radius-card);
+  box-shadow: var(--tool-wb-shadow-raised);
 }
 
 .ps-opaque {

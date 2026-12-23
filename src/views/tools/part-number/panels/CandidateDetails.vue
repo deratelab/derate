@@ -91,7 +91,7 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
               <span class="cd-score-chip">匹配度 {{ view.specMatchScore }}</span>
             </span>
           </el-descriptions-item>
-          <el-descriptions-item label="数据来源">{{ view.source }}</el-descriptions-item>
+          <el-descriptions-item label="数据来源"><span class="wb-trust-badge" :data-trust-tone="view.tone">{{ view.source }}</span></el-descriptions-item>
           <el-descriptions-item v-if="view.evidence" label="精简证据">
             <span class="cd-evidence-detail" data-testid="candidate-evidence-detail">
               {{ view.evidence.label }}；{{ view.evidence.detail }}

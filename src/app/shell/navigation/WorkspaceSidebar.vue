@@ -275,6 +275,7 @@ function onWorkspace(workspace: WorkspaceDef) {
   font-weight: 600;
   color: var(--tool-wb-accent);
   background: var(--tool-wb-selected);
+  box-shadow: inset 2px 0 var(--tool-wb-accent);
 }
 
 .ws-item--active::before {

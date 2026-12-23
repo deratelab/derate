@@ -82,7 +82,7 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
             @click="copyValue(item)"
           >
             <div class="result-highlight-label">{{ item.label }}</div>
-            <div class="result-highlight-value">
+            <div class="result-highlight-value wb-tabular">
               {{ item.value }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
             </div>
             <div v-if="item.description" class="result-item-desc">{{ item.description }}</div>
@@ -181,7 +181,7 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
 .result-highlight-card {
   padding: var(--tool-card-padding-compact);
   cursor: pointer;
-  background: var(--el-color-primary-light-9);
+  background: var(--tool-wb-raised);
   border: 1px solid var(--el-color-primary-light-7);
   border-radius: var(--tool-radius-card);
   transition: border-color 0.15s, box-shadow 0.15s;
@@ -202,7 +202,7 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
   font-family: var(--tool-font-mono);
   font-size: 24px;
   font-weight: 700;
-  color: var(--el-color-primary);
+  color: var(--tool-wb-accent);
   word-break: break-all;
 }
 

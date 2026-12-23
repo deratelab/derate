@@ -15,6 +15,7 @@ import {
   candidateEvidenceOf,
   entrySummaryFor,
   candidateRecommendation,
+  candidateTone,
   referenceSummaryOf,
   sourceLabelOf,
   specMatchScoreText,
@@ -153,7 +154,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
               :disabled="!summaryOf(row)"
             >
               <span
-                class="pn-cell"
+                class="pn-cell wb-tabular"
                 :data-testid="`pn-cell-${row.decision.fact.entry.partNumber}`"
                 title="双击复制完整料号"
                 @dblclick.stop="copyPartNumber(row)"
@@ -188,7 +189,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
       </el-table-column>
       <el-table-column label="匹配度" width="115">
         <template #default="{ row }">
-          <div class="spec-score-cell">
+          <div class="spec-score-cell wb-tabular">
             <el-tooltip
               popper-class="wb-popper"
               :content="scoreTitle(row)"
@@ -223,7 +224,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
       </el-table-column>
       <el-table-column label="来源/状态" min-width="145">
         <template #default="{ row }">
-          <span class="status-cell" :title="candidateEvidenceOf(row.decision)?.summary">
+          <span class="status-cell wb-trust-badge" :data-trust-tone="candidateTone(row.decision)" :title="candidateEvidenceOf(row.decision)?.summary">
             {{ sourceLabelOf(row.decision)
             }}<template v-if="!mayAuthorizeLocalCatalog(row.decision.fact)"> · 未核验</template>
             <template v-if="statusLabelOf(row.decision)">
@@ -349,6 +350,9 @@ function scoreTitle(row: BusinessCandidateRow): string {
 
 .status-cell {
   font-size: 12px;
+}
+
+.status-cell:not(.wb-trust-badge) {
   color: var(--el-text-color-secondary);
 }
 

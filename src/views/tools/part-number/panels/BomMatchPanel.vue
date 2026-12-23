@@ -287,7 +287,7 @@ function onTargetChange(row: BomRowView, value: string): void {
           </template>
         </el-table-column>
         <el-table-column label="#" width="52">
-          <template #default="{ row }">{{ row.ordinal }}</template>
+          <template #default="{ row }"><span class="wb-tabular">{{ row.ordinal }}</span></template>
         </el-table-column>
         <el-table-column label="类别" width="100">
           <template #default="{ row }">
@@ -356,7 +356,7 @@ function onTargetChange(row: BomRowView, value: string): void {
         </el-table-column>
         <el-table-column label="状态" min-width="150">
           <template #default="{ row }">
-            <span class="bom-status">{{ row.status }}</span>
+            <span class="bom-status wb-trust-badge" :data-trust-tone="row.trustTone">{{ row.status }}</span>
             <span v-if="row.candidateCount" class="bom-candidate-count"
               >候选 {{ row.candidateCount }}</span
             >
