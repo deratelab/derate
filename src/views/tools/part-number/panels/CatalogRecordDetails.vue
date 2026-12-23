@@ -619,7 +619,7 @@ async function copy(value: string): Promise<void> {
 }
 
 .catalog-mono {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 12px;
   overflow-wrap: anywhere;
   word-break: break-all;
@@ -650,7 +650,7 @@ async function copy(value: string): Promise<void> {
   padding: 8px;
   margin: 0;
   overflow: auto;
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 11.5px;
   background: var(--tool-wb-surface, var(--el-bg-color));
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));

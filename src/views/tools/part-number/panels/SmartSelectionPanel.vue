@@ -845,7 +845,7 @@ function addChecked(): void {
 }
 
 .smart-shortcut-hint {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 11.5px;
   color: var(--tool-wb-text-muted, var(--el-text-color-placeholder));
 }

@@ -32,3 +32,6 @@ $bp-narrow: 1280px;
 $bp-compact: 1100px;
 // 电路计算画布内左侧固定目录断点（错开 $bp-narrow=1280px，半屏 ≤1080px 收起为页头内联抽屉）
 $bp-calc-nav: 1080px;
+
+$tool-font-sans: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+$tool-font-mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace;

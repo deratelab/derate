@@ -362,7 +362,7 @@ async function handleExportJson(): Promise<void> {
   padding: 10px;
   margin: 0;
   overflow: auto;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 11.5px;
   line-height: 1.45;
   color: var(--tool-wb-text-primary);

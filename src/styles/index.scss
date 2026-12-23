@@ -14,8 +14,7 @@ body,
 }
 
 body {
-  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
-    'Microsoft YaHei', Arial, sans-serif;
+  font-family: var(--tool-font-sans);
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
@@ -28,6 +27,8 @@ html.dark {
 // 工具台设计令牌：圆角 / 阴影 / 间距统一由 :root 落地，
 // 暗色下沿用 EP 变量语义，无需额外覆盖
 :root {
+  --tool-font-sans: #{$tool-font-sans};
+  --tool-font-mono: #{$tool-font-mono};
   --tool-radius-card: #{$tool-radius-card};
   --tool-radius-control: #{$tool-radius-control};
   --tool-shadow-card: #{$tool-shadow-card};

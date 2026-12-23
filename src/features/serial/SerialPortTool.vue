@@ -348,7 +348,7 @@ onMounted(() => {
 .receive-area {
   min-height: 240px;
   padding: 8px;
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 12px;
   background: var(--el-fill-color-light, #f5f7fa);
   border-radius: var(--tool-radius-sm);

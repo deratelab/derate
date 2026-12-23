@@ -124,7 +124,7 @@ async function copyDescription(): Promise<void> {
 }
 
 .result-pn {
-  font-family: Consolas, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 16px;
   font-weight: 700;
   color: var(--el-text-color-primary);
@@ -135,7 +135,7 @@ async function copyDescription(): Promise<void> {
 }
 
 .result-params-desc .param-value {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 14px;
   font-weight: 600;
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
@@ -160,7 +160,7 @@ async function copyDescription(): Promise<void> {
 }
 
 .summary-text {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 15px;
   font-weight: 600;
   color: var(--el-color-primary);

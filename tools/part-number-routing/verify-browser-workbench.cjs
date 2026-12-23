@@ -492,14 +492,19 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       try {
         return [false, true].map((dark) => {
           root.classList.toggle('dark', dark)
-          return getComputedStyle(row).backgroundColor
+          const sample = document.createElement('span')
+          sample.style.color = 'var(--tool-wb-selected)'
+          row.append(sample)
+          const expected = getComputedStyle(sample).color
+          sample.remove()
+          return [getComputedStyle(row).backgroundColor, expected]
         })
       } finally {
         root.classList.toggle('dark', initiallyDark)
         row.style.transition = transition
       }
     })
-    assert.deepEqual(selectedRowColors, ['rgb(232, 239, 250)', 'rgb(39, 56, 79)'])
+    for (const [actual, expected] of selectedRowColors) assert.equal(actual, expected)
     receipt.cases.push({ entry: 'tool-search-selected-row-light-and-dark', ok: true })
     // Test the same list in a short viewport without depending on the current number of tools.
     await scrollWrap.evaluate((element) => { element.style.maxHeight = '160px' })
@@ -712,14 +717,19 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       try {
         return [false, true].map((dark) => {
           root.classList.toggle('dark', dark)
-          return getComputedStyle(button).backgroundColor
+          const sample = document.createElement('span')
+          sample.style.color = 'var(--tool-wb-accent)'
+          button.append(sample)
+          const expected = getComputedStyle(sample).color
+          sample.remove()
+          return [getComputedStyle(button).backgroundColor, expected]
         })
       } finally {
         root.classList.toggle('dark', initiallyDark)
       }
     })
-    assert.notEqual(disabledAddBg[0], 'rgb(36, 94, 199)', '亮色禁用态不得呈现可点击实心主按钮色')
-    assert.notEqual(disabledAddBg[1], 'rgb(138, 180, 255)', '暗色禁用态不得呈现可点击实心主按钮色')
+    assert.notEqual(disabledAddBg[0][0], disabledAddBg[0][1], '亮色禁用态不得呈现可点击实心主按钮色')
+    assert.notEqual(disabledAddBg[1][0], disabledAddBg[1][1], '暗色禁用态不得呈现可点击实心主按钮色')
     const firstCheckboxLabel = candidateTables.locator('label.el-checkbox').first()
     const firstCheckboxInput = candidateTables.locator('input[type="checkbox"]').first()
     assert.equal(await firstCheckboxInput.isChecked(), false, '初始候选复选框应为未勾选')
@@ -906,7 +916,15 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
         window.__wbSession.rows.at(-1).lastRun?.state === 'completed',
       beforeKeyboardBom
     )
-    const checkBomActions = async (expectedColor, themeName) => {
+    const checkBomActions = async (themeName) => {
+      const expectedColor = await page.evaluate(() => {
+        const sample = document.createElement('span')
+        sample.style.color = 'var(--tool-wb-accent)'
+        document.body.append(sample)
+        const value = getComputedStyle(sample).color
+        sample.remove()
+        return value
+      })
       const read = () => page.evaluate(() => {
         const rows = Array.from(document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr'))
         const row = rows.at(-1)
@@ -932,10 +950,10 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
         assert.equal(item.color, expectedColor, `BOM action button ${item.label} readable in ${themeName}`)
       }
     }
-    await checkBomActions('rgb(36, 94, 199)', 'light')
+    await checkBomActions('light')
     await switchTheme(page, '深色')
     await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
-    await checkBomActions('rgb(138, 180, 255)', 'dark')
+    await checkBomActions('dark')
     await switchTheme(page, '浅色')
     await page.waitForFunction(() => !document.documentElement.classList.contains('dark'))
     receipt.cases.push({ entry: 'material-keyboard-submit-real-smart-and-bom-worker', ok: true })

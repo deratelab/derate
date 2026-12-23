@@ -5,7 +5,7 @@ import type { ClassDResponse } from '@/features/calculator/presentation/class-d-
 
 const props = defineProps<{ responses: ClassDResponse[] }>()
 const audio = ref(false)
-const colors = ['#2171b5', '#bd501d', '#19806a', '#8955aa', '#997018']
+const colors = Array.from({ length: 5 }, (_, i) => `var(--tool-wb-plot-${i + 1})`)
 const dashes = ['', '8 3', '3 2', '9 3 2 3', '2 4']
 const graph = computed(() => {
   if (!props.responses.length) return null

@@ -292,7 +292,7 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
 }
 
 .cd-mono {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   overflow-wrap: anywhere;
   word-break: break-word;
 }

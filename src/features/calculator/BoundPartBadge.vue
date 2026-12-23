@@ -112,7 +112,7 @@ const emit = defineEmits<{
 }
 
 .bound-part-mpn {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 12.5px;
   color: var(--el-text-color-primary);
 }

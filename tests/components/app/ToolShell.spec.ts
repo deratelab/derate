@@ -373,9 +373,29 @@ describe('ToolShell 呈现与交互', () => {
 
   it('Ctrl+K 搜索弹窗暗色令牌只作用于 html.dark 且选中态使用语义令牌', async () => {
     const compiled = sass.compile(resolve(process.cwd(), 'src/styles/workbench.scss')).css
-    expect(compiled).toContain('html.dark .wb-overlay')
-    expect(compiled).toContain('html.dark .wb-popper')
-    expect(compiled).toContain('html.dark .wb-message')
+    const luminance = (hex: string) => {
+      const linear = [0, 2, 4].map(offset => {
+        const channel = parseInt(hex.slice(offset, offset + 2), 16) / 255
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+    const themeBlocks = [...compiled.matchAll(/(?:^|\n)(?:html\.dark|:root)\s*\{([^}]*--tool-wb-canvas:[^}]*)\}/g)]
+    expect(themeBlocks).toHaveLength(2)
+    for (const [, block] of themeBlocks) {
+      const color = (key: string) => {
+        const match = block.match(new RegExp(`--tool-wb-${key}: #([0-9a-f]{6});`, 'i'))
+        expect(match).not.toBeNull()
+        return luminance(match![1])
+      }
+      for (const [text, surface] of [['accent', 'selected'], ['warning', 'surface'],
+        ['text-muted', 'surface'], ['accent-contrast', 'accent']]) {
+        const [low, high] = [color(text), color(surface)].sort((a, b) => a - b)
+        expect((high + 0.05) / (low + 0.05)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    expect(compiled).toMatch(/html\.dark\s*\{[^}]*--el-bg-color-overlay:/)
+    expect(compiled).toMatch(/:root\s*\{[^}]*--el-bg-color-overlay:/)
     expect(compiled).not.toMatch(/html\.dark \.tool-wb,\s*\.wb-popper/)
 
     const dialogSrc = readFileSync(

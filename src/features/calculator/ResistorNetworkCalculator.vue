@@ -1044,7 +1044,7 @@ onBeforeUnmount(() => {
 }
 
 .mode-switch button[aria-selected='true'] {
-  color: #fff;
+  color: var(--tool-wb-accent-contrast);
   background: var(--el-color-primary);
 }
 

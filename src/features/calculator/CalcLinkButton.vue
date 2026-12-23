@@ -101,7 +101,7 @@ const accessibleLabel = computed(() => `${props.slotLabel} 去选型`)
 }
 
 .calc-link-bound-mpn {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 11px;
   opacity: 0.9;
 }

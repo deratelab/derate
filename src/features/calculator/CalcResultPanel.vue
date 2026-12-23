@@ -214,7 +214,7 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
 
 .result-highlight-value {
   margin-top: 6px;
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 24px;
   font-weight: 700;
   color: var(--el-color-primary);
@@ -223,7 +223,7 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
 
 /* 普通项 */
 .result-value-copy {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 14px;
   font-weight: 600;
   color: var(--el-text-color-primary);

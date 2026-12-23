@@ -1086,7 +1086,7 @@ onUnmounted(() => {
 }
 
 .ps-opaque-mpn {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }
