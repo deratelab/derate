@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { powerCatalogItems } from '@/features/catalog-records/local-catalog-projection'
 /**
  * 电子物料选型 —— 物料会话页面（恢复 437062ba 的布局与交互）。
  *
@@ -230,6 +231,8 @@ const {
   detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail,
   closeDetail, onDetailDrawerBeforeClose, onDetailDrawerChange, bindDetailViewport, unbindDetailViewport
 } = useCandidateDetails({ application, currentRowId, catalogState })
+const powerItems = computed(() => catalogState.value.factsState === 'ready'
+  ? powerCatalogItems(catalog.localFactsProjection?.snapshot) : [])
 const catalogRecoveryRequired = computed(() => catalogState.value.summary?.state === 'recovery-required')
 const catalogUnavailable = computed(() => catalogState.value.summary?.state === 'unavailable')
 const catalogHealthReason = computed(() => formatCatalogUserError(catalogState.value.error))
@@ -664,6 +667,7 @@ onUnmounted(() => {
           <CategorySelectionPanel
             :category="activeSpecCategory"
             :form="forms[activeSpecCategory]"
+            :power-items="powerItems"
             :run="activeSpecRun"
             :submitted="activeSpecSubmitted"
             :recent-queries="categoryDrafts[activeSpecCategory].recentQueries"

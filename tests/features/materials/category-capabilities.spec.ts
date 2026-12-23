@@ -8,12 +8,19 @@ describe('category capabilities', () => {
     expect(supportsPassiveLinkage(category)).toBe(true)
   })
 
-  it.each(['mcu', 'dcdc', 'ldo', 'charger'])('retains only read access for %s', category => {
+  it.each(['mcu', 'charger'])('retains only read access for %s', category => {
     expect(categoryCapabilities(category)).toEqual({
       exact: true, keyword: true, filter: false, compare: true,
       parse: false, generate: false, recommend: false, linkage: false
     })
     expect(supportsPassiveLinkage(category)).toBe(false)
+  })
+
+  it.each(['dcdc', 'ldo'])('enables %s power filtering without authority', category => {
+    expect(categoryCapabilities(category)).toEqual({
+      exact: true, keyword: true, filter: true, compare: true,
+      parse: false, generate: false, recommend: false, linkage: false
+    })
   })
 
   it('matches the seven Catalog parameter schema keys without opening unknown capabilities', () => {

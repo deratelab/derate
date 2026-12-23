@@ -16,6 +16,7 @@ const unknown = Object.freeze({
   parse: false, generate: false, recommend: false, linkage: false
 })
 const readOnly = Object.freeze({ ...unknown, exact: true, keyword: true, compare: true })
+const power = Object.freeze({ ...readOnly, filter: true })
 const passive = Object.freeze({
   ...readOnly, filter: true, parse: true, generate: true, recommend: true, linkage: true
 })
@@ -24,8 +25,8 @@ const capabilities: Readonly<Record<PartCategory, CategoryCapabilities>> = Objec
   mlcc: passive,
   inductor: passive,
   mcu: readOnly,
-  dcdc: readOnly,
-  ldo: readOnly,
+  dcdc: power,
+  ldo: power,
   charger: readOnly
 })
 

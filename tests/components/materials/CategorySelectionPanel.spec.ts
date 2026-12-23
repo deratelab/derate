@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { clickButtonStub } from '../../support/element-stubs'
 import { describe, expect, it } from 'vitest'
-import { shallowMount } from '@vue/test-utils'
+import { mount, shallowMount } from '@vue/test-utils'
 import CategorySelectionPanel from '@/views/tools/part-number/panels/CategorySelectionPanel.vue'
+import PowerSpecPanel from '@/views/tools/part-number/panels/PowerSpecPanel.vue'
+import type { LocalCatalogItem } from '@/features/catalog-records/local-catalog'
 import SmartSelectionPanel from '@/views/tools/part-number/panels/SmartSelectionPanel.vue'
 import { parsedIdentityFromMatch } from '@/views/tools/part-number/panels/businessCandidateDisplay'
 import type { CategoryRecentQuery } from '@/views/tools/part-number/sessionView'
@@ -204,12 +206,18 @@ describe('CategorySelectionPanel unified spec match strip & guards', () => {
     expect(wrapper.emitted('select-category')).toEqual([['mlcc']])
 
     const reserved = wrapper.get('[data-testid="spec-category-reserved-ics"]')
-    expect(reserved.text()).toContain('预留')
-    for (const ic of ['mcu', 'dcdc', 'ldo', 'charger'] as const) {
+    expect(reserved.text()).toContain('IC')
+    for (const ic of ['mcu', 'charger'] as const) {
       const btn = wrapper.get(`[data-testid="spec-category-reserved-${ic}"]`)
       expect(btn.attributes('disabled')).toBeDefined()
       expect(btn.attributes('aria-disabled')).toBe('true')
       await btn.trigger('click')
+    }
+    for (const category of ['dcdc', 'ldo'] as const) {
+      const button = wrapper.get(`[data-testid="spec-category-reserved-${category}"]`)
+      expect(button.attributes('disabled')).toBeUndefined()
+      await button.trigger('click')
+      expect(button.attributes('aria-pressed')).toBe('true')
     }
     expect(wrapper.emitted('select-category')).toEqual([['mlcc']])
     wrapper.unmount()
@@ -320,4 +328,25 @@ describe('SmartSelectionPanel three intents & missing-spec feedback guards', () 
     expect(view?.manufacturer).toBe('GiantOhm（鼎声微电）')
     expect(view?.params.find((p) => p.name === '厂商')?.value).toBe('GiantOhm（鼎声微电）')
   })
+})
+
+it('filters synthetic power records without treating a matching specification as trust', async () => {
+  const item = (mpn: string, maximum: number, status: 'verified' | 'tombstone'): LocalCatalogItem => ({
+    partKey: mpn, packageId: 'synthetic', version: '1.0', archiveSha256: '0'.repeat(64),
+    usage: 'selection', origin: 'external',
+    record: { mfr: 'synthetic', mpn, schemaKey: 'dcdc', status,
+      specs: { inputVoltageMinV: 1, inputVoltageMaxV: maximum } }
+  })
+  const items = [item('DEMO-MATCH', 5, 'verified'), item('DEMO-TOO-SMALL', 2, 'verified'), item('DEMO-REMOVED', 5, 'tombstone')]
+  const wrapper = mount(PowerSpecPanel, { props: { category: 'dcdc', items } })
+  await wrapper.get('[data-testid="power-field-inputMax"]').setValue('3000mV')
+  await wrapper.get('form').trigger('submit')
+  const results = wrapper.get('[data-testid="power-results"]')
+  expect(results.text()).toContain('DEMO-MATCH')
+  expect(results.text()).toContain('仅供参考')
+  expect(results.text()).not.toContain('DEMO-TOO-SMALL')
+  expect(results.text()).not.toContain('DEMO-REMOVED')
+  await wrapper.setProps({ items: [] })
+  expect(wrapper.find('[data-testid="power-results"]').exists()).toBe(false)
+  wrapper.unmount()
 })

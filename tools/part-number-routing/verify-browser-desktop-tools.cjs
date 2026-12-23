@@ -187,7 +187,7 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
   await open('/tools/part-number/selector?view=resistor')
   await specView.waitFor()
   assert.equal(await specView.getAttribute('data-category'), 'resistor')
-  for (const ic of ['mcu', 'dcdc', 'ldo', 'charger']) {
+  for (const ic of ['mcu', 'charger']) {
     assert.equal(await specView.getByTestId(`spec-category-reserved-${ic}`).isDisabled(), true)
   }
   await specView.getByPlaceholder('如 10k / 4.7k / 100R').fill('10kΩ')

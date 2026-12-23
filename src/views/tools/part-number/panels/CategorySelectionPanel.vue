@@ -5,7 +5,10 @@
  * 所有表单草稿、执行与结果由正式页及会话状态持有；本组件只渲染结构化规格匹配表单、
  * 最近查询、快捷示例与候选列表，并按有效计算器联动会话控制「带回计算器验算」入口显隐。
  */
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import { categoryCapabilities } from '@/domain/part-number'
+import type { LocalCatalogItem } from '@/features/catalog-records/local-catalog'
+import PowerSpecPanel from './PowerSpecPanel.vue'
 import type { CategoryRecentQuery } from '../sessionView'
 import type { PassiveWorkspaceCategory } from '../materialWorkspaceNavigation'
 import SpecForm from './SpecForm.vue'
@@ -29,6 +32,8 @@ interface SpecQuickExample {
   label: string
   fields: Partial<SpecFormState>
 }
+
+const activePower = ref<'dcdc' | 'ldo' | null>(null)
 
 const PASSIVE_CATEGORIES: readonly { id: PassiveWorkspaceCategory; label: string }[] = [
   { id: 'resistor', label: '电阻' },
@@ -62,6 +67,7 @@ const SPEC_EXAMPLES: Record<PassiveWorkspaceCategory, readonly SpecQuickExample[
 const props = withDefaults(
   defineProps<{
     category: PassiveWorkspaceCategory
+  powerItems?: readonly LocalCatalogItem[]
     form: SpecFormState
     run: UiRun | null
     submitted: string
@@ -148,9 +154,9 @@ function runRecent(item: CategoryRecentQuery): void {
             type="button"
             role="radio"
             class="spec-cat-btn"
-            :aria-checked="category === item.id"
+            :aria-checked="!activePower && category === item.id"
             :data-testid="`spec-category-${item.id}`"
-            @click="emit('select-category', item.id)"
+            @click="activePower = null; emit('select-category', item.id)"
           >
             {{ item.label }}
           </button>
@@ -161,17 +167,20 @@ function runRecent(item: CategoryRecentQuery): void {
         <div
           class="spec-reserved-group"
           data-testid="spec-category-reserved-ics"
-          aria-label="预留品类（暂未开放规格匹配）"
+          aria-label="器件库 IC 规格筛选与预留品类"
         >
-          <span class="spec-reserved-badge">预留</span>
+          <span class="spec-reserved-badge">IC</span>
           <button
             v-for="item in RESERVED_IC_CATEGORIES"
             :key="item.id"
             type="button"
-            class="spec-cat-btn spec-cat-btn--reserved"
-            disabled
-            aria-disabled="true"
-            :aria-label="`${item.label}（预留，暂未开放规格匹配）`"
+            class="spec-cat-btn"
+            :class="{ 'spec-cat-btn--reserved': !categoryCapabilities(item.id).filter }"
+            :disabled="!categoryCapabilities(item.id).filter"
+            :aria-disabled="!categoryCapabilities(item.id).filter"
+            :aria-pressed="activePower === item.id"
+            @click="(item.id === 'dcdc' || item.id === 'ldo') && (activePower = item.id)"
+            :aria-label="categoryCapabilities(item.id).filter ? item.label : `${item.label}（预留，暂未开放规格匹配）`"
             :data-testid="`spec-category-reserved-${item.id}`"
           >
             {{ item.label }}
@@ -179,6 +188,8 @@ function runRecent(item: CategoryRecentQuery): void {
         </div>
       </div>
 
+      <PowerSpecPanel v-if="activePower" :key="activePower" :category="activePower" :items="powerItems ?? []" />
+      <template v-else>
       <div
         v-if="specRecentQueries.length"
         class="recent-queries"
@@ -287,6 +298,7 @@ function runRecent(item: CategoryRecentQuery): void {
           </div>
         </div>
       </div>
+      </template>
     </section>
 
     <CandidatePoolPaging

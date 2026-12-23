@@ -1,4 +1,5 @@
 /** Slim Worker facts and generation-bound evidence hydration for the optional Catalog 1.0 host. */
+import { categoryCapabilities } from '@/domain/part-number'
 import { canonicalPackageCode } from '@/shared/units/component-units'
 import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
 import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
@@ -145,6 +146,13 @@ export function projectLocalCatalog(snapshot: LocalCatalogSnapshot): LocalCatalo
       ownedKeys: parts.map((item) => item.partKey)
     }
   }
+}
+
+export function powerCatalogItems(snapshot: LocalCatalogSnapshot | undefined): readonly LocalCatalogItem[] {
+  return snapshot?.parts.filter(({ record }) =>
+    (record.schemaKey === 'dcdc' || record.schemaKey === 'ldo') &&
+    categoryCapabilities(record.schemaKey).filter && record.status !== 'tombstone'
+  ) ?? []
 }
 
 export function ruleCatalogKey(fact: BusinessFact): string | null {
