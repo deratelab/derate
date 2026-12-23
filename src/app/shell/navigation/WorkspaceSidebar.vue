@@ -5,7 +5,7 @@
  * 单一呈现组件：展开 208px / Rail 64px；窄窗由父级以 `overlay` 方式覆盖呈现（不挤压内容）。
  * 只投影 props，不持有路由或业务状态；导航通过 `navigate` 事件回传目标路由。
  */
-import { computed } from 'vue'
+import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { tr, t } from '@/composables/useLocale'
 import { Fold, Expand, Close } from '@element-plus/icons-vue'
 import ToolIcon from '@/components/ui/ToolIcon.vue'
@@ -41,9 +41,36 @@ const railTooltip = {
   popperClass: 'ws-rail-tooltip wb-popper',
   placement: 'right' as const,
   transition: 'ws-tooltip',
+  showAfter: 250,
   hideAfter: 0
 }
 const expanded = computed(() => !props.collapsed)
+const resizing = ref(false)
+let resizeTimer: number | null = null
+const tooltipDisabled = computed(() => expanded.value || resizing.value)
+
+function suppressTooltipForResize() {
+  resizing.value = true
+  if (resizeTimer !== null) window.clearTimeout(resizeTimer)
+  resizeTimer = window.setTimeout(() => {
+    resizeTimer = null
+    resizing.value = false
+  }, 250)
+}
+
+onMounted(() => {
+  window.addEventListener('derate:window-resize-start', suppressTooltipForResize)
+  window.addEventListener('resize', suppressTooltipForResize)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('derate:window-resize-start', suppressTooltipForResize)
+  window.removeEventListener('resize', suppressTooltipForResize)
+  if (resizeTimer !== null) {
+    window.clearTimeout(resizeTimer)
+    resizeTimer = null
+  }
+})
 const appTitle = import.meta.env.VITE_APP_TITLE?.trim() || 'Derate'
 const toggleLabel = computed(() =>
   props.overlay ? t('app.close-navigation') : props.collapsed ? t('app.expand-navigation') : t('app.collapse-navigation')
@@ -75,13 +102,14 @@ function onWorkspace(workspace: WorkspaceDef) {
     :aria-label="t('app.workbench-navigation')"
   >
     <div class="ws-header" data-tauri-drag-region>
-      <el-tooltip v-bind="railTooltip" :content="toggleLabel" :disabled="expanded">
+      <el-tooltip v-bind="railTooltip" :content="toggleLabel" :disabled="tooltipDisabled">
         <span class="ws-tooltip-trigger">
           <button
             type="button"
             class="ws-toggle"
             :aria-label="toggleLabel"
             :aria-expanded="expanded"
+            @mousedown.prevent
             @click="emit('toggle')"
           >
             <el-icon class="ws-item-icon"><Close v-if="overlay" /><Expand v-else-if="collapsed" /><Fold v-else /></el-icon>
@@ -97,7 +125,7 @@ function onWorkspace(workspace: WorkspaceDef) {
       <nav class="ws-nav">
         <!-- 三个一级 Workspace（纯一级导航，无二级展开与折叠态弹出浮层） -->
         <div v-for="workspace in workspaces" :key="workspace.id" class="ws-group">
-          <el-tooltip :content="workspaceLabel(workspace)" :disabled="expanded" v-bind="railTooltip">
+          <el-tooltip :content="workspaceLabel(workspace)" :disabled="tooltipDisabled" v-bind="railTooltip">
             <button
               type="button"
               class="ws-item"
@@ -108,6 +136,7 @@ function onWorkspace(workspace: WorkspaceDef) {
               :aria-current="workspace.id === activeWorkspaceId ? 'page' : undefined"
               :aria-label="workspaceLabel(workspace)"
               :disabled="!workspaceTargetRoute(workspace)"
+              @mousedown.prevent
               @click="onWorkspace(workspace)"
             >
               <ToolIcon class="ws-item-icon" :icon="workspace.icon" :name="workspaceLabel(workspace)" />
@@ -120,13 +149,14 @@ function onWorkspace(workspace: WorkspaceDef) {
 
     <!-- 底部系统设置入口：展开态显示齿轮图标与「设置」文字，Rail 态仅保留图标并通过 tooltip 提示。 -->
     <div class="ws-footer">
-      <el-tooltip :content="tr(SETTINGS_ENTRY.label, 'Settings')" :disabled="expanded" v-bind="railTooltip">
+      <el-tooltip :content="tr(SETTINGS_ENTRY.label, 'Settings')" :disabled="tooltipDisabled" v-bind="railTooltip">
         <button
           type="button"
           class="ws-item ws-settings"
           :class="{ 'ws-item--active': settingsActive }"
           :aria-current="settingsActive ? 'page' : undefined"
           :aria-label="tr(SETTINGS_ENTRY.label, 'Settings')"
+          @mousedown.prevent
           @click="emit('navigate', SETTINGS_ENTRY.route)"
         >
           <ToolIcon class="ws-item-icon" :icon="SETTINGS_ENTRY.icon" :name="tr(SETTINGS_ENTRY.label, 'Settings')" />

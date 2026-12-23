@@ -332,6 +332,25 @@ describe('ToolShell 呈现与交互', () => {
     )
   })
 
+  it('窗口边缘缩放时抑制 Rail 提示并在结束后恢复', async () => {
+    setNarrow(true)
+    const { wrapper } = await mountShell('/tools/part-number/selector')
+    const button = wrapper.get('.ws-item[aria-label="物料选型"]')
+    const tooltip = wrapper.findAllComponents({ name: 'ElTooltip' }).find((item) => item.props('content') === '物料选型')
+    expect(tooltip?.props('disabled')).toBe(false)
+    expect(tooltip?.props('showAfter')).toBe(250)
+
+    const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
+    button.element.dispatchEvent(mousedown)
+    expect(mousedown.defaultPrevented).toBe(true)
+
+    window.dispatchEvent(new CustomEvent('derate:window-resize-start'))
+    await flushPromises()
+    expect(tooltip?.props('disabled')).toBe(true)
+
+    await vi.waitFor(() => expect(tooltip?.props('disabled')).toBe(false), { timeout: 1000 })
+  })
+
   it('未注册子路径不冒充命中的 Workspace', () => {
     expect(resolveActiveNav(toolRegistry, '/tools/part-number/selector/not-a-route')).toEqual({
       workspaceId: null,

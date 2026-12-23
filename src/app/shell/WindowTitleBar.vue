@@ -18,6 +18,15 @@ async function syncWindow() {
   maximized.value = await desktop.isMaximized()
 }
 
+function startResize(edge: (typeof edges)[number]) {
+  const active = document.activeElement
+  if (active instanceof HTMLElement && !active.matches('input, textarea, select, [contenteditable]')) {
+    active.blur()
+  }
+  window.dispatchEvent(new CustomEvent('derate:window-resize-start'))
+  void desktop?.startResizeDragging(edge)
+}
+
 onMounted(() => {
   void syncWindow()
   window.addEventListener('resize', syncWindow)
@@ -73,7 +82,7 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
       class="window-edge"
       :class="edge"
       aria-hidden="true"
-      @mousedown.left.stop.prevent="desktop.startResizeDragging(edge)"
+      @mousedown.left.stop.prevent="startResize(edge)"
     ></div>
   </Teleport>
 </template>
