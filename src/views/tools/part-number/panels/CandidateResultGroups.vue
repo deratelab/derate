@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
 import { computed, reactive, watch } from 'vue'
 import { createCandidateGroupView, type CandidateGroupView } from './ui-run'
 import type { UiCandidateGroup } from './ui-run'
@@ -72,7 +73,7 @@ function toggleGroup(key: CandidateGroupKey): void {
       >
         <span aria-hidden="true">{{ expanded.has(group.key) ? '▾' : '▸' }}</span>
         <span>{{ group.label }}</span>
-        <span>（{{ complete ? group.count : '已可用 ' + group.count + '，总数未知' }}）</span>
+        <span>（{{ complete ? group.count : tr('已可用 ' + group.count + '，总数未知', group.count + ' available; total unknown') }}）</span>
       </button>
       <CandidateResults
         v-if="expanded.has(group.key)"

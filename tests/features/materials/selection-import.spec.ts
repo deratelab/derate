@@ -119,3 +119,13 @@ it('maps stable English aliases without elevating trust and rejects mixed duplic
   const duplicate = (await exportTable([SELECTION_COLUMN_DEFS.find(c => c.key === 'category')!.label, '料号', 'mpn'], [['电阻', 'A', 'B']], 'csv')).bytes
   expect(readSelectionImport(source, await parseImport(duplicate, 'csv'))).toMatchObject({ status: 'unsupported', rows: [] })
 })
+
+it.each(['csv', 'xlsx'] as const)('reads localized display categories in %s without changing historical authority', async format => {
+  const rows = [['Capacitor', '0002', '0'], ['DC/DC', '0003', '1'], ['Charge management', '0004', '2']]
+  const bytes = (await exportTable(['category', 'Part Number', 'quantity'], rows, format)).bytes
+  const report = readSelectionImport({ ...source, format }, await parseImport(bytes, format))
+  expect(report.supportedCount).toBe(3)
+  expect(report.rows.map(row => row.selection?.fact.entry.category)).toEqual(['mlcc', 'dcdc', 'charger'])
+  expect(report.rows.every(row => row.selection?.trust === 'history-only' && !row.selection.recommended)).toBe(true)
+  expect(report.rows[0].source.originalExportRow).toMatchObject({ '类别': 'Capacitor', '数量': '0' })
+})

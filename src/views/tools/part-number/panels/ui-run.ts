@@ -1,3 +1,4 @@
+import { tr } from '@/composables/useLocale'
 import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import type { BusinessRunView } from '@/features/materials/engine'
 import type { BusinessCandidateRow, CandidateGroupKey } from './businessCandidateDisplay'
@@ -92,8 +93,8 @@ export function candidatePoolSummary(
   view: Pick<BusinessRunView, 'complete' | 'totalCount' | 'availableCount'>
 ): string {
   return view.complete && view.totalCount !== null
-    ? '共 ' + view.totalCount + ' 条候选'
-    : '已可用 ' + view.availableCount + ' 条候选，总数未知'
+    ? tr('共 ' + view.totalCount + ' 条候选', view.totalCount + ' candidates')
+    : tr('已可用 ' + view.availableCount + ' 条候选，总数未知', view.availableCount + ' candidates available; total unknown')
 }
 
 /** Whether the current run has at least one checked candidate on this page or across pages. */

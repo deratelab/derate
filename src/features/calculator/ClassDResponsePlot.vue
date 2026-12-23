@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
 import { computed, ref } from 'vue'
 import { lcGainDb } from '@/features/calculator/presentation/lc-filter'
 import type { ClassDResponse } from '@/features/calculator/presentation/class-d-filter'
@@ -55,15 +56,15 @@ const graph = computed(() => {
 <template>
   <figure class="response" data-testid="class-d-response">
     <figcaption
-      ><h3>负载幅频响应</h3
-      ><div class="range" aria-label="频率范围">
-        <button type="button" :aria-pressed="!audio" @click="audio = false">全频</button>
-        <button type="button" :aria-pressed="audio" @click="audio = true">音频段</button>
+      ><h3>{{ tr('负载幅频响应', 'Load frequency response') }}</h3
+      ><div class="range" :aria-label="tr('频率范围', 'Frequency range')">
+        <button type="button" :aria-pressed="!audio" @click="audio = false">{{ tr('全频', 'Full range') }}</button>
+        <button type="button" :aria-pressed="audio" @click="audio = true">{{ tr('音频段', 'Audio range') }}</button>
       </div></figcaption
     >
     <div v-if="graph" class="plot">
       <div class="plot-viewport">
-        <svg viewBox="0 0 682 218" role="img" aria-label="各扬声器负载的电压增益，横轴为对数频率">
+        <svg viewBox="0 0 682 218" role="img" :aria-label="tr('各扬声器负载的电压增益，横轴为对数频率', 'Voltage gain for each speaker load; logarithmic frequency axis')">
           <rect
             v-if="!audio"
             class="audio-band"
@@ -111,7 +112,7 @@ const graph = computed(() => {
         ></div
       >
     </div>
-    <p v-else role="status">填写有效的实际元件值和比较负载后显示频响。</p>
+    <p v-else role="status">{{ tr('填写有效的实际元件值和比较负载后显示频响。', 'Enter valid component values and comparison loads to view the response.') }}</p>
   </figure>
 </template>
 <style scoped>

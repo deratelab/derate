@@ -8,6 +8,8 @@
  * 两种形态均提供完整无障碍名称「{slotLabel} 去选型」，并统一亮/暗双主题对比度与已绑定高亮。
  */
 import { computed } from 'vue'
+import { tr } from '@/composables/useLocale'
+import { calculatorText } from './calculator-language'
 
 defineOptions({ name: 'CalcLinkButton' })
 
@@ -32,9 +34,9 @@ const emit = defineEmits<{
 }>()
 
 const buttonText = computed(() =>
-  props.variant === 'bar' ? `${props.slotLabel} · 去选型` : '去选型'
+  props.variant === 'bar' ? calculatorText(props.slotLabel) + ' · ' + tr('去选型', 'Find parts') : tr('去选型', 'Find parts')
 )
-const accessibleLabel = computed(() => `${props.slotLabel} 去选型`)
+const accessibleLabel = computed(() => tr(`${props.slotLabel} 去选型`, `Find parts for ${calculatorText(props.slotLabel)}`))
 </script>
 
 <template>

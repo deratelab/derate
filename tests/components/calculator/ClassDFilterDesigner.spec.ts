@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+import { nextTick } from 'vue'
+import { setLocale } from '@/composables/useLocale'
 import { mount, type VueWrapper } from '@vue/test-utils'
 import { afterEach, describe, expect, it } from 'vitest'
 import ClassDFilterDesigner from '@/features/calculator/ClassDFilterDesigner.vue'
@@ -21,7 +23,23 @@ const lines = (page: VueWrapper) => plot(page).findAll('polyline')
 afterEach(() => {
   mounted.splice(0).forEach((page) => page.unmount())
   clearCalculatorSessionDraft()
+  setLocale('zh-CN')
   localStorage.clear()
+})
+
+it('switches visible Class-D labels without changing the computed result or topology', async () => {
+  const page = setup()
+  const before = metric(page, 'natural-frequency')
+  const topology = page.get('select').element.value
+  setLocale('en-US')
+  await nextTick()
+  expect(input(page, 'Actual inductance').element.value).toBe('10')
+  expect(button(page, 'Use reference values')).toBeDefined()
+  expect(metric(page, 'natural-frequency')).toBe(before)
+  expect(page.get('select').element.value).toBe(topology)
+  setLocale('zh-CN')
+  await nextTick()
+  expect(input(page, '实际电感').element.value).toBe('10')
 })
 
 describe('Class-D 参考、实际选值与比较负载', () => {

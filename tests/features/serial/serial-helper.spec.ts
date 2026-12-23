@@ -26,14 +26,14 @@ describe('validateLoopConfig 循环发送参数校验', () => {
   })
 
   it('次数越界/非整数返回错误文案', () => {
-    expect(validateLoopConfig(0, 500)).toContain('循环次数')
-    expect(validateLoopConfig(10000, 500)).toContain('循环次数')
-    expect(validateLoopConfig(1.5, 500)).toContain('循环次数')
+    expect(validateLoopConfig(0, 500)).toBe('loop-count-invalid')
+    expect(validateLoopConfig(10000, 500)).toBe('loop-count-invalid')
+    expect(validateLoopConfig(1.5, 500)).toBe('loop-count-invalid')
   })
 
   it('间隔越界/非整数返回错误文案', () => {
-    expect(validateLoopConfig(10, 49)).toContain('循环间隔')
-    expect(validateLoopConfig(10, 10001)).toContain('循环间隔')
-    expect(validateLoopConfig(10, 0)).toContain('循环间隔')
+    expect(validateLoopConfig(10, 49)).toBe('loop-interval-invalid')
+    expect(validateLoopConfig(10, 10001)).toBe('loop-interval-invalid')
+    expect(validateLoopConfig(10, 0)).toBe('loop-interval-invalid')
   })
 })

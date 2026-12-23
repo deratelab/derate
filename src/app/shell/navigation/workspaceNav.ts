@@ -7,6 +7,8 @@
  * active 状态由**实际匹配路由的 toolId/category** 派生，不独立保存 activeWorkspace。
  */
 import type { InjectionKey, Ref } from 'vue'
+import { tr } from '@/composables/useLocale'
+import { translatedTool } from '@/app/router/tool-display'
 import { ToolCategory, type ToolModule } from '@/types/tool'
 
 /** 一级 Workspace 定义（冻结映射：category / 显示名 / 默认 tool id） */
@@ -141,16 +143,17 @@ export function buildCalculatorNavGroups(availableTools: ToolModule[]): Calculat
     for (const item of spec.items) {
       const tool = byId.get(item.toolId)
       if (!tool) continue
+      const display = translatedTool(tool)
       items.push({
         toolId: tool.id,
-        shortLabel: item.shortLabel,
-        name: tool.name,
+        shortLabel: item.toolId === 'rc-snubber-calculator' ? tr(item.shortLabel, 'RC') : item.toolId === 'resistor-network-calculator' ? tr(item.shortLabel, 'Resistors') : item.shortLabel,
+        name: display.name,
         route: tool.route,
-        description: tool.description
+        description: display.description
       })
     }
     if (items.length > 0) {
-      groups.push({ id: spec.id, label: spec.label, items })
+      groups.push({ id: spec.id, label: tr(spec.label, ({ power: 'Power', 'filter-snubber': 'Filters', 'resistor-network': 'Resistors' } as Record<string,string>)[spec.id] ?? spec.label), items })
     }
   }
   return groups

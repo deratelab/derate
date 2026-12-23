@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
+import { calculatorText } from './calculator-language'
 import { computed } from 'vue'
 import BuckSchematic from './BuckSchematic.vue'
 import BoostSchematic from './BoostSchematic.vue'
@@ -37,7 +39,7 @@ const parts = [
     <svg
       viewBox="0 0 660 268"
       role="group"
-      :aria-label="topology === 'buck' ? 'Buck 降压电路及元件选值' : 'Boost 升压电路及元件选值'"
+      :aria-label="topology === 'buck' ? tr('Buck 降压电路及元件选值', 'Buck circuit and component values') : tr('Boost 升压电路及元件选值', 'Boost circuit and component values')"
     >
       <component :is="topology === 'buck' ? BuckSchematic : BoostSchematic" />
       <path class="wire" d="M32 238H611m-579 0v10m-11 0h22m-19 5h16m-13 5h10" />
@@ -50,7 +52,7 @@ const parts = [
         VOUT {{ values?.vout ?? '—' }}
       </text>
       <text class="annotation" x="630" y="46" text-anchor="end" data-reading="voltage-error">
-        标称偏差 {{ values?.error ?? '—' }}
+        {{ tr('标称偏差', 'Nominal error') }} {{ values?.error ?? '—' }}
       </text>
 
       <path class="wire" d="M84 72v42m0 8v116M483 72v42m0 8v116M560 72v18m0 38v46m0 38v26" />
@@ -65,7 +67,7 @@ const parts = [
         class="part"
         role="button"
         tabindex="0"
-        aria-label="编辑电感 L"
+        :aria-label="tr('编辑电感 L', 'Edit inductor L')"
         :aria-expanded="activePart === 'l'"
         data-part="l"
         :transform="'translate(' + inductanceX + ' 0)'"
@@ -98,7 +100,7 @@ const parts = [
           text-anchor="middle"
           data-reading="peak-vin"
         >
-          最不利 Vin {{ values.peakVin }}
+          {{ tr('最不利 Vin', 'Worst-case Vin') }} {{ values.peakVin }}
         </text>
       </g>
 
@@ -108,7 +110,7 @@ const parts = [
         class="part"
         role="button"
         tabindex="0"
-        :aria-label="'编辑' + converterParts[part.key].label"
+        :aria-label="tr('编辑', 'Edit ') + calculatorText(converterParts[part.key].label)"
         :aria-expanded="activePart === part.key"
         :data-part="part.key"
         @click="activate(part.key, $event)"
@@ -142,7 +144,7 @@ const parts = [
       <text class="annotation" x="630" y="149" text-anchor="end">FB</text>
       <text class="annotation" x="466" y="207">FB</text>
       <rect class="controller" x="309" y="187" width="128" height="32" rx="5" />
-      <text class="annotation" x="373" y="207" text-anchor="middle">理想控制器</text>
+      <text class="annotation" x="373" y="207" text-anchor="middle">{{ tr('理想控制器', 'Ideal controller') }}</text>
       <text class="annotation" x="49" y="256">GND</text>
     </svg>
   </div>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
 /**
  * 计算器页面统一骨架
  *
@@ -49,7 +50,7 @@ onBeforeUnmount(() => {
             type="button"
             class="calc-drawer-trigger"
             :class="{ 'is-open': navDrawer.open.value }"
-            aria-label="切换计算器目录"
+            :aria-label="tr('切换计算器目录', 'Toggle calculator directory')"
             :aria-expanded="navDrawer.open.value"
             aria-controls="calculator-canvas-nav-drawer"
             data-testid="calc-nav-drawer-trigger"

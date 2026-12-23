@@ -997,6 +997,24 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
     assert.equal(await page.evaluate(key => localStorage.getItem(key), historyKey), null)
     assert.equal(await recent.count(), 0)
     receipt.cases.push({ entry: 'recent-input-survives-reload-reruns-and-clears-without-session', ok: true })
+    await open('/tools/circuit-calc/buck')
+    const dutyResult = page.locator('[data-testid="converter-results"] [data-result="duty"]')
+    await dutyResult.getByText('占空比', { exact: true }).waitFor()
+    const dutyZh = await dutyResult.locator('dd').first().innerText()
+    assert.match(dutyZh, /%/)
+    await open('/tools/settings')
+    await page.locator('#desktop-locale').selectOption('en-US')
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en-US')
+    await open('/tools/circuit-calc/buck')
+    await dutyResult.getByText('Duty cycle', { exact: true }).waitFor()
+    assert.equal(await dutyResult.locator('dd').first().innerText(), dutyZh)
+    await page.getByTestId('converter-open-ripple').click()
+    await page.getByText('Buck ripple check', { exact: true }).first().waitFor()
+    await open('/tools/settings')
+    await page.locator('#desktop-locale').selectOption('zh-CN')
+    assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN')
+    receipt.cases.push({ entry: 'switch-language-via-settings-and-compare-buck-numeric-result', ok: true })
+
 
     }
     receipt.verdict = 'PASS'

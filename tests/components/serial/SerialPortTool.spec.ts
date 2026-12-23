@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // 真实串口会话协调器与 store，只模拟 Tauri IPC 和浏览器缺失的 API。
 import { describe, expect, it, vi } from 'vitest'
+import { setLocale } from '@/composables/useLocale'
 import { flushPromises } from '@vue/test-utils'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -484,4 +485,36 @@ describe('release-failures', () => {
     expect(closeDiagnostic, '用户能看到 close 失败实证').toBe(true)
     expect(readsAfter, '监听失败后旧 callback 无资格').toBe(readsBefore)
   })
+})
+
+it('switches an active serial session to English without resetting settings or payload', async () => {
+  const { wrapper, store, vm } = await mountTool()
+  try {
+    setLocale('zh-CN')
+    await connectSuccess(wrapper, vm)
+    const config = { ...store.portConfig }
+    store.sendData = 'AT'
+    await flushPromises()
+    expect(wrapper.text()).toContain('串口配置')
+    setLocale('en-US')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Serial configuration')
+    expect(wrapper.text()).toContain('Connected')
+    expect(wrapper.text()).toContain('Close port')
+    expect(store.portConfig).toEqual(config)
+    expect(store.sendData).toBe('AT')
+    expect(vm.isConnected).toBe(true)
+    const warning = vi.spyOn(ElMessage, 'warning')
+    store.loopCount = 0
+    await vm.startLoopSend()
+    expect(warning).toHaveBeenCalledWith('Repeat count must be an integer from 1 to 9999')
+    setLocale('zh-CN')
+    await flushPromises()
+    expect(wrapper.text()).toContain('串口配置')
+  } finally {
+    setLocale('zh-CN')
+    wrapper.unmount()
+    for (const read of ctl.readCalls) read.resolve({ text: '', hex: '', overflow: 0 })
+    await settle()
+  }
 })

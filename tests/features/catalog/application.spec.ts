@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { invoke } from '@tauri-apps/api/core'
 import { CatalogApplication } from '@/features/catalog'
-import { formatCatalogUserError, isCatalogErrorMessage } from '@/features/catalog-records/read'
+import { setLocale } from '@/composables/useLocale'
+import { catalogErrorCode, formatCatalogUserError, isCatalogErrorMessage } from '@/features/catalog-records/read'
 import { catalogNativeFixture } from './native-fixture'
 
 function ownerHarness(native = true) {
@@ -105,4 +106,18 @@ describe('Catalog 1.0 application owner', () => {
     expect(isCatalogErrorMessage('database-recovery-required')).toBe(true)
     expect(formatCatalogUserError('file-dialog-active')).not.toContain('file-dialog-active')
   })
+})
+
+it('presents English catalog errors while retaining stable codes and safe diagnostic identities', () => {
+  try {
+    setLocale('en-US')
+    const reason = { code: 'json-invalid', member: 'parts.jsonl', row: 12, message: 'private detail' }
+    expect(catalogErrorCode(reason)).toBe('json-invalid')
+    expect(formatCatalogUserError(reason)).toBe('The package could not be parsed. Check file integrity. (parts.jsonl, line 12)')
+    expect(formatCatalogUserError({ code: 'catalog-conflict', packageId: 'sample', partKey: 'test:ORBIT-R' })).toContain('sample / test:ORBIT-R')
+    expect(formatCatalogUserError('Error: catalog-profile-in-use: private detail')).toContain('Another workbench instance')
+    expect(formatCatalogUserError('file-unavailable: private detail')).not.toContain('private detail')
+    expect(formatCatalogUserError({ ...reason, member: 'private detail' })).not.toContain('private detail')
+    expect(formatCatalogUserError('unexpected: private detail')).toBe('The local component catalog could not be read. Try again later.')
+  } finally { setLocale('zh-CN') }
 })

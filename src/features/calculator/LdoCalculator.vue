@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
+import { calculatorError, calculatorText } from './calculator-language'
 /**
  * LDO 功耗、热耗散与外围元件计算器。
  *
@@ -344,7 +346,7 @@ const live = computed(() => {
     const groups = formatLdoResult(result, input)
     return { data: { input, result, groups }, error: '' }
   } catch (err) {
-    return { data: null, error: err instanceof Error ? err.message : String(err) }
+    return { data: null, error: calculatorError(err) }
   }
 })
 
@@ -529,8 +531,8 @@ onBeforeUnmount(() => {
 
 <template>
   <CalculatorPageLayout
-    title="LDO 功耗与热耗散计算"
-    subtitle="固定 / 可调输出双模式 · 压差与结温校核 · 阻/容外围元件双向联动"
+    :title="tr('LDO 功耗与热耗散计算', 'LDO power and thermal calculator')"
+    :subtitle="tr('固定 / 可调输出双模式 · 压差与结温校核 · 阻/容外围元件双向联动', 'Fixed or adjustable output · Dropout and junction checks · Resistor/capacitor selection')"
   >
     <template #header-extra>
       <CalcPresetMenu
@@ -545,18 +547,18 @@ onBeforeUnmount(() => {
     </template>
     <div class="ldo-page">
       <!-- 第一层：系统工况 -->
-      <section class="calc-card" aria-label="系统工况" data-testid="ldo-layer-conditions">
+      <section class="calc-card" :aria-label="tr('系统工况', 'Operating conditions')" data-testid="ldo-layer-conditions">
         <div class="card-head">
-          <h3>1. 系统工况</h3>
+          <h3>{{ tr('1. 系统工况', '1. Operating conditions') }}</h3>
         </div>
         <div class="field-grid">
           <label class="calc-field">
-            <span>输入电压 Vin</span>
+            <span>{{ tr('输入电压 Vin', 'Input voltage Vin') }}</span>
             <span class="control">
               <input
                 :value="conditions.vin"
                 data-field="vin"
-                aria-label="输入电压 Vin"
+                :aria-label="tr('输入电压 Vin', 'Input voltage Vin')"
                 type="text"
                 inputmode="decimal"
                 @input="onConditionInput('vin', ($event.target as HTMLInputElement).value)"
@@ -565,12 +567,12 @@ onBeforeUnmount(() => {
             </span>
           </label>
           <label class="calc-field">
-            <span>目标输出 Vout</span>
+            <span>{{ tr('目标输出 Vout', 'Target output Vout') }}</span>
             <span class="control">
               <input
                 :value="conditions.vout"
                 data-field="vout"
-                aria-label="目标输出 Vout"
+                :aria-label="tr('目标输出 Vout', 'Target output Vout')"
                 type="text"
                 inputmode="decimal"
                 @input="onConditionInput('vout', ($event.target as HTMLInputElement).value)"
@@ -579,18 +581,18 @@ onBeforeUnmount(() => {
             </span>
           </label>
           <label class="calc-field">
-            <span>负载电流 Iout</span>
+            <span>{{ tr('负载电流 Iout', 'Load current Iout') }}</span>
             <span class="control">
               <input
                 :value="conditions.iout"
                 data-field="iout"
-                aria-label="负载电流 Iout"
+                :aria-label="tr('负载电流 Iout', 'Load current Iout')"
                 type="text"
                 inputmode="decimal"
                 @input="onConditionInput('iout', ($event.target as HTMLInputElement).value)"
               />
               <select
-                aria-label="负载电流单位"
+                :aria-label="tr('负载电流单位', 'Load current unit')"
                 :value="scales.iout"
                 @change="changeScale(conditions, 'iout', Number(($event.target as HTMLSelectElement).value))"
               >
@@ -599,12 +601,12 @@ onBeforeUnmount(() => {
             </span>
           </label>
           <label class="calc-field">
-            <span>环境温度 Ta</span>
+            <span>{{ tr('环境温度 Ta', 'Ambient temperature Ta') }}</span>
             <span class="control">
               <input
                 :value="conditions.ta"
                 data-field="ta"
-                aria-label="环境温度 Ta"
+                :aria-label="tr('环境温度 Ta', 'Ambient temperature Ta')"
                 type="text"
                 inputmode="decimal"
                 @input="onConditionInput('ta', ($event.target as HTMLInputElement).value)"
@@ -616,10 +618,10 @@ onBeforeUnmount(() => {
       </section>
 
       <!-- 第二层：芯片参数（预留后期芯片导入） -->
-      <section class="calc-card" aria-label="芯片参数" data-testid="ldo-layer-chip">
+      <section class="calc-card" :aria-label="tr('芯片参数', 'IC parameters')" data-testid="ldo-layer-chip">
         <div class="card-head">
-          <h3>2. 芯片参数</h3>
-          <div class="mode-switch" role="tablist" aria-label="LDO 输出模式">
+          <h3>{{ tr('2. 芯片参数', '2. IC parameters') }}</h3>
+          <div class="mode-switch" role="tablist" :aria-label="tr('LDO 输出模式', 'LDO output mode')">
             <button
               type="button"
               role="tab"
@@ -627,7 +629,7 @@ onBeforeUnmount(() => {
               data-testid="ldo-mode-fixed"
               @click="setMode('fixed')"
             >
-              固定输出
+              {{ tr('固定输出', 'Fixed output') }}
             </button>
             <button
               type="button"
@@ -636,18 +638,18 @@ onBeforeUnmount(() => {
               data-testid="ldo-mode-adjustable"
               @click="setMode('adjustable')"
             >
-              可调输出（FB）
+              {{ tr('可调输出（FB）', 'Adjustable output (FB)') }}
             </button>
           </div>
         </div>
         <div class="field-grid">
           <label class="calc-field">
-            <span>压差 Vdropout</span>
+            <span>{{ tr('压差 Vdropout', 'Dropout voltage Vdropout') }}</span>
             <span class="control">
               <input
                 :value="chip.vdropout"
                 data-field="vdropout"
-                aria-label="压差 Vdropout"
+                :aria-label="tr('压差 Vdropout', 'Dropout voltage Vdropout')"
                 type="text"
                 inputmode="decimal"
                 @input="onChipInput('vdropout', ($event.target as HTMLInputElement).value)"
@@ -656,18 +658,18 @@ onBeforeUnmount(() => {
             </span>
           </label>
           <label class="calc-field">
-            <span>静态电流 Iq</span>
+            <span>{{ tr('静态电流 Iq', 'Quiescent current Iq') }}</span>
             <span class="control">
               <input
                 :value="chip.iq"
                 data-field="iq"
-                aria-label="静态电流 Iq"
+                :aria-label="tr('静态电流 Iq', 'Quiescent current Iq')"
                 type="text"
                 inputmode="decimal"
                 @input="onChipInput('iq', ($event.target as HTMLInputElement).value)"
               />
               <select
-                aria-label="静态电流单位"
+                :aria-label="tr('静态电流单位', 'Quiescent current unit')"
                 :value="scales.iq"
                 @change="changeScale(chip, 'iq', Number(($event.target as HTMLSelectElement).value))"
               >
@@ -676,12 +678,12 @@ onBeforeUnmount(() => {
             </span>
           </label>
           <label class="calc-field">
-            <span>热阻 RθJA</span>
+            <span>{{ tr('热阻 RθJA', 'Thermal resistance RθJA') }}</span>
             <span class="control">
               <input
                 :value="chip.rThetaJa"
                 data-field="rThetaJa"
-                aria-label="热阻 RθJA"
+                :aria-label="tr('热阻 RθJA', 'Thermal resistance RθJA')"
                 type="text"
                 inputmode="decimal"
                 @input="onChipInput('rThetaJa', ($event.target as HTMLInputElement).value)"
@@ -690,12 +692,12 @@ onBeforeUnmount(() => {
             </span>
           </label>
           <label class="calc-field">
-            <span>最大结温 Tj(max)</span>
+            <span>{{ tr('最大结温 Tj(max)', 'Maximum junction temperature Tj(max)') }}</span>
             <span class="control">
               <input
                 :value="chip.tjMax"
                 data-field="tjMax"
-                aria-label="最大结温 Tj(max)"
+                :aria-label="tr('最大结温 Tj(max)', 'Maximum junction temperature Tj(max)')"
                 type="text"
                 inputmode="decimal"
                 @input="onChipInput('tjMax', ($event.target as HTMLInputElement).value)"
@@ -704,13 +706,13 @@ onBeforeUnmount(() => {
             </span>
           </label>
           <div v-if="chip.mode === 'adjustable'" class="calc-field vfb-field" data-testid="ldo-vfb-section">
-            <span>反馈基准 Vfb</span>
+            <span>{{ tr('反馈基准 Vfb', 'Feedback reference Vfb') }}</span>
             <div class="vfb-row">
               <span class="control">
                 <input
                   :value="chip.vfb"
                   data-field="vfb"
-                  aria-label="反馈基准 Vfb"
+                  :aria-label="tr('反馈基准 Vfb', 'Feedback reference Vfb')"
                   type="text"
                   inputmode="decimal"
                   @input="onChipInput('vfb', ($event.target as HTMLInputElement).value)"
@@ -741,7 +743,7 @@ onBeforeUnmount(() => {
         role="status"
         data-testid="calculator-validity-error"
       >
-        {{ live.error }}
+        {{ calculatorText(live.error) }}
       </div>
       <template v-else-if="live.data">
         <div
@@ -750,8 +752,7 @@ onBeforeUnmount(() => {
           role="alert"
           data-testid="ldo-dropout-warning"
         >
-          压差不足：Vin − Vout = {{ formatVoltage(live.data.result.headroomV) }}，低于 Vdropout（缺口
-          {{ formatVoltage(Math.abs(live.data.result.dropoutMarginV)) }}）。
+          {{ tr(`压差不足：Vin − Vout = ${formatVoltage(live.data.result.headroomV)}，低于 Vdropout（缺口 ${formatVoltage(Math.abs(live.data.result.dropoutMarginV))}）。`, `Insufficient headroom: Vin − Vout = ${formatVoltage(live.data.result.headroomV)}, below Vdropout (shortfall ${formatVoltage(Math.abs(live.data.result.dropoutMarginV))}).`) }}
         </div>
         <div
           v-if="live.data.result.thermalStatus !== 'safe'"
@@ -762,41 +763,41 @@ onBeforeUnmount(() => {
         >
           {{
             live.data.result.thermalStatus === 'over-limit'
-              ? `结温超限：估算 Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C > Tj(max) ${live.data.input.chip.tjMax} °C，请降低压差/电流或改善散热。`
-              : `热余量偏紧：估算 Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C，距 Tj(max) 仅余 ${live.data.result.tjMarginC.toFixed(1)} °C（建议 ≥ 20 °C）。`
+              ? tr(`结温超限：估算 Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C > Tj(max) ${live.data.input.chip.tjMax} °C，请降低压差/电流或改善散热。`, `Junction temperature exceeds limit: estimated Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C > Tj(max) ${live.data.input.chip.tjMax} °C. Reduce dropout/current or improve cooling.`)
+              : tr(`热余量偏紧：估算 Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C，距 Tj(max) 仅余 ${live.data.result.tjMarginC.toFixed(1)} °C（建议 ≥ 20 °C）。`, `Low thermal margin: estimated Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C, only ${live.data.result.tjMarginC.toFixed(1)} °C below Tj(max) (≥ 20 °C recommended).`)
           }}
         </div>
 
-        <dl class="readouts" aria-label="关键热与电气读数" data-testid="ldo-readouts">
+        <dl class="readouts" :aria-label="tr('关键热与电气读数', 'Key thermal and electrical readings')" data-testid="ldo-readouts">
           <div data-result="power">
-            <dt>总功耗 Pd</dt>
+            <dt>{{ tr('总功耗 Pd', 'Total dissipation Pd') }}</dt>
             <dd>{{ formatPower(live.data.result.totalPowerW) }}</dd>
-            <dd class="note">上限 {{ formatPower(live.data.result.maxAllowablePowerW) }}</dd>
+            <dd class="note">{{ tr('上限 ', 'Limit ') }}{{ formatPower(live.data.result.maxAllowablePowerW) }}</dd>
           </div>
           <div data-result="tj">
-            <dt>估算结温 Tj</dt>
+            <dt>{{ tr('估算结温 Tj', 'Estimated junction temperature Tj') }}</dt>
             <dd>{{ live.data.result.tjEstimatedC.toFixed(1) }} °C</dd>
-            <dd class="note">温升 +{{ live.data.result.tempRiseC.toFixed(1) }} °C</dd>
+            <dd class="note">{{ tr('温升 +', 'Rise +') }}{{ live.data.result.tempRiseC.toFixed(1) }} °C</dd>
           </div>
           <div data-result="headroom">
-            <dt>可用压差</dt>
+            <dt>{{ tr('可用压差', 'Available headroom') }}</dt>
             <dd>{{ formatVoltage(live.data.result.headroomV) }}</dd>
-            <dd class="note">{{ live.data.result.dropoutOk ? '满足 Vdropout' : '低于 Vdropout' }}</dd>
+            <dd class="note">{{ live.data.result.dropoutOk ? tr('满足 Vdropout', 'Meets Vdropout') : tr('低于 Vdropout', 'Below Vdropout') }}</dd>
           </div>
           <div data-result="vout-actual">
-            <dt>{{ chip.mode === 'adjustable' ? '回算输出电压' : '固定输出电压' }}</dt>
+            <dt>{{ chip.mode === 'adjustable' ? tr('回算输出电压', 'Recalculated output voltage') : tr('固定输出电压', 'Fixed output voltage') }}</dt>
             <dd>{{ formatVoltage(live.data.result.effectiveVout) }}</dd>
             <dd v-if="live.data.result.feedback" class="note">
-              偏差 {{ formatFeedbackDeviation(live.data.result.feedback.deviation) }}
+              {{ tr('偏差', 'Deviation') }} {{ formatFeedbackDeviation(live.data.result.feedback.deviation) }}
             </dd>
           </div>
         </dl>
       </template>
 
       <!-- 第三层：外围元件槽位与双向联动 -->
-      <section class="calc-card" aria-label="外围元件槽位" data-testid="ldo-layer-parts">
+      <section class="calc-card" :aria-label="tr('外围元件槽位', 'Peripheral component slots')" data-testid="ldo-layer-parts">
         <div class="card-head">
-          <h3>3. 外围元件与选型联动</h3>
+          <h3>{{ tr('3. 外围元件与选型联动', '3. Peripheral components and selection') }}</h3>
           <label v-if="chip.mode === 'adjustable'" class="lock-toggle">
             <input
               type="checkbox"
@@ -806,7 +807,7 @@ onBeforeUnmount(() => {
                 if (linkedFb) updateFeedbackPair()
               "
             />
-            锁定目标电压（E96 自动配对）
+            {{ tr('锁定目标电压（E96 自动配对）', 'Lock target voltage (E96 auto-pair)') }}
           </label>
         </div>
 
@@ -818,10 +819,10 @@ onBeforeUnmount(() => {
           <!-- Cin -->
           <div class="slot-card" data-testid="ldo-slot-cin">
             <div class="slot-head">
-              <strong>输入电容 Cin</strong>
+              <strong>{{ tr('输入电容 Cin', 'Input capacitor Cin') }}</strong>
               <CalcLinkButton
                 variant="slot"
-                slot-label="输入电容 Cin"
+                :slot-label="tr('输入电容 Cin', 'Input capacitor Cin')"
                 test-id="ldo-link-cin"
                 :disabled="!live.data"
                 :bound-part-number="boundParts.cin?.partNumber"
@@ -830,18 +831,18 @@ onBeforeUnmount(() => {
             </div>
             <div class="slot-inputs">
               <label class="calc-field">
-                <span>标称容值</span>
+                <span>{{ tr('标称容值', 'Nominal capacitance') }}</span>
                 <span class="control">
                   <input
                     :value="parts.cin"
                     data-field="cin"
-                    aria-label="输入电容 Cin"
+                    :aria-label="tr('输入电容 Cin', 'Input capacitor Cin')"
                     type="text"
                     inputmode="decimal"
                     @input="onPartInput('cin', 'cin', ($event.target as HTMLInputElement).value)"
                   />
                   <select
-                    aria-label="输入电容单位"
+                    :aria-label="tr('输入电容单位', 'Input capacitor unit')"
                     :value="scales.cin"
                     @change="changeScale(parts, 'cin', Number(($event.target as HTMLSelectElement).value))"
                   >
@@ -850,18 +851,18 @@ onBeforeUnmount(() => {
                 </span>
               </label>
               <label class="calc-field">
-                <span>耐压校核（选填）</span>
+                <span>{{ tr('耐压校核（选填）', 'Voltage rating check (optional)') }}</span>
                 <span class="control">
                   <input
                     :value="parts.cinVoltageV"
                     data-field="cinVoltageV"
-                    aria-label="Cin 耐压"
+                    :aria-label="tr('Cin 耐压', 'Cin voltage rating')"
                     type="text"
                     inputmode="decimal"
                     :placeholder="
                       live.data?.result.cinRecommendedVoltageV
-                        ? `建议 ≥ ${live.data.result.cinRecommendedVoltageV}`
-                        : '选填'
+                        ? tr(`建议 ≥ ${live.data.result.cinRecommendedVoltageV}`, `Recommended ≥ ${live.data.result.cinRecommendedVoltageV}`)
+                        : tr('选填', 'Optional')
                     "
                     @input="onPartInput('cin', 'cinVoltageV', ($event.target as HTMLInputElement).value)"
                   />
@@ -880,10 +881,10 @@ onBeforeUnmount(() => {
           <!-- Cout -->
           <div class="slot-card" data-testid="ldo-slot-cout">
             <div class="slot-head">
-              <strong>输出电容 Cout</strong>
+              <strong>{{ tr('输出电容 Cout', 'Output capacitor Cout') }}</strong>
               <CalcLinkButton
                 variant="slot"
-                slot-label="输出电容 Cout"
+                :slot-label="tr('输出电容 Cout', 'Output capacitor Cout')"
                 test-id="ldo-link-cout"
                 :disabled="!live.data"
                 :bound-part-number="boundParts.cout?.partNumber"
@@ -892,18 +893,18 @@ onBeforeUnmount(() => {
             </div>
             <div class="slot-inputs">
               <label class="calc-field">
-                <span>标称容值</span>
+                <span>{{ tr('标称容值', 'Nominal capacitance') }}</span>
                 <span class="control">
                   <input
                     :value="parts.cout"
                     data-field="cout"
-                    aria-label="输出电容 Cout"
+                    :aria-label="tr('输出电容 Cout', 'Output capacitor Cout')"
                     type="text"
                     inputmode="decimal"
                     @input="onPartInput('cout', 'cout', ($event.target as HTMLInputElement).value)"
                   />
                   <select
-                    aria-label="输出电容单位"
+                    :aria-label="tr('输出电容单位', 'Output capacitor unit')"
                     :value="scales.cout"
                     @change="changeScale(parts, 'cout', Number(($event.target as HTMLSelectElement).value))"
                   >
@@ -912,18 +913,18 @@ onBeforeUnmount(() => {
                 </span>
               </label>
               <label class="calc-field">
-                <span>耐压校核（选填）</span>
+                <span>{{ tr('耐压校核（选填）', 'Voltage rating check (optional)') }}</span>
                 <span class="control">
                   <input
                     :value="parts.coutVoltageV"
                     data-field="coutVoltageV"
-                    aria-label="Cout 耐压"
+                    :aria-label="tr('Cout 耐压', 'Cout voltage rating')"
                     type="text"
                     inputmode="decimal"
                     :placeholder="
                       live.data?.result.coutRecommendedVoltageV
-                        ? `建议 ≥ ${live.data.result.coutRecommendedVoltageV}`
-                        : '选填'
+                        ? tr(`建议 ≥ ${live.data.result.coutRecommendedVoltageV}`, `Recommended ≥ ${live.data.result.coutRecommendedVoltageV}`)
+                        : tr('选填', 'Optional')
                     "
                     @input="onPartInput('cout', 'coutVoltageV', ($event.target as HTMLInputElement).value)"
                   />
@@ -943,10 +944,10 @@ onBeforeUnmount(() => {
           <template v-if="chip.mode === 'adjustable'">
             <div class="slot-card" data-testid="ldo-fb-section">
               <div class="slot-head">
-                <strong>反馈上端电阻 Rt（接 Vout）</strong>
+                <strong>{{ tr('反馈上端电阻 Rt（接 Vout）', 'Upper feedback resistor Rt (to Vout)') }}</strong>
                 <CalcLinkButton
                   variant="slot"
-                  slot-label="反馈上端电阻 Rt"
+                  :slot-label="tr('反馈上端电阻 Rt', 'Upper feedback resistor Rt')"
                   test-id="ldo-link-rt"
                   :disabled="!live.data"
                   :bound-part-number="boundParts.rt?.partNumber"
@@ -955,18 +956,18 @@ onBeforeUnmount(() => {
               </div>
               <div class="slot-inputs">
                 <label class="calc-field">
-                  <span>Rt 阻值</span>
+                  <span>{{ tr('Rt 阻值', 'Rt resistance') }}</span>
                   <span class="control">
                     <input
                       :value="parts.rt"
                       data-field="rt"
-                      aria-label="反馈上端电阻 Rt"
+                      :aria-label="tr('反馈上端电阻 Rt', 'Upper feedback resistor Rt')"
                       type="text"
                       inputmode="decimal"
                       @input="onPartInput('rt', 'rt', ($event.target as HTMLInputElement).value)"
                     />
                     <select
-                      aria-label="Rt 单位"
+                      :aria-label="tr('Rt 单位', 'Rt unit')"
                       :value="scales.rt"
                       @change="changeScale(parts, 'rt', Number(($event.target as HTMLSelectElement).value))"
                     >
@@ -975,9 +976,9 @@ onBeforeUnmount(() => {
                   </span>
                 </label>
                 <div v-if="live.data?.result.feedback" class="slot-meta">
-                  <span>标称值：{{ formatResistance(live.data.result.feedback.rt) }}</span>
+                  <span>{{ tr('标称值：', 'Nominal: ') }}{{ formatResistance(live.data.result.feedback.rt) }}</span>
                   <span v-if="live.data.result.rtPowerTier">
-                    2× 降额档：{{ live.data.result.rtPowerTier.standardPower }}
+                    {{ tr('2× 降额档：', '2× derated rating: ') }}{{ live.data.result.rtPowerTier.standardPower }}
                   </span>
                 </div>
               </div>
@@ -991,10 +992,10 @@ onBeforeUnmount(() => {
 
             <div class="slot-card" data-testid="ldo-slot-rb">
               <div class="slot-head">
-                <strong>反馈下端电阻 Rb（接地）</strong>
+                <strong>{{ tr('反馈下端电阻 Rb（接地）', 'Lower feedback resistor Rb (to ground)') }}</strong>
                 <CalcLinkButton
                   variant="slot"
-                  slot-label="反馈下端电阻 Rb"
+                  :slot-label="tr('反馈下端电阻 Rb', 'Lower feedback resistor Rb')"
                   test-id="ldo-link-rb"
                   :disabled="!live.data"
                   :bound-part-number="boundParts.rb?.partNumber"
@@ -1003,18 +1004,18 @@ onBeforeUnmount(() => {
               </div>
               <div class="slot-inputs">
                 <label class="calc-field">
-                  <span>Rb 阻值</span>
+                  <span>{{ tr('Rb 阻值', 'Rb resistance') }}</span>
                   <span class="control">
                     <input
                       :value="parts.rb"
                       data-field="rb"
-                      aria-label="反馈下端电阻 Rb"
+                      :aria-label="tr('反馈下端电阻 Rb', 'Lower feedback resistor Rb')"
                       type="text"
                       inputmode="decimal"
                       @input="onPartInput('rb', 'rb', ($event.target as HTMLInputElement).value)"
                     />
                     <select
-                      aria-label="Rb 单位"
+                      :aria-label="tr('Rb 单位', 'Rb unit')"
                       :value="scales.rb"
                       @change="changeScale(parts, 'rb', Number(($event.target as HTMLSelectElement).value))"
                     >
@@ -1023,9 +1024,9 @@ onBeforeUnmount(() => {
                   </span>
                 </label>
                 <div v-if="live.data?.result.feedback" class="slot-meta">
-                  <span>标称值：{{ formatResistance(live.data.result.feedback.rb) }}</span>
+                  <span>{{ tr('标称值：', 'Nominal: ') }}{{ formatResistance(live.data.result.feedback.rb) }}</span>
                   <span v-if="live.data.result.rbPowerTier">
-                    2× 降额档：{{ live.data.result.rbPowerTier.standardPower }}
+                    {{ tr('2× 降额档：', '2× derated rating: ') }}{{ live.data.result.rbPowerTier.standardPower }}
                   </span>
                 </div>
               </div>
@@ -1041,7 +1042,7 @@ onBeforeUnmount(() => {
       </section>
 
       <details class="details">
-        <summary>详细计算与说明</summary>
+        <summary>{{ tr('详细计算与说明', 'Detailed calculation and notes') }}</summary>
         <div class="detail-body">
           <CalcResultPanel v-if="live.data" :groups="live.data.groups" />
         </div>

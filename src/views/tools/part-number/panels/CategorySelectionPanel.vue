@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
+import { materialViewLabel } from '../materialViewLabel'
 /**
  * 规格匹配面板（内置单行统一品类条：阻/容/感可交互 + 四类 IC 明确预留禁用）。
  *
@@ -140,13 +142,13 @@ function runRecent(item: CategoryRecentQuery): void {
 
 <template>
   <div class="category-selection-panel" :data-category="category">
-    <section class="category-card" aria-label="规格匹配">
+    <section class="category-card" :aria-label="tr('规格匹配', 'Specification matching')">
       <!-- 卡片内单行统一品类条：左侧阻/容/感可交互，分隔线右侧四类 IC 明确标示预留并禁用 -->
       <div class="spec-category-strip" data-testid="spec-category-strip">
         <div
           class="spec-category-group"
           role="radiogroup"
-          aria-label="无源器件品类"
+          :aria-label="tr('无源器件品类', 'Passive components')"
         >
           <button
             v-for="item in PASSIVE_CATEGORIES"
@@ -158,7 +160,7 @@ function runRecent(item: CategoryRecentQuery): void {
             :data-testid="`spec-category-${item.id}`"
             @click="activePower = null; emit('select-category', item.id)"
           >
-            {{ item.label }}
+            {{ materialViewLabel(item.label) }}
           </button>
         </div>
 
@@ -167,7 +169,7 @@ function runRecent(item: CategoryRecentQuery): void {
         <div
           class="spec-reserved-group"
           data-testid="spec-category-reserved-ics"
-          aria-label="器件库 IC 规格筛选与预留品类"
+          :aria-label="tr('器件库 IC 规格筛选与预留品类', 'Catalog IC filtering and reserved categories')"
         >
           <span class="spec-reserved-badge">IC</span>
           <button
@@ -180,10 +182,10 @@ function runRecent(item: CategoryRecentQuery): void {
             :aria-disabled="!categoryCapabilities(item.id).filter"
             :aria-pressed="activePower === item.id"
             @click="(item.id === 'dcdc' || item.id === 'ldo') && (activePower = item.id)"
-            :aria-label="categoryCapabilities(item.id).filter ? item.label : `${item.label}（预留，暂未开放规格匹配）`"
+            :aria-label="categoryCapabilities(item.id).filter ? materialViewLabel(item.label) : tr(`${item.label}（预留，暂未开放规格匹配）`, ` ${materialViewLabel(item.label)} (reserved; specification matching unavailable)`)"
             :data-testid="`spec-category-reserved-${item.id}`"
           >
-            {{ item.label }}
+            {{ materialViewLabel(item.label) }}
           </button>
         </div>
       </div>
@@ -194,9 +196,9 @@ function runRecent(item: CategoryRecentQuery): void {
         v-if="specRecentQueries.length"
         class="recent-queries"
         data-testid="category-recent-queries"
-        aria-label="最近查询"
+        :aria-label="tr('最近查询', 'Recent queries')"
       >
-        <span class="recent-label">最近查询</span>
+        <span class="recent-label">{{ tr('最近查询', 'Recent queries') }}</span>
         <div class="guide-chips">
           <button
             v-for="item in specRecentQueries"
@@ -223,13 +225,13 @@ function runRecent(item: CategoryRecentQuery): void {
 
         <div v-if="run" class="category-results">
           <div class="results-header">
-            <span>规格匹配：{{ candidatePoolSummary(run.view) }}</span>
+            <span>{{ tr('规格匹配：', 'Specification match: ') }}{{ candidatePoolSummary(run.view) }}</span>
             <el-button type="primary" size="small" :disabled="!canAddMatchChecked" @click="addChecked">
-              加入选型结果
+              {{ tr('加入选型结果', 'Add to selection results') }}
             </el-button>
           </div>
           <p class="results-request" data-testid="spec-source">
-            <span class="results-request-label">已提交条件</span>
+            <span class="results-request-label">{{ tr('已提交条件', 'Submitted criteria') }}</span>
             <span class="results-request-text">{{ submitted }}</span>
           </p>
 
@@ -265,7 +267,7 @@ function runRecent(item: CategoryRecentQuery): void {
           />
           <el-empty
             v-else-if="!run.view.opaqueCount"
-            description="未找到匹配，尝试放宽规格或切换智能选型模糊检索"
+            :description="tr('未找到匹配，尝试放宽规格或切换智能选型模糊检索', 'No match. Relax specifications or try fuzzy search.')"
             :image-size="60"
           >
             <el-button
@@ -274,15 +276,15 @@ function runRecent(item: CategoryRecentQuery): void {
               data-testid="spec-feedback-missing-spec"
               @click="emit('feedback-missing-spec')"
             >
-              反馈缺失规格
+              {{ tr('反馈缺失规格', 'Report missing specifications') }}
             </el-button>
           </el-empty>
         </div>
 
         <div v-else class="empty-guide" data-testid="category-empty-guide">
-          <p class="empty-guide-tip">填写上方规格后点击「匹配选型」，或直接点选下方工程示例：</p>
+          <p class="empty-guide-tip">{{ tr('填写上方规格后点击「匹配选型」，或直接点选下方工程示例：', 'Enter specifications and select Match, or choose an engineering example:') }}</p>
           <div class="guide-group">
-            <span class="guide-label">快捷示例</span>
+            <span class="guide-label">{{ tr('快捷示例', 'Quick examples') }}</span>
             <div class="guide-chips">
               <button
                 v-for="example in SPEC_EXAMPLES[category]"

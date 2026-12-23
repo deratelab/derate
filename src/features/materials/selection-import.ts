@@ -13,7 +13,17 @@ export interface SelectionImportReport {
   readonly unsupportedCount: number
   readonly diagnostics: readonly string[]
 }
-const categories = Object.entries(PART_CATEGORY_LABELS) as [PartCategory, string][]
+const exportCategoryAliases = new Map<string, PartCategory>(
+  Object.entries(PART_CATEGORY_LABELS).flatMap(([key, label]) => [
+    [key.toLowerCase(), key as PartCategory], [label.toLowerCase(), key as PartCategory]
+  ])
+)
+const englishExportCategories: Readonly<Record<string, PartCategory>> = {
+  capacitor: 'mlcc', 'dc/dc': 'dcdc', charger: 'charger', 'charge management': 'charger'
+}
+for (const [label, category] of Object.entries(englishExportCategories)) {
+  exportCategoryAliases.set(label, category)
+}
 export function readSelectionImport(
   source: BusinessSource,
   sheet: ImportedSheet
@@ -45,7 +55,7 @@ export function readSelectionImport(
       originalExportRow[header[cell.column]] = cell.display
       if (canonical) originalExportRow[canonical] = cell.display
     }
-    const category = categories.find(([key, label]) => values.category === label || values.category === key)?.[0]
+    const category = exportCategoryAliases.get(values.category?.trim().toLowerCase() ?? '')
     const partNumber = values.partNumber ?? ''
     const manufacturer = values.manufacturer ?? ''
     const supported = Boolean(category && partNumber)

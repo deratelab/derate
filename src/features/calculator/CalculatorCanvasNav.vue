@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
 /**
  * 电路计算画布内左侧分组目录（宽屏固定列 / 半屏覆盖抽屉）。
  *
@@ -57,16 +58,16 @@ function wrapDrawerFocus(event: KeyboardEvent) {
     :class="`calc-canvas-nav--${mode}`"
     :role="mode === 'drawer' ? 'dialog' : undefined"
     :aria-modal="mode === 'drawer' ? 'true' : undefined"
-    :aria-label="mode === 'drawer' ? '电路计算工具目录' : '电路计算工具导航'"
+    :aria-label="mode === 'drawer' ? tr('电路计算工具目录', 'Circuit calculator directory') : tr('电路计算工具导航', 'Circuit calculator navigation')"
     :data-nav-mode="mode"
     data-testid="calculator-canvas-nav"
   >
     <div v-if="mode === 'drawer'" class="calc-nav-drawer-header">
-      <span class="calc-nav-drawer-title">电路计算</span>
+      <span class="calc-nav-drawer-title">{{ tr('电路计算', 'Circuit calculators') }}</span>
       <button
         type="button"
         class="calc-nav-drawer-close"
-        aria-label="关闭计算器目录"
+        :aria-label="tr('关闭计算器目录', 'Close calculator directory')"
         data-testid="calc-nav-drawer-close"
         @click="emit('close')"
       >
@@ -74,7 +75,7 @@ function wrapDrawerFocus(event: KeyboardEvent) {
       </button>
     </div>
 
-    <nav class="calc-canvas-nav-body" aria-label="电路计算分组目录">
+    <nav class="calc-canvas-nav-body" :aria-label="tr('电路计算分组目录', 'Circuit calculator groups')">
       <div
         v-for="group in groups"
         :key="group.id"

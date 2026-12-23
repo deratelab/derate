@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
+import { calculatorText } from './calculator-language'
 import { computed } from 'vue'
 import { copyCalcResult } from './copyCalcResult'
 import type { CalcResult, CalcResultGroup } from './presentation/common'
@@ -57,18 +59,18 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
     <!-- 加载中 -->
     <div v-if="loading" class="result-loading">
       <el-icon class="is-loading"><Loading /></el-icon>
-      <span>计算中...</span>
+      <span>{{ tr('计算中...', 'Calculating...') }}</span>
     </div>
 
     <!-- 结果 -->
     <template v-else>
       <div v-if="basis" class="result-basis" data-testid="calculation-basis">
-        <strong>{{ stale ? '上次计算（参数已修改，请重新计算）' : '计算依据' }}</strong>
+        <strong>{{ stale ? tr('上次计算（参数已修改，请重新计算）', 'Previous result (inputs changed; calculate again)') : tr('计算依据', 'Calculation basis') }}</strong>
         <p>{{ basis }}</p>
       </div>
       <div v-for="(group, gi) in groups" :key="gi" class="result-group">
         <div class="result-group-head">
-          <h3 class="result-group-title">{{ group.title }}</h3>
+          <h3 class="result-group-title">{{ calculatorText(group.title) }}</h3>
           <slot v-if="gi === 0" name="header-actions"></slot>
         </div>
 
@@ -78,14 +80,14 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
             v-for="(item, hi) in highlightItems(group)"
             :key="hi"
             class="result-highlight-card"
-            :title="`点击复制：${item.value}${item.unit ? ' ' + item.unit : ''}`"
+            :title="tr('点击复制：', 'Copy: ') + item.value + (item.unit ? ' ' + item.unit : '')"
             @click="copyValue(item)"
           >
-            <div class="result-highlight-label">{{ item.label }}</div>
+            <div class="result-highlight-label">{{ calculatorText(item.label) }}</div>
             <div class="result-highlight-value wb-tabular">
               {{ item.value }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
             </div>
-            <div v-if="item.description" class="result-item-desc">{{ item.description }}</div>
+            <div v-if="item.description" class="result-item-desc">{{ calculatorText(item.description ?? '') }}</div>
           </div>
         </div>
 
@@ -100,21 +102,21 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
           <el-descriptions-item
             v-for="(item, ii) in normalItems(group)"
             :key="ii"
-            :label="item.label"
+            :label="calculatorText(item.label)"
           >
             <span
               class="result-value-copy"
-              :title="`点击复制：${item.value}${item.unit ? ' ' + item.unit : ''}`"
+              :title="tr('点击复制：', 'Copy: ') + item.value + (item.unit ? ' ' + item.unit : '')"
               @click="copyValue(item)"
             >
               {{ item.value }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
             </span>
-            <div v-if="item.description" class="result-item-desc">{{ item.description }}</div>
+            <div v-if="item.description" class="result-item-desc">{{ calculatorText(item.description ?? '') }}</div>
           </el-descriptions-item>
         </el-descriptions>
       </div>
 
-      <el-empty v-if="!hasContent" description="暂无计算结果" :image-size="80" />
+      <el-empty v-if="!hasContent" :description="tr('暂无计算结果', 'No calculation results')" :image-size="80" />
     </template>
   </div>
 </template>

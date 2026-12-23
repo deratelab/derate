@@ -10,6 +10,7 @@
 import { ref, computed, watch, onMounted, onUnmounted, provide, type InjectionKey, type Ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ToolCategory, type ToolModule } from '@/types/tool'
+import { translatedTool, searchToolText } from '../router/tool-display'
 import { toolRegistry } from '../router/registry'
 import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '../router/settings-navigation'
 import { useFilteredTools } from './usePermissionGuard'
@@ -97,15 +98,14 @@ export function useGlobalShortcuts() {
   const filteredTools = computed<ToolSearchEntry[]>(() => {
     const q = searchKeyword.value.trim().toLowerCase()
     const entries: ToolSearchEntry[] = [...availableTools.value, settingsEntry]
-    if (!q) return entries
+    if (!q) return entries.map(translatedTool)
     const availableIds = new Set(availableTools.value.map((tool) => tool.id))
     const rippleEntries = converterRippleEntries.filter((entry) =>
       availableIds.has(entry.hostToolId)
     )
     return [...entries, ...rippleEntries, ...settingsSections, ...commands].filter(
-      ({ name, description, keywords }) =>
-        [name, description, keywords].some((value) => value?.toLowerCase().includes(q))
-    )
+      (entry) => searchToolText(entry).some((value) => value?.toLowerCase().includes(q))
+    ).map(translatedTool)
   })
 
   /** Ctrl+1..5 快速切换的工具（注册表顺序前 5 个） */

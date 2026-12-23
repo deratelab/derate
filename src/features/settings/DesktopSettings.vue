@@ -11,6 +11,7 @@
  * - 通过静态 typed sections 组织设置分区，不创建插件框架。
  */
 import { computed, reactive, ref, watch } from 'vue'
+import { locale, setLocale, tr } from '@/composables/useLocale'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
@@ -46,6 +47,13 @@ function resolveRouteSection(raw: unknown): SettingsSection {
 }
 
 const activeSection = ref<SettingsSection>(resolveRouteSection(route.query.section))
+const sectionEnglish: Record<SettingsSection, string> = {
+  manufacturers: 'Manufacturers',
+  'manufacturer-preferences': 'Manufacturer preferences',
+  'catalog-maintenance': 'Local Catalog',
+  diagnostics: 'Diagnostics',
+  shortcuts: 'Shortcuts'
+}
 
 // 首次打开偏好时才加载事实，切换分区保留尚未保存的编辑。
 const preferencesVisited = ref(false)
@@ -99,11 +107,11 @@ let pendingLeave: Promise<boolean> | null = null
 onBeforeRouteLeave(() => {
   if (!dirty.value && !manufacturerPreferences.value?.hasUnsavedChanges()) return true
   pendingLeave ??= ElMessageBox.confirm(
-    '厂家设置中有未保存的修改，离开后将丢弃这些修改。',
-    '离开全局设置？',
+    tr('厂家设置中有未保存的修改，离开后将丢弃这些修改。', 'Unsaved manufacturer settings will be discarded if you leave.'),
+    tr('离开全局设置？', 'Leave settings?'),
     {
-      confirmButtonText: '放弃修改并离开',
-      cancelButtonText: '继续编辑',
+      confirmButtonText: tr('放弃修改并离开', 'Discard and leave'),
+      cancelButtonText: tr('继续编辑', 'Keep editing'),
       type: 'warning',
       closeOnClickModal: false,
       customClass: 'wb-overlay'
@@ -119,11 +127,11 @@ const conflict = computed(() => draftRevision.value !== settingsStore.revision)
 const storageHint = computed(() => {
   switch (settingsStore.storageStatus) {
     case 'session-only':
-      return '仅本次会话有效，未能写入本地存储。'
+      return tr('仅本次会话有效，未能写入本地存储。', 'Applies to this session only; local storage is unavailable.')
     case 'read-unavailable':
-      return '无法读取本地设置，当前有效配置仅在本次会话保留。'
+      return tr('无法读取本地设置，当前有效配置仅在本次会话保留。', 'Cannot read local settings. The active configuration is retained for this session only.')
     case 'recovered-invalid':
-      return '原设置无法识别，已保留当前有效配置（未覆盖原值）。'
+      return tr('原设置无法识别，已保留当前有效配置（未覆盖原值）。', 'Unrecognized saved settings. Active settings retained; original data not overwritten.')
     default:
       return ''
   }
@@ -139,10 +147,10 @@ function save(): void {
   })
   resetDraft()
   if (result.persisted) {
-    ElMessage.success({ message: '已保存并应用', customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.success({ message: tr('已保存并应用', 'Saved and applied'), customClass: 'wb-message', showClose: true, duration: 3500 })
   } else {
     ElMessage.warning({
-      message: '已应用，但未能保存到本地存储（仅本次会话有效）',
+      message: tr('已应用，但未能保存到本地存储（仅本次会话有效）', 'Applied for this session, but not saved to local storage'),
       customClass: 'wb-message', showClose: true, duration: 3500
     })
   }
@@ -161,9 +169,9 @@ function restoreDefault(): void {
 
 function retryPersist(): void {
   if (settingsStore.retryPersist()) {
-    ElMessage.success({ message: '已保存到本地存储', customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.success({ message: tr('已保存到本地存储', 'Saved to local storage'), customClass: 'wb-message', showClose: true, duration: 3500 })
   } else {
-    ElMessage.warning({ message: '仍然无法写入本地存储', customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.warning({ message: tr('仍然无法写入本地存储', 'Still unable to write local storage'), customClass: 'wb-message', showClose: true, duration: 3500 })
   }
 }
 </script>
@@ -171,12 +179,12 @@ function retryPersist(): void {
 <template>
   <div class="desktop-settings" data-testid="desktop-settings">
     <header class="ds-header">
-      <h2>{{ SETTINGS_ENTRY.title }}</h2>
-      <p class="ds-subtitle">设置保存在本机，离线也可使用。</p>
+      <h2>{{ tr(SETTINGS_ENTRY.title, 'Settings') }}</h2>
+      <p class="ds-subtitle">{{ tr('设置保存在本机，离线也可使用。', 'Settings are stored locally and work offline.') }}</p>
     </header>
 
     <div class="ds-layout">
-      <nav class="ds-nav" aria-label="设置分区">
+      <nav class="ds-nav" :aria-label="tr('设置分区', 'Settings sections')">
         <button
           v-for="section in SETTINGS_SECTIONS"
           :key="section.id"
@@ -187,27 +195,31 @@ function retryPersist(): void {
           :aria-current="section.id === activeSection ? 'page' : undefined"
           @click="selectSection(section.id)"
         >
-          {{ section.label }}
+          {{ tr(section.label, sectionEnglish[section.id]) }}
         </button>
-        <div class="ds-theme" role="group" aria-label="外观主题">
-          <label for="desktop-theme">外观</label>
+        <div class="ds-theme" role="group" :aria-label="tr('外观主题', 'Appearance theme')">
+          <label for="desktop-theme">{{ tr('外观', 'Appearance') }}</label>
           <select id="desktop-theme" :value="themeMode" @change="changeTheme">
-            <option v-for="(label, mode) in themes" :key="mode" :value="mode">{{ label }}</option>
+            <option v-for="(label, mode) in themes" :key="mode" :value="mode">{{ tr(label, mode === 'system' ? 'System' : mode === 'dark' ? 'Dark' : 'Light') }}</option>
+          </select>
+          <label for="desktop-locale">{{ tr('语言', 'Language') }}</label>
+          <select id="desktop-locale" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value)">
+            <option value="zh-CN">简体中文</option>
+            <option value="en-US">English</option>
           </select>
         </div>
       </nav>
 
-      <section v-show="activeSection === 'manufacturers'" class="ds-section" aria-label="厂家管理">
-        <h3 class="ds-section-title">厂家管理</h3>
+      <section v-show="activeSection === 'manufacturers'" class="ds-section" :aria-label="tr('厂家管理', 'Manufacturers')">
+        <h3 class="ds-section-title">{{ tr('厂家管理', 'Manufacturers') }}</h3>
         <p class="ds-section-desc">
-          仅影响匹配与新增：未启用的厂家不会出现在匹配候选、推荐或新增条目中；
-          料号解析与已有选型结果不受影响。
+          {{ tr('仅影响匹配与新增：未启用的厂家不会出现在匹配候选、推荐或新增条目中；料号解析与已有选型结果不受影响。', 'Only affects matching and new entries. Disabled manufacturers are excluded from match candidates, recommendations and new entries. Parsing and existing selections are unaffected.') }}
         </p>
 
         <div v-for="category in PART_CATEGORIES" :key="category" class="ds-category">
           <div class="ds-category-head">
             <span class="ds-category-label">{{ PART_CATEGORY_LABELS[category] }}</span>
-            <span v-if="draft[category].length === 0" class="ds-empty-hint">当前范围为空</span>
+            <span v-if="draft[category].length === 0" class="ds-empty-hint">{{ tr('当前范围为空', 'No manufacturers selected') }}</span>
           </div>
           <el-checkbox-group v-model="draft[category]" class="ds-checkbox-group">
             <el-checkbox
@@ -222,43 +234,43 @@ function retryPersist(): void {
 
         <footer class="ds-actions">
           <el-button type="primary" @click="save">{{
-            conflict ? '仍保存我的修改' : '保存并应用'
+            conflict ? tr('仍保存我的修改', 'Save my changes anyway') : tr('保存并应用', 'Save and apply')
           }}</el-button>
-          <el-button :disabled="!dirty" @click="cancel">取消</el-button>
-          <el-button text @click="restoreDefault">恢复默认</el-button>
+          <el-button :disabled="!dirty" @click="cancel">{{ tr('取消', 'Cancel') }}</el-button>
+          <el-button text @click="restoreDefault">{{ tr('恢复默认', 'Restore defaults') }}</el-button>
         </footer>
 
         <p v-if="conflict" data-testid="settings-conflict" role="status">
-          设置已在其他窗口更新，当前修改尚未应用。
-          <el-button size="small" @click="resetDraft">重新载入当前设置</el-button>
+          {{ tr('设置已在其他窗口更新，当前修改尚未应用。', 'Settings were updated in another window. Your changes have not been applied.') }}
+          <el-button size="small" @click="resetDraft">{{ tr('重新载入当前设置', 'Reload current settings') }}</el-button>
         </p>
 
         <p v-if="dirty" class="ds-dirty" data-testid="settings-dirty" role="status">
-          有未保存的修改；点击「保存并应用」后生效。
+          {{ tr('有未保存的修改；点击「保存并应用」后生效。', 'Unsaved changes. Save and apply to activate them.') }}
         </p>
         <p v-if="storageHint" class="ds-storage" data-testid="settings-storage" role="status">
           {{ storageHint }}
           <el-button v-if="canRetryPersist" size="small" text @click="retryPersist"
-            >重试保存</el-button
+            >{{ tr('重试保存', 'Retry saving') }}</el-button
           >
         </p>
 
       </section>
 
-      <section v-show="activeSection === 'manufacturer-preferences'" class="ds-section" aria-label="厂家偏好">
+      <section v-show="activeSection === 'manufacturer-preferences'" class="ds-section" :aria-label="tr('厂家偏好', 'Manufacturer preferences')">
         <ManufacturerPreferences v-if="preferencesVisited" ref="manufacturerPreferences" />
       </section>
 
-      <section v-if="activeSection === 'diagnostics'" class="ds-section" aria-label="诊断信息">
+      <section v-if="activeSection === 'diagnostics'" class="ds-section" :aria-label="tr('诊断信息', 'Diagnostics')">
         <DiagnosticSettings />
       </section>
-      <section v-if="activeSection === 'shortcuts'" class="ds-section" aria-label="快捷键">
+      <section v-if="activeSection === 'shortcuts'" class="ds-section" :aria-label="tr('快捷键', 'Shortcuts')">
         <ShortcutSettings />
       </section>
       <section
         v-if="activeSection === 'catalog-maintenance'"
         class="ds-section"
-        aria-label="本地器件库"
+        :aria-label="tr('本地器件库', 'Local Catalog')"
       >
         <CatalogMaintenance />
       </section>

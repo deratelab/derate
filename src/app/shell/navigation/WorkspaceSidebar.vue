@@ -6,6 +6,7 @@
  * 只投影 props，不持有路由或业务状态；导航通过 `navigate` 事件回传目标路由。
  */
 import { computed } from 'vue'
+import { tr } from '@/composables/useLocale'
 import { Fold, Expand, Close } from '@element-plus/icons-vue'
 import ToolIcon from '@/components/ui/ToolIcon.vue'
 import { workspaceTargetRoute, type WorkspaceDef } from './workspaceNav'
@@ -45,8 +46,16 @@ const railTooltip = {
 const expanded = computed(() => !props.collapsed)
 const appTitle = import.meta.env.VITE_APP_TITLE?.trim() || 'Derate'
 const toggleLabel = computed(() =>
-  props.overlay ? '关闭导航' : props.collapsed ? '展开导航' : '折叠导航'
+  props.overlay ? tr('关闭导航','Close navigation') : props.collapsed ? tr('展开导航','Expand navigation') : tr('折叠导航','Collapse navigation')
 )
+
+function workspaceLabel(workspace: WorkspaceDef): string {
+  return tr(workspace.label, ({
+    'part-selection': 'Part selection',
+    'buck-calculator': 'Circuit calculators',
+    'serial-port': 'Serial communication'
+  } as Record<string, string>)[workspace.id] ?? workspace.label)
+}
 
 function onWorkspace(workspace: WorkspaceDef) {
   // 点击已激活 Workspace 不导航、不重置 query
@@ -63,7 +72,7 @@ function onWorkspace(workspace: WorkspaceDef) {
   <aside
     class="ws-sidebar"
     :class="{ 'ws-sidebar--rail': collapsed, 'ws-sidebar--overlay': overlay }"
-    aria-label="工作台导航"
+    :aria-label="tr('工作台导航', 'Workbench navigation')"
   >
     <div class="ws-header" data-tauri-drag-region>
       <el-tooltip v-bind="railTooltip" :content="toggleLabel" :disabled="expanded">
@@ -88,7 +97,7 @@ function onWorkspace(workspace: WorkspaceDef) {
       <nav class="ws-nav">
         <!-- 三个一级 Workspace（纯一级导航，无二级展开与折叠态弹出浮层） -->
         <div v-for="workspace in workspaces" :key="workspace.id" class="ws-group">
-          <el-tooltip :content="workspace.label" :disabled="expanded" v-bind="railTooltip">
+          <el-tooltip :content="workspaceLabel(workspace)" :disabled="expanded" v-bind="railTooltip">
             <button
               type="button"
               class="ws-item"
@@ -97,12 +106,12 @@ function onWorkspace(workspace: WorkspaceDef) {
                 'ws-item--unavailable': !workspaceTargetRoute(workspace)
               }"
               :aria-current="workspace.id === activeWorkspaceId ? 'page' : undefined"
-              :aria-label="workspace.label"
+              :aria-label="workspaceLabel(workspace)"
               :disabled="!workspaceTargetRoute(workspace)"
               @click="onWorkspace(workspace)"
             >
-              <ToolIcon class="ws-item-icon" :icon="workspace.icon" :name="workspace.label" />
-              <span v-if="expanded" class="ws-item-label">{{ workspace.label }}</span>
+              <ToolIcon class="ws-item-icon" :icon="workspace.icon" :name="workspaceLabel(workspace)" />
+              <span v-if="expanded" class="ws-item-label">{{ workspaceLabel(workspace) }}</span>
             </button>
           </el-tooltip>
         </div>
@@ -111,17 +120,17 @@ function onWorkspace(workspace: WorkspaceDef) {
 
     <!-- 底部系统设置入口：展开态显示齿轮图标与「设置」文字，Rail 态仅保留图标并通过 tooltip 提示。 -->
     <div class="ws-footer">
-      <el-tooltip :content="SETTINGS_ENTRY.label" :disabled="expanded" v-bind="railTooltip">
+      <el-tooltip :content="tr(SETTINGS_ENTRY.label, 'Settings')" :disabled="expanded" v-bind="railTooltip">
         <button
           type="button"
           class="ws-item ws-settings"
           :class="{ 'ws-item--active': settingsActive }"
           :aria-current="settingsActive ? 'page' : undefined"
-          :aria-label="SETTINGS_ENTRY.label"
+          :aria-label="tr(SETTINGS_ENTRY.label, 'Settings')"
           @click="emit('navigate', SETTINGS_ENTRY.route)"
         >
-          <ToolIcon class="ws-item-icon" :icon="SETTINGS_ENTRY.icon" :name="SETTINGS_ENTRY.label" />
-          <span v-if="expanded" class="ws-item-label">{{ SETTINGS_ENTRY.label }}</span>
+          <ToolIcon class="ws-item-icon" :icon="SETTINGS_ENTRY.icon" :name="tr(SETTINGS_ENTRY.label, 'Settings')" />
+          <span v-if="expanded" class="ws-item-label">{{ tr(SETTINGS_ENTRY.label, 'Settings') }}</span>
         </button>
       </el-tooltip>
     </div>

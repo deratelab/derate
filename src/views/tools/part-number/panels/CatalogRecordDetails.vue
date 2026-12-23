@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
 import { ref } from 'vue'
 import type { CatalogDetail } from '@/features/catalog-records/association'
 import type { LocalCatalogDetail, LocalCatalogRecord } from '@/features/catalog-records/local-catalog'
@@ -108,7 +109,7 @@ function manufacturerDisplay(record: LocalCatalogRecord): string {
 function seriesDisplay(record: LocalCatalogRecord): string {
   const name = typeof record.seriesName === 'string' && record.seriesName.trim() ? record.seriesName.trim() : ''
   const slug = typeof record.series === 'string' && record.series.trim() ? record.series.trim() : ''
-  return name || slug || '未提供'
+  return name || slug || tr('未提供', 'Not provided')
 }
 
 function specsSummaryText(record: LocalCatalogRecord): string {
@@ -144,19 +145,19 @@ async function copy(value: string): Promise<void> {
 
 <template>
   <section class="catalog-details" data-testid="catalog-details">
-    <h4 class="catalog-heading">库内资料与证据</h4>
-    <p class="catalog-subnote">同料号以库内记录展示；规则解释仅用于一致性校验，不覆盖原记录。</p>
-    <p v-if="loading" role="status" class="catalog-status">资料读取中…</p>
+    <h4 class="catalog-heading">{{ tr('库内资料与证据', 'Catalog records and evidence') }}</h4>
+    <p class="catalog-subnote">{{ tr('同料号以库内记录展示；规则解释仅用于一致性校验，不覆盖原记录。', 'Catalog records are shown as-is; rule explanations only check consistency and never overwrite original records.') }}</p>
+    <p v-if="loading" role="status" class="catalog-status">{{ tr('资料读取中…', 'Loading record…') }}</p>
     <p v-if="error" role="status" class="catalog-error" data-testid="catalog-detail-error">{{ error }}</p>
     <p v-if="page && !page.totalCount" class="catalog-status" data-testid="catalog-detail-empty">
-      本次快照无完整身份关联的记录。
+      {{ tr('本次快照无完整身份关联的记录。', 'No complete identity record in this snapshot.') }}
     </p>
     <p
       v-if="page && page.catalogIdentityCount > 1"
       class="catalog-warning"
       data-testid="catalog-multiple-identities"
     >
-      存在 {{ page.catalogIdentityCount }} 个独立身份，未自动择一。
+      {{ tr(`存在 ${page.catalogIdentityCount} 个独立身份，未自动择一。`, `${page.catalogIdentityCount} distinct identities; none selected automatically.`) }}
     </p>
 
     <article
@@ -173,17 +174,17 @@ async function copy(value: string): Promise<void> {
             <span>{{ PART_CATEGORY_LABELS[recordOf(item).schemaKey] }}</span>
           </h5>
           <el-tag :type="recordOf(item).status === 'verified' ? 'success' : 'info'" size="small">
-            {{ recordOf(item).status === 'verified' ? '已核验记录' : '草稿' }}
+            {{ recordOf(item).status === 'verified' ? tr('已核验记录', 'Verified record') : tr('草稿', 'Draft') }}
           </el-tag>
         </header>
 
-        <p class="catalog-disclaimer">来源：本地 Catalog 1.0 数据包；SHA-256 表示完整性，不代表签名认证。</p>
+        <p class="catalog-disclaimer">{{ tr('来源：本地 Catalog 1.0 数据包；SHA-256 表示完整性，不代表签名认证。', 'Source: local Catalog 1.0 package. SHA-256 indicates integrity, not signature authentication.') }}</p>
         <p
           v-if="isIcSchemaKey(recordOf(item).schemaKey)"
           class="catalog-ic-boundary"
           data-testid="ic-readonly-boundary"
         >
-          该品类仅展示身份、核心参数与原厂证据，不参与参数推荐或自动应用。
+          {{ tr('该品类仅展示身份、核心参数与原厂证据，不参与参数推荐或自动应用。', 'This category displays identity, parameters and manufacturer evidence only. It is not recommended or applied automatically.') }}
         </p>
 
         <el-descriptions
@@ -194,35 +195,35 @@ async function copy(value: string): Promise<void> {
           :label-width="92"
         >
           <template v-if="isIcSchemaKey(recordOf(item).schemaKey) || !embedded">
-            <el-descriptions-item label="厂商">{{ manufacturerDisplay(recordOf(item)) }}</el-descriptions-item>
-            <el-descriptions-item label="型号 / 系列">
+            <el-descriptions-item :label="tr('厂商', 'Manufacturer')">{{ manufacturerDisplay(recordOf(item)) }}</el-descriptions-item>
+            <el-descriptions-item :label="tr('型号 / 系列', 'Model / series')">
               {{ seriesDisplay(recordOf(item)) }}
             </el-descriptions-item>
           </template>
-          <el-descriptions-item label="包版本">
+          <el-descriptions-item :label="tr('包版本', 'Package version')">
             {{ item.localCatalogItem.packageId }} @ {{ item.localCatalogItem.version }}（{{
               originLabel(item.localCatalogItem.origin)
             }}）
           </el-descriptions-item>
-          <el-descriptions-item label="生命周期">
+          <el-descriptions-item :label="tr('生命周期', 'Lifecycle')">
             {{ catalogLifecycleLabel(recordOf(item).lifecycleStatus) }}
             <template v-if="catalogQualificationLabel(recordOf(item).qualificationGrade)">
               · {{ catalogQualificationLabel(recordOf(item).qualificationGrade) }}
             </template>
           </el-descriptions-item>
           <el-descriptions-item
-            label="核验时间"
+            :label="tr('核验时间', 'Verification time')"
             :title="verificationOf(item)?.verifiedAt ?? ''"
           >
             {{
               verificationOf(item)?.verifiedAt
                 ? formatLocalDateTime(verificationOf(item)?.verifiedAt)
-                : '未核验'
+                : tr('未核验', 'Unverified')
             }}
           </el-descriptions-item>
           <el-descriptions-item
             v-if="showSummaryLine(recordOf(item))"
-            :label="isIcSchemaKey(recordOf(item).schemaKey) ? '规格摘要' : '库内摘要'"
+            :label="isIcSchemaKey(recordOf(item).schemaKey) ? tr('规格摘要', 'Specification summary') : tr('库内摘要', 'Catalog summary')"
           >
             <span data-testid="catalog-specs-summary">{{ specsSummaryText(recordOf(item)) }}</span>
           </el-descriptions-item>
@@ -233,7 +234,7 @@ async function copy(value: string): Promise<void> {
           class="catalog-subblock"
           data-testid="ic-display-fields"
         >
-          <h5 class="catalog-subblock-title">核心参数</h5>
+          <h5 class="catalog-subblock-title">{{ tr('核心参数', 'Core parameters') }}</h5>
           <el-descriptions :column="1" size="small" border class="catalog-desc" :label-width="116">
             <el-descriptions-item
               v-for="row in resolveCatalogDisplayFields(recordOf(item))"
@@ -246,8 +247,8 @@ async function copy(value: string): Promise<void> {
         </div>
 
         <div class="catalog-subblock">
-          <h5 class="catalog-subblock-title">原厂资料证据</h5>
-          <p v-if="!evidenceOf(item).length" class="catalog-muted">未提供证据。</p>
+          <h5 class="catalog-subblock-title">{{ tr('原厂资料证据', 'Manufacturer evidence') }}</h5>
+          <p v-if="!evidenceOf(item).length" class="catalog-muted">{{ tr('未提供证据。', 'No evidence provided.') }}</p>
           <article
             v-for="(proof, idx) in evidenceOf(item)"
             :key="proof.docId + ':' + proof.pageNo + ':' + idx"
@@ -255,14 +256,14 @@ async function copy(value: string): Promise<void> {
             data-testid="catalog-evidence"
           >
             <p class="catalog-evidence-meta">
-              <span>资料 {{ proof.docId }} · 第 {{ proof.pageNo }} 页</span>
+              <span>{{ tr(`资料 ${proof.docId} · 第 ${proof.pageNo} 页`, `Document ${proof.docId} · Page ${proof.pageNo}`) }}</span>
               <el-tag :type="proof.needsRecheck ? 'warning' : 'info'" size="small">
-                {{ proof.needsRecheck ? '需要复核' : '未标记待复核' }}
+                {{ proof.needsRecheck ? tr('需要复核', 'Review required') : tr('未标记待复核', 'Not flagged for review') }}
               </el-tag>
             </p>
             <p class="catalog-evidence-text">{{ proof.locatorText }}</p>
             <p v-if="proof.coveredFields.length" class="catalog-muted">
-              覆盖字段：{{
+              {{ tr('覆盖字段：', 'Covered fields: ') }}{{
                 proof.coveredFields
                   .map((field) => {
                     const label = catalogFieldLabel(field)
@@ -275,9 +276,9 @@ async function copy(value: string): Promise<void> {
         </div>
 
         <div class="catalog-subblock">
-          <h5 class="catalog-subblock-title">关联文档</h5>
-          <p class="catalog-disclaimer">文档 SHA-256 是元数据声明，未下载或验证文件内容。</p>
-          <p v-if="!documentsOf(item).length" class="catalog-muted">未提供关联文档。</p>
+          <h5 class="catalog-subblock-title">{{ tr('关联文档', 'Related documents') }}</h5>
+          <p class="catalog-disclaimer">{{ tr('文档 SHA-256 是元数据声明，未下载或验证文件内容。', 'Document SHA-256 is a metadata declaration; contents have not been downloaded or verified.') }}</p>
+          <p v-if="!documentsOf(item).length" class="catalog-muted">{{ tr('未提供关联文档。', 'No related documents provided.') }}</p>
           <div
             v-for="doc in documentsOf(item)"
             :key="doc.id"
@@ -300,7 +301,7 @@ async function copy(value: string): Promise<void> {
                 type="primary"
                 @click="copy(doc.sourceUrl!)"
               >
-                复制 HTTPS 链接
+                {{ tr('复制 HTTPS 链接', 'Copy HTTPS link') }}
               </el-button>
             </div>
           </div>
@@ -309,7 +310,7 @@ async function copy(value: string): Promise<void> {
       </section>
 
       <p class="catalog-relation-line" data-testid="catalog-relation-summary">
-        <span>字段校验：</span>
+        <span>{{ tr('字段校验：', 'Field verification:') }}</span>
         <el-tag
           size="small"
           :type="item.state === 'matched' ? 'success' : item.state === 'conflict' ? 'danger' : 'info'"
@@ -317,24 +318,24 @@ async function copy(value: string): Promise<void> {
           {{ stateLabels[item.state] ?? item.state }}
         </el-tag>
         <span class="catalog-rule-source">
-          规则来源：{{
+          {{ tr('规则来源：', 'Rule source: ') }}{{
             item.rule
               ? item.rule.source === 'rule-generated'
-                ? '本地规则生成'
-                : '本地规则解析'
-              : '无对应规则'
+                ? tr('本地规则生成', 'Local rule-generated')
+                : tr('本地规则解析', 'Local rule-parsed')
+              : tr('无对应规则', 'No corresponding rule')
           }}
         </span>
       </p>
 
       <details class="catalog-advanced" data-testid="catalog-advanced-details">
-        <summary class="catalog-advanced-summary">高级校验与原始数据</summary>
+        <summary class="catalog-advanced-summary">{{ tr('高级校验与原始数据', 'Advanced checks and raw data') }}</summary>
         <div class="catalog-advanced-body">
           <el-descriptions :column="1" size="small" border class="catalog-desc" :label-width="104">
-            <el-descriptions-item label="包 SHA-256">
+            <el-descriptions-item :label="tr('包 SHA-256', 'Package SHA-256')">
               <span class="catalog-mono">{{ item.localCatalogItem.archiveSha256 }}</span>
             </el-descriptions-item>
-            <el-descriptions-item label="规范键">
+            <el-descriptions-item :label="tr('规范键', 'Canonical key')">
               <span class="catalog-mono">{{ item.localCatalogItem.partKey }}</span>
             </el-descriptions-item>
           </el-descriptions>
@@ -347,7 +348,7 @@ async function copy(value: string): Promise<void> {
           </div>
 
           <div v-if="item.fields.length" class="catalog-subblock">
-            <div class="catalog-subblock-title">规则与库内原值字段对照</div>
+            <div class="catalog-subblock-title">{{ tr('规则与库内原值字段对照', 'Rule and catalog raw value comparison') }}</div>
             <div class="catalog-table-scroll">
               <el-table
                 :data="[...item.fields]"
@@ -355,10 +356,10 @@ async function copy(value: string): Promise<void> {
                 border
                 data-testid="catalog-field-relations"
               >
-                <el-table-column prop="field" label="字段" min-width="180" />
-                <el-table-column prop="rule" label="规则值" min-width="110" />
-                <el-table-column prop="fact" label="库内原值" min-width="110" />
-                <el-table-column label="关系" width="84">
+                <el-table-column prop="field" :label="tr('字段', 'Field')" min-width="180" />
+                <el-table-column prop="rule" :label="tr('规则值', 'Rule value')" min-width="110" />
+                <el-table-column prop="fact" :label="tr('库内原值', 'Raw catalog value')" min-width="110" />
+                <el-table-column :label="tr('关系', 'Relation')" width="84">
                   <template #default="{ row }">
                     {{ fieldStateLabels[row.state] ?? row.state }}
                   </template>
@@ -368,17 +369,17 @@ async function copy(value: string): Promise<void> {
           </div>
 
           <div v-if="rawCatalogParameters(recordOf(item)).length" class="catalog-subblock">
-            <div class="catalog-subblock-title">规范单位原值表</div>
+            <div class="catalog-subblock-title">{{ tr('规范单位原值表', 'Raw values in canonical units') }}</div>
             <div class="catalog-table-scroll">
               <el-table :data="rawCatalogParameters(recordOf(item))" size="small" border>
-                <el-table-column prop="field" label="规范字段" min-width="200" />
-                <el-table-column prop="value" label="规范单位原值" min-width="140" />
+                <el-table-column prop="field" :label="tr('规范字段', 'Canonical field')" min-width="200" />
+                <el-table-column prop="value" :label="tr('规范单位原值', 'Raw value in canonical units')" min-width="140" />
               </el-table>
             </div>
           </div>
 
           <div class="catalog-subblock">
-            <div class="catalog-subblock-title">只读原记录 JSON</div>
+            <div class="catalog-subblock-title">{{ tr('只读原记录 JSON', 'Read-only original record JSON') }}</div>
             <pre class="catalog-json">{{ JSON.stringify(item.detail ?? item.localCatalogItem, null, 2) }}</pre>
           </div>
         </div>
@@ -391,14 +392,14 @@ async function copy(value: string): Promise<void> {
         :disabled="loading || page.offset === 0"
         @click="emit('page', Math.max(0, page!.offset - 10))"
       >
-        上一页资料
+        {{ tr('上一页资料', 'Previous records') }}
       </el-button>
       <el-button
         size="small"
         :disabled="loading || page.offset + page.items.length >= page.totalCount"
         @click="emit('page', page!.offset + 10)"
       >
-        下一页资料
+        {{ tr('下一页资料', 'Next records') }}
       </el-button>
     </div>
   </section>

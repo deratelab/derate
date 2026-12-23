@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
 import { computed, ref, watch } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
 import { ElMessage } from 'element-plus'
@@ -75,13 +76,13 @@ const canCopyOrExport = computed(() => builtPreview.value.ok && !diagnosticsLoad
 
 const contextSummaryChips = computed(() => {
   const chips: string[] = []
-  if (props.context.workspace) chips.push(`页面：${props.context.workspace}`)
-  if (props.context.category) chips.push(`品类：${props.context.category}`)
-  if (props.context.mode) chips.push(`模式：${props.context.mode}`)
+  if (props.context.workspace) chips.push(tr(`页面：${props.context.workspace}`, `Page: ${props.context.workspace}`))
+  if (props.context.category) chips.push(tr(`品类：${props.context.category}`, `Category: ${props.context.category}`))
+  if (props.context.mode) chips.push(tr(`模式：${props.context.mode}`, `Mode: ${props.context.mode}`))
   if (typeof props.context.candidate_count === 'number') {
-    chips.push(`候选数：${props.context.candidate_count}`)
+    chips.push(tr(`候选数：${props.context.candidate_count}`, `Candidates: ${props.context.candidate_count}`))
   }
-  if (props.context.catalog_state) chips.push(`库状态：${props.context.catalog_state}`)
+  if (props.context.catalog_state) chips.push(tr(`库状态：${props.context.catalog_state}`, `Catalog status: ${props.context.catalog_state}`))
   return chips
 })
 
@@ -130,10 +131,10 @@ async function handleCopyJson(): Promise<void> {
   const outcome = await copyFeedbackJson(current.json)
   copying.value = false
   if (outcome.ok) {
-    actionNotice.value = { tone: 'success', text: '已复制脱敏反馈 JSON 到剪贴板。' }
-    ElMessage.success({ message: '已复制脱敏 JSON', customClass: 'wb-message' })
+    actionNotice.value = { tone: 'success', text: tr('已复制脱敏反馈 JSON 到剪贴板。', 'Redacted feedback JSON copied to clipboard.') }
+    ElMessage.success({ message: tr('已复制脱敏 JSON', 'Redacted JSON copied'), customClass: 'wb-message' })
   } else {
-    actionNotice.value = { tone: 'warning', text: `复制失败：${outcome.reason ?? '请改用导出反馈文件'}` }
+    actionNotice.value = { tone: 'warning', text: tr(`复制失败：${outcome.reason ?? '请改用导出反馈文件'}`, 'Copy failed. Please export the feedback file instead.') }
   }
 }
 
@@ -144,12 +145,12 @@ async function handleExportJson(): Promise<void> {
   const outcome = await exportFeedbackJsonFile(current.json)
   exporting.value = false
   if (outcome === 'exported') {
-    actionNotice.value = { tone: 'success', text: '反馈文件已导出（derate-feedback.json）。' }
-    ElMessage.success({ message: '反馈文件已导出', customClass: 'wb-message' })
+    actionNotice.value = { tone: 'success', text: tr('反馈文件已导出（derate-feedback.json）。', 'Feedback exported (derate-feedback.json).') }
+    ElMessage.success({ message: tr('反馈文件已导出', 'Feedback exported'), customClass: 'wb-message' })
   } else if (outcome === 'cancelled') {
-    actionNotice.value = { tone: 'info', text: '已取消导出反馈文件。' }
+    actionNotice.value = { tone: 'info', text: tr('已取消导出反馈文件。', 'Feedback export cancelled.') }
   } else {
-    actionNotice.value = { tone: 'warning', text: '导出反馈文件失败，可尝试复制脱敏 JSON。' }
+    actionNotice.value = { tone: 'warning', text: tr('导出反馈文件失败，可尝试复制脱敏 JSON。', 'Feedback export failed. Try copying redacted JSON.') }
   }
 }
 </script>
@@ -157,7 +158,7 @@ async function handleExportJson(): Promise<void> {
 <template>
   <el-dialog
     v-model="visible"
-    :title="title"
+    :title="title === '提交反馈' ? tr('提交反馈', 'Give feedback') : title"
     width="580px"
     class="wb-overlay feedback-dialog"
     :close-on-click-modal="false"
@@ -165,8 +166,8 @@ async function handleExportJson(): Promise<void> {
   >
     <div class="fb-body" data-testid="feedback-dialog">
       <p class="fb-lead">
-        所见即所导出：您可以自由修改或删减以下内容，可预览并主动复制或导出
-        <code>partbench.feedback/1.0</code> 脱敏载荷。
+        {{ tr('所见即所导出：您可以自由修改或删减以下内容，可预览并主动复制或导出', 'Export exactly what you see. Edit or remove the content below and preview, copy or export') }}
+        <code>partbench.feedback/1.0</code> {{ tr('脱敏载荷。', 'redacted payload.') }}
       </p>
 
       <div v-if="contextSummaryChips.length" class="fb-context" data-testid="feedback-context">
@@ -175,7 +176,7 @@ async function handleExportJson(): Promise<void> {
 
       <div class="fb-field">
         <div class="fb-field-head">
-          <label for="fb-description-input">反馈描述（可自由编辑）</label>
+          <label for="fb-description-input">{{ tr('反馈描述（可自由编辑）', 'Feedback description (editable)') }}</label>
           <span
             class="fb-counter"
             :class="{ 'is-over': descriptionBytes > FEEDBACK_MAX_DESCRIPTION_BYTES }"
@@ -189,7 +190,7 @@ async function handleExportJson(): Promise<void> {
           type="textarea"
           :rows="5"
           resize="vertical"
-          placeholder="请描述缺失的器件规格、期望结果或遇到的问题（可删除不希望导出的信息）"
+          :placeholder="tr('请描述缺失的器件规格、期望结果或遇到的问题（可删除不希望导出的信息）', 'Describe missing specifications, expected results, or the issue. Remove any information you do not want to export.')"
           data-testid="feedback-description"
         />
         <p v-if="validationMessage" class="fb-error" role="alert">{{ validationMessage }}</p>
@@ -197,17 +198,17 @@ async function handleExportJson(): Promise<void> {
 
       <div class="fb-diag-box">
         <el-checkbox v-model="includeDiagnostics" data-testid="feedback-include-diagnostics">
-          附带脱敏运行诊断（默认不勾选，上限 {{ FEEDBACK_MAX_DIAGNOSTICS_BYTES / 1024 }} KB）
+          {{ tr(`附带脱敏运行诊断（默认不勾选，上限 ${FEEDBACK_MAX_DIAGNOSTICS_BYTES / 1024} KB）`, `Include redacted diagnostics (unchecked by default, limit ${FEEDBACK_MAX_DIAGNOSTICS_BYTES / 1024} KB)`) }}
         </el-checkbox>
         <p class="fb-hint">
-          仅附带白名单结构化运行日志，不含搜索原文、完整料号、BOM 内容、凭据或本地路径。
+          {{ tr('仅附带白名单结构化运行日志，不含搜索原文、完整料号、BOM 内容、凭据或本地路径。', 'Includes only allowlisted structured runtime logs, never search text, complete part numbers, BOM content, credentials or local paths.') }}
         </p>
-        <p v-if="diagnosticsLoading" class="fb-status" role="status">正在读取脱敏运行诊断…</p>
+        <p v-if="diagnosticsLoading" class="fb-status" role="status">{{ tr('正在读取脱敏运行诊断…', 'Reading redacted diagnostics…') }}</p>
         <p v-else-if="includeDiagnostics && diagnosticsUnavailable" class="fb-status" role="status">
-          当前环境未读取到本机诊断日志，载荷中 <code>diagnostics</code> 将保持为 <code>null</code>。
+          {{ tr('当前环境未读取到本机诊断日志，载荷中', 'No local diagnostic logs available;') }} <code>diagnostics</code> {{ tr('将保持为', 'remains') }} <code>null</code>.
         </p>
         <p v-else-if="includeDiagnostics && diagnosticsText !== null" class="fb-status" role="status">
-          已准备脱敏诊断：{{ diagnosticsBytes }} B（总载荷上限 {{ FEEDBACK_MAX_TOTAL_BYTES / 1024 }} KB）。
+          {{ tr(`已准备脱敏诊断：${diagnosticsBytes} B（总载荷上限 ${FEEDBACK_MAX_TOTAL_BYTES / 1024} KB）。`, `Prepared redacted diagnostics: ${diagnosticsBytes} B (total payload limit ${FEEDBACK_MAX_TOTAL_BYTES / 1024} KB).`) }}
         </p>
       </div>
 
@@ -219,15 +220,15 @@ async function handleExportJson(): Promise<void> {
           data-testid="feedback-toggle-preview"
           @click="previewExpanded = !previewExpanded"
         >
-          {{ previewExpanded ? '收起脱敏 JSON 预览' : '预览用于复制或导出的脱敏 JSON' }}
+          {{ previewExpanded ? tr('收起脱敏 JSON 预览', 'Hide redacted JSON preview') : tr('预览用于复制或导出的脱敏 JSON', 'Preview redacted JSON for copy or export') }}
         </el-button>
         <pre v-if="previewExpanded" class="fb-preview-code" data-testid="feedback-json-preview">{{
-          previewJson || '请先填写反馈描述以生成预览'
+          previewJson || tr('请先填写反馈描述以生成预览', 'Enter a feedback description to generate a preview')
         }}</pre>
       </div>
 
       <p class="fb-offline-note" data-testid="feedback-offline-note">
-        反馈仅保存在本地，不会发起任何网络请求；您可以复制脱敏 JSON 或导出反馈文件后手动提交。
+        {{ tr('反馈仅保存在本地，不会发起任何网络请求；您可以复制脱敏 JSON 或导出反馈文件后手动提交。', 'Feedback stays local without network requests. Copy redacted JSON or export a feedback file to submit manually.') }}
       </p>
 
       <p
@@ -243,14 +244,14 @@ async function handleExportJson(): Promise<void> {
 
     <template #footer>
       <div class="fb-footer">
-        <el-button @click="visible = false">关闭</el-button>
+        <el-button @click="visible = false">{{ tr('关闭', 'Close') }}</el-button>
         <div class="fb-footer-actions">
           <el-button
             :disabled="!canCopyOrExport || copying"
             data-testid="feedback-copy-json"
             @click="handleCopyJson"
           >
-            复制脱敏 JSON
+            {{ tr('复制脱敏 JSON', 'Copy redacted JSON') }}
           </el-button>
           <el-button
             type="primary"
@@ -258,7 +259,7 @@ async function handleExportJson(): Promise<void> {
             data-testid="feedback-export-json"
             @click="handleExportJson"
           >
-            导出反馈文件
+            {{ tr('导出反馈文件', 'Export feedback file') }}
           </el-button>
         </div>
       </div>

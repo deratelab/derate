@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tr } from '@/composables/useLocale'
+import { calculatorText } from './calculator-language'
 /**
  * 计算器外围元件槽位的已带回器件来源与字段审计徽章。
  *
@@ -46,22 +48,22 @@ const emit = defineEmits<{
         :data-testid="`bound-part-clear-${slotKey}`"
         @click="emit('clear')"
       >
-        解除绑定
+        {{ tr('解除绑定', 'Unlink') }}
       </button>
     </div>
     <div class="bound-part-fields">
       <span v-if="binding.appliedFields.length" class="bound-applied">
-        已带入：{{ binding.appliedFields.join('、') }}
+        {{ tr('已带入：', 'Applied: ') }}{{ binding.appliedFields.map(calculatorText).join(tr('、', ', ')) }}
       </span>
       <span v-if="binding.referenceFields.length">
-        仅供参考（未参与验算）：{{ binding.referenceFields.join('、') }}
+        {{ tr('仅供参考（未参与验算）：', 'Reference only (excluded from calculation): ') }}{{ binding.referenceFields.map(calculatorText).join(tr('、', ', ')) }}
       </span>
       <span
         v-if="binding.missingFields.length"
         class="bound-missing"
         :data-testid="`bound-part-missing-${slotKey}`"
       >
-        未提供（已有输入保留，请手工核对）：{{ binding.missingFields.join('、') }}
+        {{ tr('未提供（已有输入保留，请手工核对）：', 'Not supplied (current inputs kept; verify manually): ') }}{{ binding.missingFields.map(calculatorText).join(tr('、', ', ')) }}
       </span>
     </div>
   </div>
