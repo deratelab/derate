@@ -7,6 +7,7 @@ import { recommendationState } from '@/features/materials/candidate-display'
  * 自动推荐偏好决定；不调用 evaluator、不重算 hard/score/recommended，也不构造旧 MatchResult。
  */
 import type { BusinessRecommendation } from '@/features/materials/material-application'
+import type { BusinessSelection } from '@/features/materials/workbench-session'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business-parser'
 import type { SpecScoreItem } from '@/domain/part-number/types'
@@ -61,11 +62,27 @@ export function statusLabelOf(decision: BusinessDecision): string {
 export type CandidateTone = 'verified' | 'rule' | 'reference' | 'warning'
 
 export function candidateTone(decision: BusinessDecision): CandidateTone {
-  if (decision.fact.evidence.ruleConflict || !decision.compatible ||
-    !lifecycleAllowsAutoRecommendation(decision.fact.entry) || decision.comparison.voltageReference) return 'warning'
+  if (
+    decision.fact.evidence.ruleConflict ||
+    !decision.compatible ||
+    !lifecycleAllowsAutoRecommendation(decision.fact.entry) ||
+    decision.comparison.voltageReference?.status === 'unsatisfied'
+  )
+    return 'warning'
   if (mayAuthorizeLocalCatalog(decision.fact)) return 'verified'
   return decision.fact.source === 'rule-generated' || decision.fact.source === 'rule-parsed'
-    ? 'rule' : 'reference'
+    ? 'rule'
+    : 'reference'
+}
+
+export function selectionTone(
+  selection: Pick<BusinessSelection, 'trust' | 'fact'> | null | undefined
+): CandidateTone {
+  const fact = selection?.fact
+  if (!fact) return 'reference'
+  if (fact.evidence.ruleConflict || !lifecycleAllowsAutoRecommendation(fact.entry)) return 'warning'
+  if (selection.trust === 'catalog-verified' && mayAuthorizeLocalCatalog(fact)) return 'verified'
+  return fact.source === 'rule-generated' || fact.source === 'rule-parsed' ? 'rule' : 'reference'
 }
 
 export function candidateRecommendation(row: BusinessCandidateRow) {
@@ -248,6 +265,7 @@ export interface CandidateDetailsView {
   isRecommended: boolean
   compatible: boolean
   tone: CandidateTone
+  sourceAuthorized: boolean
   source: string
   evidence: CandidateEvidenceView | null
   disposition: string
@@ -314,6 +332,7 @@ export function candidateDetailsView(
     isRecommended: recommendationState(decision, recommendation?.allowed !== false) === 'recommended',
     compatible: decision.compatible,
     tone: candidateTone(decision),
+    sourceAuthorized: mayAuthorizeLocalCatalog(decision.fact),
     recommended:
       recommendationState(decision, recommendation?.allowed !== false) === 'recommended' ? '推荐' : '未推荐',
     source: sourceLabelOf(decision),

@@ -310,7 +310,7 @@ function onTargetChange(row: BomRowView, value: string): void {
                 :show-after="250"
                 :disabled="!selectedLabelOf(row)"
               >
-                <div class="bom-target-select-wrap">
+                <div class="bom-target-select-wrap wb-tabular">
                   <el-select
                     :model-value="row.selectionIdentity || ''"
                     popper-class="wb-popper bom-target-popper"
@@ -357,7 +357,7 @@ function onTargetChange(row: BomRowView, value: string): void {
         <el-table-column label="状态" min-width="150">
           <template #default="{ row }">
             <span class="bom-status wb-trust-badge" :data-trust-tone="row.trustTone">{{ row.status }}</span>
-            <span v-if="row.candidateCount" class="bom-candidate-count"
+            <span v-if="row.candidateCount" class="bom-candidate-count wb-tabular"
               >候选 {{ row.candidateCount }}</span
             >
           </template>

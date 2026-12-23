@@ -524,12 +524,20 @@ describe('bounded input-only history', () => {
     localStorage.removeItem('unrelated-setting')
   })
   it('preserves malformed original text and handles unavailable storage without throwing', () => {
-    localStorage.setItem(RECENT_INPUT_KEY, '{broken')
-    expect(readRecentInputs()).toEqual({})
-    expect(localStorage.getItem(RECENT_INPUT_KEY)).toBe('{broken')
+    for (const raw of ['{broken', '', 'null', '{"auto":[42]}', JSON.stringify({ auto: ['测'.repeat(3000)] })]) {
+      localStorage.setItem(RECENT_INPUT_KEY, raw)
+      expect(readRecentInputs()).toEqual({})
+      recordRecentInput('auto', 'test')
+      expect(localStorage.getItem(RECENT_INPUT_KEY)).toBe(raw)
+    }
+    clearStoredRecentInputs()
+    recordRecentInput('auto', 'valid')
+    expect(readRecentInputs()).toEqual({ auto: ['valid'] })
     const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
-    try { expect(() => recordRecentInput('auto', 'test')).not.toThrow() }
-    finally { setItem.mockRestore() }
-    expect(localStorage.getItem(RECENT_INPUT_KEY)).toBe('{broken')
+    try {
+      expect(() => recordRecentInput('auto', 'test')).not.toThrow()
+      expect(setItem).toHaveBeenCalled()
+    } finally { setItem.mockRestore() }
+    expect(readRecentInputs()).toEqual({ auto: ['valid'] })
   })
 })

@@ -12,6 +12,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, CopyDocument } from '@element-plus/icons-vue'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
+import { selectionTone } from './businessCandidateDisplay'
 import type { WorkbenchSnapshot } from '@/features/materials/workbench-session'
 import { businessSelectionOutput, selectionLabels } from '@/features/materials/selection-output'
 import {
@@ -129,11 +130,7 @@ function onExportCommand(command: string | number | object): void {
   if (command === 'csv' || command === 'xlsx') emit('export', command)
 }
 function selectionTrustTone(index: number) {
-  const fact = selections.value[index]?.selection?.fact
-  if (!fact) return 'reference'
-  if (fact.evidence.ruleConflict) return 'warning'
-  if (mayAuthorizeLocalCatalog(fact)) return 'verified'
-  return fact.source === 'rule-generated' || fact.source === 'rule-parsed' ? 'rule' : 'reference'
+  return selectionTone(selections.value[index]?.selection)
 }
 
 function selectionRecommended(index: number): boolean {
@@ -304,7 +301,7 @@ function isHistory(index: number): boolean {
       <el-table-column v-if="isVisible('score')" label="匹配度" width="120">
         <template #default="{ $index }">
           <div class="score-cell">
-            <span class="score-text">{{ cellValue($index, 'score') || '未评估' }}</span>
+            <span class="score-text wb-tabular">{{ cellValue($index, 'score') || '未评估' }}</span>
             <el-tag v-if="selectionRecommended($index)" size="small" type="success">推荐</el-tag>
             <el-tag
               v-else-if="selectionPrefExcluded($index)"

@@ -1,4 +1,3 @@
-import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { edaReviewTable, type AuditedEdaRow } from '@/features/materials/files/eda-bom'
 import { previewBomColumns } from '@/features/materials/files/bom-columns'
 import { configureBomLayout, confirmBomColumns } from './bomImportDialogs'
@@ -8,7 +7,7 @@ import type { BusinessInput, BusinessRunView } from '@/features/materials/engine
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
-import { entrySummaryFor, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
+import { entrySummaryFor, selectionTone, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import type { BomCandidateOption, BomRowView } from './panels/ui-run'
 import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
@@ -77,6 +76,10 @@ export function useBomSelection(
           : lastRun?.state === 'completed' ? '已判定'
           : '未判定'
         const category = bomCategoryOf(row)
+        const hasRunWarning =
+          lastRun?.state === 'failed' ||
+          lastRun?.state === 'partial' ||
+          lastRun?.summary.replacementOutcome === 'failed'
         return {
           id: row.id,
           ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
@@ -87,9 +90,8 @@ export function useBomSelection(
           matchedPartNumber: selection?.fact.entry.partNumber ?? '',
           selectionIdentity: selection?.fact.identity ?? '',
           selectionTrust: selection?.trust ?? null,
-          trustTone: !category || eda?.issues.length || selection?.fact.evidence.ruleConflict ? 'warning'
-            : selection && mayAuthorizeLocalCatalog(selection.fact) ? 'verified'
-            : selection?.fact.source === 'rule-generated' || selection?.fact.source === 'rule-parsed' ? 'rule' : 'reference',
+          trustTone:
+            !category || eda?.issues.length || hasRunWarning ? 'warning' : selectionTone(selection),
           matchedDescription: selection ? buildEntrySummary(selection.fact.entry) : '',
           candidateCount: run && lastRun?.id === run.id ? run.availableCount : 0,
           hasSelection: Boolean(selection),

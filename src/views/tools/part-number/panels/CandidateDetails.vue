@@ -88,10 +88,14 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
               <el-tag size="small" :type="view.compatible ? 'success' : 'warning'">
                 {{ view.disposition }}
               </el-tag>
-              <span class="cd-score-chip">匹配度 {{ view.specMatchScore }}</span>
+              <span class="cd-score-chip wb-tabular">匹配度 {{ view.specMatchScore }}</span>
             </span>
           </el-descriptions-item>
-          <el-descriptions-item label="数据来源"><span class="wb-trust-badge" :data-trust-tone="view.tone">{{ view.source }}</span></el-descriptions-item>
+          <el-descriptions-item label="数据来源">
+            <span class="wb-trust-badge" :data-trust-tone="view.tone">
+              {{ view.source }}<template v-if="!view.sourceAuthorized"> · 未核验</template>
+            </span>
+          </el-descriptions-item>
           <el-descriptions-item v-if="view.evidence" label="精简证据">
             <span class="cd-evidence-detail" data-testid="candidate-evidence-detail">
               {{ view.evidence.label }}；{{ view.evidence.detail }}
