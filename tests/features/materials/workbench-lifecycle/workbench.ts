@@ -115,6 +115,7 @@ export async function mountPage(initialPath = '/'): Promise<VueWrapper> {
 }
 
 beforeEach(() => {
+  localStorage.removeItem('derate-recent-inputs:v1')
   disposeMaterialService()
   disposeCatalogApplication()
   mocks.newGate()

@@ -1,3 +1,4 @@
+import { readRecentInputs } from './recentInputs'
 /** Display-only data follows the real memory session; components and DOM resources are never cached. */
 import { reactive, ref, shallowRef } from 'vue'
 import type { WorkbenchSession } from '@/features/materials/workbench-session'
@@ -67,6 +68,8 @@ const emptyCategoryErrorMap = (): Record<CategoryRunKind, string> => ({
   parse: ''
 })
 function createSessionView(session: WorkbenchSession) {
+  const recent = readRecentInputs()
+  const queries = (list: string[] | undefined) => (list ?? []).map(text => ({ text, label: text }))
   const document = shallowRef(session.current)
   const workspaceLoaded = ref(false)
   const error = ref('')
@@ -115,13 +118,13 @@ function createSessionView(session: WorkbenchSession) {
   const smartRun = shallowRef<UiRun | null>(null)
   const smartSubmitted = ref('')
   const smartError = ref('')
-  const smartRecentQueries = ref<SmartRecentQuery[]>([])
+  const smartRecentQueries = ref<SmartRecentQuery[]>(queries(recent.auto))
 
   const smartParseRun = shallowRef<UiRun | null>(null)
   const smartParseDraft = ref('')
   const smartParseSubmitted = ref('')
   const smartParseError = ref('')
-  const smartParseRecentQueries = ref<SmartRecentQuery[]>([])
+  const smartParseRecentQueries = ref<SmartRecentQuery[]>(queries(recent['parse/auto']))
 
   const bomCandidateOptions = shallowRef<Record<string, BusinessCandidateRow[]>>({})
   const bomCandidateRun = shallowRef<UiRun | null>(null)
@@ -135,6 +138,11 @@ function createSessionView(session: WorkbenchSession) {
     mlcc: categoryDraft(),
     inductor: categoryDraft()
   })
+  for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
+    categoryDrafts[category].recentQueries = (['fuzzy', 'parse'] as const).flatMap(mode =>
+      queries(recent[`${mode}/${category}`]).map(entry => ({ ...entry, mode }))
+    )
+  }
   const bomDraft = reactive<BomInputDraft>({
     typeMode: 'auto',
     text: '',
@@ -207,13 +215,11 @@ export function syncMaterialSessionView(view: ReturnType<typeof createSessionVie
     view.error.value = ''; view.notice.value = ''
     view.bomError.value = ''; view.bomNotice.value = ''
     view.smartDraft.value = ''; view.smartSubmitted.value = ''; view.smartError.value = ''
-    view.smartRecentQueries.value = []
     view.smartParseDraft.value = ''; view.smartParseSubmitted.value = ''; view.smartParseError.value = ''
-    view.smartParseRecentQueries.value = []
     view.bomDraft.text = ''; view.bomDraft.selected = []
     for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
       view.categoryDrafts[category].fuzzyInput = ''; view.categoryDrafts[category].parseInput = ''
-      view.categoryDrafts[category].recentQueries = []
+      view.categoryDrafts[category].recentQueries = view.categoryDrafts[category].recentQueries.filter(item => item.mode !== 'match')
       view.categorySubmitted[category] = {}
       view.categoryErrors[category].match = ''
       view.categoryErrors[category].fuzzy = ''

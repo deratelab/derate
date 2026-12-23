@@ -971,6 +971,33 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       '独立显示设置保留'
     )
     receipt.cases.push({ entry: 'new-session-empty-independent-settings-retained', ok: true })
+    const historyKey = 'derate-recent-inputs:v1'
+    await page.evaluate(key => localStorage.removeItem(key), historyKey)
+    await page.reload({ waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    await page.getByTestId('material-tab-smart').click()
+    const recentSearch = '10kΩ 0603 ±1%'
+    const historySmart = page.getByTestId('material-view-smart')
+    await historySmart.getByTestId('smart-intent-auto').click()
+    const historyInput = historySmart.getByRole('textbox').first()
+    await historyInput.fill(recentSearch)
+    await historyInput.press('Control+Enter')
+    await page.waitForFunction(() => window.__wbSession.rows.length === 1)
+    const recent = historySmart.getByTestId('smart-recent-queries').getByRole('button', { name: recentSearch, exact: true })
+    await recent.waitFor()
+    await page.reload({ waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    await page.getByTestId('material-tab-smart').click()
+    assert.equal(await page.evaluate(() => window.__wbSession.rows.length), 0)
+    await recent.click()
+    await page.waitForFunction(() => window.__wbSession.rows.length === 1)
+    await historySmart.getByTestId('smart-clear-recent').click()
+    await page.reload({ waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), historyKey), null)
+    assert.equal(await recent.count(), 0)
+    receipt.cases.push({ entry: 'recent-input-survives-reload-reruns-and-clears-without-session', ok: true })
+
     }
     receipt.verdict = 'PASS'
     receipt.nativeBoundary ||=

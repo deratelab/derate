@@ -1,3 +1,4 @@
+import { clearStoredRecentInputs, recordRecentInput } from './recentInputs'
 import { computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { SpecFormState } from './panels/spec-form-state'
@@ -50,6 +51,7 @@ export function useSelectionDrafts(
     if (!label) return
     const filtered = target.value.filter((item) => item.label !== label)
     target.value = [{ label, text }, ...filtered].slice(0, recentLimit)
+    recordRecentInput(target === smartRecentQueries ? 'auto' : 'parse/auto', text)
   }
 
   function recordCategoryRecent(
@@ -64,6 +66,8 @@ export function useSelectionDrafts(
       .slice(0, recentLimit - 1)
     const otherModes = list.filter((item) => item.mode !== entry.mode)
     categoryDrafts[category].recentQueries = [{ ...entry, label }, ...sameMode, ...otherModes]
+    if ((entry.mode === 'fuzzy' || entry.mode === 'parse') && entry.text)
+      recordRecentInput(`${entry.mode}/${category}`, entry.text)
   }
 
   function resetCategoryForm(category: PartCategory): void {
@@ -146,8 +150,16 @@ export function useSelectionDrafts(
     await navigate({ view: 'smart', action: 'auto' })
   }
 
+  function clearSmartRecent(): void {
+    smartRecentQueries.value = []
+    smartParseRecentQueries.value = []
+    for (const draft of Object.values(categoryDrafts))
+      draft.recentQueries = draft.recentQueries.filter(item => item.mode === 'match')
+    clearStoredRecentInputs()
+  }
+
   return {
-    activeSmartDraft, activeSmartRecentQueries, recordSmartRecent, recordCategoryRecent,
+    activeSmartDraft, activeSmartRecentQueries, clearSmartRecent, recordSmartRecent, recordCategoryRecent,
     resetCategoryForm, replaceCategoryForm, applyCategorySpecExample, runCategorySpecRecent,
     formSummary, enterCategory
   }

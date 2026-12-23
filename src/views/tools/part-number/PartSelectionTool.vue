@@ -147,7 +147,7 @@ const {
 } = useSelectionOutput({ sessionView, application, files, saveSelectionExport, settingsStore, act })
 const actions = { sessionView, application, busy, act, loadRun, currentRun }
 const {
-  activeSmartDraft, activeSmartRecentQueries, resetCategoryForm, replaceCategoryForm,
+  activeSmartDraft, activeSmartRecentQueries, clearSmartRecent, resetCategoryForm, replaceCategoryForm,
   applyCategorySpecExample, runCategorySpecRecent, enterCategory, submitCategoryForm, submitActiveSmart
 } = useSelectionQueries(actions, navigate, srStatus)
 
@@ -640,6 +640,7 @@ onUnmounted(() => {
             @update:intent="setSmartIntent"
             @update:fuzzy-category="setSmartFuzzyCategory"
             @update:parse-category="setSmartParseCategory"
+            @clear-recent="clearSmartRecent"
             @submit="submitActiveSmart"
             @run-example="(text) => submitActiveSmart(text, { skipRecent: true })"
             @add="addOne(activeSmartRun, $event)"

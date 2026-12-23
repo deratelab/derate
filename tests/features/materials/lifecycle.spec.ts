@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // 真实选型页面与服务共享文件级 mock 边界，各例独立重建会话。
+import { clearStoredRecentInputs, readRecentInputs, recordRecentInput, RECENT_INPUT_KEY } from '@/views/tools/part-number/recentInputs'
 import { describe, expect, it, vi } from 'vitest'
 import { mocks, completedView, mountPage } from './workbench-lifecycle/workbench'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
@@ -505,5 +506,30 @@ describe('candidate-selection', () => {
     const selected = getMaterialService().workspace.current.rows.find((row) => row.selection)!
     expect(selected.source.selectionOf).toBe(source.id)
     expect(selected.selection!.request).toMatchObject({ dielectric: 'X7R' })
+  })
+})
+
+
+describe('bounded input-only history', () => {
+  it('deduplicates, caps all buckets, and explicitly clears without touching other keys', () => {
+    localStorage.setItem('unrelated-setting', 'unchanged')
+    for (let i = 0; i < 7; i++) recordRecentInput('parse/auto', `part-${i}`)
+    recordRecentInput('parse/auto', 'part-4')
+    expect(readRecentInputs()['parse/auto']).toEqual(['part-4', 'part-6', 'part-5', 'part-3', 'part-2'])
+    for (let i = 0; i < 5; i++) recordRecentInput('fuzzy/mlcc', String(i).repeat(2100))
+    expect(new TextEncoder().encode(localStorage.getItem(RECENT_INPUT_KEY)!).byteLength).toBeLessThanOrEqual(8192)
+    clearStoredRecentInputs()
+    expect(readRecentInputs()).toEqual({})
+    expect(localStorage.getItem('unrelated-setting')).toBe('unchanged')
+    localStorage.removeItem('unrelated-setting')
+  })
+  it('preserves malformed original text and handles unavailable storage without throwing', () => {
+    localStorage.setItem(RECENT_INPUT_KEY, '{broken')
+    expect(readRecentInputs()).toEqual({})
+    expect(localStorage.getItem(RECENT_INPUT_KEY)).toBe('{broken')
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota') })
+    try { expect(() => recordRecentInput('auto', 'test')).not.toThrow() }
+    finally { setItem.mockRestore() }
+    expect(localStorage.getItem(RECENT_INPUT_KEY)).toBe('{broken')
   })
 })

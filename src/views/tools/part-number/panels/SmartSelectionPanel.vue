@@ -109,6 +109,7 @@ const emit = defineEmits<{
   (e: 'update:intent', intent: SmartQueryIntent): void
   (e: 'update:fuzzy-category', category: PassiveWorkspaceCategory): void
   (e: 'update:parse-category', category: SmartParseScope): void
+  (e: 'clear-recent'): void
   (e: 'submit', text: string): void
   (e: 'run-example', text: string): void
   (e: 'update:draft', text: string): void
@@ -136,7 +137,7 @@ const hasAmbiguity = computed(
   () => props.run?.ruleEvidence.some((item) => item.status === 'ambiguous') ?? false
 )
 const isHeroEmpty = computed(
-  () => props.intent === 'auto' && !props.run && !props.busy && props.recentQueries.length === 0
+  () => props.intent === 'auto' && !props.run && !props.busy
 )
 
 const fuzzyCategoryLabel = computed(() => PART_CATEGORY_LABELS[props.fuzzyCategory])
@@ -396,6 +397,7 @@ function addChecked(): void {
         aria-label="最近查询"
       >
         <span class="recent-label">{{ intent === 'parse' ? '最近解析' : '最近查询' }}</span>
+        <button class="guide-chip" type="button" data-testid="smart-clear-recent" :disabled="busy" @click="emit('clear-recent')">清空搜索历史</button>
         <div class="guide-chips">
           <button
             v-for="item in recentQueries"
