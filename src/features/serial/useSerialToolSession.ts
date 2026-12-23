@@ -1,4 +1,4 @@
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { ref, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { countHexBytes, validateLoopConfig } from './serial-helper'
@@ -91,15 +91,15 @@ export function useSerialToolSession(
   function hexToBytes(input: string): number[] | null {
     const cleaned = input.replace(/0x/gi, '').replace(/[\s,]+/g, '')
     if (!cleaned) {
-      ElMessage.warning(tr('Hex 内容不能为空', 'Hex payload cannot be empty'))
+      ElMessage.warning(t('serial.hex-payload-cannot-be-empty'))
       return null
     }
     if (cleaned.length % 2 !== 0) {
-      ElMessage.warning(tr('Hex 字符串必须为偶数个十六进制字符（如 01 A0 FF）', 'Hex must contain an even number of digits (e.g. 01 A0 FF)'))
+      ElMessage.warning(t('serial.hex-must-contain-an-even-number-of-digits-e-g'))
       return null
     }
     if (!/^[0-9a-fA-F]+$/.test(cleaned)) {
-      ElMessage.warning(tr('Hex 字符串包含非法字符（仅允许 0-9 A-F）', 'Hex contains invalid digits (only 0-9 A-F allowed)'))
+      ElMessage.warning(t('serial.hex-contains-invalid-digits-only-0-9-a-f-allowed'))
       return null
     }
     const bytes: number[] = []
@@ -116,7 +116,7 @@ export function useSerialToolSession(
       const ports: SerialPortInfo[] = await scanSerialPorts()
       availablePorts.value = ports.map((p) => p.port_name)
     } catch (error) {
-      ElMessage.warning(tr('串口扫描失败: ', 'Port scan failed: ') + (error as Error).message)
+      ElMessage.warning(t('serial.port-scan-failed') + (error as Error).message)
       availablePorts.value = []
     } finally {
       isScanning.value = false
@@ -164,7 +164,7 @@ export function useSerialToolSession(
         stopListening(session)
         stopLoopSend()
         isConnected.value = true
-        ElMessage.error(tr('关闭串口失败: ', 'Failed to close port: ') + (error as Error).message)
+        ElMessage.error(t('serial.failed-to-close-port') + (error as Error).message)
       }
     }
   }
@@ -216,7 +216,7 @@ export function useSerialToolSession(
     try {
       errorUnlisten = await onSerialError((message) => {
         if (!sessionAlive(session)) return
-        void failConnection(session, tr('串口异常: ', 'Serial error: ') + message)
+        void failConnection(session, t('serial.serial-error') + message)
       })
     } catch {
       // error 注册失败：清理已取得的 data 句柄并释放本会话连接
@@ -257,7 +257,7 @@ export function useSerialToolSession(
     } catch (error) {
       // 读取失败通常意味着连接已断开；失效会话不发布错误
       if (!sessionAlive(session)) return false
-      await failConnection(session, tr('读取串口数据失败，连接已断开: ', 'Read failed; port disconnected: ') + (error as Error).message)
+      await failConnection(session, t('serial.read-failed-port-disconnected') + (error as Error).message)
       return false
     }
   }
@@ -281,7 +281,7 @@ export function useSerialToolSession(
   /** 打开串口 */
   async function connectPort() {
     if (!serialStore.portConfig.port) {
-      ElMessage.warning(tr('请选择串口', 'Select a serial port'))
+      ElMessage.warning(t('serial.select-a-serial-port'))
       return
     }
     // 单飞：pending 期间拒绝重复 connect（不排多个 open）
@@ -310,7 +310,7 @@ export function useSerialToolSession(
         // startListening 已清理句柄并释放本会话连接
         if (sessionAlive(session)) {
           isConnected.value = false
-          ElMessage.error(tr('打开串口失败: 监听注册失败', 'Failed to open port: listener registration failed'))
+          ElMessage.error(t('serial.failed-to-open-port-listener-registration-failed'))
         }
         return
       }
@@ -320,7 +320,7 @@ export function useSerialToolSession(
       await drainReceived(session)
     } catch (error) {
       if (!sessionAlive(session)) return
-      ElMessage.error(tr('打开串口失败: ', 'Failed to open port: ') + (error as Error).message)
+      ElMessage.error(t('serial.failed-to-open-port') + (error as Error).message)
     } finally {
       isConnecting.value = false
     }
@@ -331,10 +331,10 @@ export function useSerialToolSession(
     const session = currentSession
     if (isLoopRunning.value) {
       try {
-        await ElMessageBox.confirm(tr('循环发送正在运行，确定停止并关闭串口？', 'Repeat send is active. Stop and close the port?'), tr('关闭确认', 'Confirm close'), {
+        await ElMessageBox.confirm(t('serial.repeat-send-is-active-stop-and-close-the-port'), t('serial.confirm-close'), {
           type: 'warning',
-          confirmButtonText: tr('停止并关闭', 'Stop and close'),
-          cancelButtonText: tr('取消', 'Cancel')
+          confirmButtonText: t('serial.stop-and-close'),
+          cancelButtonText: t('serial.cancel')
         })
       } catch {
         return
@@ -354,7 +354,7 @@ export function useSerialToolSession(
         console.error('串口关闭失败', error)
         return
       }
-      ElMessage.error(tr('关闭串口失败: ', 'Failed to close port: ') + (error as Error).message)
+      ElMessage.error(t('serial.failed-to-close-port') + (error as Error).message)
       return
     }
     if (unmounted) return
@@ -363,7 +363,7 @@ export function useSerialToolSession(
     currentSession = createSerialSession()
     isConnected.value = false
     resetSendHistoryCursor()
-    ElMessage.info(tr('串口已断开', 'Port disconnected'))
+    ElMessage.info(t('serial.port-disconnected'))
   }
 
   /** 单步取样：输入、行尾符和模式在 IPC 完成前可能改变。 */
@@ -396,7 +396,7 @@ export function useSerialToolSession(
       return true
     } catch (error) {
       if (!sessionAlive(session)) return false
-      ElMessage.error(tr('发送失败: ', 'Send failed: ') + (error as Error).message)
+      ElMessage.error(t('serial.send-failed') + (error as Error).message)
       return false
     }
   }
@@ -410,18 +410,18 @@ export function useSerialToolSession(
   async function startLoopSend() {
     if (isLoopRunning.value) return
     if (!isConnected.value) {
-      ElMessage.warning(tr('请先打开串口', 'Open a serial port first'))
+      ElMessage.warning(t('serial.open-a-serial-port-first'))
       return
     }
     if (!serialStore.sendData) {
-      ElMessage.warning(tr('请输入发送内容', 'Enter a payload'))
+      ElMessage.warning(t('serial.enter-a-payload'))
       return
     }
     const invalid = validateLoopConfig(serialStore.loopCount, serialStore.loopInterval)
     if (invalid) {
       ElMessage.warning(invalid === 'loop-count-invalid'
-        ? tr('循环次数须为 1-9999 的整数', 'Repeat count must be an integer from 1 to 9999')
-        : tr('循环间隔须为 50-10000 ms 的整数', 'Repeat interval must be an integer from 50 to 10000 ms'))
+        ? t('serial.repeat-count-must-be-an-integer-from-1-to-9999')
+        : t('serial.repeat-interval-must-be-an-integer-from-50-to-10000'))
       return
     }
     isLoopRunning.value = true
@@ -442,7 +442,7 @@ export function useSerialToolSession(
       // 发送失败或串口关闭：自动停止并提示
       stopLoopSend()
       if (!isConnected.value) {
-        ElMessage.warning(tr('串口已断开，循环发送已停止', 'Port disconnected; repeat send stopped'))
+        ElMessage.warning(t('serial.port-disconnected-repeat-send-stopped'))
       }
       return
     }

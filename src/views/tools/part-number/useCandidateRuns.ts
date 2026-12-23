@@ -1,4 +1,4 @@
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { CandidateGroupKey } from '@/features/materials/candidate-display'
@@ -260,7 +260,7 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
         () => assertDisplayedRun(run)
       )
       if (!isCurrent()) return
-      notice.value = tr('已加入 ', 'Added ') + row.decision.fact.entry.partNumber
+      notice.value = t('materials.added') + row.decision.fact.entry.partNumber
     })
   }
 

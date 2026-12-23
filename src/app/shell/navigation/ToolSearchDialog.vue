@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 /**
  * 全局工具搜索弹窗
  *
@@ -56,7 +56,7 @@ watch([() => props.activeIndex, () => props.tools], () => {
 <template>
   <el-dialog
     :model-value="modelValue"
-    :title="tr('工具搜索', 'Tool search')"
+    :title="t('app.tool-search')"
     width="560px"
     class="tool-search-dialog wb-overlay"
     :close-on-click-modal="true"
@@ -67,14 +67,14 @@ watch([() => props.activeIndex, () => props.tools], () => {
       <el-input
         :model-value="keyword"
         :prefix-icon="Search"
-        :placeholder="tr('搜索工具名称 / 描述（Ctrl+K 唤起）', 'Search tools by name or description (Ctrl+K)')"
+        :placeholder="t('app.search-tools-by-name-or-description-ctrl-k')"
         clearable
         @input="(v: string) => emit('update:keyword', v)"
       />
     </div>
 
     <el-scrollbar ref="resultsScrollbar" class="search-list" max-height="360px">
-      <el-empty v-if="tools.length === 0" :description="tr('没有匹配的工具或设置', 'No matching tools or settings')" :image-size="72" />
+      <el-empty v-if="tools.length === 0" :description="t('app.no-matching-tools-or-settings')" :image-size="72" />
       <div
         v-for="(tool, index) in tools"
         v-else
@@ -93,7 +93,7 @@ watch([() => props.activeIndex, () => props.tools], () => {
         </span>
         <span class="search-item-meta">
           <el-tag size="small" type="info" effect="plain">
-            {{ tool.category ? tr(TOOL_CATEGORY_LABELS[tool.category], ({ 'part-number': 'Part selection', 'circuit-calc': 'Circuits', communication: 'Communication' })[tool.category]) : tr('设置', 'Settings') }}
+            {{ tool.category ? tr(TOOL_CATEGORY_LABELS[tool.category], ({ 'part-number': 'Part selection', 'circuit-calc': 'Circuits', communication: 'Communication' })[tool.category]) : t('app.settings-2') }}
           </el-tag>
           <kbd v-if="shortcutText(tool.id)" class="search-item-kbd">{{ shortcutText(tool.id) }}</kbd>
         </span>
@@ -101,9 +101,9 @@ watch([() => props.activeIndex, () => props.tools], () => {
     </el-scrollbar>
 
     <div class="search-footer">
-      <span><kbd>↑</kbd><kbd>↓</kbd> {{ tr('选择', 'Select') }}</span>
-      <span><kbd>Enter</kbd> {{ tr('跳转', 'Open') }}</span>
-      <span><kbd>Esc</kbd> {{ tr('关闭', 'Close') }}</span>
+      <span><kbd>↑</kbd><kbd>↓</kbd> {{ t('app.select') }}</span>
+      <span><kbd>Enter</kbd> {{ t('app.open') }}</span>
+      <span><kbd>Esc</kbd> {{ t('app.close') }}</span>
     </div>
   </el-dialog>
 </template>

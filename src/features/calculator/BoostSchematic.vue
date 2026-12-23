@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 </script>
 
 <template>
@@ -9,8 +9,8 @@ import { tr } from '@/composables/useLocale'
     <circle class="node" cx="278" cy="72" r="3" />
     <circle class="node" cx="278" cy="238" r="3" />
     <text x="278" y="54" text-anchor="middle">SW</text>
-    <text x="354" y="44" text-anchor="middle">{{ tr('整流二极管', 'Rectifier diode') }}</text>
-    <text x="289" y="144">{{ tr('低侧开关', 'Low-side switch') }}</text>
+    <text x="354" y="44" text-anchor="middle">{{ t('calculator.rectifier-diode') }}</text>
+    <text x="289" y="144">{{ t('calculator.low-side-switch') }}</text>
     <path class="wire signal" d="M331 187v-22h-85v-25h21" />
   </g>
 </template>

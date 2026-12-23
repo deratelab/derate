@@ -100,3 +100,9 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib isolated_catalog_
 ```
 
 The probe checks worksheet/BOM physical row identity, terminal counters, explicit refusal at 20,001 rows, cancellation and retry, zero automatic selection from reference data, and resource release on clear. Its final JSON separates each measured condition from the outcome it actually observed. Process exit 0 means the observations were recorded, not that all workloads completed. Reuses and repeated runs must use the same build, machine and workload. Main-page JavaScript heap is not total browser or Worker memory, and sampled Worker JSON and native page serialization are not measured desktop IPC bytes. The limited timings are diagnostics, not latency guarantees. The Rust probe uses disposable databases only.
+
+## Workbench language resources
+
+The workbench defaults to `zh-CN`; users can switch to `en-US` in Settings. Add fixed interface messages to both `locales/zh-CN.json` and `locales/en-US.json`, using a stable key in the appropriate namespace. Do not change a key merely to revise its wording. Call the typed `t(key)` formatter; for a parameterized message, put the same named placeholders in both files and declare their types in `src/composables/useLocale.ts`. Keep locale state, domain error codes, protocol values, engineering units and historical value aliases in TypeScript. Existing dynamic display logic may use the local formatter without changing its input data.
+
+Run `node --test tools/locales/check-locales.test.cjs` and `node tools/locales/check-locales.cjs` to check namespace and key parity, duplicate and absent entries, matching placeholders, and abandoned messages. These run in the CI static checks. Run `node tools/part-number-routing/verify-browser-locales.cjs` for the isolated bilingual settings, diagnostics and selection flow.

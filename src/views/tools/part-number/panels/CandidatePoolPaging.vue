@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 /** Navigation over the existing Worker pool; this component owns no candidates or state. */
 defineProps<{
   offset: number
@@ -17,29 +17,29 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <nav class="pool-pagination" :aria-label="tr('完整候选池分页', 'Candidate pool paging')" data-testid="pool-pagination">
+  <nav class="pool-pagination" :aria-label="t('materials.candidate-pool-paging')" data-testid="pool-pagination">
     <span data-testid="pool-page-range">
-      {{ tr('当前批次', 'Current batch') }} {{ loadedCount ? `${offset + 1}–${offset + loadedCount}` : '0' }} /
+      {{ t('materials.current-batch') }} {{ loadedCount ? `${offset + 1}–${offset + loadedCount}` : '0' }} /
       {{
         complete && totalCount !== null
           ? tr(`${totalCount} 条`, `${totalCount} items`)
           : tr(`已可用 ${availableCount} 条，总数未知`, `${availableCount} available; total unknown`)
       }}
-      {{ tr('；分组仅覆盖当前批次', '; groups cover the current batch only') }}
+      {{ t('materials.groups-cover-the-current-batch-only') }}
     </span>
     <el-button
       size="small"
       :disabled="busy || !hasPrevious"
       data-testid="pool-previous-page"
       @click="emit('previous-page')"
-      >{{ tr('上一批', 'Previous batch') }}</el-button
+      >{{ t('materials.previous-batch') }}</el-button
     >
     <el-button
       size="small"
       :disabled="busy || !hasMore"
       data-testid="pool-next-page"
       @click="emit('next-page')"
-      >{{ tr('下一批', 'Next batch') }}</el-button
+      >{{ t('materials.next-batch') }}</el-button
     >
   </nav>
 </template>

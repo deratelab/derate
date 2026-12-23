@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { computed, onMounted } from 'vue'
 import { useSerialToolStoreWithOut } from './serialTool'
 import { useSerialLog } from './useSerialLog'
@@ -29,8 +29,8 @@ const sendModeOptions = [
 /** 发送输入框占位文案（按模式切换） */
 const sendPlaceholder = computed(() =>
   serialStore.sendMode === 'hex'
-    ? tr('输入 Hex，如 01 A0 FF（可含空格 / 0x 前缀）', 'Enter Hex, e.g. 01 A0 FF (spaces / 0x prefix allowed)')
-    : tr('输入要发送的数据（UTF-8 文本）', 'Enter payload (UTF-8 text)')
+    ? t('serial.enter-hex-e-g-01-a0-ff-spaces-0x-prefix')
+    : t('serial.enter-payload-utf-8-text')
 )
 
 // 输入框清空时分别回退到 1 次和 500 ms，保留 0 等显式输入供校验。
@@ -62,33 +62,33 @@ onMounted(() => {
       <template #header>
         <div class="card-header">
           <div class="card-header-left">
-            <span>{{ tr('串口配置', 'Serial configuration') }}</span>
+            <span>{{ t('serial.serial-configuration') }}</span>
             <el-tag :type="isConnected ? 'success' : 'info'" size="small" effect="light">
               {{
                 isConnected
                   ? serialStore.portConfig.port
                     ? tr(`已连接 · ${serialStore.portConfig.port}`, `Connected · ${serialStore.portConfig.port}`)
-                    : tr('已连接', 'Connected')
-                  : tr('未连接', 'Disconnected')
+                    : t('serial.connected')
+                  : t('serial.disconnected')
               }}
             </el-tag>
           </div>
-          <el-button size="small" :loading="isScanning" @click="scanPorts">{{ tr('刷新串口', 'Refresh ports') }}</el-button>
+          <el-button size="small" :loading="isScanning" @click="scanPorts">{{ t('serial.refresh-ports') }}</el-button>
         </div>
       </template>
 
-      <el-form inline :label-width="tr('68px', '78px')" class="config-form">
-        <el-form-item :label="tr('串口', 'Port')">
+      <el-form inline :label-width="t('serial.78px')" class="config-form">
+        <el-form-item :label="t('serial.port')">
           <el-select
             v-model="serialStore.portConfig.port"
-            :placeholder="tr('请选择串口', 'Select port')"
+            :placeholder="t('serial.select-port')"
             style="width: 200px"
             :disabled="isConnected"
           >
             <el-option v-for="p in availablePorts" :key="p" :label="p" :value="p" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="tr('波特率', 'Baud rate')">
+        <el-form-item :label="t('serial.baud-rate')">
           <el-select v-model="serialStore.portConfig.baudRate" style="width: 120px" :disabled="isConnected">
             <el-option
               v-for="rate in [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]"
@@ -98,26 +98,26 @@ onMounted(() => {
             />
           </el-select>
         </el-form-item>
-        <el-form-item :label="tr('数据位', 'Data bits')">
+        <el-form-item :label="t('serial.data-bits')">
           <el-select v-model="serialStore.portConfig.dataBits" style="width: 90px" :disabled="isConnected">
             <el-option v-for="bits in [5, 6, 7, 8]" :key="bits" :label="String(bits)" :value="bits" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="tr('停止位', 'Stop bits')">
+        <el-form-item :label="t('serial.stop-bits')">
           <el-select v-model="serialStore.portConfig.stopBits" style="width: 90px" :disabled="isConnected">
             <el-option v-for="stop in [1, 2]" :key="stop" :label="String(stop)" :value="stop" />
           </el-select>
         </el-form-item>
-        <el-form-item :label="tr('校验位', 'Parity')">
+        <el-form-item :label="t('serial.parity')">
           <el-select v-model="serialStore.portConfig.parity" style="width: 100px" :disabled="isConnected">
-            <el-option :label="tr('无', 'None')" value="none" />
-            <el-option :label="tr('奇校验', 'Odd')" value="odd" />
-            <el-option :label="tr('偶校验', 'Even')" value="even" />
+            <el-option :label="t('serial.none')" value="none" />
+            <el-option :label="t('serial.odd')" value="odd" />
+            <el-option :label="t('serial.even')" value="even" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button v-if="!isConnected" type="primary" @click="connectPort">{{ tr('打开串口', 'Open port') }}</el-button>
-          <el-button v-else type="danger" @click="disconnectPort">{{ tr('关闭串口', 'Close port') }}</el-button>
+          <el-button v-if="!isConnected" type="primary" @click="connectPort">{{ t('serial.open-port') }}</el-button>
+          <el-button v-else type="danger" @click="disconnectPort">{{ t('serial.close-port') }}</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -125,15 +125,15 @@ onMounted(() => {
     <el-card shadow="never" class="io-card">
       <template #header>
         <div class="card-header">
-          <span>{{ tr('收发数据', 'Serial traffic') }}</span>
+          <span>{{ t('serial.serial-traffic') }}</span>
           <div class="header-actions">
             <div class="io-stats">
-              <el-statistic class="io-stat" :title="tr('接收', 'Received')" :value="serialStore.receivedBytes" suffix="B" />
-              <el-statistic class="io-stat" :title="tr('发送', 'Send')" :value="serialStore.sentBytes" suffix="B" />
-              <el-statistic class="io-stat" :title="tr('记录', 'Records')" :value="serialStore.receivedData.length" />
+              <el-statistic class="io-stat" :title="t('serial.received')" :value="serialStore.receivedBytes" suffix="B" />
+              <el-statistic class="io-stat" :title="t('serial.send')" :value="serialStore.sentBytes" suffix="B" />
+              <el-statistic class="io-stat" :title="t('serial.records')" :value="serialStore.receivedData.length" />
             </div>
             <div class="auto-scroll-toggle">
-              <span class="auto-scroll-label">{{ tr('自动滚动', 'Auto scroll') }}</span>
+              <span class="auto-scroll-label">{{ t('serial.auto-scroll') }}</span>
               <el-switch v-model="autoScroll" size="small" />
             </div>
             <el-radio-group v-model="serialStore.displayMode" size="small">
@@ -141,20 +141,20 @@ onMounted(() => {
               <el-radio-button label="hex">Hex</el-radio-button>
             </el-radio-group>
             <el-button size="small" :disabled="serialStore.receivedData.length === 0" @click="exportLog">
-              {{ tr('导出日志', 'Export log') }}
+              {{ t('serial.export-log') }}
             </el-button>
-            <el-button size="small" @click="clearReceived">{{ tr('清空', 'Clear') }}</el-button>
+            <el-button size="small" @click="clearReceived">{{ t('serial.clear') }}</el-button>
           </div>
         </div>
       </template>
 
       <div class="log-filter">
-        <el-input v-model="logFilter" size="small" clearable :aria-label="tr('筛选收发记录', 'Filter serial records')" :placeholder="tr('按显示内容筛选', 'Filter displayed text')" />
-        <span v-if="filterText" role="status">{{ tr('显示', 'Showing') }} {{ visibleRecords.length }} / {{ serialStore.receivedData.length }} {{ tr('条', 'records') }}</span>
+        <el-input v-model="logFilter" size="small" clearable :aria-label="t('serial.filter-serial-records')" :placeholder="t('serial.filter-displayed-text')" />
+        <span v-if="filterText" role="status">{{ t('serial.showing') }} {{ visibleRecords.length }} / {{ serialStore.receivedData.length }} {{ t('serial.records-2') }}</span>
       </div>
       <el-scrollbar ref="receiveScrollbarRef" class="receive-area">
         <div v-if="visibleRecords.length === 0" class="receive-empty">
-          <el-empty :description="filterText ? tr('没有匹配的收发记录', 'No matching records') : tr('暂无收发数据', 'No serial traffic yet')" :image-size="64" />
+          <el-empty :description="filterText ? t('serial.no-matching-records') : t('serial.no-serial-traffic-yet')" :image-size="64" />
         </div>
         <div v-else>
           <div
@@ -166,7 +166,7 @@ onMounted(() => {
             <span class="record-time">{{ item.time }}</span>
             <span class="record-arrow">{{ item.direction === 'in' ? '←' : '→' }}</span>
             <span class="record-body">{{ recordText(item) }}</span>
-            <el-button link size="small" :aria-label="tr('复制此条记录', 'Copy record')" @click="copyRecord(item)">{{ tr('复制', 'Copy') }}</el-button>
+            <el-button link size="small" :aria-label="t('serial.copy-record')" @click="copyRecord(item)">{{ t('serial.copy') }}</el-button>
           </div>
         </div>
       </el-scrollbar>
@@ -176,7 +176,7 @@ onMounted(() => {
         <el-input
           v-model="serialStore.sendData"
           class="send-input"
-          :aria-label="tr('发送内容', 'Send payload')"
+          :aria-label="t('serial.send-payload')"
           :placeholder="sendPlaceholder"
           :disabled="!isConnected"
           clearable
@@ -192,9 +192,9 @@ onMounted(() => {
           v-model="serialStore.sendLineEnding"
           class="send-line-ending"
           size="small"
-          :aria-label="tr('行尾符', 'Line ending')"
+          :aria-label="t('serial.line-ending')"
         >
-          <el-option :label="tr('无行尾符', 'No line ending')" value="none" />
+          <el-option :label="t('serial.no-line-ending')" value="none" />
           <el-option label="LF" value="lf" />
           <el-option label="CR" value="cr" />
           <el-option label="CRLF" value="crlf" />
@@ -203,8 +203,8 @@ onMounted(() => {
           :model-value="undefined"
           class="send-history"
           size="small"
-          :aria-label="tr('发送历史', 'Send history')"
-          :placeholder="tr('发送历史', 'Send history')"
+          :aria-label="t('serial.send-history')"
+          :placeholder="t('serial.send-history')"
           :disabled="!serialStore.sendHistory.length"
           @change="restoreSendHistory"
         >
@@ -216,13 +216,13 @@ onMounted(() => {
           />
         </el-select>
         <el-button type="primary" :disabled="!isConnected || !serialStore.sendData" @click="sendSerialData">
-          {{ tr('发送', 'Send') }}
+          {{ t('serial.send') }}
         </el-button>
       </div>
 
       <div class="loop-row">
         <el-switch v-model="serialStore.loopEnabled" size="small" />
-        <span class="loop-label">{{ tr('循环发送', 'Repeat send') }}</span>
+        <span class="loop-label">{{ t('serial.repeat-send') }}</span>
         <template v-if="serialStore.loopEnabled">
           <el-input-number
             v-model="loopCountModel"
@@ -231,7 +231,7 @@ onMounted(() => {
             size="small"
             class="loop-input"
           />
-          <span class="loop-label">{{ tr('次 · 间隔', 'times · interval') }}</span>
+          <span class="loop-label">{{ t('serial.times-interval') }}</span>
           <el-input-number
             v-model="loopIntervalModel"
             :min="50"
@@ -249,9 +249,9 @@ onMounted(() => {
             :disabled="!isConnected || !serialStore.sendData"
             @click="startLoopSend"
           >
-            {{ tr('循环发送', 'Repeat send') }}
+            {{ t('serial.repeat-send') }}
           </el-button>
-          <el-button v-else type="danger" size="small" @click="handleManualStop">{{ tr('停止', 'Stop') }}</el-button>
+          <el-button v-else type="danger" size="small" @click="handleManualStop">{{ t('serial.stop') }}</el-button>
         </template>
       </div>
     </el-card>

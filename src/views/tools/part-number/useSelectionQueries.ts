@@ -1,4 +1,4 @@
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { type SelectionActions } from './selectionActions'
@@ -129,7 +129,7 @@ export function useSelectionQueries(
     const target = parse ? sessionView.smartParseRun : sessionView.smartRun
     const recent = parse ? sessionView.smartParseRecentQueries : sessionView.smartRecentQueries
     if (!text.trim()) {
-      error.value = parse ? tr('请输入完整料号', 'Enter a full part number') : tr('请输入完整料号、规格或描述', 'Enter a full part number, specification or description')
+      error.value = parse ? t('materials.enter-a-full-part-number') : t('materials.enter-a-full-part-number-specification-or-description')
       return
     }
     error.value = ''

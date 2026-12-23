@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { calculatorError, calculatorText } from './calculator-language'
 import { computed, reactive } from 'vue'
 import { estimateSnubberParasiticCapacitance } from '@/domain/electrical'
@@ -26,38 +26,38 @@ const estimate = computed(() => {
 
 <template>
   <details class="cp-estimate" data-testid="rc-cp-estimate">
-    <summary>{{ tr('用两次振铃测量估算 Cp', 'Estimate Cp from two ringing measurements') }}</summary>
+    <summary>{{ t('calculator.estimate-cp-from-two-ringing-measurements') }}</summary>
     <div class="content">
       <p
-        >{{ tr('在接入吸收支路前，于相同工况和探头接法下，先测原始频率 fr₀，再把已知 Cadd 并到同一 A–B 测量点，测 fr₁。此法假定两次测到同一振铃模态、寄生电感近似不变。', 'Before connecting the snubber, measure the original frequency fr₀ under the same operating and probe conditions; add known Cadd across the same A–B points and measure fr₁. This assumes the same ringing mode and nearly unchanged parasitic inductance.') }}</p
+        >{{ t('calculator.before-connecting-the-snubber-measure-the-original-frequency-fr0-under') }}</p
       >
       <div class="estimate-fields">
-        <label for="rc-cp-before">{{ tr('并接前 fr₀（MHz）', 'Before adding Cadd, fr₀ (MHz)') }}</label>
+        <label for="rc-cp-before">{{ t('calculator.before-adding-cadd-fr0-mhz') }}</label>
         <el-input id="rc-cp-before" v-model="draft.before" type="number" step="any" />
-        <label for="rc-cp-after">{{ tr('并接后 fr₁（MHz）', 'After adding Cadd, fr₁ (MHz)') }}</label>
+        <label for="rc-cp-after">{{ t('calculator.after-adding-cadd-fr1-mhz') }}</label>
         <el-input id="rc-cp-after" v-model="draft.after" type="number" step="any" />
-        <label for="rc-cp-added">{{ tr('试验电容 Cadd（pF）', 'Test capacitor Cadd (pF)') }}</label>
+        <label for="rc-cp-added">{{ t('calculator.test-capacitor-cadd-pf') }}</label>
         <el-input id="rc-cp-added" v-model="draft.added" type="number" step="any" />
       </div>
       <p
-        >{{ tr('Cp ≈ Cadd / ((fr₀/fr₁)² − 1)。本页的 200 pF 是默认示例。', 'Cp ≈ Cadd / ((fr₀/fr₁)² − 1). 200 pF is the default example.') }}<a
+        >{{ t('calculator.cp-cadd-fr0-fr1-2-1-200-pf-is-the') }}<a
           href="https://assets.nexperia.com/documents/application-note/AN11160.pdf"
           target="_blank"
           rel="noopener noreferrer"
           >Nexperia AN11160</a
         >
-        {{ tr('的不同电路实例估得约 807 pF。', 'different circuit example yields about 807 pF.') }}</p
+        {{ t('calculator.different-circuit-example-yields-about-807-pf') }}</p
       >
       <p v-if="estimate.error" class="estimate-error" role="alert">{{ calculatorText(estimate.error) }}</p>
       <p v-else-if="estimate.capacitance !== null" data-testid="rc-cp-value" aria-live="polite">
-        {{ tr('Cp 估算值', 'Estimated Cp') }} <strong>{{ numericItem('', estimate.capacitance, 'F').value }}</strong>
+        {{ t('calculator.estimated-cp') }} <strong>{{ numericItem('', estimate.capacitance, 'F').value }}</strong>
       </p>
       <el-button
         size="small"
         :disabled="estimate.capacitance === null"
         @click="estimate.capacitance !== null && emit('adopt', estimate.capacitance)"
       >
-        {{ tr('采用估算值到 Cp', 'Use estimated Cp') }}
+        {{ t('calculator.use-estimated-cp') }}
       </el-button>
     </div>
   </details>

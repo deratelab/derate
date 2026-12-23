@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { ref, computed, shallowRef, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { DERATE_RELEASES_URL } from '@/infrastructure/desktop/releaseConfig'
@@ -40,7 +40,7 @@ const summaryDetail = computed(() => {
 })
 const summaryLabel = computed(() => {
   const current = summary.value
-  if (!current) return tr('元器件库读取中…', 'Reading Catalog…')
+  if (!current) return t('settings.reading-catalog')
   switch (current.state) {
     case 'read-failed': return tr(current.label, 'Catalog read failed')
     case 'recovery-required': return tr(current.label, 'Catalog recovery required')
@@ -61,19 +61,19 @@ onMounted(() => {
   <div class="app-info">
     <div class="version-row">
       <span class="application-version" data-testid="about-version">
-        {{ tr('应用版本', 'Version') }} {{ appVersion ? 'v' + appVersion : tr('暂不可用', 'Unavailable') }}
+        {{ t('settings.version') }} {{ appVersion ? 'v' + appVersion : t('settings.unavailable') }}
       </span>
-      <a :href="DERATE_RELEASES_URL" target="_blank" rel="noopener noreferrer" @click="openReleases">{{ tr('前往 GitHub Releases 检查更新', 'Check updates on GitHub Releases') }}</a>
+      <a :href="DERATE_RELEASES_URL" target="_blank" rel="noopener noreferrer" @click="openReleases">{{ t('settings.check-updates-on-github-releases') }}</a>
     </div>
-    <p v-if="releasesError" role="status">{{ tr('无法打开浏览器，请手动访问', 'Could not open browser. Visit manually:') }} {{ DERATE_RELEASES_URL }}</p>
+    <p v-if="releasesError" role="status">{{ t('settings.could-not-open-browser-visit-manually') }} {{ DERATE_RELEASES_URL }}</p>
     <div class="status-catalog" :title="summaryDetail">
       <strong>{{ summaryLabel }}</strong>
       <div v-if="mounts.length">
         {{ tr(`${mounts.length} 个已启用数据包 · ${catalog.native?.counts.verified ?? 0} 条已核验`, `${mounts.length} enabled packages · ${catalog.native?.counts.verified ?? 0} verified`) }}
       </div>
-      <div v-else-if="summary?.state === 'no-active'">{{ tr('未启用元器件库 · 0 条已核验', 'No active Catalog · 0 verified') }}</div>
+      <div v-else-if="summary?.state === 'no-active'">{{ t('settings.no-active-catalog-0-verified') }}</div>
       <div v-if="summary?.state !== 'no-active' && summaryDetail">{{ summaryDetail }}</div>
-      <div v-if="catalog.error && mounts.length" role="status">{{ tr('读取异常，以上为上次有效信息。', 'Read failed. Showing last valid information.') }}</div>
+      <div v-if="catalog.error && mounts.length" role="status">{{ t('settings.read-failed-showing-last-valid-information') }}</div>
     </div>
   </div>
 </template>

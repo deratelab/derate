@@ -1,4 +1,4 @@
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { ref, watch } from 'vue'
 import {
   loadCalcPresetFromStorage,
@@ -14,7 +14,7 @@ const savedTime = new Intl.DateTimeFormat('zh-CN', {
 })
 
 function savedStatus(savedAt: number | null): string {
-  return savedAt === null ? tr('已有预设（保存时间未知）', 'A preset exists (save time unknown)') : tr('已保存于 ', 'Saved at ') + savedTime.format(savedAt)
+  return savedAt === null ? t('calculator.a-preset-exists-save-time-unknown') : t('calculator.saved-at') + savedTime.format(savedAt)
 }
 
 export function useCalcPreset(
@@ -33,15 +33,15 @@ export function useCalcPreset(
       hasPreset.value = true
       canRestore.value = true
     } else if (result.reason === 'empty') {
-      presetStatus.value = tr('暂无已保存的预设', 'No saved preset')
+      presetStatus.value = t('calculator.no-saved-preset')
       hasPreset.value = false
       canRestore.value = false
     } else if (result.reason === 'invalid') {
-      presetStatus.value = tr('已保存的预设损坏或不适用于当前工具', 'The saved preset is damaged or incompatible')
+      presetStatus.value = t('calculator.the-saved-preset-is-damaged-or-incompatible')
       hasPreset.value = false
       canRestore.value = true
     } else {
-      presetStatus.value = tr('无法读取已保存的预设', 'Could not read the saved preset')
+      presetStatus.value = t('calculator.could-not-read-the-saved-preset')
       hasPreset.value = false
       canRestore.value = true
     }

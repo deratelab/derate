@@ -74,6 +74,8 @@ jobs:
         run: |
           node --test tools/architecture/check-boundaries.test.cjs
           node tools/architecture/check-boundaries.cjs
+          node --test tools/locales/check-locales.test.cjs
+          node tools/locales/check-locales.cjs
 
       - name: Build public frontend
         run: pnpm build:tools
@@ -105,6 +107,9 @@ jobs:
             if [[ -f "$log" ]]; then cat "$log"; fi
           done
           exit "$status"
+
+      - name: Bilingual settings, diagnostics and selection
+        run: node tools/part-number-routing/verify-browser-locales.cjs
 
       - name: Rust readonly format and Clippy checks
         run: |

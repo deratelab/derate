@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -32,17 +32,17 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
       type="button"
       class="titlebar-search"
       data-testid="titlebar-search"
-      :aria-label="tr('工具搜索', 'Tool search')"
+      :aria-label="t('app.tool-search')"
       aria-keyshortcuts="Control+K Meta+K"
       @click="emit('search')"
     >
       <el-icon class="titlebar-search-icon" aria-hidden="true"><Search /></el-icon>
-      <span class="titlebar-search-label">{{ tr('搜索或命令', 'Search or command') }}</span>
+      <span class="titlebar-search-label">{{ t('app.search-or-command') }}</span>
       <kbd class="titlebar-search-key" aria-hidden="true">Ctrl K</kbd>
     </button>
     <div class="titlebar-drag-spacer" data-tauri-drag-region></div>
     <div class="window-controls">
-      <button type="button" class="window-control" :aria-label="tr('最小化', 'Minimize')" @click="desktop?.minimize()">
+      <button type="button" class="window-control" :aria-label="t('app.minimize')" @click="desktop?.minimize()">
         <svg viewBox="0 0 12 12"><path d="M1 6.5h10" /></svg>
       </button>
       <button
@@ -59,7 +59,7 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
       <button
         type="button"
         class="window-control window-close"
-        :aria-label="tr('关闭窗口', 'Close window')"
+        :aria-label="t('app.close-window')"
         @click="desktop?.close()"
       >
         <svg viewBox="0 0 12 12"><path d="m1 1 10 10M1 11 11 1" /></svg>

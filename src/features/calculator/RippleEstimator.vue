@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { calculatorError, calculatorText } from './calculator-language'
 /**
  * 开关电源快速纹波验算（保留独立纹波估算模型与逻辑计算器身份）
@@ -250,7 +250,7 @@ function evaluateSnapshot(): { snapshot: RippleSnapshot | null; error: string } 
   } catch (error) {
     return {
       snapshot: null,
-      error: tr('计算失败：', 'Calculation failed: ') + calculatorError(error)
+      error: t('calculator.calculation-failed') + calculatorError(error)
     }
   }
 }
@@ -564,9 +564,9 @@ defineExpose({
     <el-row :gutter="16" class="calc-grid">
       <el-col :xs="24" :md="10" :xl="8" class="calc-input-col">
         <div class="ripple-topology-chip" data-testid="ripple-locked-topology">
-          <span class="chip-label">{{ tr('锁定拓扑', 'Lock topology') }}</span>
+          <span class="chip-label">{{ t('calculator.lock-topology') }}</span>
           <strong>{{ hostLabel }}</strong>
-          <span class="chip-note">{{ tr('独立纹波模型 · 实时计算', 'Independent ripple model · Live calculation') }}</span>
+          <span class="chip-note">{{ t('calculator.independent-ripple-model-live-calculation') }}</span>
         </div>
         <CalcInputPanel
           ref="inputPanel"
@@ -594,15 +594,15 @@ defineExpose({
             class="ripple-effective-bar"
             data-testid="ripple-effective-summary"
           >
-            <span>{{ tr('输出电容有效值：', 'Effective output capacitance:') }}<strong>{{ effectiveSummary.coutEffText }}</strong>（{{ effectiveSummary.numCaps }} 只并联）</span>
-            <span>{{ tr('等效 ESR：', 'Equivalent ESR:') }}<strong>{{ effectiveSummary.esrEffText }}</strong></span>
+            <span>{{ t('calculator.effective-output-capacitance') }}<strong>{{ effectiveSummary.coutEffText }}</strong>（{{ effectiveSummary.numCaps }} 只并联）</span>
+            <span>{{ t('calculator.equivalent-esr') }}<strong>{{ effectiveSummary.esrEffText }}</strong></span>
           </div>
           <CalcResultPanel :groups="results" :basis="basis" :can-copy="canCopyResult" />
-          <div class="ripple-linkage" :aria-label="tr('纹波元件选型联动', 'Ripple component selection')">
+          <div class="ripple-linkage" :aria-label="t('calculator.ripple-component-selection')">
             <div class="ripple-linkage-actions">
               <CalcLinkButton
                 variant="bar"
-                :slot-label="tr('电感 L', 'Inductor L')"
+                :slot-label="t('calculator.inductor-l')"
                 test-id="ripple-link-l"
                 :disabled="!hasCalculated"
                 :bound-part-number="boundParts.l?.partNumber"
@@ -610,7 +610,7 @@ defineExpose({
               />
               <CalcLinkButton
                 variant="bar"
-                :slot-label="tr('输出电容 Cout', 'Output capacitor Cout')"
+                :slot-label="t('calculator.output-capacitor-cout')"
                 test-id="ripple-link-cout"
                 :disabled="!hasCalculated"
                 :bound-part-number="boundParts.cout?.partNumber"
@@ -619,14 +619,14 @@ defineExpose({
             </div>
             <BoundPartBadge
               slot-key="l"
-              :slot-label="tr('电感 L', 'Inductor L')"
+              :slot-label="t('calculator.inductor-l')"
               :binding="boundParts.l"
               :decoupled-note="decoupledNotes.l"
               @clear="delete boundParts.l"
             />
             <BoundPartBadge
               slot-key="cout"
-              :slot-label="tr('输出电容 Cout', 'Output capacitor Cout')"
+              :slot-label="t('calculator.output-capacitor-cout')"
               :binding="boundParts.cout"
               :decoupled-note="decoupledNotes.cout"
               @clear="delete boundParts.cout"
@@ -644,7 +644,7 @@ defineExpose({
           />
           <el-empty
             class="calc-empty"
-            :description="errorMessage ? tr('当前输入无法发布结果，请修正参数', 'Current input cannot produce results; correct the parameters') : tr('请输入有效参数', 'Enter valid parameters')"
+            :description="errorMessage ? t('calculator.current-input-cannot-produce-results-correct-the-parameters') : t('calculator.enter-valid-parameters')"
             :image-size="80"
           />
         </template>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { materialViewLabel } from '../materialViewLabel'
 /**
  * 规格匹配面板（内置单行统一品类条：阻/容/感可交互 + 四类 IC 明确预留禁用）。
@@ -142,13 +142,13 @@ function runRecent(item: CategoryRecentQuery): void {
 
 <template>
   <div class="category-selection-panel" :data-category="category">
-    <section class="category-card" :aria-label="tr('规格匹配', 'Specification matching')">
+    <section class="category-card" :aria-label="t('materials.specification-matching')">
       <!-- 卡片内单行统一品类条：左侧阻/容/感可交互，分隔线右侧四类 IC 明确标示预留并禁用 -->
       <div class="spec-category-strip" data-testid="spec-category-strip">
         <div
           class="spec-category-group"
           role="radiogroup"
-          :aria-label="tr('无源器件品类', 'Passive components')"
+          :aria-label="t('materials.passive-components')"
         >
           <button
             v-for="item in PASSIVE_CATEGORIES"
@@ -169,7 +169,7 @@ function runRecent(item: CategoryRecentQuery): void {
         <div
           class="spec-reserved-group"
           data-testid="spec-category-reserved-ics"
-          :aria-label="tr('器件库 IC 规格筛选与预留品类', 'Catalog IC filtering and reserved categories')"
+          :aria-label="t('materials.catalog-ic-filtering-and-reserved-categories')"
         >
           <span class="spec-reserved-badge">IC</span>
           <button
@@ -196,9 +196,9 @@ function runRecent(item: CategoryRecentQuery): void {
         v-if="specRecentQueries.length"
         class="recent-queries"
         data-testid="category-recent-queries"
-        :aria-label="tr('最近查询', 'Recent queries')"
+        :aria-label="t('materials.recent-queries')"
       >
-        <span class="recent-label">{{ tr('最近查询', 'Recent queries') }}</span>
+        <span class="recent-label">{{ t('materials.recent-queries') }}</span>
         <div class="guide-chips">
           <button
             v-for="item in specRecentQueries"
@@ -225,13 +225,13 @@ function runRecent(item: CategoryRecentQuery): void {
 
         <div v-if="run" class="category-results">
           <div class="results-header">
-            <span>{{ tr('规格匹配：', 'Specification match: ') }}{{ candidatePoolSummary(run.view) }}</span>
+            <span>{{ t('materials.specification-match') }}{{ candidatePoolSummary(run.view) }}</span>
             <el-button type="primary" size="small" :disabled="!canAddMatchChecked" @click="addChecked">
-              {{ tr('加入选型结果', 'Add to selection results') }}
+              {{ t('materials.add-to-selection-results') }}
             </el-button>
           </div>
           <p class="results-request" data-testid="spec-source">
-            <span class="results-request-label">{{ tr('已提交条件', 'Submitted criteria') }}</span>
+            <span class="results-request-label">{{ t('materials.submitted-criteria') }}</span>
             <span class="results-request-text">{{ submitted }}</span>
           </p>
 
@@ -267,7 +267,7 @@ function runRecent(item: CategoryRecentQuery): void {
           />
           <el-empty
             v-else-if="!run.view.opaqueCount"
-            :description="tr('未找到匹配，尝试放宽规格或切换智能选型模糊检索', 'No match. Relax specifications or try fuzzy search.')"
+            :description="t('materials.no-match-relax-specifications-or-try-fuzzy-search')"
             :image-size="60"
           >
             <el-button
@@ -276,15 +276,15 @@ function runRecent(item: CategoryRecentQuery): void {
               data-testid="spec-feedback-missing-spec"
               @click="emit('feedback-missing-spec')"
             >
-              {{ tr('反馈缺失规格', 'Report missing specifications') }}
+              {{ t('materials.report-missing-specifications') }}
             </el-button>
           </el-empty>
         </div>
 
         <div v-else class="empty-guide" data-testid="category-empty-guide">
-          <p class="empty-guide-tip">{{ tr('填写上方规格后点击「匹配选型」，或直接点选下方工程示例：', 'Enter specifications and select Match, or choose an engineering example:') }}</p>
+          <p class="empty-guide-tip">{{ t('materials.enter-specifications-and-select-match-or-choose-an-engineering-example') }}</p>
           <div class="guide-group">
-            <span class="guide-label">{{ tr('快捷示例', 'Quick examples') }}</span>
+            <span class="guide-label">{{ t('materials.quick-examples') }}</span>
             <div class="guide-chips">
               <button
                 v-for="example in SPEC_EXAMPLES[category]"

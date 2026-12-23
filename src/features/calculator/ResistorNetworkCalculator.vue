@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { calculatorError } from './calculator-language'
 /**
  * 通用分压 / 限流 / 采样电阻计算器。
@@ -596,8 +596,8 @@ onBeforeUnmount(() => {
 
 <template>
   <CalculatorPageLayout
-    :title="tr('分压 / 限流 / 采样电阻计算', 'Divider / current-limiting / sense resistor calculator')"
-    :subtitle="tr('E24 / E96 标准值匹配 · 功耗降额自动归档标准封装功率 · 双向联动选型', 'E24/E96 matching · Derated standard power ratings · Component selection')"
+    :title="t('calculator.divider-current-limiting-sense-resistor-calculator')"
+    :subtitle="t('calculator.e24-e96-matching-derated-standard-power-ratings-component-selection')"
   >
     <template #header-extra>
       <CalcPresetMenu
@@ -612,9 +612,9 @@ onBeforeUnmount(() => {
     </template>
     <div class="rn-page">
       <!-- 模式与标准序列 -->
-      <section class="calc-card" :aria-label="tr('系统工况与模式', 'Operating conditions and mode')" data-testid="rn-layer-conditions">
+      <section class="calc-card" :aria-label="t('calculator.operating-conditions-and-mode')" data-testid="rn-layer-conditions">
         <div class="card-head">
-          <div class="mode-switch" role="tablist" :aria-label="tr('电阻计算模式', 'Resistor calculation mode')">
+          <div class="mode-switch" role="tablist" :aria-label="t('calculator.resistor-calculation-mode')">
             <button
               type="button"
               role="tab"
@@ -622,7 +622,7 @@ onBeforeUnmount(() => {
               data-testid="rn-mode-divider"
               @click="mode = 'divider'"
             >
-              {{ tr('分压网络', 'Voltage divider') }}
+              {{ t('calculator.voltage-divider') }}
             </button>
             <button
               type="button"
@@ -631,7 +631,7 @@ onBeforeUnmount(() => {
               data-testid="rn-mode-limit"
               @click="mode = 'current-limit'"
             >
-              {{ tr('限流电阻', 'Current-limiting resistor') }}
+              {{ t('calculator.current-limiting-resistor') }}
             </button>
             <button
               type="button"
@@ -640,14 +640,14 @@ onBeforeUnmount(() => {
               data-testid="rn-mode-sense"
               @click="mode = 'current-sense'"
             >
-              {{ tr('电流采样', 'Current sensing') }}
+              {{ t('calculator.current-sensing') }}
             </button>
           </div>
           <div class="global-opts">
             <label class="inline-opt">
-              <span>{{ tr('标准序列', 'Standard series') }}</span>
+              <span>{{ t('calculator.standard-series') }}</span>
               <select
-                :aria-label="tr('标准序列', 'Standard series')"
+                :aria-label="t('calculator.standard-series')"
                 :value="series"
                 @change="
                   series = ($event.target as HTMLSelectElement).value as DividerSeries;
@@ -659,11 +659,11 @@ onBeforeUnmount(() => {
               </select>
             </label>
             <label class="inline-opt">
-              <span>{{ tr('功率降额系数（≥ 1）', 'Power derating factor (≥ 1)') }}</span>
+              <span>{{ t('calculator.power-derating-factor-1') }}</span>
               <input
                 v-model="derating"
                 data-field="derating"
-                :aria-label="tr('功率降额系数', 'Power derating factor')"
+                :aria-label="t('calculator.power-derating-factor')"
                 type="text"
                 inputmode="decimal"
                 class="short-input"
@@ -673,17 +673,17 @@ onBeforeUnmount(() => {
           </div>
         </div>
         <p class="derating-hint" data-testid="rn-derating-hint">
-          {{ tr('降额系数仅影响「建议标准功率档」与「去选型」功率门槛，不改变阻值求解。', 'Derating affects the recommended standard power rating and selection threshold, not the resistance calculation.') }}
+          {{ t('calculator.derating-affects-the-recommended-standard-power-rating-and-selection-threshold') }}
         </p>
 
         <div v-if="mode === 'divider'" class="field-grid">
           <label class="calc-field">
-            <span>{{ tr('输入电压 Vin', 'Input voltage Vin') }}</span>
+            <span>{{ t('calculator.input-voltage-vin') }}</span>
             <span class="control">
               <input
                 :value="dividerCond.vin"
                 data-field="vin"
-                :aria-label="tr('输入电压 Vin', 'Input voltage Vin')"
+                :aria-label="t('calculator.input-voltage-vin')"
                 type="text"
                 inputmode="decimal"
                 @input="onDividerCondInput('vin', ($event.target as HTMLInputElement).value)"
@@ -692,12 +692,12 @@ onBeforeUnmount(() => {
             </span>
           </label>
           <label class="calc-field">
-            <span>{{ tr('目标输出电压 Vout', 'Target output voltage Vout') }}</span>
+            <span>{{ t('calculator.target-output-voltage-vout') }}</span>
             <span class="control">
               <input
                 :value="dividerCond.voutTarget"
                 data-field="voutTarget"
-                :aria-label="tr('目标输出电压 Vout', 'Target output voltage Vout')"
+                :aria-label="t('calculator.target-output-voltage-vout')"
                 type="text"
                 inputmode="decimal"
                 @input="onDividerCondInput('voutTarget', ($event.target as HTMLInputElement).value)"
@@ -709,25 +709,25 @@ onBeforeUnmount(() => {
 
         <div v-else-if="mode === 'current-limit'" class="field-grid">
           <label class="calc-field">
-            <span>{{ tr('供电电压 Vsupply', 'Supply voltage Vsupply') }}</span>
+            <span>{{ t('calculator.supply-voltage-vsupply') }}</span>
             <span class="control">
-              <input v-model="limitCond.vSupply" data-field="vSupply" :aria-label="tr('供电电压 Vsupply', 'Supply voltage Vsupply')" type="text" inputmode="decimal" />
+              <input v-model="limitCond.vSupply" data-field="vSupply" :aria-label="t('calculator.supply-voltage-vsupply')" type="text" inputmode="decimal" />
               <span class="unit">V</span>
             </span>
           </label>
           <label class="calc-field">
-            <span>{{ tr('负载压降 Vf', 'Load voltage drop Vf') }}</span>
+            <span>{{ t('calculator.load-voltage-drop-vf') }}</span>
             <span class="control">
-              <input v-model="limitCond.vForward" data-field="vForward" :aria-label="tr('负载压降 Vf', 'Load voltage drop Vf')" type="text" inputmode="decimal" />
+              <input v-model="limitCond.vForward" data-field="vForward" :aria-label="t('calculator.load-voltage-drop-vf')" type="text" inputmode="decimal" />
               <span class="unit">V</span>
             </span>
           </label>
           <label class="calc-field">
-            <span>{{ tr('目标电流 Itarget', 'Target current Itarget') }}</span>
+            <span>{{ t('calculator.target-current-itarget') }}</span>
             <span class="control">
-              <input v-model="limitCond.iTarget" data-field="iTarget" :aria-label="tr('目标电流 Itarget', 'Target current Itarget')" type="text" inputmode="decimal" />
+              <input v-model="limitCond.iTarget" data-field="iTarget" :aria-label="t('calculator.target-current-itarget')" type="text" inputmode="decimal" />
               <select
-                :aria-label="tr('目标电流单位', 'Target current unit')"
+                :aria-label="t('calculator.target-current-unit')"
                 :value="scales.iTarget"
                 @change="changeScale(limitCond, 'iTarget', Number(($event.target as HTMLSelectElement).value))"
               >
@@ -739,18 +739,18 @@ onBeforeUnmount(() => {
 
         <div v-else class="field-grid">
           <label class="calc-field">
-            <span>{{ tr('最大采样电流 Imax', 'Maximum sensing current Imax') }}</span>
+            <span>{{ t('calculator.maximum-sensing-current-imax') }}</span>
             <span class="control">
-              <input v-model="senseCond.iMax" data-field="iMax" :aria-label="tr('最大采样电流 Imax', 'Maximum sensing current Imax')" type="text" inputmode="decimal" />
+              <input v-model="senseCond.iMax" data-field="iMax" :aria-label="t('calculator.maximum-sensing-current-imax')" type="text" inputmode="decimal" />
               <span class="unit">A</span>
             </span>
           </label>
           <label class="calc-field">
-            <span>{{ tr('目标满量程压降 Vsense', 'Target full-scale drop Vsense') }}</span>
+            <span>{{ t('calculator.target-full-scale-drop-vsense') }}</span>
             <span class="control">
-              <input v-model="senseCond.vSenseTarget" data-field="vSenseTarget" :aria-label="tr('目标采样压降 Vsense', 'Target sense voltage Vsense')" type="text" inputmode="decimal" />
+              <input v-model="senseCond.vSenseTarget" data-field="vSenseTarget" :aria-label="t('calculator.target-sense-voltage-vsense')" type="text" inputmode="decimal" />
               <select
-                :aria-label="tr('采样压降单位', 'Sense voltage unit')"
+                :aria-label="t('calculator.sense-voltage-unit')"
                 :value="scales.vSenseTarget"
                 @change="changeScale(senseCond, 'vSenseTarget', Number(($event.target as HTMLSelectElement).value))"
               >
@@ -766,9 +766,9 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- 元件槽位与实时结果 -->
-      <section class="calc-card" :aria-label="tr('电阻槽位与联动', 'Resistor slots and selection')" data-testid="rn-layer-parts">
+      <section class="calc-card" :aria-label="t('calculator.resistor-slots-and-selection')" data-testid="rn-layer-parts">
         <div class="card-head">
-          <h3>{{ tr('元件选值与选型联动', 'Component values and selection') }}</h3>
+          <h3>{{ t('calculator.component-values-and-selection') }}</h3>
           <label v-if="mode === 'divider'" class="lock-toggle">
             <input
               type="checkbox"
@@ -786,10 +786,10 @@ onBeforeUnmount(() => {
         <div v-if="mode === 'divider'" class="slots-grid">
           <div class="slot-card" data-testid="rn-slot-r1">
             <div class="slot-head">
-              <strong>{{ tr('上端电阻 R1（接 Vin）', 'Upper resistor R1 (to Vin)') }}</strong>
+              <strong>{{ t('calculator.upper-resistor-r1-to-vin') }}</strong>
               <CalcLinkButton
                 variant="slot"
-                :slot-label="tr('上端电阻 R1', 'Upper resistor R1')"
+                :slot-label="t('calculator.upper-resistor-r1')"
                 test-id="rn-link-r1"
                 :disabled="Boolean(live.error)"
                 :bound-part-number="boundParts.r1?.partNumber"
@@ -798,18 +798,18 @@ onBeforeUnmount(() => {
             </div>
             <div class="slot-inputs">
               <label class="calc-field">
-                <span>{{ tr('R1 阻值', 'R1 resistance') }}</span>
+                <span>{{ t('calculator.r1-resistance') }}</span>
                 <span class="control">
                   <input
                     :value="parts.r1"
                     data-field="r1"
-                    :aria-label="tr('上端电阻 R1', 'Upper resistor R1')"
+                    :aria-label="t('calculator.upper-resistor-r1')"
                     type="text"
                     inputmode="decimal"
                     @input="onPartInput('r1', ($event.target as HTMLInputElement).value)"
                   />
                   <select
-                    :aria-label="tr('R1 单位', 'R1 unit')"
+                    :aria-label="t('calculator.r1-unit')"
                     :value="scales.r1"
                     @change="changeScale(parts, 'r1', Number(($event.target as HTMLSelectElement).value))"
                   >
@@ -818,8 +818,8 @@ onBeforeUnmount(() => {
                 </span>
               </label>
               <div v-if="live.divider" class="slot-meta">
-                <span>{{ tr('跨压 ', 'Voltage ') }}{{ formatVoltage(live.divider.r1VoltageV) }}{{ tr(' · 功耗 ', ' · Power ') }}{{ formatPower(live.divider.r1PowerW) }}</span>
-                <span>{{ live.divider.r1PowerTier ? `建议标准功率档：${live.divider.r1PowerTier.standardPower}` : tr('超出常规贴片 1W 档', 'Exceeds typical 1 W SMD rating') }}</span>
+                <span>{{ t('calculator.voltage') }}{{ formatVoltage(live.divider.r1VoltageV) }}{{ t('calculator.power') }}{{ formatPower(live.divider.r1PowerW) }}</span>
+                <span>{{ live.divider.r1PowerTier ? `建议标准功率档：${live.divider.r1PowerTier.standardPower}` : t('calculator.exceeds-typical-1-w-smd-rating') }}</span>
               </div>
             </div>
             <BoundPartBadge slot-key="r1" :binding="boundParts.r1" :decoupled-note="decoupledNotes.r1" @clear="clearBinding('r1')" />
@@ -827,10 +827,10 @@ onBeforeUnmount(() => {
 
           <div class="slot-card" data-testid="rn-slot-r2">
             <div class="slot-head">
-              <strong>{{ tr('下端电阻 R2（接地）', 'Lower resistor R2 (to ground)') }}</strong>
+              <strong>{{ t('calculator.lower-resistor-r2-to-ground') }}</strong>
               <CalcLinkButton
                 variant="slot"
-                :slot-label="tr('下端电阻 R2', 'Lower resistor R2')"
+                :slot-label="t('calculator.lower-resistor-r2')"
                 test-id="rn-link-r2"
                 :disabled="Boolean(live.error)"
                 :bound-part-number="boundParts.r2?.partNumber"
@@ -839,18 +839,18 @@ onBeforeUnmount(() => {
             </div>
             <div class="slot-inputs">
               <label class="calc-field">
-                <span>{{ tr('R2 阻值', 'R2 resistance') }}</span>
+                <span>{{ t('calculator.r2-resistance') }}</span>
                 <span class="control">
                   <input
                     :value="parts.r2"
                     data-field="r2"
-                    :aria-label="tr('下端电阻 R2', 'Lower resistor R2')"
+                    :aria-label="t('calculator.lower-resistor-r2')"
                     type="text"
                     inputmode="decimal"
                     @input="onPartInput('r2', ($event.target as HTMLInputElement).value)"
                   />
                   <select
-                    :aria-label="tr('R2 单位', 'R2 unit')"
+                    :aria-label="t('calculator.r2-unit')"
                     :value="scales.r2"
                     @change="changeScale(parts, 'r2', Number(($event.target as HTMLSelectElement).value))"
                   >
@@ -859,8 +859,8 @@ onBeforeUnmount(() => {
                 </span>
               </label>
               <div v-if="live.divider" class="slot-meta">
-                <span>{{ tr('跨压 ', 'Voltage ') }}{{ formatVoltage(live.divider.r2VoltageV) }}{{ tr(' · 功耗 ', ' · Power ') }}{{ formatPower(live.divider.r2PowerW) }}</span>
-                <span>{{ live.divider.r2PowerTier ? `建议标准功率档：${live.divider.r2PowerTier.standardPower}` : tr('超出常规贴片 1W 档', 'Exceeds typical 1 W SMD rating') }}</span>
+                <span>{{ t('calculator.voltage') }}{{ formatVoltage(live.divider.r2VoltageV) }}{{ t('calculator.power') }}{{ formatPower(live.divider.r2PowerW) }}</span>
+                <span>{{ live.divider.r2PowerTier ? `建议标准功率档：${live.divider.r2PowerTier.standardPower}` : t('calculator.exceeds-typical-1-w-smd-rating') }}</span>
               </div>
             </div>
             <BoundPartBadge slot-key="r2" :binding="boundParts.r2" :decoupled-note="decoupledNotes.r2" @clear="clearBinding('r2')" />
@@ -870,7 +870,7 @@ onBeforeUnmount(() => {
         <!-- 限流电阻槽位 -->
         <div v-else-if="mode === 'current-limit'" class="slot-card" data-testid="rn-slot-rLimit">
           <div class="slot-head">
-            <strong>{{ tr('限流电阻 R', 'Current-limiting resistor R') }}</strong>
+            <strong>{{ t('calculator.current-limiting-resistor-r') }}</strong>
             <div class="slot-head-actions">
               <button
                 v-if="live.limit"
@@ -879,11 +879,11 @@ onBeforeUnmount(() => {
                 data-testid="rn-adopt-limit"
                 @click="adoptStandardResistance('rLimit', live.limit.standard.nominal)"
               >
-                采用 {{ live.limit.standard.series }}{{ tr(' 标准值 (', ' standard value (') }}{{ formatResistance(live.limit.standard.nominal) }})
+                采用 {{ live.limit.standard.series }}{{ t('calculator.standard-value') }}{{ formatResistance(live.limit.standard.nominal) }})
               </button>
               <CalcLinkButton
                 variant="slot"
-                :slot-label="tr('限流电阻 R', 'Current-limiting resistor R')"
+                :slot-label="t('calculator.current-limiting-resistor-r')"
                 test-id="rn-link-rLimit"
                 :disabled="!live.limit"
                 :bound-part-number="boundParts.rLimit?.partNumber"
@@ -893,18 +893,18 @@ onBeforeUnmount(() => {
           </div>
           <div class="slot-inputs">
             <label class="calc-field">
-              <span>{{ tr('实际选用阻值', 'Actual selected resistance') }}</span>
+              <span>{{ t('calculator.actual-selected-resistance') }}</span>
               <span class="control">
                 <input
                   :value="parts.rLimit"
                   data-field="rLimit"
-                  :aria-label="tr('限流电阻阻值', 'Current-limiting resistance')"
+                  :aria-label="t('calculator.current-limiting-resistance')"
                   type="text"
                   inputmode="decimal"
                   @input="onPartInput('rLimit', ($event.target as HTMLInputElement).value)"
                 />
                 <select
-                  :aria-label="tr('限流电阻单位', 'Current-limiting resistance unit')"
+                  :aria-label="t('calculator.current-limiting-resistance-unit')"
                   :value="scales.rLimit"
                   @change="changeScale(parts, 'rLimit', Number(($event.target as HTMLSelectElement).value))"
                 >
@@ -913,8 +913,8 @@ onBeforeUnmount(() => {
               </span>
             </label>
             <div v-if="live.limit" class="slot-meta">
-              <span>{{ tr('实际电流 ', 'Actual current ') }}{{ formatCurrent(live.limit.iActualA) }}{{ tr('（偏差 ', ' (deviation ') }}{{ formatFeedbackDeviation(live.limit.currentErrorPct) }}）</span>
-              <span>{{ tr('功耗 ', 'Power ') }}{{ formatPower(live.limit.powerW) }} · {{ live.limit.powerTier ? `建议标准功率档：${live.limit.powerTier.standardPower}` : tr('超出常规贴片 1W 档', 'Exceeds typical 1 W SMD rating') }}</span>
+              <span>{{ t('calculator.actual-current') }}{{ formatCurrent(live.limit.iActualA) }}{{ t('calculator.deviation-2') }}{{ formatFeedbackDeviation(live.limit.currentErrorPct) }}）</span>
+              <span>{{ t('calculator.power-2') }}{{ formatPower(live.limit.powerW) }} · {{ live.limit.powerTier ? `建议标准功率档：${live.limit.powerTier.standardPower}` : t('calculator.exceeds-typical-1-w-smd-rating') }}</span>
             </div>
           </div>
           <BoundPartBadge slot-key="rLimit" :binding="boundParts.rLimit" :decoupled-note="decoupledNotes.rLimit" @clear="clearBinding('rLimit')" />
@@ -923,7 +923,7 @@ onBeforeUnmount(() => {
         <!-- 电流采样电阻槽位 -->
         <div v-else class="slot-card" data-testid="rn-slot-rSense">
           <div class="slot-head">
-            <strong>{{ tr('电流采样电阻 Rsense', 'Current-sense resistor Rsense') }}</strong>
+            <strong>{{ t('calculator.current-sense-resistor-rsense') }}</strong>
             <div class="slot-head-actions">
               <button
                 v-if="live.sense"
@@ -932,11 +932,11 @@ onBeforeUnmount(() => {
                 data-testid="rn-adopt-sense"
                 @click="adoptStandardResistance('rSense', live.sense.standard.nominal)"
               >
-                采用 {{ live.sense.standard.series }}{{ tr(' 标准值 (', ' standard value (') }}{{ formatResistance(live.sense.standard.nominal) }})
+                采用 {{ live.sense.standard.series }}{{ t('calculator.standard-value') }}{{ formatResistance(live.sense.standard.nominal) }})
               </button>
               <CalcLinkButton
                 variant="slot"
-                :slot-label="tr('电流采样电阻 Rsense', 'Current-sense resistor Rsense')"
+                :slot-label="t('calculator.current-sense-resistor-rsense')"
                 test-id="rn-link-rSense"
                 :disabled="!live.sense"
                 :bound-part-number="boundParts.rSense?.partNumber"
@@ -946,18 +946,18 @@ onBeforeUnmount(() => {
           </div>
           <div class="slot-inputs">
             <label class="calc-field">
-              <span>{{ tr('实际采样阻值', 'Actual sense resistance') }}</span>
+              <span>{{ t('calculator.actual-sense-resistance') }}</span>
               <span class="control">
                 <input
                   :value="parts.rSense"
                   data-field="rSense"
-                  :aria-label="tr('采样电阻阻值', 'Sense resistance')"
+                  :aria-label="t('calculator.sense-resistance')"
                   type="text"
                   inputmode="decimal"
                   @input="onPartInput('rSense', ($event.target as HTMLInputElement).value)"
                 />
                 <select
-                  :aria-label="tr('采样电阻单位', 'Sense resistance unit')"
+                  :aria-label="t('calculator.sense-resistance-unit')"
                   :value="scales.rSense"
                   @change="changeScale(parts, 'rSense', Number(($event.target as HTMLSelectElement).value))"
                 >
@@ -966,15 +966,15 @@ onBeforeUnmount(() => {
               </span>
             </label>
             <div v-if="live.sense" class="slot-meta">
-              <span>{{ tr('满量程压降 ', 'Full-scale drop ') }}{{ (live.sense.vSenseActualV * 1000).toFixed(2) }} mV（偏差 {{ formatFeedbackDeviation(live.sense.voltageErrorPct) }}）</span>
-              <span>{{ tr('满载功耗 ', 'Full-load power ') }}{{ formatPower(live.sense.powerW) }} · {{ live.sense.powerTier ? `建议标准功率档：${live.sense.powerTier.standardPower}` : tr('超出常规贴片 1W 档', 'Exceeds typical 1 W SMD rating') }}</span>
+              <span>{{ t('calculator.full-scale-drop') }}{{ (live.sense.vSenseActualV * 1000).toFixed(2) }} mV（偏差 {{ formatFeedbackDeviation(live.sense.voltageErrorPct) }}）</span>
+              <span>{{ t('calculator.full-load-power') }}{{ formatPower(live.sense.powerW) }} · {{ live.sense.powerTier ? `建议标准功率档：${live.sense.powerTier.standardPower}` : t('calculator.exceeds-typical-1-w-smd-rating') }}</span>
             </div>
           </div>
           <BoundPartBadge slot-key="rSense" :binding="boundParts.rSense" :decoupled-note="decoupledNotes.rSense" @clear="clearBinding('rSense')" />
         </div>
       </section>
 
-      <section v-if="displayGroups.length" class="rn-result-section" :aria-label="tr('计算结果摘要', 'Calculation summary')">
+      <section v-if="displayGroups.length" class="rn-result-section" :aria-label="t('calculator.calculation-summary')">
         <CalcResultPanel :groups="displayGroups">
           <template #header-actions>
             <button
@@ -983,7 +983,7 @@ onBeforeUnmount(() => {
               data-testid="rn-copy-summary"
               @click="copyFullSummary"
             >
-              {{ tr('复制完整结果', 'Copy full results') }}
+              {{ t('calculator.copy-full-results') }}
             </button>
           </template>
         </CalcResultPanel>

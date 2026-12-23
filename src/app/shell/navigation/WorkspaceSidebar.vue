@@ -6,7 +6,7 @@
  * 只投影 props，不持有路由或业务状态；导航通过 `navigate` 事件回传目标路由。
  */
 import { computed } from 'vue'
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { Fold, Expand, Close } from '@element-plus/icons-vue'
 import ToolIcon from '@/components/ui/ToolIcon.vue'
 import { workspaceTargetRoute, type WorkspaceDef } from './workspaceNav'
@@ -46,7 +46,7 @@ const railTooltip = {
 const expanded = computed(() => !props.collapsed)
 const appTitle = import.meta.env.VITE_APP_TITLE?.trim() || 'Derate'
 const toggleLabel = computed(() =>
-  props.overlay ? tr('关闭导航','Close navigation') : props.collapsed ? tr('展开导航','Expand navigation') : tr('折叠导航','Collapse navigation')
+  props.overlay ? t('app.close-navigation') : props.collapsed ? t('app.expand-navigation') : t('app.collapse-navigation')
 )
 
 function workspaceLabel(workspace: WorkspaceDef): string {
@@ -72,7 +72,7 @@ function onWorkspace(workspace: WorkspaceDef) {
   <aside
     class="ws-sidebar"
     :class="{ 'ws-sidebar--rail': collapsed, 'ws-sidebar--overlay': overlay }"
-    :aria-label="tr('工作台导航', 'Workbench navigation')"
+    :aria-label="t('app.workbench-navigation')"
   >
     <div class="ws-header" data-tauri-drag-region>
       <el-tooltip v-bind="railTooltip" :content="toggleLabel" :disabled="expanded">

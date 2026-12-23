@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
@@ -31,7 +31,7 @@ type Category = (typeof categories)[number]
 
 const preferenceEntries = ref<readonly PartDatabaseEntry[]>([])
 const preferenceNamespace = ref<AutoRecommendationNamespace>({ kind: 'bundled' })
-const preferenceSourceText = ref(tr('来源读取中…', 'Reading sources…'))
+const preferenceSourceText = ref(t('settings.reading-sources'))
 const targets = computed(() =>
   addRulePreferenceTargets(
     buildManufacturerPreferenceTargets(preferenceEntries.value, preferenceNamespace.value),
@@ -46,9 +46,9 @@ onMounted(async () => {
     preferenceEntries.value = local
       ? local.facts.filter(fact => fact.parameterSupport === 'supported').map(fact => fact.entry)
       : []
-    preferenceSourceText.value = !state.summary ? tr('来源读取中…', 'Reading sources…')
+    preferenceSourceText.value = !state.summary ? t('settings.reading-sources')
       : local ? '' : state.summary.label + '；' + state.summary.detail
-    if (state.error) preferenceSourceText.value = [preferenceSourceText.value, tr('读取失败，保留最后有效事实及已保存偏好', 'Read failed; retained last valid facts and saved preferences')].filter(Boolean).join('；')
+    if (state.error) preferenceSourceText.value = [preferenceSourceText.value, t('settings.read-failed-retained-last-valid-facts-and-saved-preferences')].filter(Boolean).join('；')
   })
   await catalog.loadFacts().catch(() => {})
 })
@@ -176,7 +176,7 @@ function save(): void {
   const result = settingsStore.applyRecommendationConfig(next)
   resetDraft()
   ElMessage[result.persisted ? 'success' : 'warning']({
-    message: result.persisted ? tr('厂家偏好已保存并应用', 'Manufacturer preferences saved and applied') : tr('偏好已应用，但仅在本次会话有效', 'Preferences applied for this session only'),
+    message: result.persisted ? t('settings.manufacturer-preferences-saved-and-applied') : t('settings.preferences-applied-for-this-session-only'),
     customClass: 'wb-message', showClose: true, duration: 3500
   })
 }
@@ -184,7 +184,7 @@ function save(): void {
 function retryPersist(): void {
   const persisted = settingsStore.persistRecommendationConfig()
   ElMessage[persisted ? 'success' : 'warning']({
-    message: persisted ? tr('已保存到本地存储', 'Saved to local storage') : tr('仍然无法写入本地存储', 'Still unable to write to local storage'),
+    message: persisted ? t('settings.saved-to-local-storage') : t('settings.still-unable-to-write-to-local-storage'),
     customClass: 'wb-message', showClose: true, duration: 3500
   })
 }
@@ -192,13 +192,13 @@ function retryPersist(): void {
 const storageHint = computed(() => {
   switch (settingsStore.recommendationStorageStatus) {
     case 'session-only':
-      return tr('仅本次会话有效，未能写入本地存储。', 'Session only; could not save locally.')
+      return t('settings.session-only-could-not-save-locally')
     case 'read-unavailable':
-      return tr('无法读取本地设置，本次会话使用默认偏好。', 'Unable to read local settings; using default preferences for this session.')
+      return t('settings.unable-to-read-local-settings-using-default-preferences-for-this')
     case 'recovered-invalid':
       return settingsStore.recommendationRecoverySource === 'defaults'
-        ? tr('原偏好无法识别，首次读取已恢复默认偏好；原存储内容未被覆盖。', 'Unrecognized preferences. Defaults restored on first read; original data preserved.')
-        : tr('外部偏好无法识别，保留最近有效偏好；原存储内容未被覆盖。', 'Unrecognized external preferences. Last valid preferences and original data preserved.')
+        ? t('settings.unrecognized-preferences-defaults-restored-on-first-read-original-data-preserved')
+        : t('settings.unrecognized-external-preferences-last-valid-preferences-and-original-data-preserved')
     default:
       return ''
   }
@@ -214,9 +214,9 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
 <template>
   <section class="manufacturer-preferences" data-testid="manufacturer-preferences">
     <header class="mp-header">
-      <h3>{{ tr('厂家偏好', 'Manufacturer preferences') }}</h3>
-      <p>{{ tr('自定义只影响自动推荐标签和默认勾选，不限制查询、精确料号、人工选择或既有选型结果。', 'Custom preferences affect automatic recommendation labels and default checks only, not queries, exact part numbers, manual selections or existing results.') }}</p>
-      <p>{{ tr('暂不可见的已保存系列和介质会保留，修改可见选项不会删除它们。', 'Saved series and dielectrics that are not currently visible are preserved when visible choices change.') }}</p>
+      <h3>{{ t('settings.manufacturer-preferences') }}</h3>
+      <p>{{ t('settings.custom-preferences-affect-automatic-recommendation-labels-and-default-checks-only') }}</p>
+      <p>{{ t('settings.saved-series-and-dielectrics-that-are-not-currently-visible-are') }}</p>
       <p v-if="preferenceSourceText" class="mp-source" role="status" data-testid="preference-source">{{
         preferenceSourceText
       }}</p>
@@ -232,7 +232,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
       <div v-for="target in targets[category]" :key="target.manufacturerId" class="mp-target">
         <h5>{{ target.label }}</h5>
         <p v-if="target.options.length === 0" class="mp-unavailable" role="status">
-          {{ tr('当前 Provider 没有该厂家可配置的可信系列数据，暂不可配置。', 'The current provider has no trusted configurable series for this manufacturer.') }}
+          {{ t('settings.the-current-provider-has-no-trusted-configurable-series-for-this') }}
         </p>
 
         <article
@@ -251,8 +251,8 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
             :aria-label="tr(`${option.label}偏好模式`, `${option.label} preference mode`)"
             @change="setMode(option, $event as AutoRecommendationMode)"
           >
-            <el-radio value="all">{{ tr('使用默认：全部纳入', 'Default: include all') }}</el-radio>
-            <el-radio value="selected">{{ tr('自定义系列', 'Custom series') }}</el-radio>
+            <el-radio value="all">{{ t('settings.default-include-all') }}</el-radio>
+            <el-radio value="selected">{{ t('settings.custom-series') }}</el-radio>
           </el-radio-group>
 
           <template v-if="optionConfig(option).mode === 'selected'">
@@ -269,7 +269,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                   v-if="optionConfig(option).seriesKeys.includes(series.key)"
                   class="mp-dielectrics"
                 >
-                  <span class="mp-subtitle">{{ tr('介质（温度特性）', 'Dielectric (temperature characteristic)') }}</span>
+                  <span class="mp-subtitle">{{ t('settings.dielectric-temperature-characteristic') }}</span>
                   <el-checkbox-group
                     v-if="series.dielectrics.length"
                     :model-value="optionConfig(option).seriesDielectricKeys[series.key] ?? []"
@@ -285,7 +285,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                     </el-checkbox>
                   </el-checkbox-group>
                   <p v-else class="mp-unavailable"
-                    >{{ tr('该系列没有可信介质记录，不能纳入 MLCC 自动推荐。', 'This series has no trusted dielectric record and cannot be included in automatic MLCC recommendations.') }}</p
+                    >{{ t('settings.this-series-has-no-trusted-dielectric-record-and-cannot-be') }}</p
                   >
                   <p
                     v-if="
@@ -294,15 +294,15 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                     "
                     class="mp-hint"
                   >
-                    {{ tr('未选介质时，此系列不参与自动推荐。', 'Without a selected dielectric this series is excluded from automatic recommendations.') }}
+                    {{ t('settings.without-a-selected-dielectric-this-series-is-excluded-from-automatic') }}
                   </p>
                 </div>
               </div>
               <p v-if="option.series.length === 0" class="mp-unavailable"
-                >{{ tr('当前 Provider 没有可配置系列。', 'The provider has no configurable series.') }}</p
+                >{{ t('settings.the-provider-has-no-configurable-series') }}</p
               >
               <p v-else-if="optionConfig(option).seriesKeys.length === 0" class="mp-hint"
-                >{{ tr('未选系列时，该厂家不参与自动推荐。', 'Without selected series this manufacturer is excluded from automatic recommendations.') }}</p
+                >{{ t('settings.without-selected-series-this-manufacturer-is-excluded-from-automatic-recommendations') }}</p
               >
             </template>
             <template v-else>
@@ -317,10 +317,10 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                 </el-checkbox>
               </el-checkbox-group>
               <p v-if="option.series.length === 0" class="mp-unavailable"
-                >{{ tr('当前 Provider 没有可配置系列。', 'The provider has no configurable series.') }}</p
+                >{{ t('settings.the-provider-has-no-configurable-series') }}</p
               >
               <p v-else-if="optionConfig(option).seriesKeys.length === 0" class="mp-hint"
-                >{{ tr('未选系列时，该厂家不参与自动推荐。', 'Without selected series this manufacturer is excluded from automatic recommendations.') }}</p
+                >{{ t('settings.without-selected-series-this-manufacturer-is-excluded-from-automatic-recommendations') }}</p
               >
             </template>
           </template>
@@ -330,21 +330,21 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
 
     <footer class="mp-actions">
       <el-button type="primary" :disabled="!dirty" @click="save">{{
-        conflict ? tr('仍保存我的偏好修改', 'Save my preference changes anyway') : tr('保存并应用', 'Save and apply')
+        conflict ? t('settings.save-my-preference-changes-anyway') : t('settings.save-and-apply')
       }}</el-button>
-      <el-button :disabled="!dirty" @click="cancel">{{ tr('取消', 'Cancel') }}</el-button>
-      <el-button text @click="restoreDefault">{{ tr('恢复默认', 'Restore defaults') }}</el-button>
+      <el-button :disabled="!dirty" @click="cancel">{{ t('settings.cancel') }}</el-button>
+      <el-button text @click="restoreDefault">{{ t('settings.restore-defaults') }}</el-button>
     </footer>
     <p v-if="conflict" role="status" data-testid="recommendation-conflict">
-      {{ tr('偏好已在其他窗口更新；保存时只合并本页修改的首批厂家，不覆盖其他厂家配置。', 'Preferences changed in another window. Saving merges only manufacturers edited here.') }}
-      <el-button size="small" @click="resetDraft">{{ tr('重新载入当前偏好', 'Reload current preferences') }}</el-button>
+      {{ t('settings.preferences-changed-in-another-window-saving-merges-only-manufacturers-edited') }}
+      <el-button size="small" @click="resetDraft">{{ t('settings.reload-current-preferences') }}</el-button>
     </p>
     <p v-if="dirty" class="mp-hint" data-testid="recommendation-dirty" role="status"
-      >{{ tr('有未保存的厂家偏好。', 'Unsaved manufacturer preferences.') }}</p
+      >{{ t('settings.unsaved-manufacturer-preferences') }}</p
     >
     <p v-if="storageHint" class="mp-storage" data-testid="recommendation-storage" role="status">
       {{ storageHint }}
-      <el-button v-if="canRetryPersist" size="small" text @click="retryPersist">{{ tr('重试保存', 'Retry saving') }}</el-button>
+      <el-button v-if="canRetryPersist" size="small" text @click="retryPersist">{{ t('settings.retry-saving') }}</el-button>
     </p>
   </section>
 </template>

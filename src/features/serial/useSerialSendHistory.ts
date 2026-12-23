@@ -1,11 +1,11 @@
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import type { useSerialToolStoreWithOut, SerialSendHistoryEntry } from './serialTool'
 
 export function useSerialSendHistory(serialStore: ReturnType<typeof useSerialToolStoreWithOut>) {
   function historyLabel(entry: SerialSendHistoryEntry): string {
     const command = entry.text.replace(/[\r\n]+/g, ' ').slice(0, 44)
     if (entry.mode === 'hex') return 'Hex · ' + command
-    const suffix = entry.lineEnding === 'none' ? tr('无行尾符', 'No line ending') : entry.lineEnding.toUpperCase()
+    const suffix = entry.lineEnding === 'none' ? t('serial.no-line-ending') : entry.lineEnding.toUpperCase()
     return suffix + ' · ' + command
   }
 

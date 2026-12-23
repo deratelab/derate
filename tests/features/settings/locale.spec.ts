@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { locale, parseLocale, setLocale, tr } from '@/composables/useLocale'
+import { locale, parseLocale, setLocale, t, tr } from '@/composables/useLocale'
 describe('desktop locale', () => {
   it('defaults closed to Chinese and switches display only for supported locales', () => {
     expect(parseLocale(undefined)).toBe('zh-CN')
@@ -27,5 +27,16 @@ describe('desktop locale', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+  it('formats equal named placeholders from both resources without modifying input data', () => {
+    const values = Object.freeze({ total: 8, recognized: 7, draft: 2, verified: 1 })
+    try {
+      setLocale('en-US')
+      expect(t('materials.rows-summary', values)).toBe('8 rows · 7 recognized · 2 drafts · 1 verified')
+      expect(t('catalog.error-member-line', { member: 'parts.jsonl', row: 3 })).toBe(' (parts.jsonl, line 3)')
+      setLocale('zh-CN')
+      expect(t('materials.rows-summary', values)).toBe('共 8 行 · 已识别 7 行 · 草稿填入 2 行 · 已核验 1 行')
+      expect(t('catalog.error-member-line', { member: 'parts.jsonl', row: 3 })).toBe('（parts.jsonl 第 3 行）')
+    } finally { setLocale('zh-CN') }
   })
 })

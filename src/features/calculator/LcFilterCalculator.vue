@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { calculatorError, calculatorText } from './calculator-language'
 import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive } from 'vue'
 import {
@@ -310,7 +310,7 @@ const live = computed(() => {
 </script>
 
 <template>
-  <CalculatorPageLayout :title="tr('LC 滤波器计算', 'LC filter calculator')">
+  <CalculatorPageLayout :title="t('calculator.lc-filter-calculator')">
     <template #header-extra>
       <CalcPresetMenu
         :status="presetStatus"
@@ -354,28 +354,28 @@ const live = computed(() => {
       >
         {{ calculatorText(live.error) }}
       </p>
-      <dl class="readouts" :aria-label="tr('关键结果', 'Key results')">
+      <dl class="readouts" :aria-label="t('calculator.key-results')">
         <div>
-          <dt>{{ tr('LC 特征频率 f₀', 'LC characteristic frequency f₀') }}</dt>
+          <dt>{{ t('calculator.lc-characteristic-frequency-f0') }}</dt>
           <dd data-result="f0">{{ live.data?.characteristic ?? '—' }}</dd>
-          <dd class="readout-note">{{ tr('由 L 和 C 决定', 'Determined by L and C') }}</dd>
+          <dd class="readout-note">{{ t('calculator.determined-by-l-and-c') }}</dd>
         </div>
         <div>
-          <dt>{{ tr('半功率点（−3 dB）', 'Half-power point (−3 dB)') }}</dt>
+          <dt>{{ t('calculator.half-power-point-3-db') }}</dt>
           <dd data-result="half-power">{{ live.data?.halfPower ?? '—' }}</dd>
-          <dd class="readout-note">{{ tr('相对低频增益', 'Relative to low-frequency gain') }}</dd>
+          <dd class="readout-note">{{ t('calculator.relative-to-low-frequency-gain') }}</dd>
         </div>
         <div>
-          <dt>{{ tr('20 kHz 增益', '20 kHz gain') }}</dt>
+          <dt>{{ t('calculator.20-khz-gain') }}</dt>
           <dd data-result="gain-at-20khz">{{ live.data?.gain ?? '—' }}</dd>
         </div>
       </dl>
-      <section class="lc-linkage" :aria-label="tr('元件选型联动', 'Component selection')">
-        <span class="lc-linkage-title">{{ tr('外围元件联动选型', 'Select peripheral components') }}</span>
+      <section class="lc-linkage" :aria-label="t('calculator.component-selection')">
+        <span class="lc-linkage-title">{{ t('calculator.select-peripheral-components') }}</span>
         <div class="lc-linkage-actions">
           <CalcLinkButton
             variant="bar"
-            :slot-label="tr('电感 L', 'Inductor L')"
+            :slot-label="t('calculator.inductor-l')"
             test-id="lc-link-l"
             :disabled="!live.data"
             :bound-part-number="boundParts.l?.partNumber"
@@ -383,29 +383,29 @@ const live = computed(() => {
           />
           <CalcLinkButton
             variant="bar"
-            :slot-label="tr('电容 C', 'Capacitor C')"
+            :slot-label="t('calculator.capacitor-c')"
             test-id="lc-link-c"
             :disabled="!live.data"
             :bound-part-number="boundParts.c?.partNumber"
             @click="linkSlot('c')"
           />
         </div>
-        <BoundPartBadge slot-key="l" :slot-label="tr('电感 L', 'Inductor L')" :binding="boundParts.l" :decoupled-note="decoupledNotes.l" @clear="delete boundParts.l" />
-        <BoundPartBadge slot-key="c" :slot-label="tr('电容 C', 'Capacitor C')" :binding="boundParts.c" :decoupled-note="decoupledNotes.c" @clear="delete boundParts.c" />
+        <BoundPartBadge slot-key="l" :slot-label="t('calculator.inductor-l')" :binding="boundParts.l" :decoupled-note="decoupledNotes.l" @clear="delete boundParts.l" />
+        <BoundPartBadge slot-key="c" :slot-label="t('calculator.capacitor-c')" :binding="boundParts.c" :decoupled-note="decoupledNotes.c" @clear="delete boundParts.c" />
       </section>
       <LcResponseChart v-if="live.data?.response" :response="live.data.response" />
       <p v-else-if="live.data && !loaded" class="notice" data-testid="lc-open-load">
-        {{ tr('开路时可互算 L、C 和 f₀。选择纯阻负载可查看理想幅频曲线与半功率点。', 'With an open load, calculate any of L, C and f₀. Choose a resistive load for the ideal response and half-power point.') }}
+        {{ t('calculator.with-an-open-load-calculate-any-of-l-c-and') }}
       </p>
       <details class="details">
-        <summary>{{ tr('详细计算与模型', 'Detailed calculation and model') }}</summary>
+        <summary>{{ t('calculator.detailed-calculation-and-model') }}</summary>
         <div class="details-body">
           <CalcResultPanel v-if="live.data" :groups="live.data.groups" />
           <p
-            >{{ tr('模型采用理想电压源，串联 L，C 与纯阻负载并联。实际频率响应受负载阻抗和元件损耗影响。', 'The model assumes an ideal voltage source, series L and C in parallel with a resistive load. Actual response depends on load impedance and component losses.') }}</p
+            >{{ t('calculator.the-model-assumes-an-ideal-voltage-source-series-l-and') }}</p
           >
           <p
-            >{{ tr('特征频率 f₀ = 1/(2π√LC)。半功率点由频响曲线与 −3.01 dB 相交得到。预设保存计算目标及 L、C、f₀ 原值和单位，恢复后负载回到 50 Ω。', 'Characteristic frequency f₀ = 1/(2π√LC). The half-power point is the intersection with −3.01 dB. Presets retain the target, values and units of L, C and f₀; restoring resets the load to 50 Ω.') }}</p
+            >{{ t('calculator.characteristic-frequency-f0-1-2-lc-the-half-power-point') }}</p
           >
         </div>
       </details>

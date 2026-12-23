@@ -1,4 +1,4 @@
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { computed, nextTick, ref } from 'vue'
 import { ElMessage, type ScrollbarInstance } from 'element-plus'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
@@ -28,8 +28,8 @@ export function useSerialLog(serialStore: ReturnType<typeof useSerialToolStoreWi
   async function copyRecord(item: SerialRecordItem): Promise<void> {
     const result = await writeTextToClipboard(recordText(item))
     if (unmounted) return
-    if (result.ok) ElMessage.success(tr('已复制该条记录', 'Record copied'))
-    else ElMessage.error(tr('复制失败：', 'Copy failed: ') + result.reason)
+    if (result.ok) ElMessage.success(t('serial.record-copied'))
+    else ElMessage.error(t('serial.copy-failed') + result.reason)
   }
 
   /** 自动滚动到底部（仅在开关开启时生效） */
@@ -76,12 +76,12 @@ export function useSerialLog(serialStore: ReturnType<typeof useSerialToolStoreWi
     try {
       const savedPath = await saveSerialLog(text, defaultName)
       if (savedPath === null) {
-        ElMessage.info(tr('已取消导出', 'Export cancelled'))
+        ElMessage.info(t('serial.export-cancelled'))
         return
       }
       ElMessage.success(tr(`日志已导出至: ${savedPath}`, `Log exported to: ${savedPath}`))
     } catch (error) {
-      ElMessage.error(tr('导出日志失败: ', 'Log export failed: ') + (error as Error).message)
+      ElMessage.error(t('serial.log-export-failed') + (error as Error).message)
     }
   }
   return { autoScroll, receiveScrollbarRef, logFilter, filterText, visibleRecords, recordText, copyRecord, scrollToBottom, pushRecord, clearReceived, exportLog, markUnmounted: () => { unmounted = true } }

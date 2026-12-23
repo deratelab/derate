@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { calculatorText } from './calculator-language'
 /**
  * 计算器外围元件槽位的已带回器件来源与字段审计徽章。
@@ -48,22 +48,22 @@ const emit = defineEmits<{
         :data-testid="`bound-part-clear-${slotKey}`"
         @click="emit('clear')"
       >
-        {{ tr('解除绑定', 'Unlink') }}
+        {{ t('calculator.unlink') }}
       </button>
     </div>
     <div class="bound-part-fields">
       <span v-if="binding.appliedFields.length" class="bound-applied">
-        {{ tr('已带入：', 'Applied: ') }}{{ binding.appliedFields.map(calculatorText).join(tr('、', ', ')) }}
+        {{ t('calculator.applied') }}{{ binding.appliedFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
       <span v-if="binding.referenceFields.length">
-        {{ tr('仅供参考（未参与验算）：', 'Reference only (excluded from calculation): ') }}{{ binding.referenceFields.map(calculatorText).join(tr('、', ', ')) }}
+        {{ t('calculator.reference-only-excluded-from-calculation') }}{{ binding.referenceFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
       <span
         v-if="binding.missingFields.length"
         class="bound-missing"
         :data-testid="`bound-part-missing-${slotKey}`"
       >
-        {{ tr('未提供（已有输入保留，请手工核对）：', 'Not supplied (current inputs kept; verify manually): ') }}{{ binding.missingFields.map(calculatorText).join(tr('、', ', ')) }}
+        {{ t('calculator.not-supplied-current-inputs-kept-verify-manually') }}{{ binding.missingFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
     </div>
   </div>

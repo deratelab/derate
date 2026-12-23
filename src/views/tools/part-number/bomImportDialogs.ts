@@ -1,4 +1,4 @@
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { materialViewLabel } from './materialViewLabel'
 import type { EdaBomPreset } from '@/features/materials/files/eda-bom'
 import { h, reactive } from 'vue'
@@ -30,7 +30,7 @@ function field(label: string, value: string, change: (value: string) => void) {
 }
 async function confirm(message: () => ReturnType<typeof h>, title: string): Promise<boolean> {
   try {
-    await ElMessageBox({ title: materialViewLabel(title), message, showCancelButton: true, confirmButtonText: tr('确认', 'Confirm'), cancelButtonText: tr('取消', 'Cancel') })
+    await ElMessageBox({ title: materialViewLabel(title), message, showCancelButton: true, confirmButtonText: t('materials.confirm'), cancelButtonText: t('materials.cancel') })
     return true
   } catch (reason) {
     if (reason === 'cancel' || reason === 'close') return false

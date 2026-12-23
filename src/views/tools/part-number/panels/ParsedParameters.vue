@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 /**
  * 只读展示规则解析或 Catalog 已核验身份的投影，不持有业务状态。
  */
@@ -38,10 +38,10 @@ async function copyDescription(): Promise<void> {
   if (!text) return
   const outcome = await writeTextToClipboard(text)
   if (outcome.ok) {
-    ElMessage.success({ message: tr('已复制料号描述', 'Copied part description'), customClass: 'wb-message' })
+    ElMessage.success({ message: t('materials.copied-part-description'), customClass: 'wb-message' })
     return
   }
-  ElMessage.error({ message: tr('复制失败，请重试或手动复制', 'Copy failed; retry or copy manually'), customClass: 'wb-message' })
+  ElMessage.error({ message: t('materials.copy-failed-retry-or-copy-manually'), customClass: 'wb-message' })
 }
 </script>
 
@@ -61,7 +61,7 @@ async function copyDescription(): Promise<void> {
       <span
         class="summary-text"
         data-testid="resistor-parse-description"
-        :title="tr('双击复制完整描述', 'Double-click to copy full description')"
+        :title="t('materials.double-click-to-copy-full-description')"
         @dblclick.stop="copyDescription"
         >{{ summary }}</span
       >
@@ -69,20 +69,20 @@ async function copyDescription(): Promise<void> {
         size="small"
         text
         class="summary-copy-btn"
-        :aria-label="tr('复制标准描述', 'Copy standard description')"
-        :title="tr('复制完整描述', 'Copy full description')"
+        :aria-label="t('materials.copy-standard-description')"
+        :title="t('materials.copy-full-description')"
         @click="copyDescription"
       >
         <el-icon aria-hidden="true"><CopyDocument /></el-icon>
       </el-button>
       <template v-if="actions === 'full'">
-        <el-button size="small" @click="emit('copy-summary')">{{ tr('复制', 'Copy') }}</el-button>
-        <el-button size="small" @click="emit('clear-summary')">{{ tr('清空', 'Clear') }}</el-button>
+        <el-button size="small" @click="emit('copy-summary')">{{ t('materials.copy') }}</el-button>
+        <el-button size="small" @click="emit('clear-summary')">{{ t('materials.clear') }}</el-button>
       </template>
     </div>
 
     <p v-if="identity.resistorDescription?.missing.length" data-testid="resistor-parse-missing">
-      {{ tr('未提供：', 'Not provided: ') }}{{ identity.resistorDescription.missing.join('、') }}
+      {{ t('materials.not-provided-2') }}{{ identity.resistorDescription.missing.join('、') }}
     </p>
     <el-descriptions
       v-if="paramsOf(identity.params).length > 0"
@@ -99,14 +99,14 @@ async function copyDescription(): Promise<void> {
         <span class="param-value">{{ param.value }}</span>
         <span v-if="param.description" class="param-desc">{{ param.description }}</span>
       </el-descriptions-item>
-      <el-descriptions-item v-if="packingText" :label="tr('编带', 'Tape and reel')">
+      <el-descriptions-item v-if="packingText" :label="t('materials.tape-and-reel')">
         <span class="param-value">{{ packingText }}</span>
       </el-descriptions-item>
     </el-descriptions>
-    <p v-else class="identity-empty">{{ tr('该身份未提供参数字段', 'No parameter fields for this identity') }}</p>
+    <p v-else class="identity-empty">{{ t('materials.no-parameter-fields-for-this-identity') }}</p>
 
     <div v-if="actions === 'full'" class="actions">
-      <el-button type="primary" @click="emit('add')">{{ tr('加入选型结果', 'Add to selection results') }}</el-button>
+      <el-button type="primary" @click="emit('add')">{{ t('materials.add-to-selection-results') }}</el-button>
     </div>
   </div>
 </template>

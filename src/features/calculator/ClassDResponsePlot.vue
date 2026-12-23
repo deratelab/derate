@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed, ref } from 'vue'
 import { lcGainDb } from '@/features/calculator/presentation/lc-filter'
 import type { ClassDResponse } from '@/features/calculator/presentation/class-d-filter'
@@ -56,15 +56,15 @@ const graph = computed(() => {
 <template>
   <figure class="response" data-testid="class-d-response">
     <figcaption
-      ><h3>{{ tr('负载幅频响应', 'Load frequency response') }}</h3
-      ><div class="range" :aria-label="tr('频率范围', 'Frequency range')">
-        <button type="button" :aria-pressed="!audio" @click="audio = false">{{ tr('全频', 'Full range') }}</button>
-        <button type="button" :aria-pressed="audio" @click="audio = true">{{ tr('音频段', 'Audio range') }}</button>
+      ><h3>{{ t('calculator.load-frequency-response') }}</h3
+      ><div class="range" :aria-label="t('calculator.frequency-range')">
+        <button type="button" :aria-pressed="!audio" @click="audio = false">{{ t('calculator.full-range') }}</button>
+        <button type="button" :aria-pressed="audio" @click="audio = true">{{ t('calculator.audio-range') }}</button>
       </div></figcaption
     >
     <div v-if="graph" class="plot">
       <div class="plot-viewport">
-        <svg viewBox="0 0 682 218" role="img" :aria-label="tr('各扬声器负载的电压增益，横轴为对数频率', 'Voltage gain for each speaker load; logarithmic frequency axis')">
+        <svg viewBox="0 0 682 218" role="img" :aria-label="t('calculator.voltage-gain-for-each-speaker-load-logarithmic-frequency-axis')">
           <rect
             v-if="!audio"
             class="audio-band"
@@ -74,13 +74,13 @@ const graph = computed(() => {
             height="158"
           />
           <text x="12" y="15">dB</text>
-          <g v-for="t in graph.yTicks" :key="t.y">
-            <path class="grid" :d="'M54 ' + t.y + 'H646'" />
-            <text x="44" :y="t.y + 4" text-anchor="end">{{ t.label }}</text>
+          <g v-for="tick in graph.yTicks" :key="tick.y">
+            <path class="grid" :d="'M54 ' + tick.y + 'H646'" />
+            <text x="44" :y="tick.y + 4" text-anchor="end">{{ tick.label }}</text>
           </g>
-          <g v-for="t in graph.xTicks" :key="t.x">
-            <path class="grid" :d="'M' + t.x + ' 22V180'" />
-            <text :x="t.x" y="201" text-anchor="middle">{{ t.label }}</text>
+          <g v-for="tick in graph.xTicks" :key="tick.x">
+            <path class="grid" :d="'M' + tick.x + ' 22V180'" />
+            <text :x="tick.x" y="201" text-anchor="middle">{{ tick.label }}</text>
           </g>
           <path
             v-if="!audio"
@@ -112,7 +112,7 @@ const graph = computed(() => {
         ></div
       >
     </div>
-    <p v-else role="status">{{ tr('填写有效的实际元件值和比较负载后显示频响。', 'Enter valid component values and comparison loads to view the response.') }}</p>
+    <p v-else role="status">{{ t('calculator.enter-valid-component-values-and-comparison-loads-to-view-the') }}</p>
   </figure>
 </template>
 <style scoped>

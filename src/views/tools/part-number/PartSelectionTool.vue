@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { materialViewLabel } from './materialViewLabel'
 import { powerCatalogItems } from '@/features/catalog-records/local-catalog-projection'
 /**
@@ -432,17 +432,17 @@ onUnmounted(() => {
   <div class="part-selection">
     <div class="ps-header">
       <div class="ps-header-main">
-        <h2>{{ tr('电子物料选型', 'Electronic component selection') }}</h2>
+        <h2>{{ t('materials.electronic-component-selection') }}</h2>
         <p v-if="workspaceStatus" class="catalog-source" data-testid="catalog-source-status">
           <template v-if="workspaceStatus">{{ workspaceStatus }}</template>
         </p>
       </div>
-      <el-tooltip :content="tr('选型结果', 'Selection results')" placement="left">
+      <el-tooltip :content="t('materials.selection-results')" placement="left">
         <button
           type="button"
           class="ps-drawer-toggle"
           data-testid="selection-drawer-toggle"
-          :aria-label="tr('打开选型结果', 'Open selection results')"
+          :aria-label="t('materials.open-selection-results')"
           aria-haspopup="dialog"
           :disabled="!selectionCount"
           @click="resultDrawerVisible = true"
@@ -458,20 +458,20 @@ onUnmounted(() => {
 
     <div class="ps-feedback">
       <p v-if="catalogRecoveryRequired" class="ps-feedback-danger" role="alert" data-testid="catalog-health-warning">
-        {{ tr('元器件库需要恢复', 'Catalog recovery required') }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
-        {{ tr('当前会话与已有选型保留，本地规则仍可使用。', 'The current session and selections are preserved, and local rules remain available.') }}
+        {{ t('materials.catalog-recovery-required') }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
+        {{ t('materials.the-current-session-and-selections-are-preserved-and-local-rules') }}
       </p>
       <p v-else-if="catalogUnavailable" class="ps-feedback-warning" role="status" data-testid="catalog-health-warning">
-        {{ tr('元器件库当前不可用', 'Catalog currently unavailable') }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
-        {{ tr('本地规则仍可使用。', 'Local rules remain available.') }}
+        {{ t('materials.catalog-currently-unavailable') }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
+        {{ t('materials.local-rules-remain-available') }}
       </p>
       <p v-else-if="catalogActionError" class="ps-feedback-danger" role="alert" data-testid="catalog-error">
-        {{ catalogActionError }}{{ tr('；规则能力与既有结果保留', '; rule capabilities and existing results retained') }}
+        {{ catalogActionError }}{{ t('materials.rule-capabilities-and-existing-results-retained') }}
       </p>
       <p v-if="displayError && !resultDrawerVisible" class="ps-feedback-danger" role="alert">{{ materialViewLabel(displayError) }}</p>
       <DisplaySettingsStatus />
       <p v-if="recommendationChanged" class="ps-feedback-warning" role="status" data-testid="recommendation-changed">
-        {{ tr('自动推荐偏好已变化；当前结果按提交时的偏好展示，重新查询可采用新偏好，人工选择仍可使用。', 'Automatic recommendation preferences changed. Results retain the submitted preferences; query again to use new ones. Manual selection remains available.') }}
+        {{ t('materials.automatic-recommendation-preferences-changed-results-retain-the-submitted-preferences-query') }}
       </p>
     </div>
 
@@ -489,13 +489,13 @@ onUnmounted(() => {
       v-if="activeLinkageSession"
       class="ps-linkage-banner"
       role="region"
-      :aria-label="tr('计算器联动来源', 'Calculator linkage source')"
+      :aria-label="t('materials.calculator-linkage-source')"
       data-testid="calculator-linkage-banner"
     >
       <div class="ps-linkage-info">
         <div class="ps-linkage-title">
-          <strong>{{ tr('计算器联动', 'Calculator linkage') }}</strong>
-          <span>{{ tr('来自', 'From ') }}「{{ activeLinkageSession.calculatorName }} · {{ activeLinkageSession.slotLabel }}」</span>
+          <strong>{{ t('materials.calculator-linkage') }}</strong>
+          <span>{{ t('materials.from') }}「{{ activeLinkageSession.calculatorName }} · {{ activeLinkageSession.slotLabel }}」</span>
         </div>
         <p class="ps-linkage-note">{{ activeLinkageSession.summaryNote }}</p>
         <p v-if="activeLinkageSession.advisoryNote" class="ps-linkage-advisory">
@@ -510,7 +510,7 @@ onUnmounted(() => {
           data-testid="linkage-return-calculator"
           @click="handleReturnToCalculator"
         >
-          {{ tr('返回原计算器', 'Return to calculator') }}
+          {{ t('materials.return-to-calculator') }}
         </el-button>
         <el-button
           size="small"
@@ -518,12 +518,12 @@ onUnmounted(() => {
           data-testid="linkage-dismiss"
           @click="handleDismissLinkage"
         >
-          {{ tr('结束联动', 'End linkage') }}
+          {{ t('materials.end-linkage') }}
         </el-button>
       </div>
     </div>
 
-    <nav class="ps-workspace-nav" role="tablist" :aria-label="tr('物料选型入口', 'Component selection mode')">
+    <nav class="ps-workspace-nav" role="tablist" :aria-label="t('materials.component-selection-mode')">
       <button
         type="button"
         role="tab"
@@ -531,7 +531,7 @@ onUnmounted(() => {
         :aria-selected="mainMode === 'smart'"
         @click="navigateToMainMode('smart')"
       >
-        {{ tr('智能选型', 'Smart selection') }}
+        {{ t('materials.smart-selection') }}
       </button>
       <button
         type="button"
@@ -540,7 +540,7 @@ onUnmounted(() => {
         :aria-selected="mainMode === 'spec'"
         @click="navigateToMainMode('spec')"
       >
-        {{ tr('规格匹配', 'Specification matching') }}
+        {{ t('materials.specification-matching') }}
       </button>
       <button
         type="button"
@@ -549,7 +549,7 @@ onUnmounted(() => {
         :aria-selected="mainMode === 'bom'"
         @click="navigateToMainMode('bom')"
       >
-        {{ tr('BOM 批量匹配', 'BOM batch matching') }}
+        {{ t('materials.bom-batch-matching') }}
       </button>
     </nav>
 
@@ -561,8 +561,8 @@ onUnmounted(() => {
           data-testid="opaque-catalog-results"
         >
           <div class="ps-opaque-head">
-            <h3>{{ tr('库内已核验资料（仅展示身份与证据）', 'Verified catalog records (identity and evidence only)') }} · {{ currentUiRun.view.opaqueCount }} {{ tr('条', 'items') }}</h3>
-            <p>{{ tr('该品类仅展示身份、核心参数与原厂证据，不参与参数推荐或自动应用。', 'This category displays identity, parameters and manufacturer evidence only. It is not recommended or applied automatically.') }}</p>
+            <h3>{{ t('materials.verified-catalog-records-identity-and-evidence-only') }} · {{ currentUiRun.view.opaqueCount }} {{ t('materials.items') }}</h3>
+            <p>{{ t('materials.this-category-displays-identity-parameters-and-manufacturer-evidence-only-it') }}</p>
           </div>
           <div class="ps-opaque-list">
             <div
@@ -595,7 +595,7 @@ onUnmounted(() => {
                 link
                 data-testid="opaque-detail-btn"
                 @click="openOpaqueDetail(fact)"
-                >{{ tr('查看只读资料', 'View read-only record') }}</el-button
+                >{{ t('materials.view-read-only-record') }}</el-button
               >
             </div>
           </div>
@@ -604,7 +604,7 @@ onUnmounted(() => {
               size="small"
               :disabled="!currentUiRun.opaqueOffset"
               @click="pageOpaque(Math.max(0, (currentUiRun!.opaqueOffset ?? 0) - 20))"
-              >{{ tr('上一页参考资料', 'Previous reference records') }}</el-button
+              >{{ t('materials.previous-reference-records') }}</el-button
             >
             <el-button
               size="small"
@@ -613,7 +613,7 @@ onUnmounted(() => {
                 currentUiRun.view.opaqueCount
               "
               @click="pageOpaque((currentUiRun!.opaqueOffset ?? 0) + 20)"
-              >{{ tr('下一页参考资料', 'Next reference records') }}</el-button
+              >{{ t('materials.next-reference-records') }}</el-button
             >
           </div>
         </section>
@@ -746,11 +746,11 @@ onUnmounted(() => {
         v-if="detailOpen && detailWide"
         class="ps-details"
         data-testid="details-aside"
-        :aria-label="tr('候选详情', 'Candidate details')"
+        :aria-label="t('materials.candidate-details')"
       >
         <div class="ps-details-header">
-          <span class="ps-details-title">{{ tr('候选详情', 'Candidate details') }}</span>
-          <el-button size="small" text :aria-label="tr('关闭详情', 'Close details')" @click="closeDetail">{{ tr('关闭', 'Close') }}</el-button>
+          <span class="ps-details-title">{{ t('materials.candidate-details') }}</span>
+          <el-button size="small" text :aria-label="t('materials.close-details')" @click="closeDetail">{{ t('materials.close') }}</el-button>
         </div>
         <div class="ps-details-body">
           <CandidateDetails
@@ -768,7 +768,7 @@ onUnmounted(() => {
     <el-drawer
       v-model="resultDrawerVisible"
       class="wb-overlay"
-      :title="tr('选型结果', 'Selection results')"
+      :title="t('materials.selection-results')"
       size="92%"
       append-to-body
     >
@@ -790,7 +790,7 @@ onUnmounted(() => {
     <el-drawer
       v-model="detailDrawerOpen"
       class="wb-overlay"
-      :title="tr('候选详情', 'Candidate details')"
+      :title="t('materials.candidate-details')"
       size="460px"
       append-to-body
       :before-close="onDetailDrawerBeforeClose"

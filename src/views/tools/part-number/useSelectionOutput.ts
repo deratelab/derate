@@ -1,4 +1,4 @@
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 import { computed, ref } from 'vue'
 import type { SelectionColumnKey } from '@/features/materials/part-number/selection-columns'
 import type { MaterialService } from '@/features/materials'
@@ -29,14 +29,14 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
     await act(async (isCurrent) => {
       await application.applyStoredVerifiedSelection(rowId)
       if (!isCurrent()) return
-      notice.value = tr('已采用库内已核验记录并保留来源快照', 'Applied verified catalog record and retained source snapshot')
+      notice.value = t('materials.applied-verified-catalog-record-and-retained-source-snapshot')
     })
   }
   async function removeSelection(rowId: string): Promise<void> {
     await act(async (isCurrent) => {
       await application.removeSelection(rowId)
       if (!isCurrent()) return
-      notice.value = tr('已退出当前活动选型；原始查询/来源行与确认历史保留', 'Removed active selection; original query, source rows and confirmation history retained')
+      notice.value = t('materials.removed-active-selection-original-query-source-rows-and-confirmation-history')
     })
   }
   async function clearSelections(): Promise<void> {
@@ -56,7 +56,7 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
         if (!isSessionCurrent()) return
         const saved = await saveSelectionExport(`选型清单.${format}`, result.bytes)
         if (!isCurrent()) return
-        notice.value = saved ? tr(`已导出 ${format}`, `Exported ${format}`) : tr('已取消导出', 'Export canceled')
+        notice.value = saved ? tr(`已导出 ${format}`, `Exported ${format}`) : t('materials.export-canceled')
         if (saved && result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
       },
       (reason) => {

@@ -1,93 +1,93 @@
-import { locale } from '@/composables/useLocale'
+import { locale, plainMessageAt, type PlainLocaleMessageKey } from '@/composables/useLocale'
 
-const englishDisplay: Readonly<Record<string, readonly [string, string]>> = {
+const toolDisplay: Readonly<Record<string, readonly [PlainLocaleMessageKey, PlainLocaleMessageKey]>> = {
   "part-selection": [
-    "Electronic part selection",
-    "Resistor, inductor and capacitor selection: parsing, specification matching and batch BOM (local export)"
+    "app.tool-part-selection-name",
+    "app.tool-part-selection-description"
   ],
   "buck-calculator": [
-    "Buck calculator",
-    "Buck converter parameters: inductor, capacitor and feedback resistor"
+    "app.tool-buck-calculator-name",
+    "app.tool-buck-calculator-description"
   ],
   "boost-calculator": [
-    "Boost calculator",
-    "Boost converter parameters: duty cycle, inductor and capacitor"
+    "app.tool-boost-calculator-name",
+    "app.tool-boost-calculator-description"
   ],
   "lc-filter-calculator": [
-    "LC filter",
-    "LC frequency and component values; loaded low-pass response"
+    "app.tool-lc-filter-calculator-name",
+    "app.tool-lc-filter-calculator-description"
   ],
   "rc-snubber-calculator": [
-    "RC snubber",
-    "Calculate RC snubber resistor and capacitor"
+    "app.tool-rc-snubber-calculator-name",
+    "app.tool-rc-snubber-calculator-description"
   ],
   "class-d-lc-filter": [
-    "Class-D audio LC",
-    "Speaker output filter design and loaded frequency response"
+    "app.tool-class-d-lc-filter-name",
+    "app.tool-class-d-lc-filter-description"
   ],
   "ldo-calculator": [
-    "LDO power and thermal dissipation",
-    "Fixed and adjustable LDO dropout, power, junction temperature and peripheral components"
+    "app.tool-ldo-calculator-name",
+    "app.tool-ldo-calculator-description"
   ],
   "resistor-network-calculator": [
-    "Divider / limiter / sense resistor",
-    "E24/E96 resistor networks and power derating"
+    "app.tool-resistor-network-calculator-name",
+    "app.tool-resistor-network-calculator-description"
   ],
   "serial-port": [
-    "Serial communication",
-    "Scan, open, send, receive and view Hex serial data"
+    "app.tool-serial-port-name",
+    "app.tool-serial-port-description"
   ],
   "desktop-settings": [
-    "Settings",
-    "Local desktop workbench settings"
+    "app.settings-2",
+    "app.tool-desktop-settings-description"
   ],
   "manufacturers": [
-    "Manufacturers",
-    "Settings"
+    "app.tool-manufacturers-name",
+    "app.settings-2"
   ],
   "manufacturer-preferences": [
-    "Manufacturer preferences",
-    "Settings"
+    "app.tool-manufacturer-preferences-name",
+    "app.settings-2"
   ],
   "catalog-maintenance": [
-    "Local Catalog",
-    "Settings"
+    "app.tool-catalog-maintenance-name",
+    "app.settings-2"
   ],
   "diagnostics": [
-    "Diagnostics",
-    "Settings"
+    "app.tool-diagnostics-name",
+    "app.settings-2"
   ],
   "shortcuts": [
-    "Shortcuts",
-    "Settings"
+    "app.tool-shortcuts-name",
+    "app.settings-2"
   ],
   "theme-light": [
-    "Light theme",
-    "Change appearance"
+    "app.tool-theme-light-name",
+    "app.tool-theme-light-description"
   ],
   "theme-dark": [
-    "Dark theme",
-    "Change appearance"
+    "app.tool-theme-dark-name",
+    "app.tool-theme-light-description"
   ],
   "theme-system": [
-    "System theme",
-    "Change appearance"
+    "app.tool-theme-system-name",
+    "app.tool-theme-light-description"
   ],
   "buck-ripple-estimator": [
-    "Buck ripple estimation",
-    "Estimate output ripple with capacitor and ESR"
+    "app.tool-buck-ripple-estimator-name",
+    "app.tool-buck-ripple-estimator-description"
   ],
   "boost-ripple-estimator": [
-    "Boost ripple estimation",
-    "Estimate output ripple with capacitor and ESR"
+    "app.tool-boost-ripple-estimator-name",
+    "app.tool-buck-ripple-estimator-description"
   ]
 }
 
 export function translatedTool<T extends { id: string; name: string; description: string }>(entry: T): T {
-  const display = englishDisplay[entry.id]
-  return locale.value === 'en-US' && display ? { ...entry, name: display[0], description: display[1] } : entry
+  const display = toolDisplay[entry.id]
+  return locale.value === 'en-US' && display ? { ...entry, name: plainMessageAt('en-US', display[0]), description: plainMessageAt('en-US', display[1]) } : entry
 }
 
 export function searchToolText(entry: {id: string; name: string; description: string; keywords?: string}): readonly (string | undefined)[] {
-  return [entry.name, entry.description, entry.keywords, ...englishDisplay[entry.id] ?? []]
+  return [entry.name, entry.description, entry.keywords, ...(toolDisplay[entry.id]?.map(key => plainMessageAt('en-US', key)) ?? [])]
 }

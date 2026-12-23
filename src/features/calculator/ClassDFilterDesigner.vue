@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { calculatorError, calculatorText } from './calculator-language'
 import { computed, getCurrentInstance, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -339,7 +339,7 @@ const error = computed(() =>
 )
 </script>
 <template>
-  <CalculatorPageLayout :title="tr('Class-D 音频 LC', 'Class-D audio LC')">
+  <CalculatorPageLayout :title="t('calculator.class-d-audio-lc')">
     <template #header-extra>
       <CalcPresetMenu
         :status="presetStatus"
@@ -352,48 +352,48 @@ const error = computed(() =>
       />
     </template>
     <div class="designer">
-      <section class="surface design" :aria-label="tr('滤波设计条件', 'Filter design conditions')">
+      <section class="surface design" :aria-label="t('calculator.filter-design-conditions')">
         <label
-          >{{ tr('输出滤波接法', 'Output filter topology') }}<select v-model="topology" :aria-label="tr('输出滤波接法', 'Output filter topology')"
+          >{{ t('calculator.output-filter-topology') }}<select v-model="topology" :aria-label="t('calculator.output-filter-topology')"
             ><option v-for="(m, key) in classDFilters" :key="key" :value="key">{{
               calculatorText(m.name)
             }}</option></select
           ></label
         >
         <label
-          >{{ tr('设计负载', 'Design load') }}<span class="field"
-            ><input v-model="design.load" :aria-label="tr('设计负载', 'Design load')" inputmode="decimal" /><span
+          >{{ t('calculator.design-load') }}<span class="field"
+            ><input v-model="design.load" :aria-label="t('calculator.design-load')" inputmode="decimal" /><span
               >Ω</span
             ></span
           ></label
         >
         <label
-          >{{ tr('目标特征频率 f₀', 'Target characteristic frequency f₀') }}<span class="field"
-            ><input v-model="design.frequency" :aria-label="tr('目标特征频率', 'Target characteristic frequency')" inputmode="decimal" /><span
+          >{{ t('calculator.target-characteristic-frequency-f0') }}<span class="field"
+            ><input v-model="design.frequency" :aria-label="t('calculator.target-characteristic-frequency')" inputmode="decimal" /><span
               >kHz</span
             ></span
           ></label
         >
         <label
-          >{{ tr('目标 Q', 'Target Q') }}<span class="field"
-            ><input v-model="design.q" :aria-label="tr('目标 Q', 'Target Q')" inputmode="decimal" /></span
+          >{{ t('calculator.target-q') }}<span class="field"
+            ><input v-model="design.q" :aria-label="t('calculator.target-q')" inputmode="decimal" /></span
         ></label>
       </section>
-      <section class="surface network" :aria-label="tr('实际输出网络', 'Actual output network')">
+      <section class="surface network" :aria-label="t('calculator.actual-output-network')">
         <div class="circuit">
-          <h3>{{ tr('输出网络', 'Output network') }}</h3>
+          <h3>{{ t('calculator.output-network') }}</h3>
           <div class="network-viewport">
             <ClassDNetwork :topology="topology" />
           </div>
         </div>
         <div class="selection">
-          <h3>{{ tr('实际选值', 'Actual component values') }}</h3>
+          <h3>{{ t('calculator.actual-component-values') }}</h3>
           <label
-            >{{ mode.bridge ? tr('每臂电感 L', 'Inductance per arm L') : tr('电感 L', 'Inductor L')
+            >{{ mode.bridge ? t('calculator.inductance-per-arm-l') : t('calculator.inductor-l')
             }}<span class="field"
               ><input
                 v-model="parts.l"
-                :aria-label="tr('实际电感', 'Actual inductance')"
+                :aria-label="t('calculator.actual-inductance')"
                 inputmode="decimal"
                 @input="decoupleSlot('l')"
               /><span
@@ -402,11 +402,11 @@ const error = computed(() =>
             ></label
           >
           <label v-if="mode.cbtl"
-            >{{ tr('跨线电容 C', 'Differential capacitor C') }}<sub>BTL</sub
+            >{{ t('calculator.differential-capacitor-c') }}<sub>BTL</sub
             ><span class="field"
               ><input
                 v-model="parts.cbtl"
-                :aria-label="tr('实际跨线电容', 'Actual differential capacitance')"
+                :aria-label="t('calculator.actual-differential-capacitance')"
                 inputmode="decimal"
                 @input="decoupleSlot('cbtl')"
               /><span
@@ -415,10 +415,10 @@ const error = computed(() =>
             ></label
           >
           <label v-if="mode.cg"
-            >{{ tr('每只对地电容 Cg', 'Each shunt capacitor Cg') }}<span class="field"
+            >{{ t('calculator.each-shunt-capacitor-cg') }}<span class="field"
               ><input
                 v-model="parts.cg"
-                :aria-label="tr('实际对地电容', 'Actual shunt capacitance')"
+                :aria-label="t('calculator.actual-shunt-capacitance')"
                 inputmode="decimal"
                 @input="decoupleSlot('cg')"
               /><span
@@ -429,7 +429,7 @@ const error = computed(() =>
           <div class="classd-links">
             <CalcLinkButton
               variant="bar"
-              :slot-label="tr('电感 L', 'Inductor L')"
+              :slot-label="t('calculator.inductor-l')"
               test-id="classd-link-l"
               :disabled="!actual.result"
               :bound-part-number="boundParts.l?.partNumber"
@@ -438,7 +438,7 @@ const error = computed(() =>
             <CalcLinkButton
               v-if="mode.cbtl"
               variant="bar"
-              :slot-label="tr('电容 C_BTL', 'Capacitor C_BTL')"
+              :slot-label="t('calculator.capacitor-c-btl')"
               test-id="classd-link-cbtl"
               :disabled="!actual.result"
               :bound-part-number="boundParts.cbtl?.partNumber"
@@ -447,19 +447,19 @@ const error = computed(() =>
             <CalcLinkButton
               v-if="mode.cg"
               variant="bar"
-              :slot-label="tr('电容 Cg', 'Capacitor Cg')"
+              :slot-label="t('calculator.capacitor-cg')"
               test-id="classd-link-cg"
               :disabled="!actual.result"
               :bound-part-number="boundParts.cg?.partNumber"
               @click="linkSlot('cg')"
             />
           </div>
-          <BoundPartBadge slot-key="l" :slot-label="tr('电感 L', 'Inductor L')" :binding="boundParts.l" :decoupled-note="decoupledNotes.l" @clear="delete boundParts.l" />
-          <BoundPartBadge v-if="mode.cbtl" slot-key="cbtl" :slot-label="tr('电容 C_BTL', 'Capacitor C_BTL')" :binding="boundParts.cbtl" :decoupled-note="decoupledNotes.cbtl" @clear="delete boundParts.cbtl" />
-          <BoundPartBadge v-if="mode.cg" slot-key="cg" :slot-label="tr('电容 Cg', 'Capacitor Cg')" :binding="boundParts.cg" :decoupled-note="decoupledNotes.cg" @clear="delete boundParts.cg" />
+          <BoundPartBadge slot-key="l" :slot-label="t('calculator.inductor-l')" :binding="boundParts.l" :decoupled-note="decoupledNotes.l" @clear="delete boundParts.l" />
+          <BoundPartBadge v-if="mode.cbtl" slot-key="cbtl" :slot-label="t('calculator.capacitor-c-btl')" :binding="boundParts.cbtl" :decoupled-note="decoupledNotes.cbtl" @clear="delete boundParts.cbtl" />
+          <BoundPartBadge v-if="mode.cg" slot-key="cg" :slot-label="t('calculator.capacitor-cg')" :binding="boundParts.cg" :decoupled-note="decoupledNotes.cg" @clear="delete boundParts.cg" />
         </div>
-        <div class="reference" :aria-label="tr('设计参考', 'Design reference')"
-          ><span>{{ tr('设计参考', 'Design reference') }}</span>
+        <div class="reference" :aria-label="t('calculator.design-reference')"
+          ><span>{{ t('calculator.design-reference') }}</span>
           <template v-if="reference.result">
             <strong>L {{ display(reference.result.l) }} µH</strong>
             <strong v-if="reference.result.cbtl !== null"
@@ -468,30 +468,30 @@ const error = computed(() =>
             <strong v-if="reference.result.cg !== null"
               >Cg {{ display(reference.result.cg) }} µF</strong
             >
-            <button type="button" @click="adopt">{{ tr('采用参考值', 'Use reference values') }}</button> </template
+            <button type="button" @click="adopt">{{ t('calculator.use-reference-values') }}</button> </template
           ><span v-else>—</span>
         </div>
       </section>
       <p v-if="error" role="alert" class="error">{{ calculatorText(error) }}</p>
-      <dl class="surface metrics" :aria-label="tr('实际元件在设计负载下的响应', 'Response of actual components at design load')">
+      <dl class="surface metrics" :aria-label="t('calculator.response-of-actual-components-at-design-load')">
         <div
-          ><dt>{{ tr('实际特征频率 f₀', 'Actual characteristic frequency f₀') }}</dt
+          ><dt>{{ t('calculator.actual-characteristic-frequency-f0') }}</dt
           ><dd data-result="natural-frequency">{{
             actual.result ? formatLcResponseFrequency(actual.result.naturalFrequency) : '—'
           }}</dd></div
         >
         <div
-          ><dt>{{ tr('实际 Q', 'Actual Q') }}</dt
+          ><dt>{{ t('calculator.actual-q') }}</dt
           ><dd data-result="q">{{ actual.result ? display(actual.result.q) : '—' }}</dd></div
         >
         <div
-          ><dt>{{ tr('半功率频率', 'Half-power frequency') }}</dt
+          ><dt>{{ t('calculator.half-power-frequency') }}</dt
           ><dd data-result="half-power">{{
             actual.result ? formatLcResponseFrequency(actual.result.cutoffFrequency) : '—'
           }}</dd></div
         >
         <div
-          ><dt>{{ tr('20 kHz 增益', '20 kHz gain') }}</dt
+          ><dt>{{ t('calculator.20-khz-gain') }}</dt
           ><dd data-result="gain-at-20khz">{{
             actual.result ? formatDb(actual.result.gainAt20kHz) : '—'
           }}</dd></div
@@ -500,21 +500,21 @@ const error = computed(() =>
       <section class="surface chart">
         <ClassDResponsePlot :responses="comparison.result ?? []" />
         <fieldset
-          ><legend>{{ tr('比较负载（Ω）', 'Comparison loads (Ω)') }}</legend
+          ><legend>{{ t('calculator.comparison-loads') }}</legend
           ><input
             v-for="(_, i) in loads"
             :key="i"
             v-model="loads[i]"
-            :aria-label="tr('比较负载 ', 'Comparison load ') + (i + 1)"
+            :aria-label="t('calculator.comparison-load') + (i + 1)"
             inputmode="decimal"
-            :placeholder="tr('可留空', 'Optional')"
+            :placeholder="t('calculator.optional')"
         /></fieldset>
       </section>
       <details class="surface notes"
-        ><summary>{{ tr('模型与各负载读数', 'Model and load readings') }}</summary>
+        ><summary>{{ t('calculator.model-and-load-readings') }}</summary>
         <table v-if="comparison.result?.length"
           ><thead
-            ><tr><th>{{ tr('负载', 'Load') }}</th><th>Q</th><th>{{ tr('半功率频率', 'Half-power frequency') }}</th><th>20 kHz</th></tr></thead
+            ><tr><th>{{ t('calculator.load') }}</th><th>Q</th><th>{{ t('calculator.half-power-frequency') }}</th><th>20 kHz</th></tr></thead
           >
           <tbody
             ><tr v-for="r in comparison.result" :key="r.load"
@@ -527,13 +527,13 @@ const error = computed(() =>
         <p
           >{{
             mode.bridge
-              ? tr('曲线表示两输出之间的差模电压增益。对称桥接每臂按半个扬声器阻值计算。', 'The curve shows differential voltage gain between the outputs. Each symmetrical bridge arm is modeled with half the speaker resistance.')
-              : tr('曲线表示输出对地的电压增益，负载为扬声器标称阻值。', 'The curve shows output-to-ground voltage gain with the nominal speaker impedance as load.')
+              ? t('calculator.the-curve-shows-differential-voltage-gain-between-the-outputs-each')
+              : t('calculator.the-curve-shows-output-to-ground-voltage-gain-with-the')
           }}
-          {{ tr('半功率点相对低频增益为 −3.0103 dB。模型使用理想元件和纯阻负载，实际扬声器阻抗随频率而变。', 'The half-power point is −3.0103 dB relative to low-frequency gain. The model uses ideal components and resistive loads; real speaker impedance varies with frequency.') }}</p
+          {{ t('calculator.the-half-power-point-is-3-0103-db-relative-to') }}</p
         >
         <p v-if="topology === 'hybrid'"
-          >{{ tr('混合接法沿用参考工作簿的分配：每只 Cg 为跨线电容的 0.2 倍。实际选值可独立调整。', 'The mixed topology follows the reference workbook: each Cg is 0.2 times the differential capacitance. Actual values can be adjusted independently.') }}</p
+          >{{ t('calculator.the-mixed-topology-follows-the-reference-workbook-each-cg-is') }}</p
         >
       </details>
     </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { tr, t } from '@/composables/useLocale'
 /**
  * 正式候选结果表（恢复自 437062ba CandidateResults 的结构与样式）。
  *
@@ -116,14 +116,14 @@ function scoreTitle(row: BusinessCandidateRow): string {
 <template>
   <div class="candidate-results">
     <p v-if="showSourceNote" class="candidate-source-note" data-testid="source-note">
-      {{ tr('来源标注不代表 SKU 已确认', 'Source annotation does not confirm the SKU') }}
+      {{ t('materials.source-annotation-does-not-confirm-the-sku') }}
     </p>
     <p
       v-if="hasVoltageReference"
       class="candidate-source-note"
       data-testid="voltage-reference-note"
     >
-      {{ tr('仅核对封装最大工作电压（MWV）；具体阻值的额定电压还受功率限制，不代表安全选型。', 'Only package maximum working voltage (MWV) is checked. Rated voltage also depends on resistance and power; this does not establish safe selection.') }}
+      {{ t('materials.only-package-maximum-working-voltage-mwv-is-checked-rated-voltage') }}
     </p>
     <el-table
       :data="rows"
@@ -144,7 +144,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
           />
         </template>
       </el-table-column>
-      <el-table-column :label="tr('料号', 'Part number')" column-key="part-number" min-width="185">
+      <el-table-column :label="t('materials.part-number')" column-key="part-number" min-width="185">
         <template #default="{ row }">
           <span class="pn-copy">
             <el-tooltip
@@ -157,7 +157,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
               <span
                 class="pn-cell wb-tabular"
                 :data-testid="`pn-cell-${row.decision.fact.entry.partNumber}`"
-                :title="tr('双击复制完整料号', 'Double-click to copy full part number')"
+                :title="t('materials.double-click-to-copy-full-part-number')"
                 @dblclick.stop="copyPartNumber(row)"
                 >{{ row.decision.fact.entry.partNumber }}</span
               >
@@ -168,7 +168,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
               class="pn-copy-btn"
               :data-testid="`pn-copy-${row.decision.fact.entry.partNumber}`"
               :aria-label="tr(`复制料号 ${row.decision.fact.entry.partNumber}`, `Copy part number ${row.decision.fact.entry.partNumber}`)"
-              :title="tr('复制完整料号', 'Copy full part number')"
+              :title="t('materials.copy-full-part-number')"
               @click.stop="copyPartNumber(row)"
             >
               <el-icon class="pn-copy-icon" aria-hidden="true"><CopyDocument /></el-icon>
@@ -176,19 +176,19 @@ function scoreTitle(row: BusinessCandidateRow): string {
           </span>
         </template>
       </el-table-column>
-      <el-table-column :label="tr('厂商', 'Manufacturer')" min-width="168" show-overflow-tooltip>
+      <el-table-column :label="t('materials.manufacturer')" min-width="168" show-overflow-tooltip>
         <template #default="{ row }">
           <span class="manufacturer-cell" :title="manufacturerOf(row)">{{
             manufacturerOf(row)
           }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="tr('规格摘要', 'Specification summary')" min-width="210" show-overflow-tooltip>
+      <el-table-column :label="t('materials.specification-summary')" min-width="210" show-overflow-tooltip>
         <template #default="{ row }">
-          <span class="summary-cell">{{ summaryOf(row) || tr('未提供', 'Not provided') }}</span>
+          <span class="summary-cell">{{ summaryOf(row) || t('materials.not-provided') }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="tr('匹配度', 'Match score')" width="115">
+      <el-table-column :label="t('materials.match-score')" width="115">
         <template #default="{ row }">
           <div class="spec-score-cell wb-tabular">
             <el-tooltip
@@ -211,23 +211,23 @@ function scoreTitle(row: BusinessCandidateRow): string {
               >
             </el-tooltip>
             <el-tag v-if="candidateRecommendation(row) === 'recommended'" size="small" type="success"
-              >{{ tr('推荐', 'Recommended') }}</el-tag
+              >{{ t('materials.recommended') }}</el-tag
             >
             <el-tag
               v-else-if="candidateRecommendation(row) === 'preference-excluded'"
               size="small"
               type="info"
-              :title="tr('符合原有匹配条件，但当前本机偏好未纳入自动推荐', 'Matches the criteria but excluded by local automatic recommendation preferences')"
-              >{{ tr('未纳入自动推荐（本机偏好）', 'Excluded from automatic recommendation (local preferences)') }}</el-tag
+              :title="t('materials.matches-the-criteria-but-excluded-by-local-automatic-recommendation-preferences')"
+              >{{ t('materials.excluded-from-automatic-recommendation-local-preferences') }}</el-tag
             >
           </div>
         </template>
       </el-table-column>
-      <el-table-column :label="tr('来源/状态', 'Source/status')" min-width="145">
+      <el-table-column :label="t('materials.source-status')" min-width="145">
         <template #default="{ row }">
           <span class="status-cell wb-trust-badge" :data-trust-tone="candidateTone(row.decision)" :title="candidateEvidenceOf(row.decision)?.summary">
             {{ sourceLabelOf(row.decision)
-            }}<template v-if="!mayAuthorizeLocalCatalog(row.decision.fact)"> {{ tr('· 未核验', '· Unverified') }}</template>
+            }}<template v-if="!mayAuthorizeLocalCatalog(row.decision.fact)"> {{ t('materials.unverified') }}</template>
             <template v-if="statusLabelOf(row.decision)">
               · {{ statusLabelOf(row.decision) }}</template
             >
@@ -246,7 +246,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
           >
         </template>
       </el-table-column>
-      <el-table-column :label="tr('操作', 'Actions')" :width="allowBringBack ? 248 : 148" fixed="right">
+      <el-table-column :label="t('materials.actions')" :width="allowBringBack ? 248 : 148" fixed="right">
         <template #default="{ row }">
           <el-button
             v-if="allowBringBack"
@@ -255,10 +255,10 @@ function scoreTitle(row: BusinessCandidateRow): string {
             link
             data-testid="candidate-bring-back"
             @click="emit('bring-back', row)"
-            >{{ tr('带回计算器验算', 'Return to calculator to verify') }}</el-button
+            >{{ t('materials.return-to-calculator-to-verify') }}</el-button
           >
-          <el-button size="small" type="primary" link data-testid="candidate-detail" @click="emit('detail', row)">{{ tr('详情/证据', 'Details/evidence') }}</el-button>
-          <el-button size="small" type="primary" link @click="emit('add', row)">{{ tr('加入结果', 'Add to results') }}</el-button>
+          <el-button size="small" type="primary" link data-testid="candidate-detail" @click="emit('detail', row)">{{ t('materials.details-evidence') }}</el-button>
+          <el-button size="small" type="primary" link @click="emit('add', row)">{{ t('materials.add-to-results') }}</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -269,7 +269,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
     >
       <span data-testid="candidate-page-range">
         {{ rows.length ? `${pageOffset + 1}–${pageEnd}` : '0' }} /
-        {{ totalCount === undefined ? tr(`已可用 ${availableCount}，总数未知`, `${availableCount} available; total unknown`) : totalCount }} {{ tr('条', 'items') }}
+        {{ totalCount === undefined ? tr(`已可用 ${availableCount}，总数未知`, `${availableCount} available; total unknown`) : totalCount }} {{ t('materials.items') }}
       </span>
       <div class="candidate-pagination-actions">
         <el-button
@@ -277,14 +277,14 @@ function scoreTitle(row: BusinessCandidateRow): string {
           size="small"
           data-testid="candidate-previous-page"
           @click="emit('previous-page')"
-          >{{ tr('上一页', 'Previous page') }}</el-button
+          >{{ t('materials.previous-page') }}</el-button
         >
         <el-button
           v-if="hasMore"
           size="small"
           data-testid="candidate-next-page"
           @click="emit('next-page')"
-          >{{ tr('下一页', 'Next page') }}</el-button
+          >{{ t('materials.next-page') }}</el-button
         >
       </div>
     </div>

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 </script>
 
 <template>
@@ -8,9 +8,9 @@ import { tr } from '@/composables/useLocale'
     <path class="wire" d="M124 72l40-19m6 19V60m39 63l-18 24m18 4v-7" />
     <circle class="node" cx="209" cy="72" r="3" />
     <circle class="node" cx="209" cy="238" r="3" />
-    <text x="147" y="38" text-anchor="middle">{{ tr('高侧开关', 'High-side switch') }}</text>
+    <text x="147" y="38" text-anchor="middle">{{ t('calculator.high-side-switch') }}</text>
     <text x="210" y="55" text-anchor="middle">SW</text>
-    <text x="246" y="146">{{ tr('同步续流', 'Synchronous freewheel') }}</text>
+    <text x="246" y="146">{{ t('calculator.synchronous-freewheel') }}</text>
     <path class="wire signal" d="M337 187v-20H194v-22m160 42v-30H231V92h-82V65" />
   </g>
 </template>

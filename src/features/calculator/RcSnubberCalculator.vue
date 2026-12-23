@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { calculatorError, calculatorText } from './calculator-language'
 /**
  * RC 吸收电路 (Snubber) 计算器
@@ -188,7 +188,7 @@ function evaluateSnapshot(): { snapshot: SnubberSnapshot | null; error: string }
   } catch (error) {
     return {
       snapshot: null,
-      error: tr('计算失败：', 'Calculation failed: ') + calculatorError(error)
+      error: t('calculator.calculation-failed') + calculatorError(error)
     }
   }
 }
@@ -356,7 +356,7 @@ defineExpose({ ui, unitScales, linkSlot, canCopyResult })
 </script>
 
 <template>
-  <CalculatorPageLayout :title="tr('RC 吸收电路 (Snubber)', 'RC snubber')" :subtitle="tr('开关节点振铃读数与串联 RC 吸收参数（实时计算）', 'Switch-node ringing and series RC snubber parameters (live calculation)')">
+  <CalculatorPageLayout :title="t('calculator.rc-snubber')" :subtitle="t('calculator.switch-node-ringing-and-series-rc-snubber-parameters-live-calculation')">
     <template #header-extra>
       <CalcPresetMenu
         :status="presetStatus"
@@ -391,11 +391,11 @@ defineExpose({ ui, unitScales, linkSlot, canCopyResult })
       <el-col :xs="24" :md="14" :xl="16" class="calc-result-col">
         <template v-if="hasCalculated">
           <CalcResultPanel :groups="results" :basis="basis" :can-copy="canCopyResult" />
-          <div class="snubber-linkage" :aria-label="tr('吸收元件选型联动', 'Snubber component selection')">
+          <div class="snubber-linkage" :aria-label="t('calculator.snubber-component-selection')">
             <div class="snubber-linkage-actions">
               <CalcLinkButton
                 variant="bar"
-                :slot-label="tr('吸收电容 Cs', 'Snubber capacitor Cs')"
+                :slot-label="t('calculator.snubber-capacitor-cs')"
                 test-id="snubber-link-cs"
                 :disabled="!hasCalculated"
                 :bound-part-number="boundParts.cs?.partNumber"
@@ -403,7 +403,7 @@ defineExpose({ ui, unitScales, linkSlot, canCopyResult })
               />
               <CalcLinkButton
                 variant="bar"
-                :slot-label="tr('吸收电阻 Rs', 'Snubber resistor Rs')"
+                :slot-label="t('calculator.snubber-resistor-rs')"
                 test-id="snubber-link-rs"
                 :disabled="!hasCalculated"
                 :bound-part-number="boundParts.rs?.partNumber"
@@ -412,14 +412,14 @@ defineExpose({ ui, unitScales, linkSlot, canCopyResult })
             </div>
             <BoundPartBadge
               slot-key="cs"
-              :slot-label="tr('吸收电容 Cs', 'Snubber capacitor Cs')"
+              :slot-label="t('calculator.snubber-capacitor-cs')"
               :binding="boundParts.cs"
               :decoupled-note="decoupledNotes.cs"
               @clear="clearSelected('cs')"
             />
             <BoundPartBadge
               slot-key="rs"
-              :slot-label="tr('吸收电阻 Rs', 'Snubber resistor Rs')"
+              :slot-label="t('calculator.snubber-resistor-rs')"
               :binding="boundParts.rs"
               :decoupled-note="decoupledNotes.rs"
               @clear="clearSelected('rs')"
@@ -437,7 +437,7 @@ defineExpose({ ui, unitScales, linkSlot, canCopyResult })
           />
           <el-empty
             class="calc-empty"
-            :description="errorMessage ? tr('当前输入无法发布结果，请修正参数', 'Current input cannot produce results; correct the parameters') : tr('请输入有效参数', 'Enter valid parameters')"
+            :description="errorMessage ? t('calculator.current-input-cannot-produce-results-correct-the-parameters') : t('calculator.enter-valid-parameters')"
             :image-size="80"
           />
         </template>

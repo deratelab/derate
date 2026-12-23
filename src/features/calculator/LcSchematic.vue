@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed } from 'vue'
 import type { LcMode, LcResult } from '@/features/calculator/presentation/lc-filter'
 import { numericItem } from '@/features/calculator/presentation/selection-display'
@@ -33,12 +33,12 @@ function focus(key: LcKey | 'loadResistance') {
 
 <template>
   <figure class="schematic" data-testid="lc-schematic">
-    <figcaption>{{ tr('单端 LC 低通连接', 'Single-ended LC low-pass circuit') }}</figcaption>
+    <figcaption>{{ t('calculator.single-ended-lc-low-pass-circuit') }}</figcaption>
     <div class="diagram">
       <svg
         viewBox="0 0 570 156"
         role="group"
-        :aria-label="tr('串联 L，输出端的 C 和可选纯阻负载并联至 GND', 'Series L, with C and optional resistive load in parallel to GND')"
+        :aria-label="t('calculator.series-l-with-c-and-optional-resistive-load-in-parallel')"
       >
         <path class="wire" d="M30 49H138m104 0h294M30 128h506m-501 0v8m-10 0h20m-16 5h12m-9 5h6" />
         <path class="wire" d="M290 49v35m0 8v36" />
@@ -54,7 +54,7 @@ function focus(key: LcKey | 'loadResistance') {
           class="part"
           role="button"
           tabindex="0"
-          :aria-label="tr('定位电感输入或计算目标', 'Focus inductance input or calculation target')"
+          :aria-label="t('calculator.focus-inductance-input-or-calculation-target')"
           @click="focus('l')"
           @keydown.enter.prevent="focus('l')"
           @keydown.space.prevent="focus('l')"
@@ -69,7 +69,7 @@ function focus(key: LcKey | 'loadResistance') {
           class="part"
           role="button"
           tabindex="0"
-          :aria-label="tr('定位电容输入或计算目标', 'Focus capacitance input or calculation target')"
+          :aria-label="t('calculator.focus-capacitance-input-or-calculation-target')"
           @click="focus('c')"
           @keydown.enter.prevent="focus('c')"
           @keydown.space.prevent="focus('c')"
@@ -83,7 +83,7 @@ function focus(key: LcKey | 'loadResistance') {
           class="part"
           role="button"
           tabindex="0"
-          :aria-label="tr('定位特征频率输入或计算目标', 'Focus characteristic frequency input or calculation target')"
+          :aria-label="t('calculator.focus-characteristic-frequency-input-or-calculation-target')"
           @click="focus('fc')"
           @keydown.enter.prevent="focus('fc')"
           @keydown.space.prevent="focus('fc')"
@@ -101,7 +101,7 @@ function focus(key: LcKey | 'loadResistance') {
           class="part"
           role="button"
           tabindex="0"
-          :aria-label="tr('定位输出端或负载输入', 'Focus output or load input')"
+          :aria-label="t('calculator.focus-output-or-load-input')"
           @click="focus('loadResistance')"
           @keydown.enter.prevent="focus('loadResistance')"
           @keydown.space.prevent="focus('loadResistance')"
@@ -117,7 +117,7 @@ function focus(key: LcKey | 'loadResistance') {
           <template v-else>
             <rect class="target" x="421" y="73" width="104" height="30" rx="5" />
             <text class="part-text" x="473" y="92" text-anchor="middle" data-reading="load">
-              {{ tr('开路', 'Open circuit') }}
+              {{ t('calculator.open-circuit') }}
             </text>
           </template>
         </g>
