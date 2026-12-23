@@ -60,7 +60,7 @@ async function dispatch(input: unknown, deadline: number, signal: { aborted: boo
       exact(command, ['command', 'category', 'coreValue', 'package', 'partNumbers'])
       const kind = category(command.category)
       const coreValue = number(command.coreValue)
-      if (coreValue < 0) fail('invalid-input')
+      if (kind === 'resistor' ? coreValue < 0 : coreValue <= 0) fail('invalid-input')
       if (!Array.isArray(command.partNumbers)) fail('invalid-input')
       if (command.partNumbers.length > MAX_PARTS) fail('limit-exceeded')
       const partNumbers = [...new Set(command.partNumbers.map(value => str(value)))]

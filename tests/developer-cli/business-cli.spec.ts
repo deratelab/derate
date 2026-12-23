@@ -40,11 +40,16 @@ describe('standalone business CLI', () => {
     ] })
     const wrongValue = run({ command: 'match', category: 'resistor', coreValue: 123, partNumbers: [partNumber] })
     expect(wrongValue.response.result.totalCount).toBe(0)
+    const zeroResistor = run({ command: 'match', category: 'resistor', coreValue: 0, partNumbers: ['GR0603J0000T5G00'] })
+    expect(zeroResistor.status).toBe(0)
+    expect(zeroResistor.response.ok).toBe(true)
   })
   it.each([
     [{ command: 'query', path: 'user.sqlite' }, 2, 'unsupported-command'],
     [{ command: 'parse', partNumber, file: 'anything' }, 2, 'invalid-input'],
     [{ command: 'calculate', calculator: 'buck', input: { ...buck, vin: '12' } }, 2, 'invalid-input'],
+    [{ command: 'match', category: 'mlcc', coreValue: 0, partNumbers: [partNumber] }, 2, 'invalid-input'],
+    [{ command: 'match', category: 'inductor', coreValue: 0, partNumbers: [partNumber] }, 2, 'invalid-input'],
     [{ command: 'match', category: 'resistor', coreValue: 100, partNumbers: Array(501).fill(partNumber) }, 3, 'limit-exceeded'],
     [{ command: 'parse', partNumber: 'x'.repeat(270000) }, 3, 'limit-exceeded']
   ] as const)('rejects invalid, unauthorized or over-budget requests %#', (input, status, code) => {
