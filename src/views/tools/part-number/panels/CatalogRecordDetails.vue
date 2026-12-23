@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { tr, t } from '@/composables/useLocale'
+import { materialViewLabel } from '../materialViewLabel'
 import { ref } from 'vue'
 import type { CatalogDetail } from '@/features/catalog-records/association'
 import type { LocalCatalogDetail, LocalCatalogRecord } from '@/features/catalog-records/local-catalog'
@@ -40,24 +41,33 @@ const emit = defineEmits<{ page: [offset: number] }>()
 
 const copied = ref('')
 
-const stateLabels: Record<string, string> = {
-  matched: '一致',
-  conflict: '冲突',
-  unknown: '信息不足',
-  opaque: '参数比较未支持'
+function stateLabel(state: string): string {
+  switch (state) {
+    case 'matched': return t('materials.state-matched')
+    case 'conflict': return t('materials.state-conflict')
+    case 'unknown': return t('materials.state-unknown')
+    case 'opaque': return t('materials.state-opaque')
+    default: return state
+  }
 }
 
-const fieldStateLabels: Record<string, string> = {
-  matched: '一致',
-  conflict: '冲突',
-  unknown: '信息不足'
+function fieldStateLabel(state: string): string {
+  switch (state) {
+    case 'matched': return t('materials.state-matched')
+    case 'conflict': return t('materials.state-conflict')
+    case 'unknown': return t('materials.state-unknown')
+    default: return state
+  }
 }
 
-const docTypeLabels: Record<string, string> = {
-  datasheet: '规格书',
-  pcn: '变更通知',
-  eol: '停产通知',
-  other: '其他'
+function docTypeLabel(docType: string): string {
+  switch (docType) {
+    case 'datasheet': return t('materials.doc-type-datasheet')
+    case 'pcn': return t('materials.doc-type-pcn')
+    case 'eol': return t('materials.doc-type-eol')
+    case 'other': return t('materials.doc-type-other')
+    default: return docType
+  }
 }
 
 interface CatalogEvidenceEntry {
@@ -124,8 +134,8 @@ function showSummaryLine(record: LocalCatalogRecord): boolean {
 }
 
 function originLabel(origin: string): string {
-  if (origin === 'embedded') return '内置参考包'
-  if (origin === 'external') return '外部数据包'
+  if (origin === 'embedded') return t('materials.embedded-reference-package')
+  if (origin === 'external') return t('materials.external-data-package')
   return origin
 }
 
@@ -139,7 +149,7 @@ function https(value: string | null | undefined): boolean {
 }
 
 async function copy(value: string): Promise<void> {
-  copied.value = (await writeTextToClipboard(value)).ok ? '链接已复制' : '复制失败'
+  copied.value = (await writeTextToClipboard(value)).ok ? t('materials.link-copied') : t('materials.copy-failed')
 }
 </script>
 
@@ -171,7 +181,7 @@ async function copy(value: string): Promise<void> {
           <h5 class="catalog-record-title">
             <span class="catalog-mono">{{ recordOf(item).mpn }}</span>
             <span class="catalog-sep">·</span>
-            <span>{{ PART_CATEGORY_LABELS[recordOf(item).schemaKey] }}</span>
+            <span>{{ materialViewLabel(PART_CATEGORY_LABELS[recordOf(item).schemaKey]) }}</span>
           </h5>
           <el-tag :type="recordOf(item).status === 'verified' ? 'success' : 'info'" size="small">
             {{ recordOf(item).status === 'verified' ? t('materials.verified-record') : t('materials.draft') }}
@@ -287,7 +297,7 @@ async function copy(value: string): Promise<void> {
           >
             <div class="catalog-doc-head">
               <span class="catalog-doc-title">{{ doc.title }}</span>
-              <el-tag size="small" type="info">{{ docTypeLabels[doc.docType] ?? doc.docType }}</el-tag>
+              <el-tag size="small" type="info">{{ docTypeLabel(doc.docType) }}</el-tag>
             </div>
             <p v-if="formatDocumentMeta(doc)" class="catalog-doc-meta" data-testid="document-meta">
               {{ formatDocumentMeta(doc) }}
@@ -315,7 +325,7 @@ async function copy(value: string): Promise<void> {
           size="small"
           :type="item.state === 'matched' ? 'success' : item.state === 'conflict' ? 'danger' : 'info'"
         >
-          {{ stateLabels[item.state] ?? item.state }}
+          {{ stateLabel(item.state) }}
         </el-tag>
         <span class="catalog-rule-source">
           {{ t('materials.rule-source') }}{{
@@ -361,7 +371,7 @@ async function copy(value: string): Promise<void> {
                 <el-table-column prop="fact" :label="t('materials.raw-catalog-value')" min-width="110" />
                 <el-table-column :label="t('materials.relation')" width="84">
                   <template #default="{ row }">
-                    {{ fieldStateLabels[row.state] ?? row.state }}
+                    {{ fieldStateLabel(row.state) }}
                   </template>
                 </el-table-column>
               </el-table>

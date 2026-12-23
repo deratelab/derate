@@ -1,7 +1,14 @@
 import { computed, ref, shallowRef, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
+import { t } from '@/composables/useLocale'
 import type { CatalogApplicationState } from '@/features/catalog'
 import { formatCatalogUserError } from '@/features/catalog-records/read'
+import {
+  localCatalogIdentity,
+  sameLocalCatalogProjection,
+  type LocalCatalogItem
+} from '@/features/catalog-records/local-catalog'
+import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
 import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import type { CatalogApplicationDetails, MaterialApplication } from '@/features/materials/material-application'
 import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
@@ -16,7 +23,8 @@ interface CandidateDetailPort {
 export function useCandidateDetails({ application, currentRowId, catalogState }: CandidateDetailPort) {
   const detailRow = shallowRef<BusinessCandidateRow | null>(null)
   const detailOpaque = shallowRef<BusinessFact | null>(null)
-  const detailOpen = computed(() => detailRow.value !== null || detailOpaque.value !== null)
+  const detailPower = shallowRef<LocalCatalogItem | null>(null)
+  const detailOpen = computed(() => detailRow.value !== null || detailOpaque.value !== null || detailPower.value !== null)
   const detailWide = ref(false)
   const detailDrawerOpen = ref(false)
   let detailMediaQuery: MediaQueryList | null = null
@@ -47,7 +55,7 @@ export function useCandidateDetails({ application, currentRowId, catalogState }:
       detailCatalog.value = page
       const source = catalogState.value.summary?.state
       if (offset === 0 && !page.catalogIdentityCount && (source === 'no-active' || source === 'no-verified')) {
-        ElMessage.info({ message: '当前库暂无已核验记录，仍可查看规则依据。', customClass: 'wb-message' })
+        ElMessage.info({ message: t('materials.no-verified-records-rules-still-viewable'), customClass: 'wb-message' })
       }
     } catch (reason) {
       if (revision === detailCatalogRevision) {
@@ -73,6 +81,56 @@ export function useCandidateDetails({ application, currentRowId, catalogState }:
     detailDrawerOpen.value = !detailWide.value
     void loadDetailCatalog()
   }
+  function openPowerDetail(item: LocalCatalogItem, generation: number): void {
+    closeDetail()
+    detailPower.value = item
+    detailDrawerOpen.value = !detailWide.value
+    const revision = ++detailCatalogRevision
+    detailCatalogLoading.value = true
+    detailCatalogError.value = ''
+    void readRetainedLocalCatalogDetail({
+      generation,
+      partKey: item.partKey,
+      packageId: item.packageId,
+      version: item.version,
+      archiveSha256: item.archiveSha256
+    })
+      .then((detail) => {
+        if (revision !== detailCatalogRevision || detailPower.value !== item) return
+        if (!sameLocalCatalogProjection(item, detail)) throw new Error('catalog-local-projection-invalid')
+        const identity = localCatalogIdentity(item, generation)
+        detailCatalog.value = {
+          runId: 'power-filter',
+          candidateIdentity: identity,
+          totalCount: 1,
+          offset: 0,
+          catalogIdentityCount: 1,
+          recommendations: [null],
+          items: [
+            {
+              runId: 'power-filter',
+              candidateIdentity: identity,
+              catalogIdentity: identity,
+              state: 'opaque',
+              localCatalogItem: item,
+              detail,
+              rule: null,
+              fields: [],
+              decision: null
+            }
+          ]
+        }
+      })
+      .catch((reason) => {
+        if (revision === detailCatalogRevision && detailPower.value === item) {
+          detailCatalog.value = null
+          detailCatalogError.value = formatCatalogUserError(reason)
+        }
+      })
+      .finally(() => {
+        if (revision === detailCatalogRevision) detailCatalogLoading.value = false
+      })
+  }
   function closeDetail(): void {
     detailCatalogRevision++
     detailSourceRowId = ''
@@ -81,6 +139,7 @@ export function useCandidateDetails({ application, currentRowId, catalogState }:
     detailCatalogError.value = ''
     detailRow.value = null
     detailOpaque.value = null
+    detailPower.value = null
     detailDrawerOpen.value = false
   }
   function syncDetailWide(wide: boolean): void {
@@ -122,7 +181,7 @@ export function useCandidateDetails({ application, currentRowId, catalogState }:
 
   return {
     detailRow, detailOpaque, detailOpen, detailWide, detailDrawerOpen, detailCatalog,
-    detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail,
+    detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail, openPowerDetail,
     closeDetail, onDetailDrawerBeforeClose, onDetailDrawerChange, bindDetailViewport, unbindDetailViewport
   }
 }

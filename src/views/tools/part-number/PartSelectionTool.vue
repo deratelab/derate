@@ -2,6 +2,7 @@
 import { tr, t } from '@/composables/useLocale'
 import { materialViewLabel } from './materialViewLabel'
 import { powerCatalogItems } from '@/features/catalog-records/local-catalog-projection'
+import { localCatalogIdentity, type LocalCatalogItem } from '@/features/catalog-records/local-catalog'
 /**
  * 电子物料选型 —— 物料会话页面（恢复 437062ba 的布局与交互）。
  *
@@ -230,11 +231,78 @@ const catalog = getCatalogApplication()
 const catalogState = shallowRef<CatalogApplicationState>(catalog.state)
 const {
   detailRow, detailOpen, detailWide, detailDrawerOpen, detailCatalog,
-  detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail,
+  detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail, openPowerDetail,
   closeDetail, onDetailDrawerBeforeClose, onDetailDrawerChange, bindDetailViewport, unbindDetailViewport
 } = useCandidateDetails({ application, currentRowId, catalogState })
 const powerItems = computed(() => catalogState.value.factsState === 'ready'
   ? powerCatalogItems(catalog.localFactsProjection?.snapshot) : [])
+function handlePowerDetail(item: LocalCatalogItem): void {
+  const generation = catalog.localFactsProjection?.snapshot.summary.generation ?? 0
+  openPowerDetail(item, generation)
+}
+async function handlePowerSelect(item: LocalCatalogItem): Promise<void> {
+  await act(async (isCurrent) => {
+    const projection = catalog.localFactsProjection
+    const generation = projection?.snapshot.summary.generation ?? 0
+    const identity = localCatalogIdentity(item, generation)
+    const projectedFact = projection?.facts.find((fact) => fact.identity === identity)
+    const fact = projectedFact ?? {
+      identity,
+      source: 'catalog-local' as const,
+      parameterSupport: 'opaque' as const,
+      entry: {
+        partNumber: item.record.mpn,
+        manufacturer:
+          typeof item.record.manufacturerName === 'string' && item.record.manufacturerName.trim()
+            ? item.record.manufacturerName
+            : item.record.mfr,
+        category: item.record.schemaKey,
+        series:
+          typeof item.record.seriesName === 'string' && item.record.seriesName.trim()
+            ? item.record.seriesName
+            : typeof item.record.series === 'string'
+              ? item.record.series
+              : '',
+        description: typeof item.record.specsSummary === 'string' ? item.record.specsSummary : '',
+        keywords: [],
+        specs: {}
+      },
+      evidence: { localCatalogItem: item, generation }
+    }
+    const existing = workspace.current.rows.find(
+      (row) => row.selection !== null && row.source.selectionFactIdentity === fact.identity
+    )
+    if (!existing) {
+      await workspace.update((doc) => ({
+        ...doc,
+        rows: [
+          ...doc.rows,
+          {
+            id: crypto.randomUUID(),
+            entry: 'manual',
+            source: {
+              originalRaw: `${item.record.mfr}:${item.record.mpn}`,
+              selectionFactIdentity: fact.identity,
+              powerFilterCategory: item.record.schemaKey
+            },
+            request: null,
+            ruleEvidence: [],
+            selection: {
+              userSelection: 'selected',
+              trust: 'unverified',
+              manual: true,
+              recommended: false,
+              reason: '手动从器件库电源筛选加入；仅供参考（未核验）',
+              fact
+            }
+          }
+        ]
+      }))
+    }
+    if (!isCurrent()) return
+    notice.value = t('materials.added-power-reference-selection')
+  })
+}
 const catalogRecoveryRequired = computed(() => catalogState.value.summary?.state === 'recovery-required')
 const catalogUnavailable = computed(() => catalogState.value.summary?.state === 'unavailable')
 const catalogHealthReason = computed(() => formatCatalogUserError(catalogState.value.error))
@@ -690,6 +758,8 @@ onUnmounted(() => {
             @previous-page="pageCategory(activeSpecCategory, 'match', -1)"
             @group-page="(key, page) => pageGroupRun(activeSpecRun, key, page)"
             @detail="openDetail"
+            @power-detail="handlePowerDetail"
+            @power-select="handlePowerSelect"
             @bring-back="handleBringBackCandidate"
             @feedback-missing-spec="
               openMissingSpecFeedback({

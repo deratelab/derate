@@ -1,3 +1,5 @@
+import { t, tr } from '@/composables/useLocale'
+import { materialViewLabel } from '../materialViewLabel'
 import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
 import { recommendationState } from '@/features/materials/candidate-display'
 /**
@@ -17,7 +19,9 @@ import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-pol
 import { buildEntrySummary, buildResistorParseDescription, missingResistorParseFields } from '@/features/materials/part-number/part-summary'
 export type { CandidateGroupKey } from '@/features/materials/candidate-display'
 
-export const MISSING = '未提供'
+export function missingText(): string {
+  return t('materials.not-provided')
+}
 
 /** 候选行：勾选与偏好标签由页面按本次提交捕获，展示层只读。 */
 export interface BusinessCandidateRow {
@@ -38,25 +42,29 @@ export function entrySummaryFor(decision: BusinessDecision): string {
 export function sourceLabelOf(decision: BusinessDecision): string {
   switch (decision.fact.source) {
     case 'catalog-local':
-      return mayAuthorizeLocalCatalog(decision.fact) ? '已核验库' : '本地 Catalog 1.0'
+      return mayAuthorizeLocalCatalog(decision.fact)
+        ? t('materials.source-verified-catalog')
+        : t('materials.source-local-catalog')
     case 'rule-parsed':
-      return '规则解析'
+      return t('materials.source-rule-parsed')
     case 'rule-generated':
-      return decision.fact.evidence.kind === 'rule-parsed' ? '规则解析' : '本地规则生成'
+      return decision.fact.evidence.kind === 'rule-parsed'
+        ? t('materials.source-rule-parsed')
+        : t('materials.local-rule-generated')
     case 'manual-unverified':
-      return '人工记录'
+      return t('materials.source-manual-record')
     case 'bundled-unverified':
-      return '随包参考'
+      return t('materials.source-bundled-reference')
     case 'history-only':
-      return '历史记录'
+      return t('materials.source-history-record')
     default:
-      return '来源未确认'
+      return t('materials.source-unconfirmed')
   }
 }
 
 export function statusLabelOf(decision: BusinessDecision): string {
-  if (decision.fact.evidence.ruleConflict) return '规则冲突'
-  return decision.compatible ? '' : '参数待确认'
+  if (decision.fact.evidence.ruleConflict) return t('materials.status-rule-conflict')
+  return decision.compatible ? '' : t('materials.status-params-to-confirm')
 }
 
 export type CandidateTone = 'verified' | 'rule' | 'reference' | 'warning'
@@ -91,7 +99,11 @@ export function candidateRecommendation(row: BusinessCandidateRow) {
 
 export function recommendationLabel(row: BusinessCandidateRow): string {
   const state = recommendationState(row.decision, row.recommendation.allowed)
-  return state === 'recommended' ? '推荐' : state === 'preference-excluded' ? '偏好排除' : '—'
+  return state === 'recommended'
+    ? t('materials.recommended')
+    : state === 'preference-excluded'
+      ? tr('偏好排除', 'Excluded by preference')
+      : '—'
 }
 
 export function scorePercent(value: number): string {
@@ -100,25 +112,28 @@ export function scorePercent(value: number): string {
 
 export function specMatchScoreText(decision: BusinessDecision): string {
   const score = decision.comparison.specMatch
-  if (!score) return '未评估'
+  if (!score) return t('materials.not-evaluated')
   return scorePercent(score.score)
 }
 
-const FIELD_LABELS: Record<string, string> = {
-  value: '核心值',
-  package: '封装',
-  tolerance: '精度',
-  power: '功率',
-  voltage: '耐压',
-  dielectric: '介质',
-  dcr: 'DCR',
-  current: '电流能力'
+function fieldLabelOf(field: string): string {
+  switch (field) {
+    case 'value': return tr('核心值', 'Core value')
+    case 'package': return t('materials.package')
+    case 'tolerance': return t('materials.tolerance')
+    case 'power': return t('materials.power')
+    case 'voltage': return t('materials.rated-voltage')
+    case 'dielectric': return t('materials.dielectric')
+    case 'dcr': return 'DCR'
+    case 'current': return tr('电流能力', 'Current capability')
+    default: return field
+  }
 }
 
-const STATUS_LABELS: Record<'met' | 'unmet' | 'unknown', string> = {
-  met: '满足',
-  unmet: '不满足',
-  unknown: '未知'
+function statusTextOf(status: 'met' | 'unmet' | 'unknown'): string {
+  if (status === 'met') return tr('满足', 'Met')
+  if (status === 'unmet') return tr('不满足', 'Unmet')
+  return tr('未知', 'Unknown')
 }
 
 function actualOf(item: SpecScoreItem): string {
@@ -128,23 +143,24 @@ function actualOf(item: SpecScoreItem): string {
 }
 
 function shortComparison(item: SpecScoreItem): string {
-  const label = FIELD_LABELS[item.field] ?? item.field
+  const label = fieldLabelOf(item.field)
+  const actual = actualOf(item) || tr('未知', 'Unknown')
   switch (item.relation) {
     case 'equal':
-      return `${label}相等`
+      return tr(`${label}相等`, `${label} exact match`)
     case 'satisfied-different':
-      return `${label}满足但不同（要求${item.required}，候选${actualOf(item)}）`
+      return tr(`${label}满足但不同（要求${item.required}，候选${actualOf(item)}）`, `${label} satisfied with difference (req ${item.required}, actual ${actualOf(item)})`)
     case 'not-satisfied':
-      return `${label}不满足（要求${item.required}，候选${actualOf(item) || '未知'}）`
+      return tr(`${label}不满足（要求${item.required}，候选${actual}）`, `${label} unmet (req ${item.required}, actual ${actual})`)
     case 'unknown':
-      return `${label}未知`
+      return tr(`${label}未知`, `${label} unknown`)
     default:
-      if (item.status === 'unknown') return `${label}未知`
+      if (item.status === 'unknown') return tr(`${label}未知`, `${label} unknown`)
       if (item.status === 'unmet')
-        return `${label}不满足（要求${item.required}，候选${actualOf(item) || '未知'}）`
+        return tr(`${label}不满足（要求${item.required}，候选${actual}）`, `${label} unmet (req ${item.required}, actual ${actual})`)
       if (item.actual && item.required && item.actual !== item.required)
-        return `${label}满足（要求${item.required}，候选${actualOf(item)}）`
-      return `${label}满足`
+        return tr(`${label}满足（要求${item.required}，候选${actualOf(item)}）`, `${label} met (req ${item.required}, actual ${actualOf(item)})`)
+      return tr(`${label}满足`, `${label} met`)
   }
 }
 
@@ -152,58 +168,71 @@ export function specMatchTooltipText(decision: BusinessDecision): string {
   const fields = (decision.comparison.specMatch?.breakdown ?? []).filter(
     (item) => item.explicitlySubmitted === true
   )
-  const parts = fields.length ? fields.map(shortComparison) : ['字段比较证据未提供']
+  const parts = fields.length ? fields.map(shortComparison) : [tr('字段比较证据未提供', 'Field comparison evidence not provided')]
   for (const reason of decision.comparison.capabilityReasons) {
     parts.push(
-      `${FIELD_LABELS[reason.field] ?? reason.field}：${reason.actual} / 需要${reason.required}`
+      tr(
+        `${fieldLabelOf(reason.field)}：${reason.actual} / 需要${reason.required}`,
+        `${fieldLabelOf(reason.field)}: ${reason.actual} / required ${reason.required}`
+      )
     )
   }
-  return parts.join('；')
+  return parts.join(tr('；', '; '))
 }
 
 /** C/H/K 只格式化同一次判定快照，不重新比较或评分。 */
 export function specMatchSummaryText(decision: BusinessDecision): string {
   const match = decision.comparison.specMatch
-  if (!match) return '基础规格匹配度：未评估（本次无可比基础规格）'
+  if (!match) return tr('基础规格匹配度：未评估（本次无可比基础规格）', 'Base specification match: Not evaluated (no comparable base specs)')
   const fixed = match.basis === 'resistor-fixed-90-v1' || match.basis === 'mlcc-fixed-100-v1'
   if (!fixed) {
     if (decision.fact.entry.category === 'resistor')
-      return '既有规格分（旧规则快照，未按固定总权重90重算）'
-    return '基础规格匹配度（仅针对已输入、已建模基础项）'
+      return tr('既有规格分（旧规则快照，未按固定总权重90重算）', 'Existing spec score (legacy snapshot; not recalculated with fixed weight 90)')
+    return tr('基础规格匹配度（仅针对已输入、已建模基础项）', 'Base specification match (submitted modeled base fields only)')
   }
   const fixedWeight = match.basis === 'resistor-fixed-90-v1' ? 90 : 100
+  const missing = missingText()
   return [
-    `综合匹配度C ${scorePercent(match.score)}（固定总权重${fixedWeight}）`,
-    `已提交基础项命中率H ${typeof match.submittedScore === 'number' ? scorePercent(match.submittedScore) : '未提供'}`,
-    `请求覆盖率K ${typeof match.coverage === 'number' ? scorePercent(match.coverage) : '未提供'}`
-  ].join('；')
+    tr(`综合匹配度C ${scorePercent(match.score)}（固定总权重${fixedWeight}）`, `Combined score C ${scorePercent(match.score)} (fixed weight ${fixedWeight})`),
+    tr(
+      `已提交基础项命中率H ${typeof match.submittedScore === 'number' ? scorePercent(match.submittedScore) : missing}`,
+      `Submitted base hit rate H ${typeof match.submittedScore === 'number' ? scorePercent(match.submittedScore) : missing}`
+    ),
+    tr(
+      `请求覆盖率K ${typeof match.coverage === 'number' ? scorePercent(match.coverage) : missing}`,
+      `Request coverage K ${typeof match.coverage === 'number' ? scorePercent(match.coverage) : missing}`
+    )
+  ].join(tr('；', '; '))
 }
 
 export function specMatchCoverageText(decision: BusinessDecision): string {
   const match = decision.comparison.specMatch
   if (!match || match.breakdown.length === 0)
-    return match ? specMatchSummaryText(decision) : '未评估'
-  const label = (item: SpecScoreItem) => FIELD_LABELS[item.field] ?? item.field
+    return match ? specMatchSummaryText(decision) : t('materials.not-evaluated')
+  const label = (item: SpecScoreItem) => fieldLabelOf(item.field)
+  const sep = tr('、', ', ')
   const requested = match.breakdown.filter((item) => item.requested !== false)
   const unspecified = match.breakdown.filter((item) => item.requested === false)
   const parts = [specMatchSummaryText(decision)]
   const met = requested.filter((item) => item.status === 'met')
   const unknown = requested.filter((item) => item.status === 'unknown')
   const unmet = requested.filter((item) => item.status === 'unmet')
-  if (met.length) parts.push(`已满足 ${met.map(label).join('、')}`)
-  if (unspecified.length) parts.push(`未指定 ${unspecified.map(label).join('、')}`)
-  if (unknown.length) parts.push(`未知 ${unknown.map(label).join('、')}`)
-  if (unmet.length) parts.push(`不满足 ${unmet.map(label).join('、')}`)
-  return parts.join('；')
+  if (met.length) parts.push(tr(`已满足 ${met.map(label).join(sep)}`, `Met: ${met.map(label).join(sep)}`))
+  if (unspecified.length) parts.push(tr(`未指定 ${unspecified.map(label).join(sep)}`, `Unspecified: ${unspecified.map(label).join(sep)}`))
+  if (unknown.length) parts.push(tr(`未知 ${unknown.map(label).join(sep)}`, `Unknown: ${unknown.map(label).join(sep)}`))
+  if (unmet.length) parts.push(tr(`不满足 ${unmet.map(label).join(sep)}`, `Unmet: ${unmet.map(label).join(sep)}`))
+  return parts.join(tr('；', '; '))
 }
 
 export function referenceSummaryOf(decision: BusinessDecision): string {
   const reasons = decision.comparison.capabilityReasons
   if (reasons.length === 0) return ''
   const first = reasons[0]
-  const field = FIELD_LABELS[first.field] ?? first.field
-  const head = `${field} 实际 ${first.actual} / 需要 ${first.required}`
-  return reasons.length > 1 ? `参考：${head} 等 ${reasons.length} 项` : `参考：${head}`
+  const field = fieldLabelOf(first.field)
+  const head = tr(`${field} 实际 ${first.actual} / 需要 ${first.required}`, `${field} actual ${first.actual} / required ${first.required}`)
+  return reasons.length > 1
+    ? tr(`参考：${head} 等 ${reasons.length} 项`, `Ref: ${head} (+${reasons.length - 1} more)`)
+    : tr(`参考：${head}`, `Ref: ${head}`)
 }
 
 export interface CandidateEvidenceView {
@@ -216,42 +245,52 @@ export interface CandidateEvidenceView {
 export function candidateEvidenceOf(decision: BusinessDecision): CandidateEvidenceView | null {
   const fact = decision.fact
   const lifecycle = fact.entry.catalogLifecycle
+  const lifecycleMap: Record<string, string> = {
+    unknown: tr('未知', 'Unknown'),
+    active: tr('在产', 'Active'),
+    nrnd: tr('不推荐新设计', 'NRND'),
+    eol: tr('停产中', 'EOL'),
+    obsolete: tr('已停产', 'Obsolete')
+  }
   const lifecycleText = lifecycle
-    ? `生命周期 ${(lifecycle.sourceText || ({unknown:'未知',active:'在产',nrnd:'不推荐新设计',eol:'停产中',obsolete:'已停产'} as Record<string,string>)[lifecycle.status] || '未知')}${['nrnd', 'eol', 'obsolete'].includes(lifecycle.status) ? '：人工选用请注意供货/替代风险；不参与自动应用' : ''}`
+    ? tr(
+        `生命周期 ${lifecycle.sourceText || lifecycleMap[lifecycle.status] || '未知'}${['nrnd', 'eol', 'obsolete'].includes(lifecycle.status) ? '：人工选用请注意供货/替代风险；不参与自动应用' : ''}`,
+        `Lifecycle: ${lifecycle.sourceText || lifecycleMap[lifecycle.status] || 'Unknown'}${['nrnd', 'eol', 'obsolete'].includes(lifecycle.status) ? ' — check supply/replacement risk for manual selection; excluded from automatic application' : ''}`
+      )
     : ''
   if (fact.source === 'catalog-local') {
     const authorized = mayAuthorizeLocalCatalog(fact)
     return {
-      label: authorized ? '库内已核验记录' : '本地 Catalog 1.0',
-      summary: '原快照证据独立读取，库内状态不是签名或采购授权。',
-      detail: [lifecycleText, fact.evidence.ruleConflict ? '与规则参数冲突，不能核验选用' : ''].filter(Boolean).join('；')
+      label: authorized ? tr('库内已核验记录', 'Verified catalog record') : t('materials.source-local-catalog'),
+      summary: tr('原快照证据独立读取，库内状态不是签名或采购授权。', 'Original snapshot evidence is read independently; catalog status is not a signature or procurement approval.'),
+      detail: [lifecycleText, fact.evidence.ruleConflict ? tr('与规则参数冲突，不能核验选用', 'Conflicts with rule parameters; cannot be confirmed as verified') : ''].filter(Boolean).join(tr('；', '; '))
     }
   }
   if (fact.source === 'rule-generated' || fact.source === 'rule-parsed') {
     return {
-      label: '规则生成/解析',
-      summary: '由当前规则与请求字段推导；不证明实际 SKU、原厂资料或供货。',
-      detail: lifecycleText || '规则生成事实，未取得库内已核验完整记录。'
+      label: tr('规则生成/解析', 'Rule generated / parsed'),
+      summary: tr('由当前规则与请求字段推导；不证明实际 SKU、原厂资料或供货。', 'Derived from current rules and requested fields; does not prove actual SKU, manufacturer datasheet, or supply.'),
+      detail: lifecycleText || tr('规则生成事实，未取得库内已核验完整记录。', 'Rule-derived fact without a verified local catalog record.')
     }
   }
   if (fact.source === 'manual-unverified') {
     return {
-      label: '人工记录',
-      summary: '人工录入；不证明规则、SKU 或当前可信资格。',
-      detail: '人工输入事实。'
+      label: t('materials.source-manual-record'),
+      summary: tr('人工录入；不证明规则、SKU 或当前可信资格。', 'Manually entered; does not prove rules, SKU, or verified eligibility.'),
+      detail: tr('人工输入事实。', 'Manual input fact.')
     }
   }
   if (fact.source === 'bundled-unverified') {
     return {
-      label: '随包参考',
-      summary: '随包或离线比较材料；不取得库内已核验身份。',
-      detail: '非签名来源。'
+      label: t('materials.source-bundled-reference'),
+      summary: tr('随包或离线比较材料；不取得库内已核验身份。', 'Bundled or offline reference material; does not grant verified catalog status.'),
+      detail: tr('非签名来源。', 'Unsigned source.')
     }
   }
   return {
-    label: '历史记录',
-    summary: '历史导出记录；原始分数/推荐不作为新确认资格。',
-    detail: '历史记录事实。'
+    label: t('materials.source-history-record'),
+    summary: tr('历史导出记录；原始分数/推荐不作为新确认资格。', 'Historical exported record; prior scores/recommendations do not grant new verification.'),
+    detail: tr('历史记录事实。', 'Historical record fact.')
   }
 }
 
@@ -294,23 +333,23 @@ function voltageRows(decision: BusinessDecision): { name: string; value: string 
   const reference = decision.comparison.voltageReference
   if (!reference) return []
   const rows = [
-    { name: '请求电压', value: `${reference.requestedV}V` },
-    { name: '封装 MWV', value: reference.mwvV === null ? '未确认' : `${reference.mwvV}V` },
+    { name: tr('请求电压', 'Requested voltage'), value: `${reference.requestedV}V` },
+    { name: tr('封装 MWV', 'Package MWV'), value: reference.mwvV === null ? tr('未确认', 'Unconfirmed') : `${reference.mwvV}V` },
     {
-      name: '参考结论',
+      name: tr('参考结论', 'Reference result'),
       value:
         reference.status === 'satisfied'
-          ? '封装MWV参考满足'
+          ? tr('封装MWV参考满足', 'Package MWV satisfied')
           : reference.status === 'unsatisfied'
-            ? '电压不满足'
-            : '电压未验证'
+            ? tr('电压不满足', 'Voltage exceeded')
+            : tr('电压未验证', 'Voltage unverified')
     }
   ]
-  if (reference.reason) rows.push({ name: '未验证原因', value: reference.reason })
-  rows.push({ name: '来源', value: reference.source })
+  if (reference.reason) rows.push({ name: tr('未验证原因', 'Unverified reason'), value: reference.reason })
+  rows.push({ name: t('materials.source'), value: reference.source })
   rows.push({
-    name: '说明',
-    value: '仅核对封装最大工作电压（MWV）；具体阻值的额定电压还受功率限制，不代表安全选型。'
+    name: tr('说明', 'Note'),
+    value: t('materials.only-package-maximum-working-voltage-mwv-is-checked-rated-voltage')
   })
   return rows
 }
@@ -323,21 +362,25 @@ export function candidateDetailsView(
   const { entry } = decision.fact
   const match = decision.comparison.specMatch
   const fixed = match?.basis === 'resistor-fixed-90-v1' || match?.basis === 'mlcc-fixed-100-v1'
+  const missing = missingText()
+  const rawCategory = PART_CATEGORY_LABELS[entry.category]
   return {
-    partNumber: entry.partNumber || MISSING,
-    manufacturer: canonicalManufacturerName(entry.manufacturer, entry.category) || MISSING,
-    category: PART_CATEGORY_LABELS[entry.category] || MISSING,
-    series: entry.series || MISSING,
-    summary: entrySummaryFor(decision) || MISSING,
+    partNumber: entry.partNumber || missing,
+    manufacturer: canonicalManufacturerName(entry.manufacturer, entry.category) || missing,
+    category: rawCategory ? materialViewLabel(rawCategory) : missing,
+    series: entry.series || missing,
+    summary: entrySummaryFor(decision) || missing,
     isRecommended: recommendationState(decision, recommendation?.allowed !== false) === 'recommended',
     compatible: decision.compatible,
     tone: candidateTone(decision),
     sourceAuthorized: mayAuthorizeLocalCatalog(decision.fact),
     recommended:
-      recommendationState(decision, recommendation?.allowed !== false) === 'recommended' ? '推荐' : '未推荐',
+      recommendationState(decision, recommendation?.allowed !== false) === 'recommended'
+        ? t('materials.recommended')
+        : t('materials.not-recommended'),
     source: sourceLabelOf(decision),
     evidence: candidateEvidenceOf(decision),
-    disposition: decision.compatible ? '兼容' : '参考',
+    disposition: decision.compatible ? tr('兼容', 'Compatible') : tr('参考', 'Reference'),
     matchedItems: decision.comparison.matchedItems,
     referenceReasons: decision.comparison.capabilityReasons.map((reason) => ({
       field: reason.field,
@@ -346,35 +389,35 @@ export function candidateDetailsView(
       text: reason.text
     })),
     specs: Object.entries(entry.specs ?? {}).map(([name, value]) => ({ name, value })),
-    description: entry.description || MISSING,
+    description: entry.description || missing,
     voltageReference: voltageRows(decision),
     specMatchScore: specMatchScoreText(decision),
-    specMatchScoreLabel: fixed ? '综合匹配度 C' : '基础规格匹配度',
+    specMatchScoreLabel: fixed ? tr('综合匹配度 C', 'Combined score C') : tr('基础规格匹配度', 'Base spec match'),
     specMatchSubmittedScore: fixed
       ? typeof match?.submittedScore === 'number'
         ? scorePercent(match.submittedScore)
-        : '未提供'
+        : missing
       : '',
     specMatchCoverageRate: fixed
       ? typeof match?.coverage === 'number'
         ? scorePercent(match.coverage)
-        : '未提供'
+        : missing
       : '',
     specMatchCoverage: specMatchCoverageText(decision),
     specMatchBreakdown: (match?.breakdown ?? []).map((item) => ({
-      field: FIELD_LABELS[item.field] ?? item.field,
+      field: fieldLabelOf(item.field),
       weight: item.weight,
       requested: item.requested !== false,
-      status: item.requested === false ? '未指定' : STATUS_LABELS[item.status],
+      status: item.requested === false ? tr('未指定', 'Unspecified') : statusTextOf(item.status),
       required: item.required,
       actual: item.actual
     })),
     specMatchModel:
       mayAuthorizeLocalCatalog(decision.fact)
-        ? '本次分数只比较已建模基础字段；库内收录不等同实际 SKU、原厂资料或设计适用已确认。'
+        ? tr('本次分数只比较已建模基础字段；库内收录不等同实际 SKU、原厂资料或设计适用已确认。', 'Score compares modeled base fields only; catalog inclusion does not confirm actual SKU, manufacturer datasheet, or design suitability.')
         : decision.fact.source === 'rule-generated'
-          ? '本次分数只比较已建模基础字段；规则生成/解析候选不可自动确认，不证明实际 SKU 或原厂资料。'
-          : '本次分数只比较已建模基础字段；来源未取得库内已核验资格。'
+          ? tr('本次分数只比较已建模基础字段；规则生成/解析候选不可自动确认，不证明实际 SKU 或原厂资料。', 'Score compares modeled base fields only; rule-generated/parsed candidates cannot be auto-confirmed and do not prove actual SKU or manufacturer datasheet.')
+          : tr('本次分数只比较已建模基础字段；来源未取得库内已核验资格。', 'Score compares modeled base fields only; source does not hold verified catalog eligibility.')
   }
 }
 
@@ -403,7 +446,7 @@ export function parsedIdentityFromMatch(
       : undefined,
     partNumber: match.partNumber,
     manufacturer: canonicalManufacturerName(match.manufacturer, match.category),
-    category: PART_CATEGORY_LABELS[match.category],
+    category: materialViewLabel(PART_CATEGORY_LABELS[match.category]),
     series: match.series,
     params: match.parameters.map((parameter) => ({
       name: parameter.name,
@@ -413,7 +456,7 @@ export function parsedIdentityFromMatch(
           : parameter.value,
       ...(parameter.description ? { description: parameter.description } : {})
     })),
-    provenance: '规则解析（未验证 SKU）'
+    provenance: tr('规则解析（未验证 SKU）', 'Rule parsed (unverified SKU)')
   }
 }
 
@@ -422,18 +465,18 @@ export function parsedIdentityFromDecision(decision: BusinessDecision): ParsedId
   return {
     partNumber: entry.partNumber,
     manufacturer: canonicalManufacturerName(entry.manufacturer, entry.category),
-    category: PART_CATEGORY_LABELS[entry.category],
+    category: materialViewLabel(PART_CATEGORY_LABELS[entry.category]),
     series: entry.series,
     params: Object.entries(entry.specs ?? {}).map(([name, value]) => ({ name, value })),
     provenance:
-      mayAuthorizeLocalCatalog(decision.fact) ? '库内已核验身份' : sourceLabelOf(decision)
+      mayAuthorizeLocalCatalog(decision.fact) ? tr('库内已核验身份', 'Verified catalog identity') : sourceLabelOf(decision)
   }
 }
 
 export function voltageHintOf(decision: BusinessDecision): string {
   const reference = decision.comparison.voltageReference
   if (!reference) return ''
-  if (reference.status === 'satisfied') return '封装MWV参考满足'
-  if (reference.status === 'unsatisfied') return '电压不满足'
-  return '电压未验证'
+  if (reference.status === 'satisfied') return tr('封装MWV参考满足', 'Package MWV satisfied')
+  if (reference.status === 'unsatisfied') return tr('电压不满足', 'Voltage exceeded')
+  return tr('电压未验证', 'Voltage unverified')
 }

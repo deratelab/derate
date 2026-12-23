@@ -1,3 +1,4 @@
+import { t } from '@/composables/useLocale'
 import { edaReviewTable, type AuditedEdaRow } from '@/features/materials/files/eda-bom'
 import { previewBomColumns } from '@/features/materials/files/bom-columns'
 import { configureBomLayout, confirmBomColumns } from './bomImportDialogs'
@@ -63,18 +64,18 @@ export function useBomSelection(
         const lastRun = row.lastRun
         const running = jobs.has(row.id)
         const eda = row.source.eda as { excluded: boolean; issues: readonly string[] } | undefined
-        const status = eda?.excluded ? '不装配（保留来源）' : !lastRun && eda?.issues.length ? '需人工核对' : running ? '判定中'
-          : lastRun?.summary.replacementOutcome === 'failed' ? '判定失败（保留上次结果）'
-          : lastRun?.summary.replacementOutcome === 'unprocessed' ? '未处理（保留上次结果）'
-          : lastRun?.state === 'partial' ? '部分完成'
-          : lastRun?.state === 'failed' ? lastRun.summary.outcome === 'failed' ? '判定失败' : '判定受阻'
-          : lastRun?.state === 'cancelled' ? '已取消'
-          : lastRun?.state === 'interrupted' ? '未处理'
-          : selection?.trust === 'catalog-verified' ? '已核验'
-          : selection?.trust === 'unverified' ? '草稿（未核验）'
-          : selection?.trust === 'history-only' ? '历史记录'
-          : lastRun?.state === 'completed' ? '已判定'
-          : '未判定'
+        const status = eda?.excluded ? t('materials.bom-status-dnp') : !lastRun && eda?.issues.length ? t('materials.bom-status-review') : running ? t('materials.bom-status-running')
+          : lastRun?.summary.replacementOutcome === 'failed' ? t('materials.bom-status-failed-kept')
+          : lastRun?.summary.replacementOutcome === 'unprocessed' ? t('materials.bom-status-unprocessed-kept')
+          : lastRun?.state === 'partial' ? t('materials.bom-status-partial')
+          : lastRun?.state === 'failed' ? lastRun.summary.outcome === 'failed' ? t('materials.bom-status-failed') : t('materials.bom-status-blocked')
+          : lastRun?.state === 'cancelled' ? t('materials.bom-status-cancelled')
+          : lastRun?.state === 'interrupted' ? t('materials.bom-status-unprocessed')
+          : selection?.trust === 'catalog-verified' ? t('materials.bom-status-verified')
+          : selection?.trust === 'unverified' ? t('materials.bom-status-draft')
+          : selection?.trust === 'history-only' ? t('materials.source-history-record')
+          : lastRun?.state === 'completed' ? t('materials.bom-status-completed')
+          : t('materials.bom-status-pending')
         const category = bomCategoryOf(row)
         const hasRunWarning =
           lastRun?.state === 'failed' ||
@@ -111,7 +112,7 @@ export function useBomSelection(
         label: `${row.decision.fact.entry.partNumber} · ${canonicalManufacturerName(
           row.decision.fact.entry.manufacturer,
           row.decision.fact.entry.category
-        )} · ${entrySummaryFor(row.decision) || '未提供规格'}`
+        )} · ${entrySummaryFor(row.decision) || t('materials.specs-not-provided')}`
       }))
     return result
   })

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr } from '@/composables/useLocale'
+import { t, tr } from '@/composables/useLocale'
 import { computed, reactive, watch } from 'vue'
 import { createCandidateGroupView, type CandidateGroupView } from './ui-run'
 import type { UiCandidateGroup } from './ui-run'
@@ -54,6 +54,14 @@ function toggleGroup(key: CandidateGroupKey): void {
   if (expanded.value.has(key)) expanded.value.delete(key)
   else expanded.value.add(key)
 }
+function groupLabel(key: CandidateGroupKey): string {
+  switch (key) {
+    case 'exact': return t('materials.group-exact')
+    case 'compatible': return t('materials.group-compatible')
+    case 'reference': return t('materials.group-reference')
+    case 'preference-excluded': return t('materials.group-preference-excluded')
+  }
+}
 </script>
 
 <template>
@@ -72,7 +80,7 @@ function toggleGroup(key: CandidateGroupKey): void {
         @click="toggleGroup(group.key)"
       >
         <span aria-hidden="true">{{ expanded.has(group.key) ? '▾' : '▸' }}</span>
-        <span>{{ group.label }}</span>
+        <span>{{ groupLabel(group.key) }}</span>
         <span>（{{ complete ? group.count : tr('已可用 ' + group.count + '，总数未知', group.count + ' available; total unknown') }}）</span>
       </button>
       <CandidateResults

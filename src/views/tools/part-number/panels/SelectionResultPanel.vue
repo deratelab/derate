@@ -16,7 +16,7 @@ import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
 import { selectionTone } from './businessCandidateDisplay'
 import type { WorkbenchSnapshot } from '@/features/materials/workbench-session'
-import { businessSelectionOutput, selectionLabels } from '@/features/materials/selection-output'
+import { businessSelectionOutput } from '@/features/materials/selection-output'
 import {
   columnAvailable,
   defaultColumnSelection,
@@ -134,6 +134,53 @@ function onExportCommand(command: string | number | object): void {
 function selectionTrustTone(index: number) {
   return selectionTone(selections.value[index]?.selection)
 }
+function selectionTrustText(index: number): string {
+  const selection = selections.value[index]?.selection
+  if (!selection) return ''
+  const trust =
+    selection.trust === 'catalog-verified'
+      ? t('materials.selection-trust-verified')
+      : selection.trust === 'history-only'
+        ? t('materials.selection-trust-history')
+        : t('materials.unverified-2')
+  return `${t('materials.selection-selected')} · ${trust}`
+}
+function selectionSourceDisplay(index: number): string {
+  const row = selections.value[index]
+  const selection = row?.selection
+  if (!row || !selection) return cellValue(index, 'source')
+  if (selection.trust === 'history-only') return cellValue(index, 'source')
+  const source = {
+    'catalog-local': t('materials.source-local-catalog'),
+    'rule-parsed': t('materials.source-rule-parsed'),
+    'rule-generated': tr('规则生成', 'Rule generated'),
+    'manual-unverified': tr('人工录入', 'Manual entry'),
+    'history-only': tr('文件导入', 'File import'),
+    'bundled-unverified': tr('离线参考', 'Offline reference')
+  }[selection.fact.source]
+  const match = !selection.comparison
+    ? t('materials.not-evaluated')
+    : selection.comparison.hardMatched && selection.comparison.capabilityReasons.length === 0
+      ? tr('兼容', 'Compatible')
+      : tr('参考', 'Reference')
+  const trust =
+    selection.trust === 'catalog-verified'
+      ? t('materials.selection-trust-verified')
+      : t('materials.unverified-2')
+  const entryLabel = {
+    parse: t('materials.parse'),
+    form: tr('规格', 'Spec'),
+    text: t('materials.description'),
+    smart: 'Smart',
+    bom: 'BOM',
+    manual: tr('人工', 'Manual'),
+    import: tr('文件', 'File')
+  }[row.entry]
+  return tr(
+    `${source} · ${match} · ${t('materials.selection-selected')} · ${trust}（入口：${entryLabel}）`,
+    `${source} · ${match} · ${t('materials.selection-selected')} · ${trust} (Entry: ${entryLabel})`
+  )
+}
 
 function selectionRecommended(index: number): boolean {
   const selection = selections.value[index]?.selection
@@ -238,7 +285,7 @@ function isHistory(index: number): boolean {
         <template #default="{ $index }"><span class="wb-tabular">{{ $index + 1 }}</span></template>
       </el-table-column>
       <el-table-column v-if="isVisible('category')" :label="t('materials.category')" width="72">
-        <template #default="{ $index }">{{ cellValue($index, 'category') }}</template>
+        <template #default="{ $index }">{{ materialViewLabel(cellValue($index, 'category')) }}</template>
       </el-table-column>
       <el-table-column
         v-if="isVisible('partNumber')"
@@ -249,7 +296,7 @@ function isHistory(index: number): boolean {
         <template #default="{ $index }">
           <span v-if="cellValue($index, 'partNumber')" class="pn-copy">
             <span class="cell-text wb-tabular">{{ cellValue($index, 'partNumber') }}</span>
-            <small class="selection-trust wb-trust-badge" :data-trust-tone="selectionTrustTone($index)">{{ selectionLabels(selections[$index].selection!, selections[$index].entry).userSelection }} · {{ selectionLabels(selections[$index].selection!, selections[$index].entry).trust }}</small>
+            <small class="selection-trust wb-trust-badge" :data-trust-tone="selectionTrustTone($index)">{{ selectionTrustText($index) }}</small>
             <el-button
               link
               size="small"
@@ -351,7 +398,7 @@ function isHistory(index: number): boolean {
         </template>
       </el-table-column>
       <el-table-column v-if="isVisible('source')" :label="t('materials.source')" width="100">
-        <template #default="{ $index }">{{ cellValue($index, 'source') }}</template>
+        <template #default="{ $index }">{{ selectionSourceDisplay($index) }}</template>
       </el-table-column>
       <el-table-column
         v-if="isVisible('remark')"

@@ -1,4 +1,4 @@
-import { locale, plainMessageAt, type PlainLocaleMessageKey } from '@/composables/useLocale'
+import { plainMessageAt, t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 
 const toolDisplay: Readonly<Record<string, readonly [PlainLocaleMessageKey, PlainLocaleMessageKey]>> = {
   "part-selection": [
@@ -38,28 +38,28 @@ const toolDisplay: Readonly<Record<string, readonly [PlainLocaleMessageKey, Plai
     "app.tool-serial-port-description"
   ],
   "desktop-settings": [
-    "app.settings-2",
+    "app.settings",
     "app.tool-desktop-settings-description"
   ],
   "manufacturers": [
     "app.tool-manufacturers-name",
-    "app.settings-2"
+    "app.settings"
   ],
   "manufacturer-preferences": [
     "app.tool-manufacturer-preferences-name",
-    "app.settings-2"
+    "app.settings"
   ],
   "catalog-maintenance": [
     "app.tool-catalog-maintenance-name",
-    "app.settings-2"
+    "app.settings"
   ],
   "diagnostics": [
     "app.tool-diagnostics-name",
-    "app.settings-2"
+    "app.settings"
   ],
   "shortcuts": [
     "app.tool-shortcuts-name",
-    "app.settings-2"
+    "app.settings"
   ],
   "theme-light": [
     "app.tool-theme-light-name",
@@ -79,15 +79,20 @@ const toolDisplay: Readonly<Record<string, readonly [PlainLocaleMessageKey, Plai
   ],
   "boost-ripple-estimator": [
     "app.tool-boost-ripple-estimator-name",
-    "app.tool-buck-ripple-estimator-description"
+    "app.tool-boost-ripple-estimator-description"
   ]
 }
 
 export function translatedTool<T extends { id: string; name: string; description: string }>(entry: T): T {
   const display = toolDisplay[entry.id]
-  return locale.value === 'en-US' && display ? { ...entry, name: plainMessageAt('en-US', display[0]), description: plainMessageAt('en-US', display[1]) } : entry
+  return display ? { ...entry, name: t(display[0]), description: t(display[1]) } : entry
 }
 
 export function searchToolText(entry: {id: string; name: string; description: string; keywords?: string}): readonly (string | undefined)[] {
-  return [entry.name, entry.description, entry.keywords, ...(toolDisplay[entry.id]?.map(key => plainMessageAt('en-US', key)) ?? [])]
+  return [
+    entry.name,
+    entry.description,
+    entry.keywords,
+    ...(toolDisplay[entry.id]?.flatMap(key => [plainMessageAt('zh-CN', key), plainMessageAt('en-US', key)]) ?? [])
+  ]
 }

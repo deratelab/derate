@@ -13,7 +13,7 @@ import CatalogRecordDetails from './CatalogRecordDetails.vue'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import type { BusinessRecommendation } from '@/features/materials/material-application'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import { candidateDetailsView, MISSING } from './businessCandidateDisplay'
+import { candidateDetailsView, missingText } from './businessCandidateDisplay'
 
 defineOptions({ name: 'CandidateDetails' })
 
@@ -68,7 +68,7 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
           </el-descriptions-item>
           <el-descriptions-item :label="t('materials.manufacturer')">{{ view.manufacturer }}</el-descriptions-item>
           <el-descriptions-item :label="t('materials.category')">{{ view.category }}</el-descriptions-item>
-          <el-descriptions-item v-if="view.series !== MISSING" :label="t('materials.series')">
+          <el-descriptions-item v-if="view.series !== missingText()" :label="t('materials.series')">
             {{ view.series }}
           </el-descriptions-item>
         </el-descriptions>
@@ -149,8 +149,8 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
       <p v-if="localLoading">{{ t('materials.loading') }}</p>
       <p v-else-if="localError">{{ t('materials.original-snapshot-evidence-unavailable-query-again-other-versions-will-not') }}</p>
       <template v-else-if="local">
-        <p>{{ local.packageId }} / {{ local.version }} · {{ local.usage === 'selection' ? '选用授权' : t('materials.reference-only') }}</p>
-        <p>系列：{{ local.record.seriesName ?? local.record.series ?? t('materials.not-provided') }}</p>
+        <p>{{ local.packageId }} / {{ local.version }} · {{ local.usage === 'selection' ? t('materials.selection-authorized') : t('materials.reference-only') }}</p>
+        <p>{{ t('materials.series') }}: {{ local.record.seriesName ?? local.record.series ?? t('materials.not-provided') }}</p>
         <p v-if="local.origin === 'embedded'">{{ t('materials.built-in-virtual-reference-part-not-purchasable') }}</p>
         <ul v-if="local.documents.length">
           <li v-for="(doc, index) in local.documents" :key="index">{{ doc.title ?? doc.id }}</li>
@@ -212,7 +212,7 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
           <div v-if="view.matchedItems.length" class="cd-text">
             {{ view.matchedItems.join(' | ') }}
           </div>
-          <div v-else class="cd-missing">{{ MISSING }}</div>
+          <div v-else class="cd-missing">{{ missingText() }}</div>
         </div>
 
         <div class="cd-section">
@@ -229,7 +229,7 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
               {{ s.value }}
             </el-descriptions-item>
           </el-descriptions>
-          <div v-else class="cd-missing">{{ MISSING }}</div>
+          <div v-else class="cd-missing">{{ missingText() }}</div>
         </div>
 
         <div class="cd-section">

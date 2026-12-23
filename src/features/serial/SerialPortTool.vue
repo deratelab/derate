@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { locale, tr, t } from '@/composables/useLocale'
 import { computed, onMounted } from 'vue'
 import { useSerialToolStoreWithOut } from './serialTool'
 import { useSerialLog } from './useSerialLog'
@@ -77,7 +77,7 @@ onMounted(() => {
         </div>
       </template>
 
-      <el-form inline :label-width="t('serial.78px')" class="config-form">
+      <el-form inline :label-width="locale === 'en-US' ? '78px' : '68px'" class="config-form">
         <el-form-item :label="t('serial.port')">
           <el-select
             v-model="serialStore.portConfig.port"

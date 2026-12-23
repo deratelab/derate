@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '@/composables/useLocale'
+import { t, tr } from '@/composables/useLocale'
 /**
  * 统一输入证据诊断（恢复自 437062ba SpecUnderstandingDetails 的布局）。
  *
@@ -25,21 +25,21 @@ const residual = computed(() => props.evidence.residualTokens ?? [])
 const allDiagnostics = computed(() => props.diagnostics ?? props.evidence.diagnostics ?? [])
 const blocked = computed(() => props.blocked ?? props.evidence.blocked ?? false)
 
-const FIELD_LABELS: Record<string, string> = {
-  value: '核心值',
-  package: '封装',
-  tolerance: '精度',
-  power: '功率',
-  voltage: '电压',
-  dielectric: '介质',
-  dcr: 'DCR',
-  current: '电流',
-  series: '系列',
-  temperature: '温度',
-  tcr: 'TCR'
-}
 function fieldLabel(field: string): string {
-  return FIELD_LABELS[field] ?? field
+  switch (field) {
+    case 'value': return tr('核心值', 'Core value')
+    case 'package': return t('materials.package')
+    case 'tolerance': return t('materials.tolerance')
+    case 'power': return t('materials.power')
+    case 'voltage': return t('materials.voltage')
+    case 'dielectric': return t('materials.dielectric')
+    case 'dcr': return 'DCR'
+    case 'current': return t('materials.current')
+    case 'series': return t('materials.series')
+    case 'temperature': return t('materials.temperature')
+    case 'tcr': return 'TCR'
+    default: return field
+  }
 }
 
 /** 判定诊断可能是字符串或有限结构；只格式化已有字段，不补造原因。 */
