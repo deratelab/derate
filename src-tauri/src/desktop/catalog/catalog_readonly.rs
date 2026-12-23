@@ -24,13 +24,23 @@ fn clean(target: &Path) -> Result<GroupSnapshot> {
         return Err(rejected("database-recovery-required"));
     }
     let snapshot = GroupSnapshot::capture(target)?;
-    if !(100..=128 * 1024 * 1024).contains(&snapshot.main_len()) {
+    if !snapshot.has_main() {
+        return Err(rejected("query-unavailable"));
+    }
+    if snapshot.main_len() < 100 {
+        return Err(rejected("database-recovery-required"));
+    }
+    if snapshot.main_len() > 128 * 1024 * 1024 {
         return Err(rejected("query-budget"));
     }
     let mut header = [0u8; 100];
     File::open(target)?.read_exact(&mut header)?;
     if &header[..16] != b"SQLite format 3\0" || header[18..20] != [1, 1] {
         return Err(rejected("database-recovery-required"));
+    }
+    let user_version = u32::from_be_bytes([header[60], header[61], header[62], header[63]]);
+    if user_version != 6 {
+        return Err(rejected("database-version-unsupported"));
     }
     Ok(snapshot)
 }

@@ -134,6 +134,10 @@ impl GroupSnapshot {
         Ok(Self { main, sidecars })
     }
 
+    pub(super) fn has_main(&self) -> bool {
+        self.main.is_some()
+    }
+
     pub(super) fn main_len(&self) -> u64 {
         self.main.as_ref().map_or(0, |id| id.len)
     }

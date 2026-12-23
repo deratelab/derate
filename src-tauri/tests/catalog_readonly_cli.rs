@@ -156,9 +156,19 @@ fn rejects_active_profile_pending_journal_and_changed_generation() {
 #[test]
 fn rejects_missing_old_and_corrupt_database_without_creating_files() {
     let s = Scratch::new();
-    s.rejected(&["0", "0", "1"], "query-budget");
+    s.rejected(&["0", "0", "1"], "query-unavailable");
+    fs::write(s.db(), vec![0u8; 32]).unwrap();
+    s.rejected(&["0", "0", "1"], "database-recovery-required");
+    fs::remove_file(s.db()).unwrap();
     s.setup();
     s.sql().pragma_update(None, "user_version", 5).unwrap();
+    s.rejected(&["7", "0", "1"], "database-version-unsupported");
+    {
+        let mut legacy = fs::read(s.db()).unwrap();
+        // Corrupt bytes after the 100-byte header; header version check must reject before opening SQLite.
+        legacy[100..200].fill(0xFF);
+        fs::write(s.db(), legacy).unwrap();
+    }
     s.rejected(&["7", "0", "1"], "database-version-unsupported");
     fs::write(s.db(), vec![0u8; 128]).unwrap();
     s.rejected(&["7", "0", "1"], "database-recovery-required");
