@@ -34,6 +34,7 @@ export interface BomRowView {
   ordinal: number
   raw: string
   category: string
+  recognized?: boolean
   status: string
   matchedPartNumber: string
   selectionIdentity: string

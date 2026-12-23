@@ -522,7 +522,7 @@ pub async fn close_serial_port(
         if state.close_connection()? {
             Ok("串口已关闭".to_string())
         } else {
-            Err("没有打开的串口".to_string())
+            Err("serial-not-open".to_string())
         }
     })
     .await

@@ -84,7 +84,7 @@ const visibleIds = computed(() => JSON.stringify(props.active ? visibleRows.valu
 watch(visibleIds, () => emit('visible-rows', props.active ? visibleRows.value.map((row) => row.id) : []), { immediate: true })
 const selectedIds = computed(() => new Set(selected.value))
 watch(pageCount, (count) => { page.value = Math.min(page.value, count) })
-const recognized = computed(() => props.rows.filter((row) => row.category !== '未识别').length)
+const recognized = computed(() => props.rows.filter((row) => row.recognized === true).length)
 const verifiedCount = computed(
   () => props.rows.filter((row) => row.selectionTrust === 'catalog-verified').length
 )
@@ -291,7 +291,7 @@ function onTargetChange(row: BomRowView, value: string): void {
         </el-table-column>
         <el-table-column label="类别" width="100">
           <template #default="{ row }">
-            <el-tag v-if="row.category && row.category !== '未识别'" size="small" type="info">{{
+            <el-tag v-if="row.recognized === true" size="small" type="info">{{
               categoryLabel(row.category)
             }}</el-tag>
             <el-tag v-else size="small" type="warning">未识别</el-tag>

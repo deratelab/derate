@@ -61,6 +61,19 @@ export const SELECTION_COLUMN_DEFS: readonly SelectionColumnDef[] = [
   { key: 'actions', label: '操作', fixed: true, defaultVisible: true }
 ]
 
+/** Existing exports keep their display labels; import resolves aliases to stable keys. */
+const selectionImportAliases: ReadonlyMap<string, SelectionColumnKey> = new Map([
+  ...SELECTION_COLUMN_DEFS.filter(column => column.key !== 'actions').flatMap(column => [
+    [column.label.toLowerCase(), column.key] as const,
+    [column.key.toLowerCase(), column.key] as const
+  ]),
+  ['规格', 'spec'], ['part number', 'partNumber'], ['mpn', 'partNumber'], ['quantity', 'qty'],
+  ['bom source row', 'bomSourceRow'], ['part description', 'partDescription'], ['notes', 'remark']
+])
+export function selectionImportColumn(label: string): SelectionColumnKey | undefined {
+  return selectionImportAliases.get(label.trim().toLowerCase())
+}
+
 /** 默认可见列（连续集合序号 + 五数据列 + 操作；恢复默认回到本集合） */
 export const DEFAULT_VISIBLE_COLUMN_KEYS: readonly SelectionColumnKey[] = SELECTION_COLUMN_DEFS.filter(
   (column) => column.defaultVisible

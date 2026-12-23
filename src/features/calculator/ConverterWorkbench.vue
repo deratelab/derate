@@ -466,6 +466,8 @@ const live = computed(() => {
         ? evaluateBoostSelection(parameters, parts)
         : evaluateBuckSelection(parameters, parts)
 
+    const isatWarning = !!result?.ccm && isat !== null && isat <= result.iPeak
+    const irmsWarning = !!result?.ccm && irms !== null && irms < result.iRms
     const compare =
       result?.ccm && isat !== null
         ? isat > result.iPeak
@@ -501,7 +503,7 @@ const live = computed(() => {
       rb: readout(rb, 'Ω'),
       peak: result?.ccm ? readout(result.iPeak, 'A') : '',
       peakVin: boost && result?.ccm ? readout(result.peakVin, 'V') : '',
-      isatWarning: compare === '峰值达到或超过 Isat'
+      isatWarning
     }
     const duty = result?.ccm
       ? result.dutyMin === result.dutyMax
@@ -521,6 +523,8 @@ const live = computed(() => {
         duty,
         compare,
         irmsCompare,
+        isatWarning,
+        irmsWarning,
         dcrLossNote,
         direct: rt === 0,
         within: withinFeedbackTarget(target, feedback.voltage)
@@ -1073,6 +1077,8 @@ const partReference = computed(() => {
         :dcr="drafts.dcr"
         :irms="drafts.irms"
         :comparison="live.data?.compare ?? ''"
+        :comparison-warning="live.data?.isatWarning"
+        :irms-warning="live.data?.irmsWarning"
         :irms-comparison="live.data?.irmsCompare ?? ''"
         :dcr-loss-note="live.data?.dcrLossNote ?? ''"
         :reference="partReference"

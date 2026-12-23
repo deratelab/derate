@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { copyCalcResult } from './copyCalcResult'
+import type { CalcResult, CalcResultGroup } from './presentation/common'
 import { Loading } from '@element-plus/icons-vue'
 
 /**
@@ -14,17 +15,8 @@ import { Loading } from '@element-plus/icons-vue'
 
 defineOptions({ name: 'CalcResultPanel' })
 
-export interface ResultItem {
-  label: string
-  value: string | number
-  unit: string
-  description?: string
-}
-
-export interface ResultGroup {
-  title: string
-  items: ResultItem[]
-}
+export type ResultItem = CalcResult
+export type ResultGroup = CalcResultGroup
 
 const props = defineProps<{
   groups: ResultGroup[]
@@ -35,15 +27,8 @@ const props = defineProps<{
   canCopy?: () => boolean
 }>()
 
-/** 关键推荐项关键词（命中则高亮大字号展示） */
-const HIGHLIGHT_KEYWORDS = ['推荐', '总纹波', '吸收电容', '吸收电阻']
-
 function isHighlightItem(item: ResultItem): boolean {
-  return (
-    HIGHLIGHT_KEYWORDS.some((kw) => item.label.includes(kw)) ||
-    item.label === '电感值' ||
-    item.label === '电容值'
-  )
+  return item.highlight === true
 }
 
 /** 每个分组的重点项（大号高亮块） */

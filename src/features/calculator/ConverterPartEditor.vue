@@ -16,6 +16,8 @@ const props = defineProps<{
   dcr?: string
   irms?: string
   comparison: string
+  comparisonWarning?: boolean
+  irmsWarning?: boolean
   irmsComparison?: string
   dcrLossNote?: string
   reference: string
@@ -202,7 +204,7 @@ onMounted(() => {
       <span
         v-if="part === 'l' && comparison"
         class="comparison"
-        :class="{ danger: comparison.includes('超过') }"
+        :class="{ danger: comparisonWarning }"
         data-testid="isat-comparison"
         >{{ comparison }}</span
       >
@@ -210,7 +212,7 @@ onMounted(() => {
       <span
         v-if="part === 'l' && irmsComparison"
         class="comparison"
-        :class="{ danger: irmsComparison.includes('超过') }"
+        :class="{ danger: irmsWarning }"
         data-testid="irms-comparison"
         >{{ irmsComparison }}</span
       >

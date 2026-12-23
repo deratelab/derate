@@ -14,7 +14,7 @@ import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import {
   candidateEvidenceOf,
   entrySummaryFor,
-  recommendationLabel,
+  candidateRecommendation,
   referenceSummaryOf,
   sourceLabelOf,
   specMatchScoreText,
@@ -208,11 +208,11 @@ function scoreTitle(row: BusinessCandidateRow): string {
                 >{{ scoreOf(row) }}</span
               >
             </el-tooltip>
-            <el-tag v-if="recommendationLabel(row) === '推荐'" size="small" type="success"
+            <el-tag v-if="candidateRecommendation(row) === 'recommended'" size="small" type="success"
               >推荐</el-tag
             >
             <el-tag
-              v-else-if="recommendationLabel(row) === '偏好排除'"
+              v-else-if="candidateRecommendation(row) === 'preference-excluded'"
               size="small"
               type="info"
               title="符合原有匹配条件，但当前本机偏好未纳入自动推荐"

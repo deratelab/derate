@@ -26,8 +26,8 @@ export function formatLcResult(r: LcResult): CalcResultGroup[] {
       title: '滤波器参数',
       items: [
         { label: 'LC 特征频率 f₀', value: formatFreq(r.fc), unit: '' },
-        { label: '电感值', value: formatInductance(r.l), unit: '' },
-        { label: '电容值', value: formatCapacitance(r.c), unit: '' },
+        { label: '电感值', highlight: true, value: formatInductance(r.l), unit: '' },
+        { label: '电容值', highlight: true, value: formatCapacitance(r.c), unit: '' },
         { label: '特性阻抗', value: formatResistance(r.z0), unit: '' }
       ]
     },

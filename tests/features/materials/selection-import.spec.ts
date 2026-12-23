@@ -108,3 +108,14 @@ describe('historical Selection content compatibility', () => {
     )
   })
 })
+
+it('maps stable English aliases without elevating trust and rejects mixed duplicate roles', async () => {
+  const bytes = (await exportTable(['category', 'Part Number', 'quantity'], [['resistor', '0001', '0']], 'csv')).bytes
+  const valid = readSelectionImport(source, await parseImport(bytes, 'csv'))
+  expect(valid.rows[0].selection).toMatchObject({
+    trust: 'history-only', fact: { entry: { partNumber: '0001' } }
+  })
+  expect(valid.rows[0].source.originalExportRow).toMatchObject({ '数量': '0' })
+  const duplicate = (await exportTable([SELECTION_COLUMN_DEFS.find(c => c.key === 'category')!.label, '料号', 'mpn'], [['电阻', 'A', 'B']], 'csv')).bytes
+  expect(readSelectionImport(source, await parseImport(duplicate, 'csv'))).toMatchObject({ status: 'unsupported', rows: [] })
+})

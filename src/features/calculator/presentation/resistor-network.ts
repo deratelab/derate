@@ -75,7 +75,7 @@ export function formatCurrentLimitResult(r: CurrentLimitResult): CalcResultGroup
         items: [
           { label: '理论阻值', value: formatResistance(r.rIdeal), unit: '' },
           {
-            label: `推荐 ${r.standard.series} 标准值`,
+            label: `推荐 ${r.standard.series} 标准值`, highlight: true,
             value: formatResistance(r.standard.nominal),
             unit: '',
             description: `偏差 ${formatFeedbackDeviation(r.standard.errorPct)}`
@@ -109,7 +109,7 @@ export function formatCurrentSenseResult(r: CurrentSenseResult): CalcResultGroup
         items: [
           { label: '理论阻值', value: formatResistance(r.rIdeal), unit: '' },
           {
-            label: `推荐 ${r.standard.series} 标准值`,
+            label: `推荐 ${r.standard.series} 标准值`, highlight: true,
             value: formatResistance(r.standard.nominal),
             unit: '',
             description: `偏差 ${formatFeedbackDeviation(r.standard.errorPct)}`

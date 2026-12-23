@@ -350,6 +350,18 @@ describe('release-failures', () => {
       expect(ctl.closeCalls).toBe(2)
     })
 
+    it('treats only the stable native not-open code as an already closed owner', async () => {
+      const { wrapper, vm } = await mountTool()
+      const { errReg } = await connectSuccess(wrapper, vm)
+      ipcCtl.closeImpl = () => Promise.reject('serial-not-open')
+      errReg.handler({ payload: 'device removed' })
+      await settle()
+      expect(vm.isConnected).toBe(false)
+      expect(ctl.activeListeners.size).toBe(0)
+      wrapper.unmount()
+      await settle()
+    })
+
     it('retains an explicit close action when releasing an errored connection fails', async () => {
       const { wrapper, vm } = await mountTool()
       const { errReg } = await connectSuccess(wrapper, vm)

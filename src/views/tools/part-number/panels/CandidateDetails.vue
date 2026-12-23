@@ -83,9 +83,9 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
         <el-descriptions :column="1" size="small" border class="cd-desc" :label-width="76">
           <el-descriptions-item label="推荐结论">
             <span class="cd-inline-tags">
-              <el-tag v-if="view.recommended === '推荐'" type="success" size="small">推荐</el-tag>
+              <el-tag v-if="view.isRecommended" type="success" size="small">推荐</el-tag>
               <el-tag v-else type="info" size="small">未推荐</el-tag>
-              <el-tag size="small" :type="view.disposition === '兼容' ? 'success' : 'warning'">
+              <el-tag size="small" :type="view.compatible ? 'success' : 'warning'">
                 {{ view.disposition }}
               </el-tag>
               <span class="cd-score-chip">匹配度 {{ view.specMatchScore }}</span>

@@ -1,3 +1,4 @@
+import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
 import { recommendationState } from '@/features/materials/candidate-display'
 /**
  * 物料候选的只读展示投影（正式物料界面）。
@@ -55,6 +56,20 @@ export function sourceLabelOf(decision: BusinessDecision): string {
 export function statusLabelOf(decision: BusinessDecision): string {
   if (decision.fact.evidence.ruleConflict) return '规则冲突'
   return decision.compatible ? '' : '参数待确认'
+}
+
+export type CandidateTone = 'verified' | 'rule' | 'reference' | 'warning'
+
+export function candidateTone(decision: BusinessDecision): CandidateTone {
+  if (decision.fact.evidence.ruleConflict || !decision.compatible ||
+    !lifecycleAllowsAutoRecommendation(decision.fact.entry) || decision.comparison.voltageReference) return 'warning'
+  if (mayAuthorizeLocalCatalog(decision.fact)) return 'verified'
+  return decision.fact.source === 'rule-generated' || decision.fact.source === 'rule-parsed'
+    ? 'rule' : 'reference'
+}
+
+export function candidateRecommendation(row: BusinessCandidateRow) {
+  return recommendationState(row.decision, row.recommendation.allowed)
 }
 
 export function recommendationLabel(row: BusinessCandidateRow): string {
@@ -230,6 +245,9 @@ export interface CandidateDetailsView {
   series: string
   summary: string
   recommended: string
+  isRecommended: boolean
+  compatible: boolean
+  tone: CandidateTone
   source: string
   evidence: CandidateEvidenceView | null
   disposition: string
@@ -293,6 +311,9 @@ export function candidateDetailsView(
     category: PART_CATEGORY_LABELS[entry.category] || MISSING,
     series: entry.series || MISSING,
     summary: entrySummaryFor(decision) || MISSING,
+    isRecommended: recommendationState(decision, recommendation?.allowed !== false) === 'recommended',
+    compatible: decision.compatible,
+    tone: candidateTone(decision),
     recommended:
       recommendationState(decision, recommendation?.allowed !== false) === 'recommended' ? '推荐' : '未推荐',
     source: sourceLabelOf(decision),

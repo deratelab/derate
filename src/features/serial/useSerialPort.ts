@@ -135,7 +135,7 @@ function enqueueSerial<T>(task: () => Promise<T>): Promise<T> {
 /** 判定 close 失败是否属于可确定的「无连接/已关闭」benign 情况（Rust 侧 close 文案）。 */
 function isBenignCloseError(error: unknown): boolean {
   const message = error instanceof Error ? error.message : String(error ?? '')
-  return message.includes('没有打开的串口')
+  return message === 'serial-not-open'
 }
 
 /**

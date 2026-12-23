@@ -36,13 +36,13 @@ export function useBomSelection(
       .filter(Boolean)
       .join(' ')
   }
-  function bomCategoryOf(row: (typeof document.value.rows)[number]): string {
+  function bomCategoryOf(row: (typeof document.value.rows)[number]): string | null {
     const category = row.request?.category
     if (category) return PART_CATEGORY_LABELS[category]
     const input = row.source.input as BusinessInput | undefined
     if (input?.kind === 'bom' && input.input.category)
       return PART_CATEGORY_LABELS[input.input.category]
-    return '未识别'
+    return null
   }
   const rowsById = computed(() => new Map(document.value.rows.map((row) => [row.id, row])))
   const visibleIds = ref<readonly string[]>([])
@@ -75,11 +75,13 @@ export function useBomSelection(
           : selection?.trust === 'history-only' ? '历史记录'
           : lastRun?.state === 'completed' ? '已判定'
           : '未判定'
+        const category = bomCategoryOf(row)
         return {
           id: row.id,
           ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
           raw: bomRaw(row),
-          category: bomCategoryOf(row),
+          category: category ?? '未识别',
+          recognized: category !== null,
           status,
           matchedPartNumber: selection?.fact.entry.partNumber ?? '',
           selectionIdentity: selection?.fact.identity ?? '',
