@@ -180,9 +180,23 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       }
     }
   })
+  const fetchRouteWithRetry = async (route, options) => {
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        return await route.fetch(options)
+      } catch (error) {
+        const message = String(error?.message || error)
+        if (/Target page, context or browser has been closed|already handled/i.test(message)) return null
+        if (attempt === 1 && /ECONNRESET|socket hang up/i.test(message)) continue
+        throw error
+      }
+    }
+    return null
+  }
   // 深链接刷新仍由真实 Router 消费当前 URL；仅用同一 host 替代静态入口文档。
   await page.route('**/src/features/materials/application-service.ts*', async (route) => {
-    const response = await route.fetch()
+    const response = await fetchRouteWithRetry(route)
+    if (!response) return
     const body = await response.text()
     await route.fulfill({
       response,
@@ -195,7 +209,8 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       new URL(route.request().url()).pathname.endsWith('.html')
     )
       return route.continue()
-    const response = await route.fetch({ url: BASE })
+    const response = await fetchRouteWithRetry(route, { url: BASE })
+    if (!response) return
     await route.fulfill({ response })
   })
   page.setDefaultTimeout(ACTION_TIMEOUT_MS)
