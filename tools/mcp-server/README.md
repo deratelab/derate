@@ -7,6 +7,13 @@ results to a model provider or save them in logs.** Start with synthetic data.
 Only enable a local Catalog if you intend to share its selected data with the
 client. The service has no write, repair, import or trust-granting tools.
 
+The formal desktop build also packages the same deterministic script with a
+material manifest under `mcp/`. Those packaged resources and their native
+build fingerprint are build inputs, not a managed service or a trust grant.
+The desktop does not bundle, install or automatically discover Node. The
+independent developer setup below remains separate; no active Catalog access
+or managed startup is authorized by the bundled script.
+
 ## Build and connect
 
 From a reviewed checkout with Node 20 and the [locked dependencies](../../docs/development.md)

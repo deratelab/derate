@@ -143,3 +143,42 @@ test('src-tauri/src/bin only contains valid Rust binary entry points for Tauri b
     fs.rmSync(tempDir, { recursive: true, force: true })
   }
 })
+
+
+test('formal build declares only the two deterministic MCP materials; validation does not', () => {
+  const { managedReleaseOverlay } = require('./release-config.cjs')
+  const { managedResources } = require('./release-mcp.cjs')
+  const standard = resolveRelease()
+  const validation = resolveRelease({ validation: true })
+  const base = require('../src-tauri/tauri.conf.json')
+  assert.deepEqual(managedResources, {
+    '../.agent/release-mcp/derate-mcp.cjs': 'mcp/derate-mcp.cjs',
+    '../.agent/release-mcp/manifest.json': 'mcp/manifest.json'
+  })
+  assert.deepEqual(managedReleaseOverlay(), { bundle: { resources: managedResources } })
+  assert.deepEqual(standard.bundle.resources, { ...base.bundle.resources, ...managedResources })
+  assert.deepEqual(validation.bundle.resources, base.bundle.resources)
+  assert.ok(!Object.values(standard.bundle.resources).some(name => /node_modules|node\.exe|npm/i.test(name)))
+})
+
+test('managed MCP script and manifest are identical across clean in-memory builds with no npm runtime imports', () => {
+  const crypto = require('node:crypto')
+  const { buildManagedMcp } = require('./release-mcp.cjs')
+  const first = buildManagedMcp()
+  const second = buildManagedMcp()
+  assert.deepEqual(first.script, second.script)
+  assert.deepEqual(first.manifestBytes, second.manifestBytes)
+  assert.deepEqual(first.inputs, second.inputs)
+  assert.ok(first.inputs.length > 0)
+  assert.ok(first.inputs.every(name => /^(src|tools)\//.test(name) && !name.includes('node_modules/')))
+  assert.deepEqual(first.builtins, ['node:child_process', 'node:crypto', 'node:fs', 'node:path', 'node:perf_hooks', 'node:worker_threads'])
+  assert.deepEqual(first.manifest, {
+    schemaVersion: 'derate.mcp.materials/1.0',
+    applicationVersion: packageVersion,
+    script: {
+      path: 'mcp/derate-mcp.cjs', bytes: first.script.length,
+      sha256: crypto.createHash('sha256').update(first.script).digest('hex')
+    }
+  })
+  assert.deepEqual(JSON.parse(first.manifestBytes.toString('utf8')), first.manifest)
+})

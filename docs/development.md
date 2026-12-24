@@ -90,6 +90,8 @@ pnpm test:private
 
 ## 本地只读 MCP 开发与验证
 
+正式原生构建由固定 [release wrapper](../build/release.cjs) 生成两份本地忽略物料：独立 `derate-mcp.cjs` 及确定性 manifest（脚本相对路径、字节数、SHA-256、应用版本）。构建审计要求脚本只由仓内源码与明确的 Node 内建模块组成，不嵌入 npm 运行时依赖。正式构建绑定原生物料指纹；验证、开发和裸 Cargo 无该受管物料资格。运行 `node --test build/release-config.test.cjs` 复核固定映射与确定性，同一版本应对照实际 NSIS 文件表和摘要。当前物料装配不启用受管服务，也不需要桌面启动时安装或探测 Node。
+
 可从当前检出构建[独立 Stdio 服务](../tools/mcp-server/README.md)，用于电路计算、料号解析、器件库查询和 BOM 预检。默认不连接器件库。即使服务只在本地运行，客户端也可能把结果发送到模型提供方。请先用合成数据验证。
 
 运行 `pnpm test:integration` 检查双版本协议与工具行为。安装锁定的前端依赖后，用下列命令单独验证独立 bundle 与真实 Rust 读取器。该测试自建隔离库，检查含空格路径、缺失二进制、同名 PATH 程序、胜出记录及原库文件指纹。普通 Cargo 测试跳过此跨语言用例，公共 CI 另行执行。

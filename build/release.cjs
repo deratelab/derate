@@ -5,7 +5,8 @@ const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
-const { resolveRelease, validationPath } = require('./release-config.cjs')
+const { resolveRelease, validationPath, managedReleaseOverlay } = require('./release-config.cjs')
+const { prepareManagedMcpResources } = require('./release-mcp.cjs')
 
 const root = path.resolve(__dirname, '..')
 const cargoManifest = path.join(root, 'src-tauri', 'Cargo.toml')
@@ -163,10 +164,19 @@ function main(args) {
 
   const env = { ...process.env }
   delete env.TAURI_CONFIG
+  delete env.DERATE_MANAGED_MCP_BUILD
+  delete env.DERATE_MANAGED_MCP_MANIFEST_SHA256
+  const formalBuild = mode === 'build' && !validation
+  if (formalBuild) {
+    const manifest = prepareManagedMcpResources()
+    env.DERATE_MANAGED_MCP_BUILD = '1'
+    env.DERATE_MANAGED_MCP_MANIFEST_SHA256 = sha256(Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8'))
+  }
   const cli = mode === 'web'
     ? [path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js'), 'build', '--mode', validation ? 'workbench-validation' : 'tools']
     : [require.resolve('@tauri-apps/cli/tauri.js'), mode,
-      ...(validation ? ['--config', validationPath, '--features', 'workbench-validation'] : []), ...args]
+      ...(validation ? ['--config', validationPath, '--features', 'workbench-validation'] : []),
+      ...(formalBuild ? ['--config', JSON.stringify(managedReleaseOverlay())] : []), ...args]
   const child = spawnSync(process.execPath, cli, { cwd: root, env, stdio: 'inherit', windowsHide: true })
   if (child.error) throw child.error
   return child.status ?? 1

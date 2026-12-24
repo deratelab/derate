@@ -12,6 +12,13 @@ Derate's own software is Apache-2.0. This does not relicense third-party compone
 - For dual-licensed npm packages use the permissive choice where applicable (e.g. MIT for JSZip, not its GPL alternative). Retain the full terms where the expression requires more than one license. Build-tool data such as caniuse-lite retains the attribution conditions in its CC BY license. Blue Oak components retain their notice obligations.
 - `buffers@0.1.1` omits the license field from the npm manifest. [The author's MIT/X11 declaration](https://github.com/bitpay/node-buffers/commit/1b745ee35d33eb166e15ef1866073a07c6d7de87) applies to the byte-identical entry file; [Debian's copyright record](https://sources.debian.org/copyright/license/node-buffers/0.1.1-2/) preserves the copyright attribution and MIT terms. The precise source/version link and exception are recorded in the inventory. `svg-tags@1.0.0` and `unplugin-element-plus@0.8.0` omit npm manifest declarations but have MIT LICENSE files in their released packages.
 
+The formal desktop MCP material is a deterministic bundle of this repository's
+source and uses only explicitly allowed Node built-in modules at runtime.
+The build checks its source dependency closure; it does not redistribute
+Node.js, npm, node_modules or a private runtime. The existing inventories and
+notices remain applicable, and any user-installed Node.js remains an
+independent upstream product.
+
 ## Native dependencies
 
 [The Cargo inventory](LICENSES/cargo-dependencies.csv) lists the full checked-in Rust lock, not just the Windows build or the headless CLI graph. Registry archives are identified by version and lock checksum; path packages belonging to this repository are excluded. Linux GTK/WebKitGTK and the Windows/macOS webviews are system prerequisites and not part of this Rust list.

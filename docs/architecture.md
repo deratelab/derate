@@ -18,7 +18,7 @@
 
 独立的 Tauri 2 + Vue 3 + Rust 应用；`@/` 只指本仓库 `src/`，依赖由两份 lockfile 固定。业务流为 UI → 应用服务 → Worker → 纯规则与统一评价；Rust 独立拥有原生文件授权、Catalog 导入及 SQLite。跨仓后端只作协议生产者参考，不是运行或测试依赖。
 
-原生开发与构建统一使用 `node build/release.cjs dev`、`node build/release.cjs build -- --no-bundle`，隔离验证使用 `node build/release.cjs build --validation -- --no-bundle`。发行构建不含在线更新插件或启动检查，设置页引导手动前往 GitHub Releases；反馈只支持本机预览、复制或导出，不联网。构建不应继承私有环境配置、签名材料或构建令牌。具体见[发布与在线更新](发布与在线更新.md)。
+原生开发与构建统一使用 `node build/release.cjs dev`、`node build/release.cjs build -- --no-bundle`，隔离验证使用 `node build/release.cjs build --validation -- --no-bundle`。发行构建不含在线更新插件或启动检查，设置页引导手动前往 GitHub Releases；反馈只支持本机预览、复制或导出，不联网。构建不应继承私有环境配置、签名材料或构建令牌。正式原生构建额外生成并固定打包 `mcp/derate-mcp.cjs` 与确定性 `mcp/manifest.json`，使用同一独立 Stdio 入口和锁定源码，并绑定正式构建的原生物料指纹；开发、验证和裸 Cargo 构建不依赖这些物料，不携带 Node/npm/node_modules，不自动探测运行时、连接客户端或授权本地库。具体见[发布与在线更新](发布与在线更新.md)。
 
 | 边界 | 当前职责 |
 | --- | --- |
