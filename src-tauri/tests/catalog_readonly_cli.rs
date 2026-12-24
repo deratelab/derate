@@ -192,3 +192,299 @@ fn rejects_wal_with_and_without_shm_without_opening_database() {
     assert!(!s.0.join("catalog/catalog.sqlite3-shm").exists());
     s.rejected(&["8", "0", "1"], "database-recovery-required");
 }
+
+#[test]
+fn summary_and_lookup_share_the_inactive_profile_snapshot() {
+    let s = Scratch::new();
+    s.setup();
+    let db = s.sql();
+    let colon = json!({"mfr":"test","mpn":"R:1","schemaKey":"resistor","status":"draft"});
+    db.execute("INSERT INTO catalog_pack_part VALUES('winner','v1','test:R:1','test','R:1','resistor','draft',?1)", [colon.to_string()]).unwrap();
+    db.execute_batch("INSERT INTO catalog_effective_part VALUES('test:R:1','winner','v1','resistor','draft');UPDATE catalog_pack SET part_count=2 WHERE package_id='winner';").unwrap();
+    drop(db);
+    let before = s.fingerprint();
+    let call = |command: &str, args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_derate-catalog"))
+            .arg(command)
+            .arg(&s.0)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let data = |out: Output| {
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+    let reject = |out: Output, code: &str| {
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).starts_with(code));
+        assert!(out.stdout.is_empty());
+    };
+    let overview = data(call("summary", &[]));
+    assert_eq!(overview["generation"], 7);
+    assert_eq!(
+        overview["counts"],
+        json!({"draft":1,"verified":1,"tombstone":0})
+    );
+    assert_eq!(overview["mounts"][0]["desktopMountUsage"], "reference");
+    assert_eq!(overview["mounts"][1]["shadowedCount"], 1);
+    assert!(!overview.to_string().contains("sourceId"));
+    assert!(!overview.to_string().contains("external:winner"));
+    assert!(!overview.to_string().contains("history"));
+    let identity = json!([
+        7,
+        [
+            [
+                "winner",
+                "v1",
+                "a".repeat(64),
+                "external",
+                "reference",
+                true,
+                0
+            ],
+            [
+                "shadow",
+                "v1",
+                "b".repeat(64),
+                "external",
+                "reference",
+                true,
+                1
+            ]
+        ]
+    ]);
+    assert_eq!(
+        overview["snapshotKey"],
+        format!(
+            "{:x}",
+            Sha256::digest(serde_json::to_vec(&identity).unwrap())
+        )
+    );
+    assert_eq!(overview["legacyDetected"], false);
+    let single = data(call("lookup", &["7", "test:R1"]));
+    assert_eq!(single["parts"][0]["packageId"], "winner");
+    assert!(single["parts"][0]["record"].get("verification").is_none());
+    let ordered = data(call(
+        "lookup",
+        &["7", "test:R:1", "test:missing", "test:R1", "test:R:1"],
+    ));
+    assert_eq!(
+        ordered["parts"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["partKey"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        ["test:R:1", "test:R1", "test:R:1"]
+    );
+    assert_eq!(ordered["missingPartKeys"], json!(["test:missing"]));
+    let mut args = vec!["7"];
+    args.extend(std::iter::repeat_n("test:R1", 50));
+    assert_eq!(
+        data(call("lookup", &args))["parts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        50
+    );
+    args.push("test:R1");
+    reject(call("lookup", &args), "query-invalid");
+    reject(call("lookup", &["7"]), "query-invalid");
+    reject(call("lookup", &["7", "no-colon"]), "query-invalid");
+    for key in ["TEST:R1", "bad/mfr:R1", "test: R1", "test:R1 "] {
+        reject(call("lookup", &["7", key]), "query-invalid");
+    }
+    reject(
+        call("lookup", &["7", &format!("test:{}", "R".repeat(256))]),
+        "query-invalid",
+    );
+    reject(call("lookup", &["8", "test:R1"]), "stale-generation");
+    assert_eq!(before, s.fingerprint());
+}
+#[test]
+fn capacity_exact_limit_is_valid_and_one_page_over_is_rejected() {
+    let s = Scratch::new();
+    s.setup();
+    // Inflate only a disposable fixture's SQLite freelist. Drop the temporary table
+    // before the query, so that verify_full sees the original v6 schema.
+    let db = s.sql();
+    db.execute_batch("CREATE TABLE scratch_padding(payload BLOB); INSERT INTO scratch_padding VALUES(zeroblob(133800000)); DROP TABLE scratch_padding;").unwrap();
+    drop(db);
+    let near = fs::metadata(s.db()).unwrap().len();
+    assert!((127 * 1024 * 1024..128 * 1024 * 1024).contains(&near));
+    let near_baseline = s.fingerprint();
+    let start = std::time::Instant::now();
+    let out = timed_query(&s);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    eprintln!(
+        "near-limit {near} bytes valid query elapsed {:?}",
+        start.elapsed()
+    );
+    assert_eq!(near_baseline, s.fingerprint());
+    let db = s.sql();
+    let page_size: i64 = db
+        .pragma_query_value(None, "page_size", |r| r.get(0))
+        .unwrap();
+    let mut pages: i64 = db
+        .pragma_query_value(None, "page_count", |r| r.get(0))
+        .unwrap();
+    let target = 128 * 1024 * 1024 / page_size;
+    while pages < target {
+        // New pages are allocated by inserting a blob larger than the previous freelist.
+        let free: i64 = db
+            .pragma_query_value(None, "freelist_count", |r| r.get(0))
+            .unwrap();
+        let size = free * page_size - ((free * page_size) / 256) + ((target - pages) * page_size);
+        db.execute_batch("CREATE TABLE scratch_padding(payload BLOB)")
+            .unwrap();
+        db.execute("INSERT INTO scratch_padding VALUES(zeroblob(?1))", [size])
+            .unwrap();
+        // Small incremental inserts to land exact size; preserve final DDL by dropping.
+        pages = db
+            .pragma_query_value(None, "page_count", |r| r.get(0))
+            .unwrap();
+        if pages > target {
+            panic!("scratch fixture over target {pages} > {target}");
+        }
+        while pages < target {
+            db.execute(
+                "INSERT INTO scratch_padding VALUES(zeroblob(?1))",
+                [page_size - 128],
+            )
+            .unwrap();
+            let next: i64 = db
+                .pragma_query_value(None, "page_count", |r| r.get(0))
+                .unwrap();
+            if next > target {
+                panic!("scratch fixture over target");
+            }
+            pages = next;
+        }
+        db.execute_batch("DROP TABLE scratch_padding").unwrap();
+    }
+    drop(db);
+    assert_eq!(fs::metadata(s.db()).unwrap().len(), 128 * 1024 * 1024);
+    let baseline = s.fingerprint();
+    let start = std::time::Instant::now();
+    let out = timed_query(&s);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    eprintln!("exact 128 MiB valid query elapsed {:?}", start.elapsed());
+    assert_eq!(baseline, s.fingerprint());
+    fs::OpenOptions::new()
+        .write(true)
+        .open(s.db())
+        .unwrap()
+        .set_len(128 * 1024 * 1024 + 4096)
+        .unwrap();
+    s.rejected(&["7", "0", "1"], "query-budget");
+}
+
+#[cfg(windows)]
+fn timed_query(s: &Scratch) -> Output {
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Stdio;
+    #[repr(C)]
+    struct Memory {
+        cb: u32,
+        faults: u32,
+        peak_working_set: usize,
+        working_set: usize,
+        quota_peak_paged: usize,
+        quota_paged: usize,
+        quota_peak_nonpaged: usize,
+        quota_nonpaged: usize,
+        pagefile: usize,
+        peak_pagefile: usize,
+    }
+    #[link(name = "psapi")]
+    extern "system" {
+        fn GetProcessMemoryInfo(
+            handle: *mut std::ffi::c_void,
+            counters: *mut Memory,
+            size: u32,
+        ) -> i32;
+    }
+    let mut child = Command::new(env!("CARGO_BIN_EXE_derate-catalog"))
+        .arg("query")
+        .arg(&s.0)
+        .args(["7", "0", "1"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut peak = 0;
+    loop {
+        // SAFETY: process handle remains owned by Child; the correctly sized C struct
+        // lives until the API returns and is fully initialized to zero.
+        let mut info: Memory = unsafe { std::mem::zeroed() };
+        info.cb = std::mem::size_of::<Memory>() as u32;
+        if unsafe { GetProcessMemoryInfo(child.as_raw_handle(), &mut info, info.cb) } != 0 {
+            peak = peak.max(info.peak_working_set);
+        }
+        if child.try_wait().unwrap().is_some() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    eprintln!("sampled process peak working set {peak} bytes");
+    assert!(peak > 0);
+    child.wait_with_output().unwrap()
+}
+#[cfg(not(windows))]
+fn timed_query(s: &Scratch) -> Output {
+    s.query(&["7", "0", "1"])
+}
+
+#[test]
+fn summary_and_lookup_refuse_ambiguous_schema_or_sidecars_without_writes() {
+    let s = Scratch::new();
+    s.setup();
+    let call = |cmd: &str, args: &[&str]| {
+        let before = s.fingerprint();
+        let out = Command::new(env!("CARGO_BIN_EXE_derate-catalog"))
+            .arg(cmd)
+            .arg(&s.0)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(out.stdout.is_empty());
+        assert!(!String::from_utf8_lossy(&out.stderr).contains(s.0.to_str().unwrap()));
+        assert_eq!(before, s.fingerprint());
+    };
+    s.sql().pragma_update(None, "user_version", 7).unwrap();
+    call("summary", &[]);
+    call("lookup", &["7", "test:R1"]);
+    s.sql().pragma_update(None, "user_version", 6).unwrap();
+    let marker = s.db().with_extension("recovery-required");
+    for file in [marker, s.0.join("catalog/catalog.sqlite3-shm")] {
+        fs::File::create(&file).unwrap();
+        call("summary", &[]);
+        call("lookup", &["7", "test:R1"]);
+        fs::remove_file(file).unwrap();
+    }
+    s.sql()
+        .execute_batch("CREATE TABLE unrelated(value INTEGER);")
+        .unwrap();
+    call("summary", &[]);
+    call("lookup", &["7", "test:R1"]);
+    s.sql().execute_batch("DROP TABLE unrelated").unwrap();
+    let mut damaged = fs::read(s.db()).unwrap();
+    damaged[100] = 0;
+    fs::write(s.db(), damaged).unwrap();
+    call("summary", &[]);
+    call("lookup", &["7", "test:R1"]);
+}

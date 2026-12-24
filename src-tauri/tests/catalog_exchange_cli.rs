@@ -1155,3 +1155,21 @@ fn unpack_rejects_a_linked_parent_directory() {
     assert!(!real.join("unpacked").exists());
     assert_eq!(fs::read_dir(&real).unwrap().count(), 0);
 }
+
+#[cfg(not(feature = "desktop"))]
+#[test]
+fn local_queries_require_desktop_without_opening_profiles() {
+    let scratch = Scratch::new();
+    let missing = scratch.file("not-created");
+    for command in ["query", "summary", "lookup", "batch"] {
+        let out = Command::new(env!("CARGO_BIN_EXE_derate-catalog"))
+            .arg(command)
+            .arg(&missing)
+            .output()
+            .unwrap();
+        assert!(!out.status.success());
+        assert!(String::from_utf8_lossy(&out.stderr).starts_with("query-unavailable"));
+        assert!(out.stdout.is_empty());
+        assert!(!missing.exists());
+    }
+}

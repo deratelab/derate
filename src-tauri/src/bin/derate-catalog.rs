@@ -7,7 +7,7 @@ use std::{
     path::{Path, PathBuf},
     process::ExitCode,
 };
-const USAGE: &str = "Usage:\n  derate-catalog validate PACKAGE.zip\n  derate-catalog pack SOURCE.json OUTPUT.zip\n  derate-catalog inspect PACKAGE.zip\n  derate-catalog diff BEFORE.zip AFTER.zip\n  derate-catalog unpack PACKAGE.zip NEW_DIRECTORY\n  derate-catalog query PROFILE GENERATION OFFSET LIMIT (desktop feature)";
+const USAGE: &str = "Usage:\n  derate-catalog validate PACKAGE.zip\n  derate-catalog pack SOURCE.json OUTPUT.zip\n  derate-catalog inspect PACKAGE.zip\n  derate-catalog diff BEFORE.zip AFTER.zip\n  derate-catalog unpack PACKAGE.zip NEW_DIRECTORY\n  derate-catalog query PROFILE GENERATION OFFSET LIMIT (desktop feature)\n  derate-catalog summary PROFILE\n  derate-catalog lookup PROFILE GENERATION PART_KEY...";
 
 fn regular(path: &Path) -> Result<fs::File> {
     let file = fs::File::open(path)?;
@@ -147,8 +147,46 @@ fn run() -> Result<()> {
             println!("{}", serde_json::to_string(&value)?);
             return Ok(());
         }
+        #[cfg(feature = "desktop")]
+        [cmd, profile] if cmd == "summary" => {
+            println!(
+                "{}",
+                serde_json::to_string(&derate_lib::summary_profile(Path::new(profile))?)?
+            );
+            return Ok(());
+        }
+        #[cfg(feature = "desktop")]
+        [cmd, profile, generation, keys @ ..] if cmd == "lookup" => {
+            if !(1..=50).contains(&keys.len()) {
+                return Err(CatalogError::new(
+                    "query-invalid",
+                    "lookup expects 1–50 keys",
+                ));
+            }
+            let generation = generation
+                .to_str()
+                .and_then(|v| v.parse().ok())
+                .ok_or_else(|| CatalogError::new("query-invalid", "invalid generation"))?;
+            let keys = keys
+                .iter()
+                .map(|v| {
+                    v.to_str()
+                        .map(str::to_owned)
+                        .ok_or_else(|| CatalogError::new("query-invalid", "invalid part key"))
+                })
+                .collect::<Result<Vec<_>>>()?;
+            println!(
+                "{}",
+                serde_json::to_string(&derate_lib::lookup_profile(
+                    Path::new(profile),
+                    generation,
+                    &keys
+                )?)?
+            );
+            return Ok(());
+        }
         #[cfg(not(feature = "desktop"))]
-        [cmd, ..] if cmd == "query" => {
+        [cmd, ..] if cmd == "query" || cmd == "summary" || cmd == "lookup" || cmd == "batch" => {
             return Err(CatalogError::new(
                 "query-unavailable",
                 "query requires the desktop feature",

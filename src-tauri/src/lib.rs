@@ -10,4 +10,4 @@ pub fn run() {
 }
 
 #[cfg(feature = "desktop")]
-pub use desktop::catalog::catalog_readonly::query_profile;
+pub use desktop::catalog::catalog_readonly::{lookup_profile, query_profile, summary_profile};

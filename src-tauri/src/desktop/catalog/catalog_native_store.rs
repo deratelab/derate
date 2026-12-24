@@ -279,6 +279,101 @@ pub(super) fn read_effective_page(
     })
 }
 
+fn read_counts(tx: &Connection, mounts: &[NativeMount]) -> Result<NativeCounts> {
+    let counts = tx.query_row(
+        "SELECT count(CASE WHEN status='draft' THEN 1 END),
+                count(CASE WHEN status='verified' THEN 1 END),
+                count(CASE WHEN status='tombstone' THEN 1 END)
+         FROM catalog_effective_part",
+        [],
+        |row| NativeCounts::from_row(row, 0),
+    )?;
+    let winners: u64 = mounts
+        .iter()
+        .filter(|m| m.enabled)
+        .map(|m| m.part_count - m.shadowed_count)
+        .sum();
+    if winners != counts.draft + counts.verified + counts.tombstone {
+        return Err(failure(
+            "database-recovery-required",
+            "Unexpected Catalog projection rows",
+        ));
+    }
+    Ok(counts)
+}
+
+pub(super) fn read_public_summary(tx: &Connection, legacy_detected: bool) -> Result<Value> {
+    let generation = generation(tx)?;
+    let mounts = read_mounts(tx)?;
+    let counts = read_counts(tx, &mounts)?;
+    let identity: Vec<_> = mounts
+        .iter()
+        .map(|m| {
+            (
+                &m.package_id,
+                &m.version,
+                &m.archive_sha256,
+                &m.origin,
+                &m.usage,
+                m.enabled,
+                m.priority,
+            )
+        })
+        .collect();
+    let snapshot = serde_json::to_vec(&(generation, identity))?;
+    let snapshot_key = super::package::sha256_hex(&snapshot);
+    let projected: Vec<_> = mounts
+        .iter()
+        .map(|m| {
+            serde_json::json!({
+                "packageId": m.package_id, "version": m.version,
+                "archiveSha256": m.archive_sha256, "origin": m.origin,
+                "desktopMountUsage": m.usage, "enabled": m.enabled,
+                "priority": m.priority, "partCount": m.part_count,
+                "shadowedCount": m.shadowed_count
+            })
+        })
+        .collect();
+    Ok(
+        serde_json::json!({"protocolVersion":PROTOCOL,"generation":generation,
+        "counts":counts,"mounts":projected,"snapshotKey":snapshot_key,
+        "legacyDetected":legacy_detected}),
+    )
+}
+
+fn read_effective_lookup(tx: &Connection, part_key: &str) -> Result<Option<NativeRecord>> {
+    check_part_key(part_key)?;
+    let query = format!(
+        "SELECT {FIELDS},
+           json_remove(r.raw_json,'$.documents','$.evidence','$.verification')
+           {ROW_FROM} WHERE e.part_key=?1"
+    );
+    Ok(tx.query_row(&query, [part_key], native_record).optional()?)
+}
+
+pub(super) fn read_public_lookup(tx: &Connection, expected: u64, keys: &[String]) -> Result<Value> {
+    check_generation(tx, expected)?;
+    let mut parts = Vec::new();
+    let mut missing = Vec::new();
+    let mut bytes = 256usize;
+    for key in keys {
+        match read_effective_lookup(tx, key)? {
+            Some(row) => {
+                bytes += serde_json::to_vec(&row)?.len() + 1;
+                parts.push(row);
+            }
+            None => {
+                bytes += serde_json::to_vec(key)?.len() + 1;
+                missing.push(key);
+            }
+        }
+        if bytes > PAGE_BYTES {
+            return Err(failure("package-limit", "lookup exceeds the byte budget"));
+        }
+    }
+    Ok(serde_json::json!({"generation":expected,"parts":parts,"missingPartKeys":missing}))
+}
+
 impl CatalogDatabase {
     pub(super) fn native_summary(&self) -> Result<NativeSummary> {
         let mut connection = self.lock()?;
@@ -290,25 +385,7 @@ impl CatalogDatabase {
             let rows = stmt.query_map([], recoverable_row)?;
             rows.collect::<rusqlite::Result<_>>()?
         };
-        let counts = tx.query_row(
-            "SELECT count(CASE WHEN status='draft' THEN 1 END),
-                    count(CASE WHEN status='verified' THEN 1 END),
-                    count(CASE WHEN status='tombstone' THEN 1 END)
-             FROM catalog_effective_part",
-            [],
-            |row| NativeCounts::from_row(row, 0),
-        )?;
-        let winners: u64 = mounts
-            .iter()
-            .filter(|m| m.enabled)
-            .map(|m| m.part_count - m.shadowed_count)
-            .sum();
-        if winners != counts.draft + counts.verified + counts.tombstone {
-            return Err(failure(
-                "database-recovery-required",
-                "Unexpected Catalog projection rows",
-            ));
-        }
+        let counts = read_counts(&tx, &mounts)?;
         // Array tuples prevent delimiter ambiguities in package/version IDs.
         let identity: Vec<_> = mounts
             .iter()
@@ -366,12 +443,7 @@ impl CatalogDatabase {
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
         check_generation(&tx, expected_generation)?;
-        let query = format!(
-            "SELECT {FIELDS},
-               json_remove(r.raw_json,'$.documents','$.evidence','$.verification')
-               {ROW_FROM} WHERE e.part_key=?1"
-        );
-        let row = tx.query_row(&query, [part_key], native_record).optional()?;
+        let row = read_effective_lookup(&tx, part_key)?;
         tx.commit()?;
         Ok(row)
     }
@@ -531,13 +603,22 @@ impl CatalogDatabase {
     }
 }
 
-fn check_part_key(key: &str) -> Result<()> {
+pub(super) fn check_part_key(key: &str) -> Result<()> {
     if key.len() > 1085
         || key.chars().any(char::is_control)
         || !key
             .split_once(':')
             .is_some_and(|(mfr, mpn)| !mfr.is_empty() && !mpn.is_empty())
     {
+        return Err(failure("query-invalid", "invalid canonical part key"));
+    }
+    Ok(())
+}
+
+pub(super) fn check_public_key(key: &str) -> Result<()> {
+    check_part_key(key)?;
+    let (mfr, mpn) = key.split_once(':').expect("checked part key");
+    if !super::exchange::slug(mfr) || mpn != mpn.trim() || mpn.chars().count() > 255 {
         return Err(failure("query-invalid", "invalid canonical part key"));
     }
     Ok(())

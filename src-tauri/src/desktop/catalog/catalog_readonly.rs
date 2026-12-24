@@ -1,6 +1,8 @@
 //! Explicit, bounded, read-only queries against an inactive v6 desktop profile.
 use super::{
-    catalog_native_store::read_effective_page,
+    catalog_native_store::{
+        check_public_key, read_effective_page, read_public_lookup, read_public_summary,
+    },
     catalog_schema::{self, GroupSnapshot, SIDECARS},
     error::{CatalogError, Result},
 };
@@ -45,10 +47,10 @@ fn clean(target: &Path) -> Result<GroupSnapshot> {
     Ok(snapshot)
 }
 
-fn query(profile: &Path, generation: u64, offset: u32, limit: u32) -> Result<serde_json::Value> {
-    if !(1..=200).contains(&limit) {
-        return Err(rejected("query-invalid"));
-    }
+fn read_profile(
+    profile: &Path,
+    operation: impl FnOnce(&Connection) -> Result<serde_json::Value>,
+) -> Result<serde_json::Value> {
     let root = profile.join("catalog");
     catalog_schema::check_plain_dir(profile)?;
     catalog_schema::check_plain_dir(&root)?;
@@ -72,11 +74,10 @@ fn query(profile: &Path, generation: u64, offset: u32, limit: u32) -> Result<ser
     // First read obtains a regular SQLite shared lock (never immutable). A cooperative
     // writer cannot replace committed rows while validation and pagination share this snapshot.
     catalog_schema::verify_full(&tx)?;
-    let page = read_effective_page(&tx, generation, offset, limit)?;
+    let result = operation(&tx)?;
     if clean(&target)? != before {
         return Err(rejected("database-unavailable"));
     }
-    let result = serde_json::to_value(page)?;
     tx.commit()?;
     drop(db);
     if clean(&target)? != before {
@@ -93,5 +94,35 @@ pub fn query_profile(
     offset: u32,
     limit: u32,
 ) -> Result<serde_json::Value> {
-    query(profile, generation, offset, limit).map_err(|error| rejected(&error.code))
+    if !(1..=200).contains(&limit) {
+        return Err(rejected("query-invalid"));
+    }
+    read_profile(profile, |tx| {
+        Ok(serde_json::to_value(read_effective_page(
+            tx, generation, offset, limit,
+        )?)?)
+    })
+    .map_err(|error| rejected(&error.code))
+}
+
+pub fn summary_profile(profile: &Path) -> Result<serde_json::Value> {
+    read_profile(profile, |tx| {
+        read_public_summary(tx, catalog_schema::detect_legacy_databases(profile)?)
+    })
+    .map_err(|error| rejected(&error.code))
+}
+
+pub fn lookup_profile(
+    profile: &Path,
+    generation: u64,
+    keys: &[String],
+) -> Result<serde_json::Value> {
+    if !(1..=50).contains(&keys.len()) {
+        return Err(rejected("query-invalid"));
+    }
+    for key in keys {
+        check_public_key(key).map_err(|error| rejected(&error.code))?;
+    }
+    read_profile(profile, |tx| read_public_lookup(tx, generation, keys))
+        .map_err(|error| rejected(&error.code))
 }
