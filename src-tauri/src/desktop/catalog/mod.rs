@@ -17,3 +17,8 @@ pub(crate) mod host;
 pub(crate) mod catalog_readonly;
 
 pub(crate) mod catalog_batch;
+
+#[cfg(windows)]
+mod catalog_lifecycle;
+#[cfg(all(windows, test))]
+mod catalog_permit_transport;

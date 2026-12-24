@@ -110,6 +110,17 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_closed_w
 
 A static, healthy 2/2 database with no companions is permitted only under the protected Windows local-NTFS read window described in [the Catalog query contract](catalog-package.md#optional-read-only-local-query). The close/drain tests exercise the real writer checkpoint path. During manual validation, request normal desktop shutdown; if the feedback window expires, retry closure rather than forcing a checkpoint or removing sidecars. No test here authorizes active sharing, production WAL, installer acceptance or other platforms' 2/2 support.
 
+### Windows lifecycle isolation tests
+
+The native host lifecycle tests use fresh synthetic profiles and real controlled child processes to verify the original host lock, optional maintenance barrier and four reader slots, local peer handshake, revocation, crash/reentry and bounded drain. Run the focused test modules without exposing a live Catalog to a client:
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::host::lifecycle_tests
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_permit_transport::tests
+```
+
+These are test-only permit exchanges, not a Tauri production authorization or installation/signature check. An old binary surviving or restarting after a host crash does not observe the newly added barrier; keep production collaboration disabled until joint compatibility and revocation tests pass. Never remove a lock or substitute a copied endpoint to bypass a denied query.
+
 ## Workbench and Catalog capacity baseline
 
 Run the browser probe on a free non-privileged loopback port, using only synthetic input and a fresh output path. In PowerShell:

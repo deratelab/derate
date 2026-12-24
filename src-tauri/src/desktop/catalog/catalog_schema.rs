@@ -76,7 +76,7 @@ impl FileIdentity {
 }
 
 #[cfg(windows)]
-fn windows_file_id(path: &Path) -> Result<(u32, u64)> {
+pub(super) fn windows_file_id(path: &Path) -> Result<(u32, u64)> {
     use std::os::windows::io::AsRawHandle;
     // Stable Rust's Windows MetadataExt does not expose file indices and link counts.
     #[repr(C)]

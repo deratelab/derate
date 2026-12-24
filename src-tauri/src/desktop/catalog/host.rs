@@ -17,9 +17,16 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
+struct ProfileLock {
+    #[cfg(windows)]
+    lifecycle: Option<super::catalog_lifecycle::Lifecycle>,
+    _original: File,
+    #[cfg(windows)]
+    _path_guards: Option<Vec<File>>,
+}
 pub(crate) struct Host {
     root: PathBuf,
-    profile_lock: Mutex<Option<File>>,
+    profile_lock: Mutex<Option<ProfileLock>>,
     closing: AtomicBool,
     closed: AtomicBool,
     draining: AtomicBool,
@@ -102,6 +109,13 @@ impl Host {
         drain_lock(&self.files, deadline)?.revoke_window("main");
         for cancel in drain_lock(&self.jobs, deadline)?.values() {
             cancel.store(true, Ordering::Release);
+        }
+        #[cfg(windows)]
+        if let Some(lifecycle) = drain_lock(&self.profile_lock, deadline)?
+            .as_mut()
+            .and_then(|lock| lock.lifecycle.as_mut())
+        {
+            lifecycle.drain(deadline)?;
         }
         // Enqueued local commands own an Arc until their worker returns. Reject
         // new commands first, then wait for these owners; the weak maintenance
@@ -208,7 +222,15 @@ async fn blocking<T: Send + 'static>(
 fn open_profile(
     app_root: &std::path::Path,
     now: std::time::Duration,
-) -> Result<(PathBuf, File, Arc<LocalPipeline>), String> {
+) -> Result<(PathBuf, ProfileLock, Arc<LocalPipeline>), String> {
+    open_profile_inner(app_root, now, false)
+}
+
+fn open_profile_inner(
+    app_root: &std::path::Path,
+    now: std::time::Duration,
+    initialize_coordination: bool,
+) -> Result<(PathBuf, ProfileLock, Arc<LocalPipeline>), String> {
     let root = app_root.join("catalog");
     for folder in [app_root, root.as_path()] {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
@@ -218,20 +240,61 @@ fn open_profile(
         }
     }
     let lock_path = root.join("catalog-host.lock");
+    #[cfg(windows)]
+    let path_guards = if initialize_coordination
+        || super::catalog_lifecycle::Lifecycle::has_assets(&root).map_err(|e| e.to_string())?
+    {
+        Some(super::catalog_readonly::guard_windows_parent(&lock_path).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
     super::catalog_schema::plain_file_exists(&lock_path).map_err(|e| e.to_string())?;
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(lock_path)
-        .map_err(|e| e.to_string())?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(3).custom_flags(0x00200000);
+    }
+    let file = options.open(&lock_path).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() || super::catalog_schema::reparse(&meta) {
+        return Err("database-recovery-required: Catalog lock is not a plain file".into());
+    }
+    #[cfg(windows)]
+    super::catalog_schema::windows_file_id(&lock_path).map_err(|e| e.to_string())?;
     file.try_lock_exclusive()
         .map_err(|_| "catalog-profile-in-use: Another process owns this Catalog profile")?;
+    #[cfg(windows)]
+    let lifecycle = {
+        #[cfg(test)]
+        if initialize_coordination {
+            Some(
+                super::catalog_lifecycle::Lifecycle::initialize(&root)
+                    .map_err(|e| e.to_string())?,
+            )
+        } else {
+            super::catalog_lifecycle::Lifecycle::existing(&root).map_err(|e| e.to_string())?
+        }
+        #[cfg(not(test))]
+        {
+            let _ = initialize_coordination;
+            super::catalog_lifecycle::Lifecycle::existing(&root).map_err(|e| e.to_string())?
+        }
+    };
+    #[cfg(not(windows))]
+    let _ = initialize_coordination;
+    let profile_lock = ProfileLock {
+        _original: file,
+        #[cfg(windows)]
+        lifecycle,
+        #[cfg(windows)]
+        _path_guards: path_guards,
+    };
     let local = Arc::new(LocalPipeline::open_profile(app_root, now).map_err(|e| e.to_string())?);
     // Clean up only owned input snapshots after profile validation succeeds.
     local_commands::cleanup_input_snapshots(&root).map_err(|e| e.to_string())?;
-    Ok((root, file, local))
+    Ok((root, profile_lock, local))
 }
 
 fn startup_message(reason: &str) -> &'static str {
@@ -803,3 +866,7 @@ pub(crate) async fn material_file_export(
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[cfg(all(windows, test))]
+#[path = "catalog_lifecycle_tests.rs"]
+mod lifecycle_tests;

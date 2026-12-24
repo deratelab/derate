@@ -52,7 +52,7 @@ fn clean(target: &Path) -> Result<(GroupSnapshot, bool)> {
 }
 
 #[cfg(windows)]
-fn frozen_windows_group(target: &Path) -> Result<Vec<File>> {
+pub(super) fn guard_windows_parent(target: &Path) -> Result<Vec<File>> {
     use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
     use std::path::{Component, Prefix};
     const READ: u32 = 1;
@@ -129,10 +129,17 @@ fn frozen_windows_group(target: &Path) -> Result<Vec<File>> {
         }
         guards.push(handle);
     }
+    Ok(guards)
+}
+
+#[cfg(windows)]
+fn frozen_windows_group(target: &Path) -> Result<Vec<File>> {
+    use std::os::windows::fs::OpenOptionsExt;
+    let mut guards = guard_windows_parent(target)?;
     let handle = std::fs::OpenOptions::new()
         .read(true)
-        .share_mode(READ)
-        .custom_flags(REPARSE)
+        .share_mode(1)
+        .custom_flags(0x00200000)
         .open(target)
         .map_err(|_| rejected("database-unavailable"))?;
     let meta = handle.metadata()?;
@@ -156,11 +163,32 @@ pub(super) fn read_profile<T>(
     catalog_schema::check_plain_dir(profile)?;
     catalog_schema::check_plain_dir(&root)?;
     let lock_path = root.join("catalog-host.lock");
+    #[cfg(windows)]
+    let _path_guards = if super::catalog_lifecycle::Lifecycle::has_assets(&root)? {
+        Some(guard_windows_parent(&lock_path)?)
+    } else {
+        None
+    };
     if !catalog_schema::plain_file_exists(&lock_path)? {
         return Err(rejected("query-unavailable"));
     }
-    let lock = File::open(lock_path)?;
+    let mut options = std::fs::OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(3).custom_flags(0x00200000);
+    }
+    let lock = options.open(&lock_path)?;
+    let meta = lock.metadata()?;
+    if !meta.is_file() || catalog_schema::reparse(&meta) {
+        return Err(rejected("database-recovery-required"));
+    }
+    #[cfg(windows)]
+    catalog_schema::windows_file_id(&lock_path)?;
     fs2::FileExt::try_lock_shared(&lock).map_err(|_| rejected("catalog-profile-in-use"))?;
+    #[cfg(windows)]
+    let _maintenance = super::catalog_lifecycle::Lifecycle::existing(&root)?;
     let target = root.join("catalog.sqlite3");
     let (before, wal) = clean(&target)?;
     // Only an independently frozen Windows file group may use immutable WAL reads.
