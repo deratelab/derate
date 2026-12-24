@@ -1,0 +1,144 @@
+import { describe, expect, it, vi } from 'vitest'
+import { BusinessEngine } from '@/features/materials/engine'
+import { bomTool } from '../../tools/mcp-server/bom-tool'
+import type { CatalogBatchRequest, CatalogBatchResult, CatalogRecord } from '../../tools/mcp-server/catalog-bridge'
+import type { ToolContext } from '../../tools/mcp-server/protocol'
+const key='giantohm:GR0603F100RT5G00'
+const alternate='giantohm:AG0603F100RT5G00'
+const known={fields:[{name:'manufacturerPartNumber',value:'GR0603F100RT5G00'},{name:'mfr',value:'giantohm'}],category:'resistor'}
+const unknown={fields:[{name:'manufacturerPartNumber',value:'UC-UNKNOWN-123'}]}
+const ctx=(modern=false):ToolContext=>({id:'bom-fixture',modern,deadline:performance.now()+15000,signal:new AbortController().signal})
+function hit(status='tombstone',mfr='giantohm'):CatalogRecord{
+  return {partKey:mfr+':GR0603F100RT5G00',packageId:'synthetic',version:'1',archiveSha256:'a'.repeat(64),usage:'selection',origin:'external',record:{mfr,mpn:'GR0603F100RT5G00',schemaKey:'resistor',status},evidenceNeedsRecheck:false}
+}
+const catalog=(records:CatalogRecord[]=[])=>(async (request:CatalogBatchRequest):Promise<CatalogBatchResult>=>{
+  const keys=request.mode==='lookup'?request.partKeys:[]
+  const parts=records.filter(r=>keys.includes(r.partKey))
+  return {generation:7,pages:[],parts,missingPartKeys:keys.filter(k=>!parts.some(r=>r.partKey===k)),checkedCount:keys.length,returnedCount:parts.length}
+})
+describe('MCP BOM precheck scope and canonical risk suppression',()=>{
+  it.each([false,true])('states no found risk only for checked identities, never whole BOM (%s)',async modern=>{
+    const read=vi.fn(catalog())
+    const result=await bomTool({rows:[known,unknown],includeLocalCatalogRisks:true},ctx(modern),read)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(read.mock.calls[0][0]).toMatchObject({mode:'lookup',partKeys:[key,alternate]})
+    expect(result.structuredContent).toMatchObject({inputCount:2,checkedCount:2,returnedCount:2,complete:false,knownRisks:{}})
+    const structured=result.structuredContent as {rows:Array<{catalogCoverage:Record<string,unknown>}>}
+    expect(structured.rows[0].catalogCoverage).toMatchObject({checkedCount:2,missingPartKeys:[key,alternate]})
+    expect(structured.rows[1].catalogCoverage).toMatchObject({checkedCount:0,missingPartKeys:[]})
+    expect(JSON.stringify(result.content)).toMatch(/incomplete.*checked identities only/i)
+  })
+  it.each([false,true])('reports tombstone and remaining unknown risk scope without a candidate for tombstone (%s)',async modern=>{
+    const read=vi.fn(catalog([hit()]))
+    const result=await bomTool({rows:[known,unknown],includeLocalCatalogRisks:true,generation:7},ctx(modern),read)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(result.structuredContent).toMatchObject({complete:false,blockedPartKeys:[key],knownRisks:{tombstone:1}})
+    const rows=(result.structuredContent as {rows:unknown[]}).rows
+    expect(rows[0]).toMatchObject({candidates:[{partKey:alternate}],catalogRisks:[{partKey:key,code:'tombstone'}],catalogMatches:[{partKey:key,recordStatus:'tombstone',canAutoSelectViaMcp:false}]})
+    expect(JSON.stringify(result.content)).toContain(key)
+    expect(JSON.stringify(result.content)).toMatch(/incomplete.*unmapped/i)
+  })
+  it('resolves the existing manufacturer field alias without guessing from the display label',async()=>{
+    const read=vi.fn(catalog())
+    await bomTool({rows:[{...known,fields:[known.fields[0],{name:'manufacturer',value:'giantohm'}]}],includeLocalCatalogRisks:true},ctx(),read)
+    expect(read.mock.calls[0][0]).toMatchObject({mode:'lookup',partKeys:[key,alternate]})
+  })
+  it('does not mask a candidate from another manufacturer or grant selection for an owned winner',async()=>{
+    const read=vi.fn(catalog([hit('tombstone','other')]))
+    const result=await bomTool({rows:[known],includeLocalCatalogRisks:true},ctx(),read)
+    expect(result.structuredContent).toMatchObject({blockedPartKeys:[]})
+    const declared=hit('draft');declared.evidenceNeedsRecheck=true
+    declared.record.lifecycleStatus='nrnd'
+    const owned=await bomTool({rows:[known],includeLocalCatalogRisks:true},ctx(),catalog([declared]))
+    expect(owned.structuredContent).toMatchObject({knownRisks:{'draft-only':1,'evidence-needs-recheck':1,'lifecycle-nrnd':1},
+      rows:[{candidates:[{partKey:alternate}],catalogMatches:[{recordStatus:'draft',canAutoSelectViaMcp:false}]}]})
+  })
+  it('leaves pure rules explicitly not checked and never sends full raw BOM',async()=>{
+    const read=vi.fn(catalog())
+    const result=await bomTool({rows:[{...known,fields:[...known.fields,{name:'quantity',value:'9000000'},{name:'referenceDesignator',value:'USER-PRIVATE-REF'}]}]},ctx(),read)
+    expect(read).not.toHaveBeenCalled()
+    expect(result.structuredContent).toMatchObject({catalogStatus:'not-checked',grantsLocalTrust:false})
+    expect(JSON.stringify(result)).not.toContain('USER-PRIVATE-REF')
+    expect(JSON.stringify(result)).not.toContain('9000000')
+  })
+  it('rejects 101 rows, oversized rows, forbidden fields, and failed Catalog access',async()=>{
+    const read=vi.fn(catalog())
+    await expect(bomTool({lines:Array(101).fill('A')},ctx(),read)).rejects.toThrow('limit-exceeded')
+    await expect(bomTool({lines:['a'.repeat(1025)]},ctx(),read)).rejects.toThrow('limit-exceeded')
+    await expect(bomTool({lines:['a'],generation:7},ctx(),read)).rejects.toThrow('invalid-input')
+    await expect(bomTool({rows:[known],includeLocalCatalogRisks:true},ctx(),async()=>{throw Error('query-unavailable')})).rejects.toThrow('query-unavailable')
+    const cancelled=new AbortController();cancelled.abort()
+    await expect(bomTool({rows:[known]},{...ctx(),signal:cancelled.signal},read)).rejects.toThrow('cancelled')
+  })
+
+  it('processes 100 text and 100 structured rows serially, preserving exact row order and release',async()=>{
+    const release=vi.spyOn(BusinessEngine.prototype,'release')
+    try {
+      const read=vi.fn(catalog())
+      const text=await bomTool({lines:Array(100).fill('GR0603F100RT5G00')},ctx(),read)
+      const structured=await bomTool({rows:Array(100).fill(known)},ctx(),read)
+      for(const result of [text,structured]){
+        const data=result.structuredContent as {inputCount:number;checkedCount:number;rows:Array<{rowNumber:number}>}
+        expect(data.inputCount).toBe(100);expect(data.checkedCount).toBe(100)
+        expect(data.rows.map(r=>r.rowNumber)).toEqual(Array.from({length:data.rows.length},(_,i)=>i+1))
+      }
+      expect(release).toHaveBeenCalledTimes(200)
+      expect(read).not.toHaveBeenCalled()
+    }finally{release.mockRestore()}
+  },20000)
+  it('does one guarded risk read for more than fifty explicit keys and retains row mappings',async()=>{
+    const rows=Array.from({length:60},(_,i)=>({fields:[{name:'mfr',value:'synthetic'},{name:'mpn',value:'X-UNLISTED-'+i}]}))
+    const read=vi.fn(catalog())
+    const result=await bomTool({rows,includeLocalCatalogRisks:true},ctx(),read)
+    expect(read).toHaveBeenCalledTimes(1)
+    const request=read.mock.calls[0][0]
+    expect(request.mode).toBe('lookup')
+    if(request.mode!=='lookup')throw Error('unexpected mode')
+    expect(request.partKeys).toEqual(rows.map((_r,i)=>'synthetic:X-UNLISTED-'+i))
+    expect(result.structuredContent).toMatchObject({catalogCoverage:{checkedCount:60,knownIdentityCount:60}})
+    const output=(result.structuredContent as {rows:Array<{catalogCoverage:Record<string,unknown>}>}).rows
+    expect(output[59].catalogCoverage.missingPartKeys).toEqual(['synthetic:X-UNLISTED-59'])
+  })
+  it('releases a successful row before risk failure and recovers on a fresh invocation',async()=>{
+    const {BusinessEngine}=await import('@/features/materials/engine')
+    const release=vi.spyOn(BusinessEngine.prototype,'release')
+    try{
+      await expect(bomTool({rows:[known,unknown],includeLocalCatalogRisks:true},ctx(),async()=>{throw Error('timeout')})).rejects.toThrow('timeout')
+      expect(release).toHaveBeenCalledTimes(2)
+      await expect(bomTool({rows:[known],includeLocalCatalogRisks:true},ctx(),catalog())).resolves.toHaveProperty('structuredContent')
+      expect(release).toHaveBeenCalledTimes(3)
+    }finally{release.mockRestore()}
+  })
+
+  it('caps unique canonical risk keys at 300 before candidate work and reports omitted scope',async()=>{
+    const rows=Array.from({length:100},(_,i)=>({fields:[{name:'mfr',value:'synthetic'},...Array.from({length:4},(_,j)=>({name:'mpn',value:'X-'+i+'-'+j}))]}))
+    const read=vi.fn(catalog())
+    const result=await bomTool({rows,includeLocalCatalogRisks:true},ctx(),read)
+    expect(read).toHaveBeenCalledTimes(1)
+    const request=read.mock.calls[0][0]
+    expect(request.mode).toBe('lookup')
+    if(request.mode!=='lookup')throw Error('unexpected mode')
+    expect(request.partKeys).toHaveLength(300)
+    expect(request.partKeys[0]).toBe('synthetic:X-0-0')
+    expect(request.partKeys[299]).toBe('synthetic:X-74-3')
+    expect(result.structuredContent).toMatchObject({complete:false,catalogCoverage:{checkedCount:300,knownIdentityCount:400,knownUncheckedCount:100}})
+    expect(JSON.stringify(result.content)).toContain('unqueried mapped keys 100')
+  })
+  it('retains discovered blocked identities and counts when full response frame is reduced',async()=>{
+    const long=(i:number,j:number)=>'x'.repeat(242)+'-'+i+'-'+j
+    const rows=Array.from({length:100},(_,i)=>({fields:[{name:'mfr',value:'synthetic'},...Array.from({length:3},(_,j)=>({name:'mpn',value:long(i,j)}))]}))
+    const read=async (request:CatalogBatchRequest):Promise<CatalogBatchResult>=>{
+      const keys=request.mode==='lookup'?request.partKeys:[]
+      const parts=keys.map(partKey=>({partKey,packageId:'synthetic',version:'1',archiveSha256:'a'.repeat(64),usage:'reference' as const,origin:'external' as const,record:{mfr:'synthetic',mpn:partKey.slice('synthetic:'.length),schemaKey:'resistor',status:'tombstone'},evidenceNeedsRecheck:false}))
+      return {generation:7,pages:[],parts,missingPartKeys:[],checkedCount:keys.length,returnedCount:parts.length}
+    }
+    const context={...ctx(true),id:'i'.repeat(1024)}
+    const result=await bomTool({rows,includeLocalCatalogRisks:true},context,read)
+    const data=result.structuredContent as {returnedCount:number;omittedCount:number;incompleteReasons:string[];knownRisks:Record<string,number>;blockedPartKeys:string[]}
+    expect(data.knownRisks.tombstone).toBe(300);expect(data.blockedPartKeys).toHaveLength(300)
+    expect(data.returnedCount).toBeLessThan(100);expect(data.omittedCount).toBe(100-data.returnedCount)
+    expect(data.incompleteReasons).toContain('response-budget')
+    expect(Buffer.byteLength(JSON.stringify({jsonrpc:'2.0',id:context.id,result:{...result,resultType:'complete'}}))).toBeLessThanOrEqual(262144)
+    expect(JSON.stringify(result.content)).toContain('tombstone 300')
+  })
+})

@@ -1,7 +1,8 @@
 import { isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { makeCatalogBridge, resolveCatalogProfile } from './catalog-bridge'
+import { catalogBridgeErrorCode, makeCatalogBridge, resolveCatalogProfile, type CatalogBatchRequest, type CatalogBatchResult } from './catalog-bridge'
 import { boundedToolError, serveMcp } from './protocol'
 import { runIsolatedTool, type WorkerJob } from './worker-client'
+import { runTool, toolDefinitions } from './tools'
 
 function settings(argv: readonly string[]) {
   const catalogArgs: string[] = []
@@ -36,7 +37,7 @@ async function run() {
     input: process.stdin,
     output: process.stdout,
     deadlineMs: options.deadlineMs,
-    tools: [],
+    tools: toolDefinitions,
     callTool: (name, args, context) => runIsolatedTool(__filename, name, args, context, catalog)
   })
 }
@@ -48,8 +49,33 @@ if (isMainThread) {
   })
 } else {
   const job = workerData as WorkerJob
-  if (job?.kind === 'derate-mcp-tool') {
-    // A tool reaches this branch only after registration by the local server.
-    parentPort?.postMessage({ type: 'tool-result', result: boundedToolError(job.name, 'internal-error') })
+  const port = parentPort
+  if (port && job?.kind === 'derate-mcp-tool') {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), Math.max(0, job.deadline - performance.now()))
+    let sent = false
+    const read = (request: CatalogBatchRequest): Promise<CatalogBatchResult> => {
+      if (sent) return Promise.reject(new Error('query-unavailable'))
+      if (controller.signal.aborted) return Promise.reject(new Error('timeout'))
+      sent = true
+      return new Promise((resolve, reject) => {
+        const abort = () => { port.removeListener('message', reply); reject(new Error('timeout')) }
+        const reply = (event: { type?: string; value?: CatalogBatchResult; code?: string }) => {
+          controller.signal.removeEventListener('abort', abort)
+          if (event?.type === 'catalog-result' && event.value) resolve(event.value)
+          else reject(new Error(catalogBridgeErrorCode(new Error(event?.code))))
+        }
+        controller.signal.addEventListener('abort', abort, { once: true })
+        port.once('message', reply)
+        port.postMessage({ type: 'catalog-request', request })
+      })
+    }
+    const post = (result: Record<string, unknown>) => port.postMessage({ type: 'tool-result', result })
+    void runTool(job.name, job.args, {
+      deadline: job.deadline, id: job.id, modern: job.modern, signal: controller.signal
+    }, read).then(
+      post,
+      () => post(boundedToolError(job.name, controller.signal.aborted ? 'timeout' : 'tool-failed'))
+    ).finally(() => { clearTimeout(timer) })
   }
 }
