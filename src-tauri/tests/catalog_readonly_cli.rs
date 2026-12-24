@@ -108,6 +108,24 @@ impl Drop for Scratch {
 }
 
 #[test]
+#[ignore = "requires Node and the locked frontend dependencies, run explicitly in public CI"]
+fn standalone_mcp_reads_effective_catalog_without_mutation() {
+    let s = Scratch::new();
+    s.setup();
+    let before = s.fingerprint();
+    let status = Command::new("node")
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .arg("../tests/developer-cli/standalone-catalog.cjs")
+        .arg(env!("CARGO_BIN_EXE_derate-catalog"))
+        .arg(&s.0)
+        .env_remove("DERATE_MCP_CATALOG_PROFILE")
+        .status()
+        .unwrap();
+    assert_eq!(before, s.fingerprint());
+    assert!(status.success());
+}
+
+#[test]
 fn real_cli_only_returns_effective_winner_and_preserves_original() {
     let s = Scratch::new();
     s.setup();

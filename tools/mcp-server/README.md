@@ -1,0 +1,79 @@
+# Local read-only Derate tools
+
+This development entry point uses JSON-RPC over stdio. It supports the
+2025-11-25 initialization handshake and 2026-07-28 discovery and per-request
+metadata. It opens no network listener. **Your client may send inputs and tool
+results to a model provider or save them in logs.** Start with synthetic data.
+Only enable a local Catalog if you intend to share its selected data with the
+client. The service has no write, repair, import or trust-granting tools.
+
+## Build and connect
+
+From a reviewed checkout with Node 20 and the [locked dependencies](../../docs/development.md)
+installed, run the following from the repository root. The first command
+writes the bundle to a new file without shell encoding conversions. Move it
+into a private installation directory outside the checkout.
+
+```sh
+node -e "const b=require('node:child_process').execFileSync(process.execPath,['tools/mcp-server/cli.cjs','--bundle'],{maxBuffer:16777216});require('node:fs').writeFileSync('derate-mcp.cjs',b,{flag:'wx'})"
+```
+
+Use an absolute Node executable and an argument array in the client's local
+stdio configuration. Replace both example paths. No shell or runtime
+node_modules directory is needed.
+
+```json
+{
+  "mcpServers": {
+    "derate": {
+      "command": "/absolute/path/to/node",
+      "args": ["/absolute/path/to/Derate tools/derate-mcp.cjs"]
+    }
+  }
+}
+```
+
+For Catalog access, build the matching executable **with default features**.
+
+```sh
+cargo build --locked --manifest-path src-tauri/Cargo.toml --bin derate-catalog
+```
+
+Copy the executable from the Cargo debug output into a sibling directory
+`bin/derate-catalog` (Windows uses `bin/derate-catalog.exe`) next to the
+bundle. Keep both under your control. The service never searches PATH.
+Close the desktop application. Append `"--catalog-profile"` and the absolute
+local directory **containing** `catalog/` as separate arguments, or set
+`DERATE_MCP_CATALOG_PROFILE` for that process. Leave both unset by default.
+The [database and host lock](../../docs/catalog-package.md#optional-read-only-local-query)
+must already exist. An active, legacy, damaged or recovery-pending profile
+is refused. Do not remove companion files to force access.
+
+## Check results
+
+- `calculate_circuit` accepts numeric Buck, Boost and snubber inputs in SI units.
+  For Buck and Boost, input `deltaIl` is a dimensionless ratio (0.3 means
+  30%). Buck output `deltaIL` is the peak-to-peak current in amperes.
+- `parse_part_number` parses one passive part or matches supplied candidates.
+  Rule results are unverified.
+- `catalog_overview` supplies the current generation. Use it for
+  `catalog_query` lookup, page and DC-DC/LDO power filters. If the generation
+  changes, restart the query. Built-in references cannot be purchased.
+  Tombstones block the corresponding identities.
+- `bom_precheck` accepts up to 100 lines or structured rows. Catalog risks
+  require `includeLocalCatalogRisks: true`. Use `mfr` for a canonical
+  manufacturer ID and `manufacturerPartNumber` for the full part number.
+  No source file is opened or modified.
+
+Check `structuredContent.complete` even after a successful request. A false
+value means the answer covers only part of the requested work. Read
+`incompleteReasons`, counts, known risks and unexamined scope. Continue using
+the returned next offset and the same generation and filter, or narrow the
+request. A partial search with zero hits cannot establish absence. A partial
+check with no reported risks cannot clear an entire BOM. A false
+`evidenceNeedsRecheck` flag alone does not establish evidence completeness.
+The full response frame is limited to 256 KiB. Text summaries are previews.
+
+To disconnect, remove the client entry and any profile environment setting.
+After the server exits, remove only the standalone files you installed.
+No Catalog migration or desktop uninstall is needed.

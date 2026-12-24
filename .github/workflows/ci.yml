@@ -129,6 +129,7 @@ jobs:
       - name: Rust desktop, validation and Catalog CLI tests
         run: |
           cargo test --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_readonly_cli -- --ignored --exact standalone_mcp_reads_effective_catalog_without_mutation
           cargo test --locked --manifest-path src-tauri/Cargo.toml --features workbench-validation --lib
 
       - name: Standalone Catalog CLI without desktop features
