@@ -168,6 +168,8 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   'src/features/materials/part-number/field-semantics.ts',
   'src/domain/part-number/query-tokens.ts',
   'src/domain/part-number/capability-model.ts',
+  'src/domain/part-number/category-capabilities.ts',
+  'src/domain/part-number/index.ts',
   'src/domain/part-number/categories/resistor/spec.ts',
   'src/domain/part-number/categories/resistor/voltage-reference.ts',
   'src/domain/part-number/categories/resistor/gr-voltage-table.ts',
