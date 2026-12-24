@@ -222,12 +222,33 @@ fn native_record(row: &Row<'_>) -> rusqlite::Result<NativeRecord> {
     })
 }
 
-pub(super) fn read_effective_page(
+const NATIVE_PROJECTION: &str =
+    "json_remove(r.raw_json,'$.documents','$.evidence','$.verification')";
+const PUBLIC_PROJECTION: &str = "json_remove(r.raw_json,'$.documents','$.evidence','$.verification'),
+    CASE WHEN json_type(r.raw_json,'$.evidence')='array' THEN
+       EXISTS(SELECT 1 FROM json_each(r.raw_json,'$.evidence') ev
+       WHERE CASE WHEN ev.type='object' THEN json_type(ev.value,'$.needsRecheck')='true' ELSE 0 END) ELSE 0 END";
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PublicRecord {
+    #[serde(flatten)]
+    native: NativeRecord,
+    evidence_needs_recheck: bool,
+}
+fn public_record(row: &Row<'_>) -> rusqlite::Result<PublicRecord> {
+    Ok(PublicRecord {
+        native: native_record(row)?,
+        evidence_needs_recheck: row.get(7)?,
+    })
+}
+fn read_page_rows<T: Serialize>(
     tx: &Connection,
     expected_generation: u64,
     offset: u32,
     limit: u32,
-) -> Result<NativePage> {
+    projection: &str,
+    mapper: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+) -> Result<(u64, Vec<T>)> {
     if !(1..=PAGE_ROWS).contains(&limit) {
         return Err(failure(
             "query-invalid",
@@ -247,11 +268,11 @@ pub(super) fn read_effective_page(
     let parts = {
         let query = format!(
             "SELECT {FIELDS},
-               json_remove(r.raw_json,'$.documents','$.evidence','$.verification')
+               {projection}
                {ROW_FROM} ORDER BY e.part_key LIMIT ?1 OFFSET ?2"
         );
         let mut stmt = tx.prepare(&query)?;
-        let rows = stmt.query_map(params![limit, offset], native_record)?;
+        let rows = stmt.query_map(params![limit, offset], mapper)?;
         let mut parts = Vec::new();
         let mut bytes = 256;
         for row in rows {
@@ -271,12 +292,48 @@ pub(super) fn read_effective_page(
         }
         parts
     };
+    Ok((total, parts))
+}
+
+pub(super) fn read_effective_page(
+    tx: &Connection,
+    expected_generation: u64,
+    offset: u32,
+    limit: u32,
+) -> Result<NativePage> {
+    let (total, parts) = read_page_rows(
+        tx,
+        expected_generation,
+        offset,
+        limit,
+        NATIVE_PROJECTION,
+        native_record,
+    )?;
     Ok(NativePage {
         generation: expected_generation,
         total,
         offset,
         parts,
     })
+}
+
+pub(super) fn read_public_page(
+    tx: &Connection,
+    expected_generation: u64,
+    offset: u32,
+    limit: u32,
+) -> Result<Value> {
+    let (total, parts) = read_page_rows(
+        tx,
+        expected_generation,
+        offset,
+        limit,
+        PUBLIC_PROJECTION,
+        public_record,
+    )?;
+    Ok(
+        serde_json::json!({"generation":expected_generation,"total":total,"offset":offset,"parts":parts}),
+    )
 }
 
 fn read_counts(tx: &Connection, mounts: &[NativeMount]) -> Result<NativeCounts> {
@@ -357,7 +414,9 @@ pub(super) fn read_public_lookup(tx: &Connection, expected: u64, keys: &[String]
     let mut missing = Vec::new();
     let mut bytes = 256usize;
     for key in keys {
-        match read_effective_lookup(tx, key)? {
+        check_public_key(key)?;
+        let query = format!("SELECT {FIELDS}, {PUBLIC_PROJECTION} {ROW_FROM} WHERE e.part_key=?1");
+        match tx.query_row(&query, [key], public_record).optional()? {
             Some(row) => {
                 bytes += serde_json::to_vec(&row)?.len() + 1;
                 parts.push(row);

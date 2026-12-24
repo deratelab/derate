@@ -77,6 +77,42 @@ fn clock() -> Result<std::time::Duration> {
         })
 }
 
+#[cfg(feature = "desktop")]
+fn batch_cli(profile: &Path, guarded: bool) -> Result<()> {
+    use std::io::{self, BufRead, Read};
+    const MAX: usize = 512 * 1024;
+    let mut reader = io::BufReader::new(io::stdin());
+    let mut input = Vec::new();
+    if guarded {
+        (&mut reader)
+            .take(MAX as u64 + 2)
+            .read_until(b'\n', &mut input)
+            .map_err(|_| CatalogError::new("query-invalid", "invalid batch input"))?;
+        if input.pop() != Some(b'\n') || input.len() > MAX {
+            return Err(CatalogError::new(
+                "query-invalid",
+                "expected bounded batch input line",
+            ));
+        }
+        // The trusted bridge retains the writing end for the entire operation.
+        // A vanished parent, closed pipe, or unexpected second frame aborts the child.
+        std::thread::spawn(move || {
+            let _ = reader.read(&mut [0u8; 1]);
+            eprintln!("batch-parent-disconnected");
+            std::process::exit(1);
+        });
+    } else {
+        reader
+            .take(MAX as u64 + 1)
+            .read_to_end(&mut input)
+            .map_err(|_| CatalogError::new("query-invalid", "invalid batch input"))?;
+        if input.len() > MAX {
+            return Err(CatalogError::new("query-invalid", "batch input too large"));
+        }
+    }
+    derate_lib::batch_profile(profile, &input, io::stdout().lock())
+}
+
 fn run() -> Result<()> {
     let args: Vec<_> = env::args_os().skip(1).collect();
     match args.as_slice() {
@@ -184,6 +220,12 @@ fn run() -> Result<()> {
                 )?)?
             );
             return Ok(());
+        }
+        #[cfg(feature = "desktop")]
+        [cmd, profile] if cmd == "batch" => return batch_cli(Path::new(profile), false),
+        #[cfg(feature = "desktop")]
+        [cmd, profile, flag] if cmd == "batch" && flag == "--guarded" => {
+            return batch_cli(Path::new(profile), true)
         }
         #[cfg(not(feature = "desktop"))]
         [cmd, ..] if cmd == "query" || cmd == "summary" || cmd == "lookup" || cmd == "batch" => {

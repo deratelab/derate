@@ -15,3 +15,5 @@ mod file_frame;
 pub(crate) mod host;
 
 pub(crate) mod catalog_readonly;
+
+pub(crate) mod catalog_batch;

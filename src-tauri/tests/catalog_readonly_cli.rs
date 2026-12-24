@@ -488,3 +488,342 @@ fn summary_and_lookup_refuse_ambiguous_schema_or_sidecars_without_writes() {
     call("summary", &[]);
     call("lookup", &["7", "test:R1"]);
 }
+
+fn batch(s: &Scratch, value: Value) -> Output {
+    use std::{io::Write, process::Stdio};
+    let mut child = Command::new(env!("CARGO_BIN_EXE_derate-catalog"))
+        .arg("batch")
+        .arg(&s.0)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(&serde_json::to_vec(&value).unwrap())
+        .unwrap();
+    child.wait_with_output().unwrap()
+}
+fn frames(out: Output) -> Vec<Value> {
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(out.stdout.len() <= 40 * 1024 * 1024);
+    String::from_utf8(out.stdout)
+        .unwrap()
+        .lines()
+        .map(|line| {
+            assert!(line.len() <= 4 * 1024 * 1024);
+            serde_json::from_str(line).unwrap()
+        })
+        .collect()
+}
+fn bulk(s: &Scratch, count: usize, wide: bool) {
+    let mut db = s.sql();
+    let tx = db.transaction().unwrap();
+    for i in 0..count {
+        let mpn = format!("P{i:05}");
+        let key = format!("test:{mpn}");
+        let evidence = match i % 4 {
+            0 => json!([{"needsRecheck":true}]),
+            1 => json!([{"needsRecheck":false},{"needsRecheck":true}]),
+            2 => json!([{"needsRecheck":"true"},{"needsRecheck":1}]),
+            _ => json!([{}]),
+        };
+        let mut record = json!({"mfr":"test","mpn":mpn,"schemaKey":"resistor","status":"draft","evidence":evidence,"documents":[],"verification":{}});
+        if wide {
+            record["extensions"] = json!({"padding":"a".repeat(25000)});
+        }
+        tx.execute("INSERT INTO catalog_pack_part VALUES('winner','v1',?1,'test',?2,'resistor','draft',?3)",params![key,mpn,record.to_string()]).unwrap();
+        tx.execute(
+            "INSERT INTO catalog_effective_part VALUES(?1,'winner','v1','resistor','draft')",
+            [key],
+        )
+        .unwrap();
+    }
+    tx.execute(
+        "UPDATE catalog_pack SET part_count=?1 WHERE package_id='winner'",
+        [i64::try_from(count + 1).unwrap()],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+}
+#[test]
+fn batch_lookup_deduplicates_within_one_generation_and_derives_boolean_evidence() {
+    let s = Scratch::new();
+    s.setup();
+    bulk(&s, 300, false);
+    let before = s.fingerprint();
+    let keys: Vec<_> = (0..300).map(|i| format!("test:P{i:05}")).collect();
+    for n in [51, 300] {
+        let result = frames(batch(
+            &s,
+            json!({"mode":"lookup","partKeys":&keys[..n],"includeSummary":true}),
+        ));
+        assert_eq!(result[0]["summary"]["generation"], 7);
+        assert_eq!(result.last().unwrap()["checkedCount"], n);
+        assert_eq!(result.last().unwrap()["returnedCount"], n);
+        assert_eq!(result.len(), n.div_ceil(50) + 2);
+        let rows: Vec<_> = result[1..result.len() - 1]
+            .iter()
+            .flat_map(|p| p["parts"].as_array().unwrap())
+            .collect();
+        for (i, row) in rows.iter().enumerate() {
+            assert_eq!(row["partKey"], keys[i]);
+            assert_eq!(row["evidenceNeedsRecheck"], i % 4 < 2);
+            for field in ["documents", "evidence", "verification"] {
+                assert!(row["record"].get(field).is_none());
+            }
+        }
+    }
+    let r = frames(batch(
+        &s,
+        json!({"mode":"lookup","partKeys":["test:P00000","test:P00000","test:missing"],"generation":7}),
+    ));
+    assert_eq!(r[0]["missingPartKeys"], json!(["test:missing"]));
+    assert_eq!(r.last().unwrap()["checkedCount"], 2);
+    assert_eq!(r.last().unwrap()["returnedCount"], 1);
+    let stale = batch(
+        &s,
+        json!({"mode":"lookup","partKeys":["test:P00000"],"generation":8}),
+    );
+    assert!(!stale.status.success());
+    assert!(stale.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&stale.stderr).starts_with("stale-generation"));
+    let mut over = keys.clone();
+    over.push("test:another".into());
+    assert!(!batch(&s, json!({"mode":"lookup","partKeys":over}))
+        .status
+        .success());
+    assert!(!batch(
+        &s,
+        json!({"mode":"lookup","partKeys":["test:P00000"],"path":"unexpected"})
+    )
+    .status
+    .success());
+    let summary = frames(batch(&s, json!({"mode":"summary"})));
+    assert_eq!(summary.len(), 2);
+    assert_eq!(summary[0]["summary"]["generation"], 7);
+    let query: Value = serde_json::from_slice(&s.query(&["7", "0", "4"]).stdout).unwrap();
+    assert_eq!(query["parts"][0]["evidenceNeedsRecheck"], true);
+    assert_eq!(query["parts"][2]["evidenceNeedsRecheck"], false);
+    let lookup = Command::new(env!("CARGO_BIN_EXE_derate-catalog"))
+        .arg("lookup")
+        .arg(&s.0)
+        .args(["7", "test:R1"])
+        .output()
+        .unwrap();
+    let lookup: Value = serde_json::from_slice(&lookup.stdout).unwrap();
+    assert_eq!(lookup["parts"][0]["evidenceNeedsRecheck"], false);
+    assert_eq!(before, s.fingerprint());
+}
+#[test]
+fn batch_scan_respects_1999_2000_2001_records_and_actual_contiguous_offset() {
+    for count in [1999usize, 2000, 2001] {
+        let s = Scratch::new();
+        s.setup();
+        bulk(&s, count - 1, false);
+        let before = s.fingerprint();
+        let result = frames(batch(
+            &s,
+            json!({"mode":"scan","generation":7,"offset":0,"limit":2000}),
+        ));
+        let footer = result.last().unwrap();
+        let expected = count.min(2000);
+        assert_eq!(footer["checkedCount"], expected);
+        assert_eq!(footer["nextOffset"], expected);
+        assert_eq!(footer["total"], count);
+        assert_eq!(result.len() - 1, expected.div_ceil(200));
+        let rows: Vec<_> = result[..result.len() - 1]
+            .iter()
+            .flat_map(|p| p["parts"].as_array().unwrap())
+            .map(|row| row["partKey"].as_str().unwrap())
+            .collect();
+        let keys: Vec<_> = (0..count - 1)
+            .map(|i| format!("test:P{i:05}"))
+            .chain(std::iter::once("test:R1".into()))
+            .collect();
+        assert_eq!(rows, keys[..expected]);
+        if count > expected {
+            let tail = frames(batch(
+                &s,
+                json!({"mode":"scan","generation":7,"offset":expected,"limit":2000}),
+            ));
+            assert_eq!(tail[0]["parts"][0]["partKey"], "test:R1");
+            assert_eq!(tail.last().unwrap()["nextOffset"], count);
+        }
+        assert_eq!(before, s.fingerprint());
+    }
+}
+#[test]
+fn byte_limited_pages_resume_without_skipping_rows() {
+    let s = Scratch::new();
+    s.setup();
+    bulk(&s, 1700, true);
+    let before = s.fingerprint();
+    let mut offset = 0usize;
+    let mut runs = 0;
+    while offset < 1701 {
+        let first = frames(batch(
+            &s,
+            json!({"mode":"scan","generation":7,"offset":offset,"limit":2000}),
+        ));
+        if runs == 0 {
+            assert!(first[0]["parts"].as_array().unwrap().len() < 200);
+            assert_eq!(first.len() - 1, 10);
+            assert!(first.last().unwrap()["nextOffset"].as_u64().unwrap() < 1701);
+        }
+        let prior = offset;
+        for frame in &first[..first.len() - 1] {
+            assert_eq!(frame["offset"], offset);
+            for row in frame["parts"].as_array().unwrap() {
+                let key = if offset < 1700 {
+                    format!("test:P{offset:05}")
+                } else {
+                    "test:R1".into()
+                };
+                assert_eq!(row["partKey"], key);
+                offset += 1;
+            }
+        }
+        assert!(offset > prior);
+        assert_eq!(first.last().unwrap()["nextOffset"], offset);
+        runs += 1;
+    }
+    assert_eq!(offset, 1701);
+    assert_eq!(runs, 2);
+    assert_eq!(before, s.fingerprint());
+}
+
+#[test]
+fn guarded_batch_stops_when_parent_pipe_is_closed() {
+    use std::{io::Write, process::Stdio};
+    let s = Scratch::new();
+    s.setup();
+    bulk(&s, 400, true);
+    let before = s.fingerprint();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_derate-catalog"))
+        .arg("batch")
+        .arg(&s.0)
+        .arg("--guarded")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .as_mut()
+        .unwrap()
+        .write_all(b"{\"mode\":\"scan\",\"generation\":7,\"offset\":0,\"limit\":2000}\n")
+        .unwrap();
+    drop(child.stdin.take());
+    let out = child.wait_with_output().unwrap();
+    assert!(!out.status.success());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("batch-parent-disconnected"));
+    assert_eq!(before, s.fingerprint());
+    let lock = fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(s.0.join("catalog/catalog-host.lock"))
+        .unwrap();
+    fs2::FileExt::try_lock_exclusive(&lock).unwrap();
+}
+
+#[test]
+fn guarded_batch_positive_and_controlled_writer_cannot_mix_generations() {
+    use std::{
+        io::{BufRead, BufReader, Read, Write},
+        process::Stdio,
+    };
+    let s = Scratch::new();
+    s.setup();
+    bulk(&s, 400, true);
+    let before = s.fingerprint();
+    // Keep the pipe writer alive until successful exit.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_derate-catalog"))
+        .arg("batch")
+        .arg(&s.0)
+        .arg("--guarded")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input.write_all(b"{\"mode\":\"summary\"}\n").unwrap();
+    let result = frames(child.wait_with_output().unwrap());
+    drop(input);
+    assert_eq!(result.last().unwrap()["generation"], 7);
+    assert_eq!(before, s.fingerprint());
+    // A wide output page fills the pipe after the first frame. Start a controlled
+    // write transaction while the child is producing the remaining stream.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_derate-catalog"))
+        .arg("batch")
+        .arg(&s.0)
+        .arg("--guarded")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut input = child.stdin.take().unwrap();
+    input
+        .write_all(b"{\"mode\":\"scan\",\"generation\":7,\"offset\":0,\"limit\":2000}\n")
+        .unwrap();
+    let mut reader = BufReader::new(child.stdout.take().unwrap());
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    assert_eq!(
+        serde_json::from_str::<Value>(&first).unwrap()["generation"],
+        7
+    );
+    let mut writer = s.sql();
+    let tx = writer.transaction().unwrap();
+    tx.execute("UPDATE catalog_state SET generation=8", [])
+        .unwrap();
+    let mut rest = Vec::new();
+    reader.read_to_end(&mut rest).unwrap();
+    let status = child.wait().unwrap();
+    drop(input);
+    if status.success() {
+        // If the read finished before the competing writer, every returned row is old-generation.
+        assert!(String::from_utf8(rest)
+            .unwrap()
+            .lines()
+            .all(|line| serde_json::from_str::<Value>(line).unwrap()["generation"] == 7));
+    } else {
+        // A changed sidecar fails the final original-group fence and no completion marker is published.
+        assert!(String::from_utf8(rest)
+            .unwrap()
+            .lines()
+            .all(|line| serde_json::from_str::<Value>(line).unwrap()["type"] != "complete"));
+    }
+    tx.commit().unwrap();
+    drop(writer);
+    let stale = batch(
+        &s,
+        json!({"mode":"scan","generation":7,"offset":0,"limit":1}),
+    );
+    assert!(!stale.status.success());
+    assert!(stale.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&stale.stderr).starts_with("stale-generation"));
+    let current = frames(batch(
+        &s,
+        json!({"mode":"scan","generation":8,"offset":0,"limit":1}),
+    ));
+    assert_eq!(current.last().unwrap()["generation"], 8);
+    // Controlled writer alone changed the database; all later CLI reads preserve that committed group.
+    let after = s.fingerprint();
+    let _ = frames(batch(&s, json!({"mode":"summary"})));
+    assert_eq!(after, s.fingerprint());
+    assert_eq!(
+        before.keys().collect::<Vec<_>>(),
+        after.keys().collect::<Vec<_>>()
+    );
+}

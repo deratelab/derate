@@ -1,13 +1,16 @@
 //! Explicit, bounded, read-only queries against an inactive v6 desktop profile.
 use super::{
     catalog_native_store::{
-        check_public_key, read_effective_page, read_public_lookup, read_public_summary,
+        check_public_key, read_public_lookup, read_public_page, read_public_summary,
     },
     catalog_schema::{self, GroupSnapshot, SIDECARS},
     error::{CatalogError, Result},
 };
 use rusqlite::{Connection, OpenFlags};
 use std::{fs::File, io::Read, path::Path, time::Duration};
+
+#[cfg(test)]
+std::thread_local! { pub(super) static VERIFY_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) }; }
 
 fn rejected(code: &str) -> CatalogError {
     CatalogError::new(
@@ -47,10 +50,10 @@ fn clean(target: &Path) -> Result<GroupSnapshot> {
     Ok(snapshot)
 }
 
-fn read_profile(
+pub(super) fn read_profile<T>(
     profile: &Path,
-    operation: impl FnOnce(&Connection) -> Result<serde_json::Value>,
-) -> Result<serde_json::Value> {
+    operation: impl FnOnce(&Connection) -> Result<T>,
+) -> Result<T> {
     let root = profile.join("catalog");
     catalog_schema::check_plain_dir(profile)?;
     catalog_schema::check_plain_dir(&root)?;
@@ -73,6 +76,8 @@ fn read_profile(
     let tx = db.transaction()?;
     // First read obtains a regular SQLite shared lock (never immutable). A cooperative
     // writer cannot replace committed rows while validation and pagination share this snapshot.
+    #[cfg(test)]
+    VERIFY_READS.with(|count| count.set(count.get() + 1));
     catalog_schema::verify_full(&tx)?;
     let result = operation(&tx)?;
     if clean(&target)? != before {
@@ -98,9 +103,7 @@ pub fn query_profile(
         return Err(rejected("query-invalid"));
     }
     read_profile(profile, |tx| {
-        Ok(serde_json::to_value(read_effective_page(
-            tx, generation, offset, limit,
-        )?)?)
+        read_public_page(tx, generation, offset, limit)
     })
     .map_err(|error| rejected(&error.code))
 }
