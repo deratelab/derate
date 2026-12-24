@@ -144,6 +144,10 @@ Windows 的[生命周期屏障](../src-tauri/src/desktop/catalog/catalog_lifecyc
 
 隔离测试中的 [Windows 本地许可通道](../src-tauri/src/desktop/catalog/catalog_permit_transport.rs)实测真实进程的对端身份与新鲜会话握手、进程持有读者槽和生命周期共享锁、失联后撤销及排空。复制端点、陈旧许可、只有锁文件的旧宿主或未知宿主均不能据此获得活动读取权限。宿主撤销时先拒绝新接入，再关闭已建立的许可通道并等待真实读者锁释放；超时保留屏障和原宿主锁，不报告已排空。这些机制仅供隔离测试，尚无公开活读入口、受管安装签名验证、实际 Tauri 许可或外部客户端授信。旧客户端在新宿主崩溃后不会识别新增屏障，因此不允许在生产开放协作读取，直至 C5/C6 联合兼容与撤销验收完成；不自动迁移或更改 v6 DDL/协议。
 
+隔离 Windows 读取原型使用[活动读取守卫](../src-tauri/src/desktop/catalog/catalog_active_read.rs)与[专用只读 VFS](../src-tauri/src/desktop/catalog/catalog_active_vfs.rs)。它保留真实读者进程许可、主库/WAL/SHM 既有文件身份及禁止替换的句柄；按锁定 SQLite 3.53.2 的 Windows VFS 定义确认并持有 SHM DMS 共享锁，避免缺失宿主后由读取者初始化或截断 SHM。仅允许已存在区域的原生 `readonly_shm=1` 映射与合法共享锁，不能创建读槽、重建索引或降级到内存恢复。读标记不可用或文件状态不确定时明确拒绝。VFS 强制主库/WAL 只读，拒绝创建、写入、截断、删除、恢复和 checkpoint；关闭亦不得删除旁文件。该 DMS 布局与 VFS 约束绑定到锁定版本，不可直接移植其他 SQLite 或平台。
+
+每次读取在单一已提交快照内校验代数和逻辑大小并执行一次完整校验；主文件、逻辑库各 ≤128 MiB，WAL ≤64 MiB，SHM ≤4 MiB，最多四个读者。事务期限受同一请求剩余预算及两秒上限约束，SQLite 忙等待至多 500 ms；撤销、超时和取消后的结果一律不交付。内部批量有界收集，必须在事务和连接正常关闭、许可再次复核后才返回，不能在持锁时等待外部 stdout；连接不可关闭时仅由本隔离读者进程 fail-stop 让 OS 回收该进程持有的资源，不强杀桌面或客户端。此原型不提供正式活动授权、受管 MCP 最终交付屏障或签名安装验证；本轮仅验证 Windows，Linux/macOS 未验。
+
 正常退出由原生请求统一进入 [宿主排空](../src-tauri/src/desktop/catalog/host.rs)：先关闭新作业入口，撤销本地文件授权并等待在途作业释放，再收回数据库连接；WAL 库由写者检查有界 checkpoint 的 busy 和剩余帧并显式关闭。确认文件组干净后才释放原宿主锁。三秒反馈窗口不足、checkpoint 忙或关闭失败时保持拒接与宿主锁，提示重试；不得手动删除旁文件掩盖失败。异常强退保留完整文件组，下一次仍走既有预检/恢复，不由只读客户端修复。这一路径未授权活动共享或旧版本降级，也不代表已验证 Linux/macOS 或安装包。
 
 原生权威边界见 [Catalog IPC](../src-tauri/src/desktop/catalog/catalog_local_host.rs)，仅限 main 视窗、使用阻塞线程池；选包由原生文件选择器授权，包解析无远端访问。

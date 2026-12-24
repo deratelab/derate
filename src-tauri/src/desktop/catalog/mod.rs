@@ -22,3 +22,11 @@ pub(crate) mod catalog_batch;
 mod catalog_lifecycle;
 #[cfg(all(windows, test))]
 mod catalog_permit_transport;
+
+#[cfg(all(windows, test))]
+mod catalog_active_read;
+#[cfg(all(windows, test))]
+mod catalog_active_tests;
+
+#[cfg(all(windows, test))]
+mod catalog_active_vfs;

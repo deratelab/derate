@@ -286,6 +286,8 @@ mod validation {
         _slot: File,
         _guards: Vec<File>,
         channel: Channel,
+        root: std::path::PathBuf,
+        profile_id: (u32, u64),
     }
     impl ReadLease {
         pub(in crate::desktop::catalog) fn acquire(
@@ -294,7 +296,9 @@ mod validation {
             deadline: Instant,
         ) -> Result<Self> {
             let offer: Offer = channel.receive(deadline)?;
-            if !channel.peer().is_alive() {
+            if !channel.peer().is_alive()
+                || channel.peer().process_identity().0 == std::process::id()
+            {
                 return Err(rejected("query-unavailable"));
             }
             let _guards = guard_windows_parent(&root.join(MAINTENANCE))?;
@@ -330,10 +334,22 @@ mod validation {
                 _slot,
                 _guards,
                 channel,
+                root: root.to_owned(),
+                profile_id: offer.profile_id,
             })
         }
         pub(in crate::desktop::catalog) fn is_live(&self) -> bool {
             self.channel.is_live()
+        }
+        /// Bind all subsequent file access to the exact authenticated profile.
+        pub(in crate::desktop::catalog) fn check_profile(&self, root: &Path) -> Result<()> {
+            if !self.is_live()
+                || root != self.root
+                || catalog_schema::windows_file_id(&root.join(MAINTENANCE))? != self.profile_id
+            {
+                return Err(rejected("query-unavailable"));
+            }
+            Ok(())
         }
     }
 }

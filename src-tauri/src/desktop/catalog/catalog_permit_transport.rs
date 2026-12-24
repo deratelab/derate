@@ -149,6 +149,9 @@ struct OwnedHandle(Handle);
 // SAFETY: owned kernel handles are process-wide and can be closed on a
 // different thread; callers require exclusive mutable channel I/O.
 unsafe impl Send for OwnedHandle {}
+// SAFETY: shared references retain the kernel handle and only probe immutable
+// process/pipe state; mutable protocol I/O still requires exclusive &mut Channel.
+unsafe impl Sync for OwnedHandle {}
 impl OwnedHandle {
     fn new(handle: Handle) -> Result<Self> {
         if handle.is_null() || handle as isize == INVALID {

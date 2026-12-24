@@ -121,6 +121,16 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_
 
 These are test-only permit exchanges, not a Tauri production authorization or installation/signature check. An old binary surviving or restarting after a host crash does not observe the newly added barrier; keep production collaboration disabled until joint compatibility and revocation tests pass. Never remove a lock or substitute a copied endpoint to bypass a denied query.
 
+### Windows active-read VFS isolation tests
+
+Only a disposable, synthetic profile with a test-only live-process lease is eligible for the private active-reader tests; no public CLI option selects this mode.
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_active_tests
+```
+
+The tests use the bundled SQLite 3.53.2 Windows DMS layout, retained file identities, native read-only SHM regions, and the dedicated VFS. They cover true independent-process snapshots during a legitimate writer commit, same-generation integrity damage, missing companions, physical and logical capacity boundaries, cancellation/revocation and reader fail-stop after an actual busy close. Valid queries are fully verified once per transaction before closing SQLite and returning any buffered results. Read marks or existing SHM regions that cannot be used safely cause explicit rejection rather than SHM reconstruction. These are isolation tests, not a managed installation/authorization or real-client delivery acceptance; production active reads and Linux/macOS remain disabled pending independent validation.
+
 ## Workbench and Catalog capacity baseline
 
 Run the browser probe on a free non-privileged loopback port, using only synthetic input and a fresh output path. In PowerShell:
