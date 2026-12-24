@@ -74,6 +74,8 @@ jobs:
         run: |
           node --test tools/architecture/check-boundaries.test.cjs
           node tools/architecture/check-boundaries.cjs
+          node --test tools/locales/check-locales.test.cjs
+          node tools/locales/check-locales.cjs
 
       - name: Build public frontend
         run: pnpm build:tools
@@ -106,6 +108,9 @@ jobs:
           done
           exit "$status"
 
+      - name: Bilingual settings, diagnostics and selection
+        run: node tools/part-number-routing/verify-browser-locales.cjs
+
       - name: Rust readonly format and Clippy checks
         run: |
           cargo fmt --manifest-path src-tauri/Cargo.toml --all -- --check
@@ -124,6 +129,7 @@ jobs:
       - name: Rust desktop, validation and Catalog CLI tests
         run: |
           cargo test --locked --manifest-path src-tauri/Cargo.toml
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_readonly_cli -- --ignored --exact standalone_mcp_reads_effective_catalog_without_mutation
           cargo test --locked --manifest-path src-tauri/Cargo.toml --features workbench-validation --lib
 
       - name: Standalone Catalog CLI without desktop features

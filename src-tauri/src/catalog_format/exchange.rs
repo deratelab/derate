@@ -166,7 +166,7 @@ fn field<'a>(map: &'a Fields, key: &str, max: usize) -> Result<&'a str> {
             ))
         })
 }
-fn slug(value: &str) -> bool {
+pub(crate) fn slug(value: &str) -> bool {
     value.len() <= 64
         && value
             .as_bytes()

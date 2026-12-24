@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
 /**
  * 只读展示规则解析或 Catalog 已核验身份的投影，不持有业务状态。
  */
@@ -37,10 +38,10 @@ async function copyDescription(): Promise<void> {
   if (!text) return
   const outcome = await writeTextToClipboard(text)
   if (outcome.ok) {
-    ElMessage.success({ message: '已复制料号描述', customClass: 'wb-message' })
+    ElMessage.success({ message: t('materials.copied-part-description'), customClass: 'wb-message' })
     return
   }
-  ElMessage.error({ message: '复制失败，请重试或手动复制', customClass: 'wb-message' })
+  ElMessage.error({ message: t('materials.copy-failed-retry-or-copy-manually'), customClass: 'wb-message' })
 }
 </script>
 
@@ -60,7 +61,7 @@ async function copyDescription(): Promise<void> {
       <span
         class="summary-text"
         data-testid="resistor-parse-description"
-        title="双击复制完整描述"
+        :title="t('materials.double-click-to-copy-full-description')"
         @dblclick.stop="copyDescription"
         >{{ summary }}</span
       >
@@ -68,20 +69,20 @@ async function copyDescription(): Promise<void> {
         size="small"
         text
         class="summary-copy-btn"
-        aria-label="复制标准描述"
-        title="复制完整描述"
+        :aria-label="t('materials.copy-standard-description')"
+        :title="t('materials.copy-full-description')"
         @click="copyDescription"
       >
         <el-icon aria-hidden="true"><CopyDocument /></el-icon>
       </el-button>
       <template v-if="actions === 'full'">
-        <el-button size="small" @click="emit('copy-summary')">复制</el-button>
-        <el-button size="small" @click="emit('clear-summary')">清空</el-button>
+        <el-button size="small" @click="emit('copy-summary')">{{ t('materials.copy') }}</el-button>
+        <el-button size="small" @click="emit('clear-summary')">{{ t('materials.clear') }}</el-button>
       </template>
     </div>
 
     <p v-if="identity.resistorDescription?.missing.length" data-testid="resistor-parse-missing">
-      未提供：{{ identity.resistorDescription.missing.join('、') }}
+      {{ t('materials.not-provided-2') }}{{ identity.resistorDescription.missing.join('、') }}
     </p>
     <el-descriptions
       v-if="paramsOf(identity.params).length > 0"
@@ -98,14 +99,14 @@ async function copyDescription(): Promise<void> {
         <span class="param-value">{{ param.value }}</span>
         <span v-if="param.description" class="param-desc">{{ param.description }}</span>
       </el-descriptions-item>
-      <el-descriptions-item v-if="packingText" label="编带">
+      <el-descriptions-item v-if="packingText" :label="t('materials.tape-and-reel')">
         <span class="param-value">{{ packingText }}</span>
       </el-descriptions-item>
     </el-descriptions>
-    <p v-else class="identity-empty">该身份未提供参数字段</p>
+    <p v-else class="identity-empty">{{ t('materials.no-parameter-fields-for-this-identity') }}</p>
 
     <div v-if="actions === 'full'" class="actions">
-      <el-button type="primary" @click="emit('add')">加入选型结果</el-button>
+      <el-button type="primary" @click="emit('add')">{{ t('materials.add-to-selection-results') }}</el-button>
     </div>
   </div>
 </template>
@@ -124,7 +125,7 @@ async function copyDescription(): Promise<void> {
 }
 
 .result-pn {
-  font-family: Consolas, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 16px;
   font-weight: 700;
   color: var(--el-text-color-primary);
@@ -135,7 +136,7 @@ async function copyDescription(): Promise<void> {
 }
 
 .result-params-desc .param-value {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 14px;
   font-weight: 600;
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
@@ -160,7 +161,7 @@ async function copyDescription(): Promise<void> {
 }
 
 .summary-text {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 15px;
   font-weight: 600;
   color: var(--el-color-primary);

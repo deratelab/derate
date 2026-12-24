@@ -14,6 +14,7 @@ export interface CalcResult {
   value: string | number
   unit: string
   description?: string
+  highlight?: boolean
 }
 
 /** 计算结果分组 */

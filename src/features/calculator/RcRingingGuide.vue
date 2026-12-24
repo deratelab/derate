@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
 import { computed } from 'vue'
 import type { SnubberInput } from '@/domain/electrical'
 import { numericItem } from '@/features/calculator/presentation/selection-display'
@@ -51,26 +52,25 @@ const lowerEnvelope = points((t) => -amplitude * Math.hypot(1, slope) * Math.exp
 <template>
   <figure class="ringing-guide" data-testid="rc-ringing-guide">
     <figcaption>
-      <strong>从示波器读取振铃参数</strong>
+      <strong>{{ t('calculator.read-ringing-parameters-from-the-oscilloscope') }}</strong>
       <span>{{
-        readouts ? (stale ? '上次计算，待重算' : '实时计算读数') : '静态示意，输入有效参数后显示读数'
+        readouts ? (stale ? t('calculator.previous-calculation-awaiting-recalculation') : t('calculator.live-readings')) : t('calculator.illustration-enter-valid-parameters-to-view-readings')
       }}</span>
     </figcaption>
     <p
-      >测量 V(A) − V(B)。A 为开关节点（例如 MOSFET 漏极），B
-      为该节点的局部参考端（例为源极）；所有读数用同一对测量点。</p
+      >{{ t('calculator.measure-v-a-v-b-a-is-the-switching-node') }}</p
     >
     <div class="waveforms">
       <div class="plot">
-        <svg viewBox="0 0 520 178" role="img" aria-label="开关周期，测量相邻同类开关沿之间的时间">
-          <text x="20" y="18">开关时标</text>
+        <svg viewBox="0 0 520 178" role="img" :aria-label="t('calculator.switching-period-time-between-adjacent-equivalent-switching-edges')">
+          <text x="20" y="18">{{ t('calculator.switching-time-scale') }}</text>
           <path class="axis" d="M36 40v109h456m-5-4 5 4-5 4" />
           <path class="signal" d="M36 136h55V75h115v61h138V75h115v61h28" />
           <path class="guide" d="M91 42v98m253-98v98" />
           <path class="dimension" d="M91 46h253m-249-4-4 4 4 4m245-8 4 4-4 4" />
-          <text x="217" y="38" text-anchor="middle">Tsw（同类开关沿）</text>
+          <text x="217" y="38" text-anchor="middle">{{ t('calculator.tsw-equivalent-switching-edges') }}</text>
           <rect class="zoom" x="82" y="64" width="30" height="78" rx="3" />
-          <text x="120" y="101">放大这一开关沿</text>
+          <text x="120" y="101">{{ t('calculator.zoom-in-on-this-switching-edge') }}</text>
           <text x="312" y="170">t · fsw = 1/Tsw</text>
         </svg>
         <p v-if="readouts" class="readouts" data-testid="rc-switching-period">
@@ -81,9 +81,9 @@ const lowerEnvelope = points((t) => -amplitude * Math.hypot(1, slope) * Math.exp
         <svg
           viewBox="0 0 520 178"
           role="img"
-          aria-label="放大开关沿，读出相邻同向峰间的振铃周期、峰值和按母线平台估算的过冲"
+          :aria-label="t('calculator.zoom-in-to-measure-the-ringing-period-peak-level-and')"
         >
-          <text x="20" y="18">振铃时标 · V(A) − V(B)</text>
+          <text x="20" y="18">{{ t('calculator.ringing-time-scale-v-a-v-b') }}</text>
           <path class="axis" d="M36 40v119h456m-5-4 5 4-5 4" />
           <path class="guide" :d="`M36 ${baseline}H489`" />
           <template v-if="hasPositiveOvershoot">
@@ -104,12 +104,12 @@ const lowerEnvelope = points((t) => -amplitude * Math.hypot(1, slope) * Math.exp
             <text x="42" y="43">Vpeak</text>
             <text x="40" y="81">ΔV</text>
             <text x="138" y="33" text-anchor="middle">Tr</text>
-            <text x="190" y="43">相邻同向峰</text>
-            <text x="310" y="65">衰减包络（示意）</text>
+            <text x="190" y="43">{{ t('calculator.adjacent-peaks-of-the-same-polarity') }}</text>
+            <text x="310" y="65">{{ t('calculator.decay-envelope-illustrative') }}</text>
           </template>
           <template v-else>
             <path class="signal" :d="`M36 139H${start}V${baseline}H489`" />
-            <text x="133" y="87">Vpeak = Vdc，假设过冲 ΔV 为 0</text>
+            <text x="133" y="87">{{ t('calculator.vpeak-vdc-assuming-zero-overshoot-v') }}</text>
           </template>
           <text x="42" y="116">Vdc</text>
           <text x="316" y="175">t · fr = 1/Tr</text>
@@ -125,11 +125,11 @@ const lowerEnvelope = points((t) => -amplitude * Math.hypot(1, slope) * Math.exp
         <svg
           viewBox="0 0 520 178"
           role="img"
-          aria-label="测量 A 对 B，原有寄生电容 Cp 与新增串联 Rs、Cs 吸收支路并联"
+          :aria-label="t('calculator.measure-a-relative-to-b-parasitic-cp-is-parallel-to')"
         >
-          <text x="20" y="18">测量点与吸收支路</text>
-          <text x="37" y="41">A · 开关节点</text>
-          <text x="37" y="166">B · 局部参考端</text>
+          <text x="20" y="18">{{ t('calculator.measurement-points-and-snubber-branch') }}</text>
+          <text x="37" y="41">{{ t('calculator.a-switching-node') }}</text>
+          <text x="37" y="166">{{ t('calculator.b-local-reference') }}</text>
           <path class="connection" d="M42 50h354M42 145h354" />
           <circle class="node" cx="42" cy="50" r="3" />
           <circle class="node" cx="42" cy="145" r="3" />
@@ -137,19 +137,17 @@ const lowerEnvelope = points((t) => -amplitude * Math.hypot(1, slope) * Math.exp
           <path class="connection" d="M154 93h32m-32 9h32" />
           <path class="connection" d="M337 50v13m0 24v21m-16 0h32m-32 9h32m-16 0v28" />
           <rect class="connection" x="329" y="63" width="16" height="24" />
-          <text x="195" y="102">Cp · 等效寄生</text>
+          <text x="195" y="102">{{ t('calculator.cp-equivalent-parasitic') }}</text>
           <text x="355" y="80">Rs</text>
-          <text x="359" y="117">Cs · 外加</text>
+          <text x="359" y="117">{{ t('calculator.cs-added-capacitor') }}</text>
         </svg>
       </div>
     </div>
     <p
-      >两张图的时间尺度独立。当前功率估算把母线 Vdc 作为基准，按 ΔV = Vpeak − Vdc 作为 Cs
-      跨压，每个开关周期一次完整充放电。</p
+      >{{ t('calculator.the-plots-have-independent-time-scales-the-power-estimate-uses') }}</p
     >
     <p
-      >Cp 是节点原有的等效寄生电容，可能包含 MOSFET 的 Coss 等。Cs 是串联 Rs 后跨接 A–B
-      的外加吸收电容，本页以 Cp 作为 Cs 的参考值。</p
+      >{{ t('calculator.cp-is-the-node-s-existing-equivalent-parasitic-capacitance-potentially') }}</p
     >
   </figure>
 </template>

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
 /**
  * 候选只读详情（分层工程师视图 + 默认折叠高级校验区）。
  *
@@ -12,7 +13,7 @@ import CatalogRecordDetails from './CatalogRecordDetails.vue'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import type { BusinessRecommendation } from '@/features/materials/material-application'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import { candidateDetailsView, MISSING } from './businessCandidateDisplay'
+import { candidateDetailsView, missingText } from './businessCandidateDisplay'
 
 defineOptions({ name: 'CandidateDetails' })
 
@@ -60,39 +61,43 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
     <template v-if="view">
       <!-- 工程师默认视图：核心身份、统一规格摘要、来源与推荐结论 -->
       <div class="cd-section">
-        <div class="cd-section-title">核心身份</div>
+        <div class="cd-section-title">{{ t('materials.core-identity') }}</div>
         <el-descriptions :column="1" size="small" border class="cd-desc" :label-width="76">
-          <el-descriptions-item label="料号">
+          <el-descriptions-item :label="t('materials.part-number')">
             <span class="cd-mono">{{ view.partNumber }}</span>
           </el-descriptions-item>
-          <el-descriptions-item label="厂商">{{ view.manufacturer }}</el-descriptions-item>
-          <el-descriptions-item label="类别">{{ view.category }}</el-descriptions-item>
-          <el-descriptions-item v-if="view.series !== MISSING" label="系列">
+          <el-descriptions-item :label="t('materials.manufacturer')">{{ view.manufacturer }}</el-descriptions-item>
+          <el-descriptions-item :label="t('materials.category')">{{ view.category }}</el-descriptions-item>
+          <el-descriptions-item v-if="view.series !== missingText()" :label="t('materials.series')">
             {{ view.series }}
           </el-descriptions-item>
         </el-descriptions>
       </div>
 
       <div class="cd-section">
-        <div class="cd-section-title">规格摘要</div>
+        <div class="cd-section-title">{{ t('materials.specification-summary') }}</div>
         <div class="cd-summary-box" data-testid="candidate-unified-summary">{{ view.summary }}</div>
       </div>
 
       <div class="cd-section">
-        <div class="cd-section-title">来源与推荐结论</div>
+        <div class="cd-section-title">{{ t('materials.source-and-recommendation') }}</div>
         <el-descriptions :column="1" size="small" border class="cd-desc" :label-width="76">
-          <el-descriptions-item label="推荐结论">
+          <el-descriptions-item :label="t('materials.recommendation')">
             <span class="cd-inline-tags">
-              <el-tag v-if="view.recommended === '推荐'" type="success" size="small">推荐</el-tag>
-              <el-tag v-else type="info" size="small">未推荐</el-tag>
-              <el-tag size="small" :type="view.disposition === '兼容' ? 'success' : 'warning'">
+              <el-tag v-if="view.isRecommended" type="success" size="small">{{ t('materials.recommended') }}</el-tag>
+              <el-tag v-else type="info" size="small">{{ t('materials.not-recommended') }}</el-tag>
+              <el-tag size="small" :type="view.compatible ? 'success' : 'warning'">
                 {{ view.disposition }}
               </el-tag>
-              <span class="cd-score-chip">匹配度 {{ view.specMatchScore }}</span>
+              <span class="cd-score-chip wb-tabular">{{ t('materials.match-score') }} {{ view.specMatchScore }}</span>
             </span>
           </el-descriptions-item>
-          <el-descriptions-item label="数据来源">{{ view.source }}</el-descriptions-item>
-          <el-descriptions-item v-if="view.evidence" label="精简证据">
+          <el-descriptions-item :label="t('materials.data-source')">
+            <span class="wb-trust-badge" :data-trust-tone="view.tone">
+              {{ view.source }}<template v-if="!view.sourceAuthorized"> {{ t('materials.unverified') }}</template>
+            </span>
+          </el-descriptions-item>
+          <el-descriptions-item v-if="view.evidence" :label="t('materials.evidence-summary')">
             <span class="cd-evidence-detail" data-testid="candidate-evidence-detail">
               {{ view.evidence.label }}；{{ view.evidence.detail }}
             </span>
@@ -101,7 +106,7 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
       </div>
 
       <div v-if="view.voltageReference.length" class="cd-section">
-        <div class="cd-section-title">封装 MWV 参考</div>
+        <div class="cd-section-title">{{ t('materials.package-mwv-reference') }}</div>
         <el-descriptions
           :column="1"
           size="small"
@@ -121,11 +126,11 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
       </div>
 
       <div v-if="view.referenceReasons.length" class="cd-section">
-        <div class="cd-section-title">参考原因</div>
+        <div class="cd-section-title">{{ t('materials.reference-reason') }}</div>
         <ul class="cd-list">
           <li v-for="(reason, i) in view.referenceReasons" :key="i">
             <span class="cd-reason-field">{{ reason.field }}</span>
-            实际 {{ reason.actual }} / 需要 {{ reason.required }}
+            {{ t('materials.actual') }} {{ reason.actual }} / {{ t('materials.required') }} {{ reason.required }}
             <span v-if="reason.text" class="cd-reason-text">（{{ reason.text }}）</span>
           </li>
         </ul>
@@ -134,19 +139,19 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
 
     <el-empty
       v-else-if="!catalogDetails && !catalogLoading && !catalogError"
-      description="未选择候选"
+      :description="t('materials.no-candidate-selected')"
       :image-size="60"
     />
 
     <!-- 原厂关联文档与库内资料（内部自带高级校验折叠区） -->
     <section v-if="decision?.fact.source === 'catalog-local'" class="cd-section" data-testid="catalog-local-details">
-      <div class="cd-section-title">Catalog 1.0 来源与同版本证据</div>
-      <p v-if="localLoading">读取中…</p>
-      <p v-else-if="localError">原快照证据不可用，请重新查询。不会使用其他版本替代。</p>
+      <div class="cd-section-title">{{ t('materials.catalog-1-0-source-and-same-version-evidence') }}</div>
+      <p v-if="localLoading">{{ t('materials.loading') }}</p>
+      <p v-else-if="localError">{{ t('materials.original-snapshot-evidence-unavailable-query-again-other-versions-will-not') }}</p>
       <template v-else-if="local">
-        <p>{{ local.packageId }} / {{ local.version }} · {{ local.usage === 'selection' ? '选用授权' : '仅供参考' }}</p>
-        <p>系列：{{ local.record.seriesName ?? local.record.series ?? '未提供' }}</p>
-        <p v-if="local.origin === 'embedded'">内置虚拟参考件，不可采购。</p>
+        <p>{{ local.packageId }} / {{ local.version }} · {{ local.usage === 'selection' ? t('materials.selection-authorized') : t('materials.reference-only') }}</p>
+        <p>{{ t('materials.series') }}: {{ local.record.seriesName ?? local.record.series ?? t('materials.not-provided') }}</p>
+        <p v-if="local.origin === 'embedded'">{{ t('materials.built-in-virtual-reference-part-not-purchasable') }}</p>
         <ul v-if="local.documents.length">
           <li v-for="(doc, index) in local.documents" :key="index">{{ doc.title ?? doc.id }}</li>
         </ul>
@@ -168,50 +173,50 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
       class="cd-advanced"
       data-testid="candidate-advanced-details"
     >
-      <summary class="cd-advanced-summary">高级校验与评分明细</summary>
+      <summary class="cd-advanced-summary">{{ t('materials.advanced-checks-and-scoring') }}</summary>
       <div class="cd-advanced-body">
         <div class="cd-section" data-testid="spec-match-score">
-          <div class="cd-section-title">评分公式明细</div>
+          <div class="cd-section-title">{{ t('materials.scoring-formula') }}</div>
           <el-descriptions :column="1" size="small" border class="cd-desc" :label-width="148">
             <el-descriptions-item :label="view.specMatchScoreLabel">
               {{ view.specMatchScore }}
             </el-descriptions-item>
             <el-descriptions-item
               v-if="view.specMatchSubmittedScore"
-              label="已提交基础项命中率 H"
+              :label="t('materials.submitted-base-match-rate-h')"
             >
               {{ view.specMatchSubmittedScore }}
             </el-descriptions-item>
-            <el-descriptions-item v-if="view.specMatchCoverageRate" label="请求覆盖率 K">
+            <el-descriptions-item v-if="view.specMatchCoverageRate" :label="t('materials.request-coverage-k')">
               {{ view.specMatchCoverageRate }}
             </el-descriptions-item>
-            <el-descriptions-item label="覆盖范围与状态">
+            <el-descriptions-item :label="t('materials.coverage-and-status')">
               {{ view.specMatchCoverage }}
             </el-descriptions-item>
-            <el-descriptions-item label="评分依据">{{ view.specMatchModel }}</el-descriptions-item>
+            <el-descriptions-item :label="t('materials.scoring-basis')">{{ view.specMatchModel }}</el-descriptions-item>
           </el-descriptions>
 
           <div v-if="view.specMatchBreakdown.length" class="cd-table-scroll">
             <el-table :data="view.specMatchBreakdown" size="small" border>
-              <el-table-column prop="field" label="字段" min-width="96" />
-              <el-table-column prop="weight" label="权重" width="64" />
-              <el-table-column prop="status" label="状态" width="76" />
-              <el-table-column prop="required" label="要求" min-width="110" show-overflow-tooltip />
-              <el-table-column prop="actual" label="实际" min-width="110" show-overflow-tooltip />
+              <el-table-column prop="field" :label="t('materials.field')" min-width="96" />
+              <el-table-column prop="weight" :label="t('materials.weight')" width="64" />
+              <el-table-column prop="status" :label="t('materials.status')" width="76" />
+              <el-table-column prop="required" :label="t('materials.required-2')" min-width="110" show-overflow-tooltip />
+              <el-table-column prop="actual" :label="t('materials.actual')" min-width="110" show-overflow-tooltip />
             </el-table>
           </div>
         </div>
 
         <div class="cd-section">
-          <div class="cd-section-title">命中项</div>
+          <div class="cd-section-title">{{ t('materials.matched-fields') }}</div>
           <div v-if="view.matchedItems.length" class="cd-text">
             {{ view.matchedItems.join(' | ') }}
           </div>
-          <div v-else class="cd-missing">{{ MISSING }}</div>
+          <div v-else class="cd-missing">{{ missingText() }}</div>
         </div>
 
         <div class="cd-section">
-          <div class="cd-section-title">结构化规格原值</div>
+          <div class="cd-section-title">{{ t('materials.raw-structured-specifications') }}</div>
           <el-descriptions
             v-if="view.specs.length"
             :column="1"
@@ -224,11 +229,11 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
               {{ s.value }}
             </el-descriptions-item>
           </el-descriptions>
-          <div v-else class="cd-missing">{{ MISSING }}</div>
+          <div v-else class="cd-missing">{{ missingText() }}</div>
         </div>
 
         <div class="cd-section">
-          <div class="cd-section-title">原始描述</div>
+          <div class="cd-section-title">{{ t('materials.original-description') }}</div>
           <div class="cd-text">{{ view.description }}</div>
         </div>
       </div>
@@ -292,7 +297,7 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
 }
 
 .cd-mono {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   overflow-wrap: anywhere;
   word-break: break-word;
 }

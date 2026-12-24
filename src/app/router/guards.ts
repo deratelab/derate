@@ -1,4 +1,8 @@
 /** 本地工具台仅接受根路径与工具路由。 */
+import { watch } from 'vue'
+import { locale, t } from '@/composables/useLocale'
+import { toolRegistry } from './registry'
+import { translatedTool } from './tool-display'
 import { DEFAULT_TOOL_ROUTE } from './paths'
 import type { NavigationGuardNext, RouteLocationNormalizedLoaded, Router } from 'vue-router'
 import { useTitle } from './useTitle'
@@ -19,8 +23,11 @@ export function installDesktopGuards(router: Router): void {
     }
   )
 
-  // 路由加载后：更新页面标题
-  router.afterEach((to: RouteLocationNormalizedLoaded) => {
-    useTitle(to.meta?.title as string)
-  })
+  function updateTitle(to: RouteLocationNormalizedLoaded) {
+    const tool = toolRegistry.find(item => item.id === to.meta.toolId)
+    useTitle(tool ? translatedTool(tool).name : to.meta.systemRoute === 'settings'
+      ? t('app.settings') : to.meta?.title as string)
+  }
+  router.afterEach(updateTitle)
+  watch(locale, () => updateTitle(router.currentRoute.value))
 }

@@ -134,6 +134,10 @@ impl GroupSnapshot {
         Ok(Self { main, sidecars })
     }
 
+    pub(super) fn has_main(&self) -> bool {
+        self.main.is_some()
+    }
+
     pub(super) fn main_len(&self) -> u64 {
         self.main.as_ref().map_or(0, |id| id.len)
     }
@@ -440,7 +444,7 @@ pub(super) fn verify_full(db: &Connection) -> Result<()> {
     Ok(())
 }
 
-fn sqlite_readonly_uri(path: &Path, immutable: bool) -> Result<String> {
+pub(super) fn sqlite_readonly_uri(path: &Path, immutable: bool) -> Result<String> {
     let abs = if path.is_absolute() {
         path.to_path_buf()
     } else {

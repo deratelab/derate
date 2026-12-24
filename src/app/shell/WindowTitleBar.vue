@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { Search } from '@element-plus/icons-vue'
 import { getCurrentWindow } from '@tauri-apps/api/window'
@@ -17,6 +18,15 @@ async function syncWindow() {
   maximized.value = await desktop.isMaximized()
 }
 
+function startResize(edge: (typeof edges)[number]) {
+  const active = document.activeElement
+  if (active instanceof HTMLElement && !active.matches('input, textarea, select, [contenteditable]')) {
+    active.blur()
+  }
+  window.dispatchEvent(new CustomEvent('derate:window-resize-start'))
+  void desktop?.startResizeDragging(edge)
+}
+
 onMounted(() => {
   void syncWindow()
   window.addEventListener('resize', syncWindow)
@@ -31,17 +41,17 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
       type="button"
       class="titlebar-search"
       data-testid="titlebar-search"
-      aria-label="工具搜索"
+      :aria-label="t('app.tool-search')"
       aria-keyshortcuts="Control+K Meta+K"
       @click="emit('search')"
     >
       <el-icon class="titlebar-search-icon" aria-hidden="true"><Search /></el-icon>
-      <span class="titlebar-search-label">搜索或命令</span>
+      <span class="titlebar-search-label">{{ t('app.search-or-command') }}</span>
       <kbd class="titlebar-search-key" aria-hidden="true">Ctrl K</kbd>
     </button>
     <div class="titlebar-drag-spacer" data-tauri-drag-region></div>
     <div class="window-controls">
-      <button type="button" class="window-control" aria-label="最小化" @click="desktop?.minimize()">
+      <button type="button" class="window-control" :aria-label="t('app.minimize')" @click="desktop?.minimize()">
         <svg viewBox="0 0 12 12"><path d="M1 6.5h10" /></svg>
       </button>
       <button
@@ -58,7 +68,7 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
       <button
         type="button"
         class="window-control window-close"
-        aria-label="关闭窗口"
+        :aria-label="t('app.close-window')"
         @click="desktop?.close()"
       >
         <svg viewBox="0 0 12 12"><path d="m1 1 10 10M1 11 11 1" /></svg>
@@ -72,7 +82,7 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
       class="window-edge"
       :class="edge"
       aria-hidden="true"
-      @mousedown.left.stop.prevent="desktop.startResizeDragging(edge)"
+      @mousedown.left.stop.prevent="startResize(edge)"
     ></div>
   </Teleport>
 </template>

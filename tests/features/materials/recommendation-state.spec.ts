@@ -5,9 +5,11 @@ import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacture
 import { recommendationState } from '@/features/materials/candidate-display'
 import {
   candidateDetailsView,
+  candidateTone,
   candidateEvidenceOf,
   isDefaultChecked,
-  recommendationLabel
+  recommendationLabel,
+  selectionTone
 } from '@/views/tools/part-number/panels/businessCandidateDisplay'
 const preference = { revision: 1, allowed: true, key: null, reason: 'included' }
 const active = evaluateBusinessPool({
@@ -76,4 +78,57 @@ describe('one recommendation state across selection projections', () => {
     expect(candidateDetailsView(active, excluded)?.recommended).toBe('未推荐')
     expect(isDefaultChecked(row)).toBe(false)
   })
+})
+
+it('exposes four stable trust tones without upgrading reference or rule candidates', () => {
+  expect(candidateTone(active)).toBe('verified')
+  expect(
+    candidateTone({
+      ...active,
+      comparison: {
+        ...active.comparison,
+        voltageReference: { requestedV: 50, mwvV: 75, status: 'satisfied', reason: '', source: 'table' }
+      }
+    })
+  ).toBe('verified')
+  expect(
+    candidateTone({
+      ...active,
+      comparison: {
+        ...active.comparison,
+        voltageReference: { requestedV: 100, mwvV: 75, status: 'unsatisfied', reason: '', source: 'table' }
+      }
+    })
+  ).toBe('warning')
+  expect(candidateTone({ ...active, fact: { ...active.fact, source: 'bundled-unverified' } })).toBe('reference')
+  expect(candidateTone({ ...active, fact: { ...active.fact, source: 'rule-generated' } })).toBe('rule')
+  expect(candidateTone({ ...active, compatible: false })).toBe('warning')
+  expect(candidateDetailsView(active, preference)?.sourceAuthorized).toBe(true)
+  expect(
+    candidateDetailsView({ ...active, fact: { ...active.fact, source: 'rule-generated' } }, preference)
+      ?.sourceAuthorized
+  ).toBe(false)
+})
+
+it('selectionTone never paints unconfirmed or deprecated selections as verified', () => {
+  expect(selectionTone(null)).toBe('reference')
+  expect(selectionTone({ trust: 'catalog-verified', fact: active.fact })).toBe('verified')
+  expect(selectionTone({ trust: 'unverified', fact: active.fact })).toBe('reference')
+  expect(selectionTone({ trust: 'history-only', fact: { ...active.fact, source: 'history-only' } })).toBe('reference')
+  expect(selectionTone({ trust: 'unverified', fact: { ...active.fact, source: 'rule-generated' } })).toBe('rule')
+  expect(
+    selectionTone({
+      trust: 'catalog-verified',
+      fact: { ...active.fact, evidence: { ...active.fact.evidence, ruleConflict: true } }
+    })
+  ).toBe('warning')
+  expect(
+    selectionTone({
+      trust: 'catalog-verified',
+      fact: {
+        ...active.fact,
+        entry: { ...active.fact.entry, catalogLifecycle: { status: 'eol', sourceText: 'EOL' } }
+      }
+    })
+  ).toBe('warning')
 })

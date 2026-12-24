@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tr, t } from '@/composables/useLocale'
+import { materialViewLabel } from '../materialViewLabel'
 import { ref } from 'vue'
 import type { CatalogDetail } from '@/features/catalog-records/association'
 import type { LocalCatalogDetail, LocalCatalogRecord } from '@/features/catalog-records/local-catalog'
@@ -39,24 +41,33 @@ const emit = defineEmits<{ page: [offset: number] }>()
 
 const copied = ref('')
 
-const stateLabels: Record<string, string> = {
-  matched: '一致',
-  conflict: '冲突',
-  unknown: '信息不足',
-  opaque: '参数比较未支持'
+function stateLabel(state: string): string {
+  switch (state) {
+    case 'matched': return t('materials.state-matched')
+    case 'conflict': return t('materials.state-conflict')
+    case 'unknown': return t('materials.state-unknown')
+    case 'opaque': return t('materials.state-opaque')
+    default: return state
+  }
 }
 
-const fieldStateLabels: Record<string, string> = {
-  matched: '一致',
-  conflict: '冲突',
-  unknown: '信息不足'
+function fieldStateLabel(state: string): string {
+  switch (state) {
+    case 'matched': return t('materials.state-matched')
+    case 'conflict': return t('materials.state-conflict')
+    case 'unknown': return t('materials.state-unknown')
+    default: return state
+  }
 }
 
-const docTypeLabels: Record<string, string> = {
-  datasheet: '规格书',
-  pcn: '变更通知',
-  eol: '停产通知',
-  other: '其他'
+function docTypeLabel(docType: string): string {
+  switch (docType) {
+    case 'datasheet': return t('materials.doc-type-datasheet')
+    case 'pcn': return t('materials.doc-type-pcn')
+    case 'eol': return t('materials.doc-type-eol')
+    case 'other': return t('materials.doc-type-other')
+    default: return docType
+  }
 }
 
 interface CatalogEvidenceEntry {
@@ -108,7 +119,7 @@ function manufacturerDisplay(record: LocalCatalogRecord): string {
 function seriesDisplay(record: LocalCatalogRecord): string {
   const name = typeof record.seriesName === 'string' && record.seriesName.trim() ? record.seriesName.trim() : ''
   const slug = typeof record.series === 'string' && record.series.trim() ? record.series.trim() : ''
-  return name || slug || '未提供'
+  return name || slug || t('materials.not-provided')
 }
 
 function specsSummaryText(record: LocalCatalogRecord): string {
@@ -123,8 +134,8 @@ function showSummaryLine(record: LocalCatalogRecord): boolean {
 }
 
 function originLabel(origin: string): string {
-  if (origin === 'embedded') return '内置参考包'
-  if (origin === 'external') return '外部数据包'
+  if (origin === 'embedded') return t('materials.embedded-reference-package')
+  if (origin === 'external') return t('materials.external-data-package')
   return origin
 }
 
@@ -138,25 +149,25 @@ function https(value: string | null | undefined): boolean {
 }
 
 async function copy(value: string): Promise<void> {
-  copied.value = (await writeTextToClipboard(value)).ok ? '链接已复制' : '复制失败'
+  copied.value = (await writeTextToClipboard(value)).ok ? t('materials.link-copied') : t('materials.copy-failed')
 }
 </script>
 
 <template>
   <section class="catalog-details" data-testid="catalog-details">
-    <h4 class="catalog-heading">库内资料与证据</h4>
-    <p class="catalog-subnote">同料号以库内记录展示；规则解释仅用于一致性校验，不覆盖原记录。</p>
-    <p v-if="loading" role="status" class="catalog-status">资料读取中…</p>
+    <h4 class="catalog-heading">{{ t('materials.catalog-records-and-evidence') }}</h4>
+    <p class="catalog-subnote">{{ t('materials.catalog-records-are-shown-as-is-rule-explanations-only-check') }}</p>
+    <p v-if="loading" role="status" class="catalog-status">{{ t('materials.loading-record') }}</p>
     <p v-if="error" role="status" class="catalog-error" data-testid="catalog-detail-error">{{ error }}</p>
     <p v-if="page && !page.totalCount" class="catalog-status" data-testid="catalog-detail-empty">
-      本次快照无完整身份关联的记录。
+      {{ t('materials.no-complete-identity-record-in-this-snapshot') }}
     </p>
     <p
       v-if="page && page.catalogIdentityCount > 1"
       class="catalog-warning"
       data-testid="catalog-multiple-identities"
     >
-      存在 {{ page.catalogIdentityCount }} 个独立身份，未自动择一。
+      {{ tr(`存在 ${page.catalogIdentityCount} 个独立身份，未自动择一。`, `${page.catalogIdentityCount} distinct identities; none selected automatically.`) }}
     </p>
 
     <article
@@ -170,20 +181,20 @@ async function copy(value: string): Promise<void> {
           <h5 class="catalog-record-title">
             <span class="catalog-mono">{{ recordOf(item).mpn }}</span>
             <span class="catalog-sep">·</span>
-            <span>{{ PART_CATEGORY_LABELS[recordOf(item).schemaKey] }}</span>
+            <span>{{ materialViewLabel(PART_CATEGORY_LABELS[recordOf(item).schemaKey]) }}</span>
           </h5>
           <el-tag :type="recordOf(item).status === 'verified' ? 'success' : 'info'" size="small">
-            {{ recordOf(item).status === 'verified' ? '已核验记录' : '草稿' }}
+            {{ recordOf(item).status === 'verified' ? t('materials.verified-record') : t('materials.draft') }}
           </el-tag>
         </header>
 
-        <p class="catalog-disclaimer">来源：本地 Catalog 1.0 数据包；SHA-256 表示完整性，不代表签名认证。</p>
+        <p class="catalog-disclaimer">{{ t('materials.source-local-catalog-1-0-package-sha-256-indicates-integrity') }}</p>
         <p
           v-if="isIcSchemaKey(recordOf(item).schemaKey)"
           class="catalog-ic-boundary"
           data-testid="ic-readonly-boundary"
         >
-          该品类仅展示身份、核心参数与原厂证据，不参与参数推荐或自动应用。
+          {{ t('materials.this-category-displays-identity-parameters-and-manufacturer-evidence-only-it') }}
         </p>
 
         <el-descriptions
@@ -194,35 +205,35 @@ async function copy(value: string): Promise<void> {
           :label-width="92"
         >
           <template v-if="isIcSchemaKey(recordOf(item).schemaKey) || !embedded">
-            <el-descriptions-item label="厂商">{{ manufacturerDisplay(recordOf(item)) }}</el-descriptions-item>
-            <el-descriptions-item label="型号 / 系列">
+            <el-descriptions-item :label="t('materials.manufacturer')">{{ manufacturerDisplay(recordOf(item)) }}</el-descriptions-item>
+            <el-descriptions-item :label="t('materials.model-series')">
               {{ seriesDisplay(recordOf(item)) }}
             </el-descriptions-item>
           </template>
-          <el-descriptions-item label="包版本">
+          <el-descriptions-item :label="t('materials.package-version')">
             {{ item.localCatalogItem.packageId }} @ {{ item.localCatalogItem.version }}（{{
               originLabel(item.localCatalogItem.origin)
             }}）
           </el-descriptions-item>
-          <el-descriptions-item label="生命周期">
+          <el-descriptions-item :label="t('materials.lifecycle')">
             {{ catalogLifecycleLabel(recordOf(item).lifecycleStatus) }}
             <template v-if="catalogQualificationLabel(recordOf(item).qualificationGrade)">
               · {{ catalogQualificationLabel(recordOf(item).qualificationGrade) }}
             </template>
           </el-descriptions-item>
           <el-descriptions-item
-            label="核验时间"
+            :label="t('materials.verification-time')"
             :title="verificationOf(item)?.verifiedAt ?? ''"
           >
             {{
               verificationOf(item)?.verifiedAt
                 ? formatLocalDateTime(verificationOf(item)?.verifiedAt)
-                : '未核验'
+                : t('materials.unverified-2')
             }}
           </el-descriptions-item>
           <el-descriptions-item
             v-if="showSummaryLine(recordOf(item))"
-            :label="isIcSchemaKey(recordOf(item).schemaKey) ? '规格摘要' : '库内摘要'"
+            :label="isIcSchemaKey(recordOf(item).schemaKey) ? t('materials.specification-summary') : t('materials.catalog-summary')"
           >
             <span data-testid="catalog-specs-summary">{{ specsSummaryText(recordOf(item)) }}</span>
           </el-descriptions-item>
@@ -233,7 +244,7 @@ async function copy(value: string): Promise<void> {
           class="catalog-subblock"
           data-testid="ic-display-fields"
         >
-          <h5 class="catalog-subblock-title">核心参数</h5>
+          <h5 class="catalog-subblock-title">{{ t('materials.core-parameters') }}</h5>
           <el-descriptions :column="1" size="small" border class="catalog-desc" :label-width="116">
             <el-descriptions-item
               v-for="row in resolveCatalogDisplayFields(recordOf(item))"
@@ -246,8 +257,8 @@ async function copy(value: string): Promise<void> {
         </div>
 
         <div class="catalog-subblock">
-          <h5 class="catalog-subblock-title">原厂资料证据</h5>
-          <p v-if="!evidenceOf(item).length" class="catalog-muted">未提供证据。</p>
+          <h5 class="catalog-subblock-title">{{ t('materials.manufacturer-evidence') }}</h5>
+          <p v-if="!evidenceOf(item).length" class="catalog-muted">{{ t('materials.no-evidence-provided') }}</p>
           <article
             v-for="(proof, idx) in evidenceOf(item)"
             :key="proof.docId + ':' + proof.pageNo + ':' + idx"
@@ -255,14 +266,14 @@ async function copy(value: string): Promise<void> {
             data-testid="catalog-evidence"
           >
             <p class="catalog-evidence-meta">
-              <span>资料 {{ proof.docId }} · 第 {{ proof.pageNo }} 页</span>
+              <span>{{ tr(`资料 ${proof.docId} · 第 ${proof.pageNo} 页`, `Document ${proof.docId} · Page ${proof.pageNo}`) }}</span>
               <el-tag :type="proof.needsRecheck ? 'warning' : 'info'" size="small">
-                {{ proof.needsRecheck ? '需要复核' : '未标记待复核' }}
+                {{ proof.needsRecheck ? t('materials.review-required') : t('materials.not-flagged-for-review') }}
               </el-tag>
             </p>
             <p class="catalog-evidence-text">{{ proof.locatorText }}</p>
             <p v-if="proof.coveredFields.length" class="catalog-muted">
-              覆盖字段：{{
+              {{ t('materials.covered-fields') }}{{
                 proof.coveredFields
                   .map((field) => {
                     const label = catalogFieldLabel(field)
@@ -275,9 +286,9 @@ async function copy(value: string): Promise<void> {
         </div>
 
         <div class="catalog-subblock">
-          <h5 class="catalog-subblock-title">关联文档</h5>
-          <p class="catalog-disclaimer">文档 SHA-256 是元数据声明，未下载或验证文件内容。</p>
-          <p v-if="!documentsOf(item).length" class="catalog-muted">未提供关联文档。</p>
+          <h5 class="catalog-subblock-title">{{ t('materials.related-documents') }}</h5>
+          <p class="catalog-disclaimer">{{ t('materials.document-sha-256-is-a-metadata-declaration-contents-have-not') }}</p>
+          <p v-if="!documentsOf(item).length" class="catalog-muted">{{ t('materials.no-related-documents-provided') }}</p>
           <div
             v-for="doc in documentsOf(item)"
             :key="doc.id"
@@ -286,7 +297,7 @@ async function copy(value: string): Promise<void> {
           >
             <div class="catalog-doc-head">
               <span class="catalog-doc-title">{{ doc.title }}</span>
-              <el-tag size="small" type="info">{{ docTypeLabels[doc.docType] ?? doc.docType }}</el-tag>
+              <el-tag size="small" type="info">{{ docTypeLabel(doc.docType) }}</el-tag>
             </div>
             <p v-if="formatDocumentMeta(doc)" class="catalog-doc-meta" data-testid="document-meta">
               {{ formatDocumentMeta(doc) }}
@@ -300,7 +311,7 @@ async function copy(value: string): Promise<void> {
                 type="primary"
                 @click="copy(doc.sourceUrl!)"
               >
-                复制 HTTPS 链接
+                {{ t('materials.copy-https-link') }}
               </el-button>
             </div>
           </div>
@@ -309,32 +320,32 @@ async function copy(value: string): Promise<void> {
       </section>
 
       <p class="catalog-relation-line" data-testid="catalog-relation-summary">
-        <span>字段校验：</span>
+        <span>{{ t('materials.field-verification') }}</span>
         <el-tag
           size="small"
           :type="item.state === 'matched' ? 'success' : item.state === 'conflict' ? 'danger' : 'info'"
         >
-          {{ stateLabels[item.state] ?? item.state }}
+          {{ stateLabel(item.state) }}
         </el-tag>
         <span class="catalog-rule-source">
-          规则来源：{{
+          {{ t('materials.rule-source') }}{{
             item.rule
               ? item.rule.source === 'rule-generated'
-                ? '本地规则生成'
-                : '本地规则解析'
-              : '无对应规则'
+                ? t('materials.local-rule-generated')
+                : t('materials.local-rule-parsed')
+              : t('materials.no-corresponding-rule')
           }}
         </span>
       </p>
 
       <details class="catalog-advanced" data-testid="catalog-advanced-details">
-        <summary class="catalog-advanced-summary">高级校验与原始数据</summary>
+        <summary class="catalog-advanced-summary">{{ t('materials.advanced-checks-and-raw-data') }}</summary>
         <div class="catalog-advanced-body">
           <el-descriptions :column="1" size="small" border class="catalog-desc" :label-width="104">
-            <el-descriptions-item label="包 SHA-256">
+            <el-descriptions-item :label="t('materials.package-sha-256')">
               <span class="catalog-mono">{{ item.localCatalogItem.archiveSha256 }}</span>
             </el-descriptions-item>
-            <el-descriptions-item label="规范键">
+            <el-descriptions-item :label="t('materials.canonical-key')">
               <span class="catalog-mono">{{ item.localCatalogItem.partKey }}</span>
             </el-descriptions-item>
           </el-descriptions>
@@ -347,7 +358,7 @@ async function copy(value: string): Promise<void> {
           </div>
 
           <div v-if="item.fields.length" class="catalog-subblock">
-            <div class="catalog-subblock-title">规则与库内原值字段对照</div>
+            <div class="catalog-subblock-title">{{ t('materials.rule-and-catalog-raw-value-comparison') }}</div>
             <div class="catalog-table-scroll">
               <el-table
                 :data="[...item.fields]"
@@ -355,12 +366,12 @@ async function copy(value: string): Promise<void> {
                 border
                 data-testid="catalog-field-relations"
               >
-                <el-table-column prop="field" label="字段" min-width="180" />
-                <el-table-column prop="rule" label="规则值" min-width="110" />
-                <el-table-column prop="fact" label="库内原值" min-width="110" />
-                <el-table-column label="关系" width="84">
+                <el-table-column prop="field" :label="t('materials.field')" min-width="180" />
+                <el-table-column prop="rule" :label="t('materials.rule-value')" min-width="110" />
+                <el-table-column prop="fact" :label="t('materials.raw-catalog-value')" min-width="110" />
+                <el-table-column :label="t('materials.relation')" width="84">
                   <template #default="{ row }">
-                    {{ fieldStateLabels[row.state] ?? row.state }}
+                    {{ fieldStateLabel(row.state) }}
                   </template>
                 </el-table-column>
               </el-table>
@@ -368,17 +379,17 @@ async function copy(value: string): Promise<void> {
           </div>
 
           <div v-if="rawCatalogParameters(recordOf(item)).length" class="catalog-subblock">
-            <div class="catalog-subblock-title">规范单位原值表</div>
+            <div class="catalog-subblock-title">{{ t('materials.raw-values-in-canonical-units') }}</div>
             <div class="catalog-table-scroll">
               <el-table :data="rawCatalogParameters(recordOf(item))" size="small" border>
-                <el-table-column prop="field" label="规范字段" min-width="200" />
-                <el-table-column prop="value" label="规范单位原值" min-width="140" />
+                <el-table-column prop="field" :label="t('materials.canonical-field')" min-width="200" />
+                <el-table-column prop="value" :label="t('materials.raw-value-in-canonical-units')" min-width="140" />
               </el-table>
             </div>
           </div>
 
           <div class="catalog-subblock">
-            <div class="catalog-subblock-title">只读原记录 JSON</div>
+            <div class="catalog-subblock-title">{{ t('materials.read-only-original-record-json') }}</div>
             <pre class="catalog-json">{{ JSON.stringify(item.detail ?? item.localCatalogItem, null, 2) }}</pre>
           </div>
         </div>
@@ -391,14 +402,14 @@ async function copy(value: string): Promise<void> {
         :disabled="loading || page.offset === 0"
         @click="emit('page', Math.max(0, page!.offset - 10))"
       >
-        上一页资料
+        {{ t('materials.previous-records') }}
       </el-button>
       <el-button
         size="small"
         :disabled="loading || page.offset + page.items.length >= page.totalCount"
         @click="emit('page', page!.offset + 10)"
       >
-        下一页资料
+        {{ t('materials.next-records') }}
       </el-button>
     </div>
   </section>
@@ -619,7 +630,7 @@ async function copy(value: string): Promise<void> {
 }
 
 .catalog-mono {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 12px;
   overflow-wrap: anywhere;
   word-break: break-all;
@@ -650,7 +661,7 @@ async function copy(value: string): Promise<void> {
   padding: 8px;
   margin: 0;
   overflow: auto;
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 11.5px;
   background: var(--tool-wb-surface, var(--el-bg-color));
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr, t } from '@/composables/useLocale'
 import { ref, computed, shallowRef, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { DERATE_RELEASES_URL } from '@/infrastructure/desktop/releaseConfig'
@@ -34,7 +35,19 @@ const summaryDetail = computed(() => {
   ) {
     return formatCatalogUserError(current.detail)
   }
-  return current.detail
+  if (catalog.value.native) return tr(current.detail, `Generation ${catalog.value.native.generation} · ${catalog.value.native.counts.draft} drafts`)
+  return current.state === 'no-active' ? tr(current.detail, 'Local Catalog is available in the desktop app only') : current.detail
+})
+const summaryLabel = computed(() => {
+  const current = summary.value
+  if (!current) return t('settings.reading-catalog')
+  switch (current.state) {
+    case 'read-failed': return tr(current.label, 'Catalog read failed')
+    case 'recovery-required': return tr(current.label, 'Catalog recovery required')
+    case 'unavailable': return tr(current.label, 'Catalog unavailable')
+    case 'no-active': return current.label === '浏览器模式' ? tr(current.label, 'Browser mode') : current.label
+    default: return current.label
+  }
 })
 const unsubscribe = owner.subscribe(state => { catalog.value = state })
 onUnmounted(unsubscribe)
@@ -48,19 +61,19 @@ onMounted(() => {
   <div class="app-info">
     <div class="version-row">
       <span class="application-version" data-testid="about-version">
-        应用版本 {{ appVersion ? 'v' + appVersion : '暂不可用' }}
+        {{ t('settings.version') }} {{ appVersion ? 'v' + appVersion : t('settings.unavailable') }}
       </span>
-      <a :href="DERATE_RELEASES_URL" target="_blank" rel="noopener noreferrer" @click="openReleases">前往 GitHub Releases 检查更新</a>
+      <a :href="DERATE_RELEASES_URL" target="_blank" rel="noopener noreferrer" @click="openReleases">{{ t('settings.check-updates-on-github-releases') }}</a>
     </div>
-    <p v-if="releasesError" role="status">无法打开浏览器，请手动访问 {{ DERATE_RELEASES_URL }}</p>
+    <p v-if="releasesError" role="status">{{ t('settings.could-not-open-browser-visit-manually') }} {{ DERATE_RELEASES_URL }}</p>
     <div class="status-catalog" :title="summaryDetail">
-      <strong>{{ summary?.label ?? '元器件库读取中…' }}</strong>
+      <strong>{{ summaryLabel }}</strong>
       <div v-if="mounts.length">
-        {{ mounts.length }} 个已启用数据包 · {{ catalog.native?.counts.verified ?? 0 }} 条已核验
+        {{ tr(`${mounts.length} 个已启用数据包 · ${catalog.native?.counts.verified ?? 0} 条已核验`, `${mounts.length} enabled packages · ${catalog.native?.counts.verified ?? 0} verified`) }}
       </div>
-      <div v-else-if="summary?.state === 'no-active'">未启用元器件库 · 0 条已核验</div>
+      <div v-else-if="summary?.state === 'no-active'">{{ t('settings.no-active-catalog-0-verified') }}</div>
       <div v-if="summary?.state !== 'no-active' && summaryDetail">{{ summaryDetail }}</div>
-      <div v-if="catalog.error && mounts.length" role="status">读取异常，以上为上次有效信息。</div>
+      <div v-if="catalog.error && mounts.length" role="status">{{ t('settings.read-failed-showing-last-valid-information') }}</div>
     </div>
   </div>
 </template>

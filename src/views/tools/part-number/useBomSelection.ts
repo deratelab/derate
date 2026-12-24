@@ -1,3 +1,4 @@
+import { t } from '@/composables/useLocale'
 import { edaReviewTable, type AuditedEdaRow } from '@/features/materials/files/eda-bom'
 import { previewBomColumns } from '@/features/materials/files/bom-columns'
 import { configureBomLayout, confirmBomColumns } from './bomImportDialogs'
@@ -7,7 +8,7 @@ import type { BusinessInput, BusinessRunView } from '@/features/materials/engine
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
-import { entrySummaryFor, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
+import { entrySummaryFor, selectionTone, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import type { BomCandidateOption, BomRowView } from './panels/ui-run'
 import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
@@ -36,13 +37,13 @@ export function useBomSelection(
       .filter(Boolean)
       .join(' ')
   }
-  function bomCategoryOf(row: (typeof document.value.rows)[number]): string {
+  function bomCategoryOf(row: (typeof document.value.rows)[number]): string | null {
     const category = row.request?.category
     if (category) return PART_CATEGORY_LABELS[category]
     const input = row.source.input as BusinessInput | undefined
     if (input?.kind === 'bom' && input.input.category)
       return PART_CATEGORY_LABELS[input.input.category]
-    return '未识别'
+    return null
   }
   const rowsById = computed(() => new Map(document.value.rows.map((row) => [row.id, row])))
   const visibleIds = ref<readonly string[]>([])
@@ -63,27 +64,35 @@ export function useBomSelection(
         const lastRun = row.lastRun
         const running = jobs.has(row.id)
         const eda = row.source.eda as { excluded: boolean; issues: readonly string[] } | undefined
-        const status = eda?.excluded ? '不装配（保留来源）' : !lastRun && eda?.issues.length ? '需人工核对' : running ? '判定中'
-          : lastRun?.summary.replacementOutcome === 'failed' ? '判定失败（保留上次结果）'
-          : lastRun?.summary.replacementOutcome === 'unprocessed' ? '未处理（保留上次结果）'
-          : lastRun?.state === 'partial' ? '部分完成'
-          : lastRun?.state === 'failed' ? lastRun.summary.outcome === 'failed' ? '判定失败' : '判定受阻'
-          : lastRun?.state === 'cancelled' ? '已取消'
-          : lastRun?.state === 'interrupted' ? '未处理'
-          : selection?.trust === 'catalog-verified' ? '已核验'
-          : selection?.trust === 'unverified' ? '草稿（未核验）'
-          : selection?.trust === 'history-only' ? '历史记录'
-          : lastRun?.state === 'completed' ? '已判定'
-          : '未判定'
+        const status = eda?.excluded ? t('materials.bom-status-dnp') : !lastRun && eda?.issues.length ? t('materials.bom-status-review') : running ? t('materials.bom-status-running')
+          : lastRun?.summary.replacementOutcome === 'failed' ? t('materials.bom-status-failed-kept')
+          : lastRun?.summary.replacementOutcome === 'unprocessed' ? t('materials.bom-status-unprocessed-kept')
+          : lastRun?.state === 'partial' ? t('materials.bom-status-partial')
+          : lastRun?.state === 'failed' ? lastRun.summary.outcome === 'failed' ? t('materials.bom-status-failed') : t('materials.bom-status-blocked')
+          : lastRun?.state === 'cancelled' ? t('materials.bom-status-cancelled')
+          : lastRun?.state === 'interrupted' ? t('materials.bom-status-unprocessed')
+          : selection?.trust === 'catalog-verified' ? t('materials.bom-status-verified')
+          : selection?.trust === 'unverified' ? t('materials.bom-status-draft')
+          : selection?.trust === 'history-only' ? t('materials.source-history-record')
+          : lastRun?.state === 'completed' ? t('materials.bom-status-completed')
+          : t('materials.bom-status-pending')
+        const category = bomCategoryOf(row)
+        const hasRunWarning =
+          lastRun?.state === 'failed' ||
+          lastRun?.state === 'partial' ||
+          lastRun?.summary.replacementOutcome === 'failed'
         return {
           id: row.id,
           ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
           raw: bomRaw(row),
-          category: bomCategoryOf(row),
+          category: category ?? '未识别',
+          recognized: category !== null,
           status,
           matchedPartNumber: selection?.fact.entry.partNumber ?? '',
           selectionIdentity: selection?.fact.identity ?? '',
           selectionTrust: selection?.trust ?? null,
+          trustTone:
+            !category || eda?.issues.length || hasRunWarning ? 'warning' : selectionTone(selection),
           matchedDescription: selection ? buildEntrySummary(selection.fact.entry) : '',
           candidateCount: run && lastRun?.id === run.id ? run.availableCount : 0,
           hasSelection: Boolean(selection),
@@ -103,7 +112,7 @@ export function useBomSelection(
         label: `${row.decision.fact.entry.partNumber} · ${canonicalManufacturerName(
           row.decision.fact.entry.manufacturer,
           row.decision.fact.entry.category
-        )} · ${entrySummaryFor(row.decision) || '未提供规格'}`
+        )} · ${entrySummaryFor(row.decision) || t('materials.specs-not-provided')}`
       }))
     return result
   })

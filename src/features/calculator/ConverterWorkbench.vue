@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tr, t } from '@/composables/useLocale'
+import { calculatorError } from './calculator-language'
 import { computed, getCurrentInstance, nextTick, onBeforeUnmount, reactive, ref, unref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -89,13 +91,13 @@ watch(
 const pageTitle = computed(() =>
   submode.value === 'ripple'
     ? boost
-      ? 'Boost 快速纹波验算'
-      : 'Buck 快速纹波验算'
-    : title
+      ? t('calculator.boost-ripple-check')
+      : t('calculator.buck-ripple-check')
+    : tr(title, boost ? 'Boost converter calculator' : 'Buck converter calculator')
 )
 const subtitle = computed(() =>
   submode.value === 'ripple'
-    ? `独立纹波模型 · 容值 + ESR 贡献 · 并联电容折算（固定 ${boost ? 'Boost' : 'Buck'} 拓扑）`
+    ? tr(`独立纹波模型 · 容值 + ESR 贡献 · 并联电容折算（固定 ${boost ? 'Boost' : 'Buck'} 拓扑）`, `Independent ripple model · capacitance + ESR · equivalent parallel capacitance (${boost ? 'Boost' : 'Buck'})`)
     : undefined
 )
 
@@ -113,7 +115,7 @@ function switchSubmode(next: ConverterSubmode) {
 }
 const frequency: InputField = {
   key: 'fsw',
-  label: '开关频率',
+  label: t('calculator.switching-frequency'),
   unit: 'kHz',
   unitOptions: [
     { label: 'Hz', scale: 1 },
@@ -126,32 +128,32 @@ const millivolts = [
   { label: 'V', scale: 1 }
 ]
 const workingFields: InputField[] = [
-  { key: 'vout', label: '目标输出', unit: 'V' },
-  { key: 'iout', label: '外部负载', unit: 'A' },
+  { key: 'vout', label: t('calculator.target-output'), unit: 'V' },
+  { key: 'iout', label: t('calculator.external-load'), unit: 'A' },
   frequency,
-  { key: 'vref', label: '反馈基准 Vref', unit: 'V' }
+  { key: 'vref', label: t('calculator.feedback-reference-vref'), unit: 'V' }
 ]
 const referenceFields: InputField[] = [
-  { key: 'deltaIl', label: '电感纹波比', unit: '' },
-  { key: 'deltaVout', label: '输出纹波目标', unit: 'mV', unitOptions: millivolts },
+  { key: 'deltaIl', label: t('calculator.inductor-ripple-ratio'), unit: '' },
+  { key: 'deltaVout', label: t('calculator.output-ripple-target'), unit: 'mV', unitOptions: millivolts },
   ...(boost
     ? []
-    : [{ key: 'deltaVin', label: '输入纹波目标', unit: 'mV', unitOptions: millivolts }])
+    : [{ key: 'deltaVin', label: t('calculator.input-ripple-target'), unit: 'mV', unitOptions: millivolts }])
 ]
 const vinFields = boost
   ? [
-      { key: 'vinMin', label: '最低输入电压 Vin', unit: 'V' },
-      { key: 'vinMax', label: '最高输入电压 Vin', unit: 'V' }
+      { key: 'vinMin', label: t('calculator.minimum-input-voltage-vin'), unit: 'V' },
+      { key: 'vinMax', label: t('calculator.maximum-input-voltage-vin'), unit: 'V' }
     ]
-  : [{ key: 'vin', label: '输入电压 Vin', unit: 'V' }]
+  : [{ key: 'vin', label: t('calculator.input-voltage-vin'), unit: 'V' }]
 const legacyFields: InputField[] = [...vinFields, ...workingFields, ...referenceFields]
 const labels = {
   ...Object.fromEntries(legacyFields.map(({ key, label }) => [key, label])),
-  isat: '饱和电流 Isat',
-  irms: '温升电流 Irms',
-  dcr: '直流电阻 DCR',
-  esrIn: '输入电容 ESR',
-  esrOut: '输出电容 ESR'
+  isat: t('calculator.saturation-current-isat'),
+  irms: t('calculator.thermal-rms-current-irms'),
+  dcr: t('calculator.dc-resistance-dcr'),
+  esrIn: t('calculator.input-capacitor-esr'),
+  esrOut: t('calculator.output-capacitor-esr')
 } as Record<string, string>
 const defaultValues: Record<string, number> = {
   ...(boost ? { vinMin: 3.3, vinMax: 5 } : { vin: 12, deltaVin: 60 }),
@@ -203,7 +205,7 @@ function slotForFieldKey(key: string): ConverterPartKey | null {
   return null
 }
 
-function decoupleSlot(slot: ConverterPartKey, reason = '已手动修改参数，解除原厂料号绑定'): void {
+function decoupleSlot(slot: ConverterPartKey, reason = t('calculator.manual-edit-disconnected-the-original-part-binding')): void {
   if (boundParts[slot]) {
     delete boundParts[slot]
     decoupledNotes[slot] = reason
@@ -219,11 +221,11 @@ function readValue(key: string, allowZero = false): number {
   const raw = drafts[key] ?? ''
   const label =
     labels[key] ?? (key in converterParts ? converterParts[key as ConverterPartKey].label : key)
-  if (classifyNumber(raw) !== 'complete') throw Error('请填写完整数值：' + label)
+  if (classifyNumber(raw) !== 'complete') throw Error(t('calculator.enter-a-complete-number-for') + label)
   const n = Number(raw)
   const value = n * (scales[key] ?? 1)
   if (!Number.isFinite(value) || (n !== 0 && value === 0) || (allowZero ? value < 0 : value <= 0))
-    throw Error(label + (allowZero ? '须为有限的非负数值' : '须为有限的正数值'))
+    throw Error(label + (allowZero ? t('calculator.must-be-finite-and-nonnegative') : t('calculator.must-be-finite-and-positive')))
   return value
 }
 
@@ -245,7 +247,7 @@ function updatePair() {
       const value = next[companion] / scales[companion]
       if (!Number.isFinite(value) || (next[companion] > 0 && value === 0)) scales[companion] = 1
       drafts[companion] = String(next[companion] / scales[companion])
-      decoupleSlot(companion, '反馈自动选配已更新阻值，解除原绑定料号')
+      decoupleSlot(companion, t('calculator.automatic-feedback-pairing-updated-the-resistance-and-cleared-its-original'))
     }
   } catch {
     // The live results report the incomplete or invalid input. Keep the existing companion.
@@ -362,36 +364,36 @@ function onPresetMenuReset() {
 function savePreset() {
   const result = writePreset()
   if (result.ok) {
-    ElMessage.success('已保存工况和纹波目标')
+    ElMessage.success(t('calculator.operating-conditions-and-ripple-targets-saved'))
     return
   }
   if (result.reason === 'invalid') {
-    ElMessage.error('保存预设失败：工况或纹波目标包含未完成或非法数值')
+    ElMessage.error(t('calculator.operating-conditions-or-ripple-targets-contain-incomplete-or-invalid-values'))
     return
   }
   const detail =
-    result.reason === 'storage' ? calcPresetErrorMessage(result.error) : '参数数据不完整'
-  ElMessage.error('保存预设失败：' + detail)
+    result.reason === 'storage' ? calcPresetErrorMessage(result.error) : t('calculator.incomplete-parameter-data')
+  ElMessage.error(t('calculator.could-not-save-preset') + detail)
 }
 function restorePreset() {
   const result = readPreset()
   if (!result.ok) {
     if (result.reason === 'empty') {
-      ElMessage.info('暂无已保存的预设')
+      ElMessage.info(t('calculator.no-saved-preset'))
     } else if (result.reason === 'storage') {
-      ElMessage.error('读取预设失败：' + calcPresetErrorMessage(result.error))
+      ElMessage.error(t('calculator.could-not-read-preset') + calcPresetErrorMessage(result.error))
     } else {
-      ElMessage.error('恢复预设失败：数据损坏或不适用于当前工具，已保留当前输入')
+      ElMessage.error(t('calculator.the-preset-is-invalid-for-this-tool-current-inputs-were'))
     }
     return
   }
   resetSession(result.payload.values, result.payload.unitScales)
   persistDesignDraft()
-  ElMessage.success('已恢复工况和纹波目标，元件已恢复会话默认值')
+  ElMessage.success(t('calculator.operating-conditions-and-ripple-targets-restored-parts-reset-to-session'))
 }
 
 function errorText(error: unknown) {
-  return error instanceof Error ? error.message : String(error)
+  return calculatorError(error)
 }
 
 function readConditions() {
@@ -399,11 +401,11 @@ function readConditions() {
   const vref = readValue('vref')
   const external = readValue('iout', true)
   const deltaIl = readValue('deltaIl')
-  if (!(deltaIl < 2)) throw Error('电感纹波比必须小于 2')
+  if (!(deltaIl < 2)) throw Error(t('calculator.inductor-ripple-ratio-must-be-less-than-2'))
   const common = { vref, fsw: readValue('fsw'), deltaIl, deltaVout: readValue('deltaVout') }
   const vin = readValue(boost ? 'vinMin' : 'vin')
   const vinMax = boost ? readValue('vinMax') : vin
-  if (boost && vin > vinMax) throw Error('最低输入电压须小于或等于最高输入电压')
+  if (boost && vin > vinMax) throw Error(t('calculator.minimum-input-voltage-must-not-exceed-the-maximum'))
   const input = boost
     ? { ...common, vinMin: vin, vinMax }
     : { ...common, vin, deltaVin: readValue('deltaVin') }
@@ -458,29 +460,31 @@ const live = computed(() => {
     const dcr = drafts.dcr.trim() ? readValue('dcr', true) : null
     const parameters = { ...input, vout: feedback.voltage, iout: feedback.totalCurrent }
     let domainError = ''
-    if (boost && !(vinMax < feedback.voltage)) domainError = 'Boost 要求最高 Vin 低于标称回算输出'
-    if (!boost && !(feedback.voltage < vin)) domainError = 'Buck 要求标称回算输出低于 Vin'
+    if (boost && !(vinMax < feedback.voltage)) domainError = t('calculator.boost-requires-maximum-vin-below-nominal-calculated-output')
+    if (!boost && !(feedback.voltage < vin)) domainError = t('calculator.buck-requires-nominal-calculated-output-below-vin')
     const result = domainError
       ? null
       : 'vinMin' in parameters
         ? evaluateBoostSelection(parameters, parts)
         : evaluateBuckSelection(parameters, parts)
 
+    const isatWarning = !!result?.ccm && isat !== null && isat <= result.iPeak
+    const irmsWarning = !!result?.ccm && irms !== null && irms < result.iRms
     const compare =
       result?.ccm && isat !== null
         ? isat > result.iPeak
-          ? '峰值低于 Isat'
-          : '峰值达到或超过 Isat'
+          ? t('calculator.peak-current-below-isat')
+          : t('calculator.peak-current-meets-or-exceeds-isat')
         : ''
     const irmsCompare =
       result?.ccm && irms !== null
         ? irms >= result.iRms
-          ? 'RMS 电流在 Irms 内'
-          : 'RMS 电流超过 Irms'
+          ? t('calculator.rms-current-within-irms')
+          : t('calculator.rms-current-exceeds-irms')
         : ''
     const dcrLossNote =
       result?.ccm && dcr !== null
-        ? `电感铜损估算（Irms²·DCR）：${formatPower(result.iRms * result.iRms * dcr)}`
+        ? t('calculator.estimated-inductor-copper-loss-irms2-dcr') + formatPower(result.iRms * result.iRms * dcr)
         : ''
     const groups = feedbackGroups(feedback)
     if (result?.ccm)
@@ -501,7 +505,7 @@ const live = computed(() => {
       rb: readout(rb, 'Ω'),
       peak: result?.ccm ? readout(result.iPeak, 'A') : '',
       peakVin: boost && result?.ccm ? readout(result.peakVin, 'V') : '',
-      isatWarning: compare === '峰值达到或超过 Isat'
+      isatWarning
     }
     const duty = result?.ccm
       ? result.dutyMin === result.dutyMax
@@ -521,6 +525,8 @@ const live = computed(() => {
         duty,
         compare,
         irmsCompare,
+        isatWarning,
+        irmsWarning,
         dcrLossNote,
         direct: rt === 0,
         within: withinFeedbackTarget(target, feedback.voltage)
@@ -532,14 +538,14 @@ const live = computed(() => {
 })
 
 const linkMessage = computed(() => {
-  if (!linked.value) return '两只阻值可独立调整'
-  if (pairStatus.value === 'direct') return '直接反馈'
+  if (!linked.value) return t('calculator.the-two-resistor-values-are-independently-adjustable')
+  if (pairStatus.value === 'direct') return t('calculator.direct-feedback')
   if (!live.value.data) return ''
   return pairStatus.value === 'unavailable'
-    ? '无法配平，保留当前阻值'
+    ? t('calculator.no-valid-pair-existing-resistances-kept')
     : !live.value.data.within
-      ? '最接近的 E96 阻值仍超出 ±1%'
-      : 'E96 选配 · 标称偏差在 ±1% 内'
+      ? t('calculator.closest-e96-resistance-is-outside-1')
+      : t('calculator.e96-pair-nominal-error-within-1')
 })
 
 const lockWarning = computed(
@@ -550,17 +556,17 @@ const lockWarning = computed(
 
 function rippleSummary(ripple: RippleCheck | undefined) {
   if (!ripple) return { main: '—', sub: '' }
-  if (!ripple.applicable) return { main: '未核查', sub: '简化纹波模型不适用' }
+  if (!ripple.applicable) return { main: t('calculator.not-checked'), sub: t('calculator.simplified-ripple-model-does-not-apply') }
   if (ripple.total === null)
-    return { main: readout(ripple.capacitive!, 'V'), sub: '仅容性项 · ESR 未知' }
+    return { main: readout(ripple.capacitive!, 'V'), sub: t('calculator.capacitive-contribution-only-esr-unknown') }
   return {
     main: readout(ripple.total, 'V'),
     sub:
       ripple.meetsTarget === null
-        ? '保守估算'
+        ? t('calculator.conservative-estimate')
         : ripple.meetsTarget
-          ? '估算不超过目标'
-          : '估算超过目标'
+          ? t('calculator.estimate-within-target')
+          : t('calculator.estimate-exceeds-target')
   }
 }
 
@@ -568,21 +574,21 @@ const readouts = computed(() => {
   const data = live.value.data
   const result = data?.result
   return [
-    { key: 'duty', label: '占空比', main: data?.duty ?? '—', sub: '' },
-    { key: 'input-ripple', label: '输入纹波', ...rippleSummary(result?.inputRipple) },
-    { key: 'output-ripple', label: '输出纹波', ...rippleSummary(result?.outputRipple) },
+    { key: 'duty', label: t('calculator.duty-cycle'), main: data?.duty ?? '—', sub: '' },
+    { key: 'input-ripple', label: t('calculator.input-ripple'), ...rippleSummary(result?.inputRipple) },
+    { key: 'output-ripple', label: t('calculator.output-ripple'), ...rippleSummary(result?.outputRipple) },
     {
       key: 'ccm',
-      label: '连续导通 CCM',
-      main: result ? (result.ccm ? '成立' : '不适用') : '—',
+      label: t('calculator.continuous-conduction-ccm'),
+      main: result ? (result.ccm ? t('calculator.valid') : t('calculator.not-applicable')) : '—',
       sub: result
         ? result.ccm
           ? boost
-            ? '全输入范围'
-            : '当前工况'
+            ? t('calculator.entire-input-range')
+            : t('calculator.current-operating-conditions')
           : boost
-            ? '最不利 Vin ' + readout(result.ccmVin, 'V')
-            : '当前工况无法保持 CCM'
+            ? t('calculator.worst-case-vin-2') + readout(result.ccmVin, 'V')
+            : t('calculator.ccm-cannot-be-maintained-at-these-conditions')
         : ''
     }
   ]
@@ -601,11 +607,11 @@ function useReference(key: ConverterPartKey) {
   const value = reference.value.parts[key]
   const displayed = value / scales[key]
   if (!Number.isFinite(displayed) || displayed <= 0) {
-    ElMessage.error('参考值在当前单位下不可表示')
+    ElMessage.error(t('calculator.reference-cannot-be-represented-in-this-unit'))
     return
   }
   drafts[key] = String(displayed)
-  decoupleSlot(key, '已采用理论参考值，解除原厂料号绑定')
+  decoupleSlot(key, t('calculator.applied-theoretical-reference-and-cleared-original-part-binding'))
 }
 function useQuickValue(key: ConverterPartKey, value: number) {
   scales[key] = 1e-6
@@ -658,7 +664,7 @@ function buildSnapshot(): CalculatorContextSnapshot {
 async function linkPartToSelection(key: ConverterPartKey) {
   const data = live.value.data
   if (!data) {
-    ElMessage.warning('请先修正当前输入再跳转选型匹配')
+    ElMessage.warning(t('calculator.correct-the-current-input-before-opening-part-selection'))
     return
   }
   const slotLabel = converterParts[key].label
@@ -696,8 +702,8 @@ async function linkPartToSelection(key: ConverterPartKey) {
     const recV = recommendCapacitorVoltageV(workingV, 1.5)
     const basisNote =
       capacitors[key].basis === 'effective'
-        ? '当前电容输入按工作条件有效容值设定；规格匹配按标称容值查找，MLCC 存在直流偏置降容，请适当增大标称容值或提高耐压。'
-        : '规格匹配按标称容值精确查找；MLCC 直流偏置下有效容值会下降，请结合耐压与介质留足余量。'
+        ? t('calculator.this-input-uses-effective-capacitance-at-operating-conditions-selection-searches')
+        : t('calculator.selection-matches-nominal-capacitance-mlcc-effective-capacitance-falls-under-dc')
     await startCalculatorToSelectionLinkage({
       calculatorId,
       calculatorName: title,
@@ -904,7 +910,7 @@ const partReference = computed(() => {
         data-testid="converter-back-design"
         @click="switchSubmode('design')"
       >
-        ← 返回 {{ boost ? 'Boost' : 'Buck' }} 设计计算
+        {{ tr(`← 返回 ${boost ? 'Boost' : 'Buck'} 设计计算`, `← Back to ${boost ? 'Boost' : 'Buck'} design`) }}
       </button>
     </template>
     <template #header-extra>
@@ -920,9 +926,9 @@ const partReference = computed(() => {
     </template>
 
     <div v-if="submode === 'design'" class="converter" data-testid="converter-design-panel">
-      <section class="conditions" aria-label="工作条件">
+      <section class="conditions" :aria-label="t('calculator.operating-conditions')">
         <div class="working-field">
-          <span class="field-label">{{ boost ? '输入电压 Vin 范围' : '输入电压 Vin' }}</span>
+          <span class="field-label">{{ boost ? t('calculator.input-voltage-range-vin') : t('calculator.input-voltage-vin') }}</span>
           <div class="field-control vin">
             <template v-for="(field, index) in vinFields" :key="field.key">
               <span v-if="index" class="range-separator" aria-hidden="true">–</span>
@@ -945,7 +951,7 @@ const partReference = computed(() => {
               v-if="field.key === 'iout'"
               class="step"
               type="button"
-              aria-label="外部负载减少 0.1 A"
+              :aria-label="t('calculator.decrease-external-load-by-0-1-a')"
               :disabled="load === null || load === 0"
               @click="stepLoad(-1)"
               >−</button
@@ -963,14 +969,14 @@ const partReference = computed(() => {
               v-if="field.key === 'iout'"
               class="step"
               type="button"
-              aria-label="外部负载增加 0.1 A"
+              :aria-label="t('calculator.increase-external-load-by-0-1-a')"
               :disabled="load === null"
               @click="stepLoad(1)"
               >+</button
             >
             <select
               v-if="field.unitOptions"
-              :aria-label="field.label + '单位'"
+              :aria-label="field.label + t('calculator.unit')"
               :value="scales[field.key]"
               @change="changeScale(field.key, Number(($event.target as HTMLSelectElement).value))"
             >
@@ -983,12 +989,12 @@ const partReference = computed(() => {
         </div>
       </section>
 
-      <section class="drawing" aria-label="转换器电路图">
+      <section class="drawing" :aria-label="t('calculator.converter-circuit')">
         <div class="drawing-toolbar">
-          <p>点选元件改值</p>
+          <p>{{ t('calculator.select-a-component-to-edit-its-value') }}</p>
           <p class="narrow-output">
             <strong>VOUT {{ live.data?.graph.vout ?? '—' }}</strong>
-            <span>标称偏差 {{ live.data?.graph.error ?? '—' }}</span>
+            <span>{{ t('calculator.nominal-error') }} {{ live.data?.graph.error ?? '—' }}</span>
           </p>
           <div class="lock">
             <span
@@ -1005,7 +1011,7 @@ const partReference = computed(() => {
                 :checked="linked"
                 @change="setLink(($event.target as HTMLInputElement).checked)"
               />
-              锁定目标电压
+              {{ t('calculator.lock-target-voltage') }}
             </label>
           </div>
         </div>
@@ -1030,15 +1036,15 @@ const partReference = computed(() => {
         role="status"
         :data-testid="topology + '-direct-feedback-warning'"
       >
-        直接反馈（Rt = 0 Ω）。核对芯片的数据手册、FB 引脚要求和环路稳定性。
+        {{ t('calculator.direct-feedback-rt-0-check-the-ic-datasheet-fb-pin') }}
       </div>
       <div v-if="live.data?.result && !live.data.result.ccm" class="notice warning" role="status">
         {{
-          boost ? '输入区间内存在非 CCM 工况' : '当前工况无法保持 CCM'
-        }}。占空比、电感峰值与纹波估算暂停。
+          boost ? t('calculator.part-of-the-input-range-is-outside-ccm') : t('calculator.ccm-cannot-be-maintained-at-these-conditions')
+        }}{{ t('calculator.duty-cycle-inductor-peak-current-and-ripple-estimates-are-paused') }}
       </div>
 
-      <dl class="readouts" aria-label="关键结果" data-testid="converter-results">
+      <dl class="readouts" :aria-label="t('calculator.key-results')" data-testid="converter-results">
         <div v-for="item in readouts" :key="item.key" :data-result="item.key">
           <dt>{{ item.label }}</dt>
           <dd>{{ item.main }}</dd>
@@ -1050,7 +1056,7 @@ const partReference = computed(() => {
               data-testid="converter-open-ripple"
               @click="switchSubmode('ripple')"
             >
-              ESR/并联验算 →
+              {{ t('calculator.check-esr-parallel-capacitors') }}
             </button>
           </dd>
         </div>
@@ -1073,6 +1079,8 @@ const partReference = computed(() => {
         :dcr="drafts.dcr"
         :irms="drafts.irms"
         :comparison="live.data?.compare ?? ''"
+        :comparison-warning="live.data?.isatWarning"
+        :irms-warning="live.data?.irmsWarning"
         :irms-comparison="live.data?.irmsCompare ?? ''"
         :dcr-loss-note="live.data?.dcrLossNote ?? ''"
         :reference="partReference"
@@ -1103,8 +1111,8 @@ const partReference = computed(() => {
         @close="closePart"
       />
 
-      <section class="slot-linkage-bar" aria-label="外围元件选型联动">
-        <span class="slot-linkage-title">外围元件联动选型</span>
+      <section class="slot-linkage-bar" :aria-label="t('calculator.linked-component-selection')">
+        <span class="slot-linkage-title">{{ t('calculator.find-matching-components') }}</span>
         <div class="slot-linkage-actions">
           <CalcLinkButton
             v-for="key in (['l', 'cin', 'cout', 'rt', 'rb'] as const)"
@@ -1130,7 +1138,7 @@ const partReference = computed(() => {
       </section>
 
       <details class="details">
-        <summary>详细计算与说明</summary>
+        <summary>{{ t('calculator.detailed-calculations-and-notes') }}</summary>
         <div class="detail-body">
           <div class="detail-tools">
             <label v-for="field in referenceFields" :key="field.key" class="working-field">
@@ -1146,7 +1154,7 @@ const partReference = computed(() => {
                 />
                 <select
                   v-if="field.unitOptions"
-                  :aria-label="field.label + '单位'"
+                  :aria-label="field.label + t('calculator.unit')"
                   :value="scales[field.key]"
                   @change="
                     changeScale(field.key, Number(($event.target as HTMLSelectElement).value))
@@ -1160,17 +1168,15 @@ const partReference = computed(() => {
             </label>
           </div>
           <CalcResultPanel v-if="live.data" :groups="live.data.groups" />
-          <p>电容值及 ESR 均为该位置合成值。</p>
+          <p>{{ t('calculator.capacitance-and-esr-are-combined-values-at-this-position') }}</p>
           <p v-if="boost"
-            >Boost 使用理想占空比及 85% 效率的平均电流预算。输入电容参考沿用 2 × Cout 经验值。</p
+            > {{ t('calculator.boost-uses-an-ideal-duty-cycle-and-an-average-current') }}</p
           >
           <p
-            >纹波模型假设上游主要提供平均电流，保守估算为容性与 ESR
-            项相加。工作电感和有效容量应使用相应偏置与温度下的数值。未核查器件额定能力、源阻抗、ESL、开关尖峰、瞬态或环路稳定性。</p
+            > {{ t('calculator.the-ripple-model-assumes-the-source-mainly-supplies-average-current') }}</p
           >
           <p
-            >输出与偏差为标称分压模型。±1% 是锁定选配的标称偏差阈值。Vref 与电阻容差、FB
-            偏置电流及漏电未核查。</p
+            > {{ t('calculator.output-and-error-use-the-nominal-divider-model-1-is') }}</p
           >
         </div>
       </details>

@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
+import { calculatorText } from './calculator-language'
 import { computed } from 'vue'
 import { classDFilters, type ClassDTopology } from '@/features/calculator/presentation/class-d-filter'
 const props = defineProps<{ topology: ClassDTopology }>()
@@ -10,7 +12,7 @@ const mode = computed(() => classDFilters[props.topology])
     viewBox="0 0 480 176"
     role="img"
     data-testid="class-d-network"
-    :aria-label="mode.name + ' 输出滤波器连接图'"
+    :aria-label="calculatorText(mode.name) + t('calculator.output-filter-diagram')"
   >
     <g class="wire">
       <path d="M39 55h36q6-20 12 0q6-20 12 0q6-20 12 0q6-20 12 0H420v29m0 29v17H123" />
@@ -46,7 +48,7 @@ const mode = computed(() => classDFilters[props.topology])
         C
         <tspan dy="3" font-size="9">BTL</tspan>
       </text>
-      <text x="358" y="102">R 负载</text>
+      <text x="358" y="102">{{ t('calculator.load-r') }}</text>
     </g>
   </svg>
 </template>

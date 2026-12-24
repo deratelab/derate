@@ -18,6 +18,7 @@ import {
   type LocalCatalogDetail,
   type LocalCatalogItem
 } from '@/features/catalog-records/local-catalog'
+import { supportsPassiveLinkage } from '@/domain/part-number'
 import { CURRENT_VALUE, parseCurrentAmps } from '@/domain/part-number/capability-model'
 import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
 import {
@@ -382,7 +383,7 @@ export function extractReversePassiveData(
 ): { patch: ReversePassivePatch; binding: BoundCalculatorPart } {
   const fact = decision.fact
   const category = fact.entry.category
-  if (category !== 'resistor' && category !== 'mlcc' && category !== 'inductor') {
+  if (!supportsPassiveLinkage(category)) {
     throw new Error('仅阻/容/感无源候选支持反向回填计算器')
   }
 

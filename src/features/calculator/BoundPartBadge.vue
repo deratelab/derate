@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
+import { calculatorText } from './calculator-language'
 /**
  * 计算器外围元件槽位的已带回器件来源与字段审计徽章。
  *
@@ -46,22 +48,22 @@ const emit = defineEmits<{
         :data-testid="`bound-part-clear-${slotKey}`"
         @click="emit('clear')"
       >
-        解除绑定
+        {{ t('calculator.unlink') }}
       </button>
     </div>
     <div class="bound-part-fields">
       <span v-if="binding.appliedFields.length" class="bound-applied">
-        已带入：{{ binding.appliedFields.join('、') }}
+        {{ t('calculator.applied') }}{{ binding.appliedFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
       <span v-if="binding.referenceFields.length">
-        仅供参考（未参与验算）：{{ binding.referenceFields.join('、') }}
+        {{ t('calculator.reference-only-excluded-from-calculation') }}{{ binding.referenceFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
       <span
         v-if="binding.missingFields.length"
         class="bound-missing"
         :data-testid="`bound-part-missing-${slotKey}`"
       >
-        未提供（已有输入保留，请手工核对）：{{ binding.missingFields.join('、') }}
+        {{ t('calculator.not-supplied-current-inputs-kept-verify-manually') }}{{ binding.missingFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
     </div>
   </div>
@@ -112,7 +114,7 @@ const emit = defineEmits<{
 }
 
 .bound-part-mpn {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-family: var(--tool-font-mono);
   font-size: 12.5px;
   color: var(--el-text-color-primary);
 }

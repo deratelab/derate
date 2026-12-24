@@ -2,7 +2,7 @@
 import type { ImportedSheet, SourceRow } from './files/parser'
 import type { BusinessRow, BusinessSource } from './workbench-session'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
-import { SELECTION_COLUMN_DEFS } from './part-number/selection-columns'
+import { SELECTION_COLUMN_DEFS, selectionImportColumn, type SelectionColumnKey } from './part-number/selection-columns'
 import type { PartCategory } from '@/domain/part-number/types'
 
 export interface SelectionImportReport {
@@ -13,24 +13,31 @@ export interface SelectionImportReport {
   readonly unsupportedCount: number
   readonly diagnostics: readonly string[]
 }
-const categories = Object.entries(PART_CATEGORY_LABELS) as [PartCategory, string][]
-const labels = new Set([
-  ...SELECTION_COLUMN_DEFS.filter((column) => column.key !== 'actions').map(
-    (column) => column.label
-  ),
-  '规格'
-])
+const exportCategoryAliases = new Map<string, PartCategory>(
+  Object.entries(PART_CATEGORY_LABELS).flatMap(([key, label]) => [
+    [key.toLowerCase(), key as PartCategory], [label.toLowerCase(), key as PartCategory]
+  ])
+)
+const englishExportCategories: Readonly<Record<string, PartCategory>> = {
+  capacitor: 'mlcc',
+  'capacitor (mlcc)': 'mlcc',
+  'dc/dc': 'dcdc',
+  'dc-dc': 'dcdc',
+  charger: 'charger',
+  'charge management': 'charger',
+  'battery charging': 'charger'
+}
+for (const [label, category] of Object.entries(englishExportCategories)) {
+  exportCategoryAliases.set(label, category)
+}
 export function readSelectionImport(
   source: BusinessSource,
   sheet: ImportedSheet
 ): SelectionImportReport {
   const header = sheet.header
-  if (
-    !header.includes('料号') ||
-    !header.includes('类别') ||
-    new Set(header).size !== header.length ||
-    header.some((name) => !labels.has(name))
-  )
+  const columns = header.map(selectionImportColumn)
+  if (!columns.includes('partNumber') || !columns.includes('category') ||
+    columns.includes(undefined) || new Set(columns).size !== columns.length) {
     return {
       status: 'unsupported',
       format: 'selection-export',
@@ -39,16 +46,24 @@ export function readSelectionImport(
       unsupportedCount: sheet.rows.length,
       diagnostics: ['selection-columns-unsupported-or-ambiguous']
     }
+  }
   let supportedCount = 0
   let unsupportedCount = 0
   const rows = sheet.rows.map((row: SourceRow): BusinessRow => {
     const originalExportRow: Record<string, string> = {}
-    for (const cell of row.cells) originalExportRow[header[cell.column]] = cell.display
-    const category = categories.find(
-      ([key, label]) => originalExportRow['类别'] === label || originalExportRow['类别'] === key
-    )?.[0]
-    const partNumber = originalExportRow['料号'] ?? ''
-    const manufacturer = originalExportRow['厂商'] ?? ''
+    const values: Partial<Record<SelectionColumnKey, string>> = {}
+    for (const cell of row.cells) {
+      const key = columns[cell.column]
+      if (!key) continue
+      values[key] = cell.display
+      // Existing display/export history consumes the original Chinese aliases.
+      const canonical = SELECTION_COLUMN_DEFS.find(column => column.key === key)?.label
+      originalExportRow[header[cell.column]] = cell.display
+      if (canonical) originalExportRow[canonical] = cell.display
+    }
+    const category = exportCategoryAliases.get(values.category?.trim().toLowerCase() ?? '')
+    const partNumber = values.partNumber ?? ''
+    const manufacturer = values.manufacturer ?? ''
     const supported = Boolean(category && partNumber)
     supported ? supportedCount++ : unsupportedCount++
     const identity = `selection-import:${source.sha256}:${row.rowNumber}`
@@ -81,7 +96,7 @@ export function readSelectionImport(
                 manufacturer,
                 category: category!,
                 series: '',
-                description: originalExportRow['料号描述'] ?? '',
+                description: values.partDescription ?? '',
                 keywords: [],
                 specs: {}
               },

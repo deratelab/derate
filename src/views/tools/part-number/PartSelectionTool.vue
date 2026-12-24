@@ -1,4 +1,8 @@
 <script setup lang="ts">
+import { tr, t } from '@/composables/useLocale'
+import { materialViewLabel } from './materialViewLabel'
+import { powerCatalogItems } from '@/features/catalog-records/local-catalog-projection'
+import { localCatalogIdentity, type LocalCatalogItem } from '@/features/catalog-records/local-catalog'
 /**
  * 电子物料选型 —— 物料会话页面（恢复 437062ba 的布局与交互）。
  *
@@ -147,7 +151,7 @@ const {
 } = useSelectionOutput({ sessionView, application, files, saveSelectionExport, settingsStore, act })
 const actions = { sessionView, application, busy, act, loadRun, currentRun }
 const {
-  activeSmartDraft, activeSmartRecentQueries, resetCategoryForm, replaceCategoryForm,
+  activeSmartDraft, activeSmartRecentQueries, clearSmartRecent, resetCategoryForm, replaceCategoryForm,
   applyCategorySpecExample, runCategorySpecRecent, enterCategory, submitCategoryForm, submitActiveSmart
 } = useSelectionQueries(actions, navigate, srStatus)
 
@@ -227,9 +231,78 @@ const catalog = getCatalogApplication()
 const catalogState = shallowRef<CatalogApplicationState>(catalog.state)
 const {
   detailRow, detailOpen, detailWide, detailDrawerOpen, detailCatalog,
-  detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail,
+  detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail, openPowerDetail,
   closeDetail, onDetailDrawerBeforeClose, onDetailDrawerChange, bindDetailViewport, unbindDetailViewport
 } = useCandidateDetails({ application, currentRowId, catalogState })
+const powerItems = computed(() => catalogState.value.factsState === 'ready'
+  ? powerCatalogItems(catalog.localFactsProjection?.snapshot) : [])
+function handlePowerDetail(item: LocalCatalogItem): void {
+  const generation = catalog.localFactsProjection?.snapshot.summary.generation ?? 0
+  openPowerDetail(item, generation)
+}
+async function handlePowerSelect(item: LocalCatalogItem): Promise<void> {
+  await act(async (isCurrent) => {
+    const projection = catalog.localFactsProjection
+    const generation = projection?.snapshot.summary.generation ?? 0
+    const identity = localCatalogIdentity(item, generation)
+    const projectedFact = projection?.facts.find((fact) => fact.identity === identity)
+    const fact = projectedFact ?? {
+      identity,
+      source: 'catalog-local' as const,
+      parameterSupport: 'opaque' as const,
+      entry: {
+        partNumber: item.record.mpn,
+        manufacturer:
+          typeof item.record.manufacturerName === 'string' && item.record.manufacturerName.trim()
+            ? item.record.manufacturerName
+            : item.record.mfr,
+        category: item.record.schemaKey,
+        series:
+          typeof item.record.seriesName === 'string' && item.record.seriesName.trim()
+            ? item.record.seriesName
+            : typeof item.record.series === 'string'
+              ? item.record.series
+              : '',
+        description: typeof item.record.specsSummary === 'string' ? item.record.specsSummary : '',
+        keywords: [],
+        specs: {}
+      },
+      evidence: { localCatalogItem: item, generation }
+    }
+    const existing = workspace.current.rows.find(
+      (row) => row.selection !== null && row.source.selectionFactIdentity === fact.identity
+    )
+    if (!existing) {
+      await workspace.update((doc) => ({
+        ...doc,
+        rows: [
+          ...doc.rows,
+          {
+            id: crypto.randomUUID(),
+            entry: 'manual',
+            source: {
+              originalRaw: `${item.record.mfr}:${item.record.mpn}`,
+              selectionFactIdentity: fact.identity,
+              powerFilterCategory: item.record.schemaKey
+            },
+            request: null,
+            ruleEvidence: [],
+            selection: {
+              userSelection: 'selected',
+              trust: 'unverified',
+              manual: true,
+              recommended: false,
+              reason: '手动从器件库电源筛选加入；仅供参考（未核验）',
+              fact
+            }
+          }
+        ]
+      }))
+    }
+    if (!isCurrent()) return
+    notice.value = t('materials.added-power-reference-selection')
+  })
+}
 const catalogRecoveryRequired = computed(() => catalogState.value.summary?.state === 'recovery-required')
 const catalogUnavailable = computed(() => catalogState.value.summary?.state === 'unavailable')
 const catalogHealthReason = computed(() => formatCatalogUserError(catalogState.value.error))
@@ -242,13 +315,13 @@ const hasCatalogAlert = computed(
   () => catalogRecoveryRequired.value || catalogUnavailable.value || Boolean(catalogActionError.value)
 )
 function displayActionError(raw: string): string {
-  if (!isCatalogErrorMessage(raw)) return formatSpreadsheetError(raw)
+  if (!isCatalogErrorMessage(raw)) return materialViewLabel(formatSpreadsheetError(raw))
   const message = formatCatalogUserError(raw)
   return hasCatalogAlert.value && message === catalogHealthReason.value ? '' : message
 }
 const displayError = computed(() => displayActionError(error.value))
 const workspaceStatus = computed(() =>
-  workspaceLoaded.value && mainMode.value === 'bom' ? 'BOM 输入 ' + bomRows.value.length + ' 行' : ''
+  workspaceLoaded.value && mainMode.value === 'bom' ? tr('BOM 输入 ' + bomRows.value.length + ' 行', 'BOM input: ' + bomRows.value.length + ' rows') : ''
 )
 let stopSession: (() => void) | undefined
 let stop: UnlistenFn | undefined
@@ -427,17 +500,17 @@ onUnmounted(() => {
   <div class="part-selection">
     <div class="ps-header">
       <div class="ps-header-main">
-        <h2>电子物料选型</h2>
+        <h2>{{ t('materials.electronic-component-selection') }}</h2>
         <p v-if="workspaceStatus" class="catalog-source" data-testid="catalog-source-status">
           <template v-if="workspaceStatus">{{ workspaceStatus }}</template>
         </p>
       </div>
-      <el-tooltip content="选型结果" placement="left">
+      <el-tooltip :content="t('materials.selection-results')" placement="left">
         <button
           type="button"
           class="ps-drawer-toggle"
           data-testid="selection-drawer-toggle"
-          aria-label="打开选型结果"
+          :aria-label="t('materials.open-selection-results')"
           aria-haspopup="dialog"
           :disabled="!selectionCount"
           @click="resultDrawerVisible = true"
@@ -453,20 +526,20 @@ onUnmounted(() => {
 
     <div class="ps-feedback">
       <p v-if="catalogRecoveryRequired" class="ps-feedback-danger" role="alert" data-testid="catalog-health-warning">
-        元器件库需要恢复<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
-        当前会话与已有选型保留，本地规则仍可使用。
+        {{ t('materials.catalog-recovery-required') }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
+        {{ t('materials.the-current-session-and-selections-are-preserved-and-local-rules') }}
       </p>
       <p v-else-if="catalogUnavailable" class="ps-feedback-warning" role="status" data-testid="catalog-health-warning">
-        元器件库当前不可用<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
-        本地规则仍可使用。
+        {{ t('materials.catalog-currently-unavailable') }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
+        {{ t('materials.local-rules-remain-available') }}
       </p>
       <p v-else-if="catalogActionError" class="ps-feedback-danger" role="alert" data-testid="catalog-error">
-        {{ catalogActionError }}；规则能力与既有结果保留
+        {{ catalogActionError }}{{ t('materials.rule-capabilities-and-existing-results-retained') }}
       </p>
-      <p v-if="displayError && !resultDrawerVisible" class="ps-feedback-danger" role="alert">{{ displayError }}</p>
+      <p v-if="displayError && !resultDrawerVisible" class="ps-feedback-danger" role="alert">{{ materialViewLabel(displayError) }}</p>
       <DisplaySettingsStatus />
       <p v-if="recommendationChanged" class="ps-feedback-warning" role="status" data-testid="recommendation-changed">
-        自动推荐偏好已变化；当前结果按提交时的偏好展示，重新查询可采用新偏好，人工选择仍可使用。
+        {{ t('materials.automatic-recommendation-preferences-changed-results-retain-the-submitted-preferences-query') }}
       </p>
     </div>
 
@@ -477,20 +550,20 @@ onUnmounted(() => {
       aria-live="polite"
       data-testid="selection-live-status"
     >
-      {{ srStatus || notice }}
+      {{ materialViewLabel(srStatus || notice) }}
     </p>
 
     <div
       v-if="activeLinkageSession"
       class="ps-linkage-banner"
       role="region"
-      aria-label="计算器联动来源"
+      :aria-label="t('materials.calculator-linkage-source')"
       data-testid="calculator-linkage-banner"
     >
       <div class="ps-linkage-info">
         <div class="ps-linkage-title">
-          <strong>计算器联动</strong>
-          <span>来自「{{ activeLinkageSession.calculatorName }} · {{ activeLinkageSession.slotLabel }}」</span>
+          <strong>{{ t('materials.calculator-linkage') }}</strong>
+          <span>{{ t('materials.from') }}「{{ activeLinkageSession.calculatorName }} · {{ activeLinkageSession.slotLabel }}」</span>
         </div>
         <p class="ps-linkage-note">{{ activeLinkageSession.summaryNote }}</p>
         <p v-if="activeLinkageSession.advisoryNote" class="ps-linkage-advisory">
@@ -505,7 +578,7 @@ onUnmounted(() => {
           data-testid="linkage-return-calculator"
           @click="handleReturnToCalculator"
         >
-          返回原计算器
+          {{ t('materials.return-to-calculator') }}
         </el-button>
         <el-button
           size="small"
@@ -513,12 +586,12 @@ onUnmounted(() => {
           data-testid="linkage-dismiss"
           @click="handleDismissLinkage"
         >
-          结束联动
+          {{ t('materials.end-linkage') }}
         </el-button>
       </div>
     </div>
 
-    <nav class="ps-workspace-nav" role="tablist" aria-label="物料选型入口">
+    <nav class="ps-workspace-nav" role="tablist" :aria-label="t('materials.component-selection-mode')">
       <button
         type="button"
         role="tab"
@@ -526,7 +599,7 @@ onUnmounted(() => {
         :aria-selected="mainMode === 'smart'"
         @click="navigateToMainMode('smart')"
       >
-        智能选型
+        {{ t('materials.smart-selection') }}
       </button>
       <button
         type="button"
@@ -535,7 +608,7 @@ onUnmounted(() => {
         :aria-selected="mainMode === 'spec'"
         @click="navigateToMainMode('spec')"
       >
-        规格匹配
+        {{ t('materials.specification-matching') }}
       </button>
       <button
         type="button"
@@ -544,7 +617,7 @@ onUnmounted(() => {
         :aria-selected="mainMode === 'bom'"
         @click="navigateToMainMode('bom')"
       >
-        BOM 批量匹配
+        {{ t('materials.bom-batch-matching') }}
       </button>
     </nav>
 
@@ -556,8 +629,8 @@ onUnmounted(() => {
           data-testid="opaque-catalog-results"
         >
           <div class="ps-opaque-head">
-            <h3>库内已核验资料（仅展示身份与证据）· {{ currentUiRun.view.opaqueCount }} 条</h3>
-            <p>该品类仅展示身份、核心参数与原厂证据，不参与参数推荐或自动应用。</p>
+            <h3>{{ t('materials.verified-catalog-records-identity-and-evidence-only') }} · {{ currentUiRun.view.opaqueCount }} {{ t('materials.items') }}</h3>
+            <p>{{ t('materials.this-category-displays-identity-parameters-and-manufacturer-evidence-only-it') }}</p>
           </div>
           <div class="ps-opaque-list">
             <div
@@ -570,7 +643,7 @@ onUnmounted(() => {
                 <div class="ps-opaque-identity">
                   <span class="ps-opaque-mpn">{{ fact.entry.partNumber }}</span>
                   <el-tag size="small" type="info">
-                    {{ PART_CATEGORY_LABELS[fact.entry.category] }}
+                    {{ materialViewLabel(PART_CATEGORY_LABELS[fact.entry.category]) }}
                   </el-tag>
                   <span class="ps-opaque-mfr">
                     {{ canonicalManufacturerName(fact.entry.manufacturer, fact.entry.category) }}
@@ -590,7 +663,7 @@ onUnmounted(() => {
                 link
                 data-testid="opaque-detail-btn"
                 @click="openOpaqueDetail(fact)"
-                >查看只读资料</el-button
+                >{{ t('materials.view-read-only-record') }}</el-button
               >
             </div>
           </div>
@@ -599,7 +672,7 @@ onUnmounted(() => {
               size="small"
               :disabled="!currentUiRun.opaqueOffset"
               @click="pageOpaque(Math.max(0, (currentUiRun!.opaqueOffset ?? 0) - 20))"
-              >上一页参考资料</el-button
+              >{{ t('materials.previous-reference-records') }}</el-button
             >
             <el-button
               size="small"
@@ -608,7 +681,7 @@ onUnmounted(() => {
                 currentUiRun.view.opaqueCount
               "
               @click="pageOpaque((currentUiRun!.opaqueOffset ?? 0) + 20)"
-              >下一页参考资料</el-button
+              >{{ t('materials.next-reference-records') }}</el-button
             >
           </div>
         </section>
@@ -640,6 +713,7 @@ onUnmounted(() => {
             @update:intent="setSmartIntent"
             @update:fuzzy-category="setSmartFuzzyCategory"
             @update:parse-category="setSmartParseCategory"
+            @clear-recent="clearSmartRecent"
             @submit="submitActiveSmart"
             @run-example="(text) => submitActiveSmart(text, { skipRecent: true })"
             @add="addOne(activeSmartRun, $event)"
@@ -663,6 +737,7 @@ onUnmounted(() => {
           <CategorySelectionPanel
             :category="activeSpecCategory"
             :form="forms[activeSpecCategory]"
+            :power-items="powerItems"
             :run="activeSpecRun"
             :submitted="activeSpecSubmitted"
             :recent-queries="categoryDrafts[activeSpecCategory].recentQueries"
@@ -683,6 +758,8 @@ onUnmounted(() => {
             @previous-page="pageCategory(activeSpecCategory, 'match', -1)"
             @group-page="(key, page) => pageGroupRun(activeSpecRun, key, page)"
             @detail="openDetail"
+            @power-detail="handlePowerDetail"
+            @power-select="handlePowerSelect"
             @bring-back="handleBringBackCandidate"
             @feedback-missing-spec="
               openMissingSpecFeedback({
@@ -739,11 +816,11 @@ onUnmounted(() => {
         v-if="detailOpen && detailWide"
         class="ps-details"
         data-testid="details-aside"
-        aria-label="候选详情"
+        :aria-label="t('materials.candidate-details')"
       >
         <div class="ps-details-header">
-          <span class="ps-details-title">候选详情</span>
-          <el-button size="small" text aria-label="关闭详情" @click="closeDetail">关闭</el-button>
+          <span class="ps-details-title">{{ t('materials.candidate-details') }}</span>
+          <el-button size="small" text :aria-label="t('materials.close-details')" @click="closeDetail">{{ t('materials.close') }}</el-button>
         </div>
         <div class="ps-details-body">
           <CandidateDetails
@@ -761,12 +838,12 @@ onUnmounted(() => {
     <el-drawer
       v-model="resultDrawerVisible"
       class="wb-overlay"
-      title="选型结果"
+      :title="t('materials.selection-results')"
       size="92%"
       append-to-body
     >
-      <p v-if="notice" class="ps-notice" role="status" data-testid="selection-output-notice">{{ notice }}</p>
-      <p v-if="displayError" class="ps-alert ps-alert--danger" role="alert" data-testid="selection-output-error">{{ displayError }}</p>
+      <p v-if="notice" class="ps-notice" role="status" data-testid="selection-output-notice">{{ materialViewLabel(notice) }}</p>
+      <p v-if="displayError" class="ps-alert ps-alert--danger" role="alert" data-testid="selection-output-error">{{ materialViewLabel(displayError) }}</p>
       <SelectionResultPanel
         :document="document"
         :visible-columns="resultColumnKeys"
@@ -783,7 +860,7 @@ onUnmounted(() => {
     <el-drawer
       v-model="detailDrawerOpen"
       class="wb-overlay"
-      title="候选详情"
+      :title="t('materials.candidate-details')"
       size="460px"
       append-to-body
       :before-close="onDetailDrawerBeforeClose"
@@ -802,7 +879,7 @@ onUnmounted(() => {
     <FeedbackDialog
       v-model="feedbackVisible"
       kind="missing_spec"
-      :title="feedbackTitle"
+      :title="materialViewLabel(feedbackTitle)"
       :context="feedbackContext"
       :initial-description="feedbackInitialDescription"
     />
@@ -1023,9 +1100,10 @@ onUnmounted(() => {
   max-height: calc(100vh - 120px - var(--ps-header-height));
   padding: var(--tool-card-padding);
   overflow: auto;
-  background: var(--tool-wb-surface);
+  background: var(--tool-wb-raised);
   border: 1px solid var(--tool-wb-border);
   border-radius: var(--tool-radius-card);
+  box-shadow: var(--tool-wb-shadow-raised);
 }
 
 .ps-opaque {
@@ -1086,7 +1164,7 @@ onUnmounted(() => {
 }
 
 .ps-opaque-mpn {
-  font-family: Consolas, Monaco, monospace;
+  font-family: var(--tool-font-mono);
   font-weight: 600;
   color: var(--el-text-color-primary);
 }

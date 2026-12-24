@@ -229,9 +229,21 @@ const progress = (stage) =>
     progress('begin')
     // 规格匹配初始投影至电阻，空表单并呈现快捷示例引导；同时校验单行品类条与四类 IC 预留位禁用
     assert.equal(await specView.getAttribute('data-category'), 'resistor')
-    for (const ic of ['mcu', 'dcdc', 'ldo', 'charger']) {
+    for (const ic of ['mcu', 'charger']) {
       assert.equal(await specView.getByTestId(`spec-category-reserved-${ic}`).isDisabled(), true)
     }
+    for (const category of ['dcdc', 'ldo']) {
+      await specView.getByTestId('spec-category-reserved-' + category).click()
+      const panel = specView.getByTestId('power-spec-panel')
+      await panel.getByTestId('power-field-inputMin').fill('bad')
+      await panel.getByTestId('power-submit').click()
+      await panel.getByRole('alert').waitFor()
+      await panel.getByTestId('power-field-inputMin').fill('1500mV')
+      await panel.getByTestId('power-submit').click()
+      await panel.getByTestId('power-results').waitFor({ state: 'attached' })
+      assert.match(await panel.getByText('候选记录', { exact: false }).innerText(), /0/)
+    }
+    await specView.getByTestId('spec-category-resistor').click()
     assert.equal(await specView.getByPlaceholder('如 10k / 4.7k / 100R').inputValue(), '')
     await specView.getByTestId('category-empty-guide').first().waitFor()
     await openSmartIntent('fuzzy', 'resistor')

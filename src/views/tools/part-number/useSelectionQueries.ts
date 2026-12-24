@@ -1,3 +1,5 @@
+import { tr, t } from '@/composables/useLocale'
+import { materialViewLabel } from './materialViewLabel'
 import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { type SelectionActions } from './selectionActions'
@@ -76,7 +78,7 @@ export function useSelectionQueries(
           recordCategoryRecent(category, { mode: 'match', label: summary, fields: snapshotFields })
         }
         if (!isCurrent()) return
-        srStatus.value = `已提交 ${PART_CATEGORY_LABELS[category]}规格请求`
+        srStatus.value = tr(`已提交 ${PART_CATEGORY_LABELS[category]}规格请求`, `Submitted ${materialViewLabel(PART_CATEGORY_LABELS[category])} specification request`)
       },
       (reason) => {
         categoryErrors[category].match = reason
@@ -128,7 +130,7 @@ export function useSelectionQueries(
     const target = parse ? sessionView.smartParseRun : sessionView.smartRun
     const recent = parse ? sessionView.smartParseRecentQueries : sessionView.smartRecentQueries
     if (!text.trim()) {
-      error.value = parse ? '请输入完整料号' : '请输入完整料号、规格或描述'
+      error.value = parse ? t('materials.enter-a-full-part-number') : t('materials.enter-a-full-part-number-specification-or-description')
       return
     }
     error.value = ''

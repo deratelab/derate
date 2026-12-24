@@ -33,7 +33,7 @@ export function formatRippleResult(r: RippleResult): CalcResultGroup[] {
       items: [
         { label: '容值贡献', value: `${(r.rippleCap * 1000).toFixed(2)}`, unit: 'mV', description: r.topology === 'boost' ? 'CCM：ΔV = Iout·D/(fsw·Cout)' : 'ΔV = ΔIL/(8·fsw·Cout)' },
         { label: 'ESR 贡献', value: `${(r.rippleEsr * 1000).toFixed(2)}`, unit: 'mV', description: r.topology === 'boost' ? 'CCM：ΔV = IL峰值 × ESR' : 'ΔV = ΔIL × ESR' },
-        { label: '总纹波 (保守)', value: `${(r.rippleTotal * 1000).toFixed(2)}`, unit: 'mV' },
+        { label: '总纹波 (保守)', highlight: true, value: `${(r.rippleTotal * 1000).toFixed(2)}`, unit: 'mV' },
         { label: '纹波率', value: `${r.rippleTotalPct.toFixed(2)}`, unit: '%', description: r.rippleTotalPct > 2 ? '⚠ 纹波偏大，建议增大输出电容' : '纹波率 ≤ 2%（仅作提示）' }
       ]
     }

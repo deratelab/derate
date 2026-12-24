@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
+import { calculatorText } from './calculator-language'
 /**
  * 通用计算器输入面板
  *
@@ -212,18 +214,18 @@ function onInput(key: string, val: string): void {
 /** 切换单位：值/倍率/可往返文本成对同步；非法/未完成/不可表示则完整拒绝，不借旧值 */
 function onUnitChange(field: InputField, newScale: number): void {
   const key = field.key
-  const t = (textFields[key] ?? '').trim()
-  if (classifyNumber(t) !== 'complete') {
-    ElMessage.warning({ message: '请先修正当前输入再切换单位', customClass: 'wb-message' })
+  const rawDraft = (textFields[key] ?? '').trim()
+  if (classifyNumber(rawDraft) !== 'complete') {
+    ElMessage.warning({ message: t('calculator.correct-the-current-input-before-changing-units'), customClass: 'wb-message' })
     return
   }
-  const value = Number(t)
+  const value = Number(rawDraft)
   const oldScale = getScale(key)
   if (
     !field.unitOptions?.some((option) => option.scale === oldScale) ||
     !field.unitOptions.some((option) => option.scale === newScale)
   ) {
-    ElMessage.error({ message: '单位换算失败：倍率非法', customClass: 'wb-message' })
+    ElMessage.error({ message: t('calculator.unit-conversion-failed-invalid-scale'), customClass: 'wb-message' })
     return
   }
   const siBefore = value * oldScale
@@ -233,7 +235,7 @@ function onUnitChange(field: InputField, newScale: number): void {
     !Number.isFinite(newValue) ||
     (value !== 0 && (siBefore === 0 || newValue === 0))
   ) {
-    ElMessage.error({ message: '单位换算结果不可表示，已保持原值', customClass: 'wb-message' })
+    ElMessage.error({ message: t('calculator.converted-value-cannot-be-represented-original-value-kept'), customClass: 'wb-message' })
     return
   }
   // 先完成本地倍率与显示文本的成对切换，再发出父级更新，避免中间态失配
@@ -249,7 +251,7 @@ function onUnitChange(field: InputField, newScale: number): void {
 function handleCalculate(): void {
   if (!canCommit.value) {
     ElMessage.warning({
-      message: '存在空值、未完成或非法数值，请检查标红字段',
+      message: t('calculator.check-the-highlighted-fields-for-missing-incomplete-or-invalid-values'),
       customClass: 'wb-message'
     })
     return
@@ -301,19 +303,19 @@ const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPre
 function savePreset() {
   if (!canCommit.value) {
     ElMessage.error({
-      message: '保存预设失败：存在空值、未完成或非法数值',
+      message: t('calculator.cannot-save-a-preset-with-missing-incomplete-or-invalid-values'),
       customClass: 'wb-message'
     })
     return
   }
   const result = writePreset()
   if (result.ok) {
-    ElMessage.success({ message: '参数预设已保存', customClass: 'wb-message' })
+    ElMessage.success({ message: t('calculator.preset-saved'), customClass: 'wb-message' })
     return
   }
   const detail =
-    result.reason === 'storage' ? calcPresetErrorMessage(result.error) : '参数数据不完整'
-  ElMessage.error({ message: '保存预设失败：' + detail, customClass: 'wb-message' })
+    result.reason === 'storage' ? calcPresetErrorMessage(result.error) : t('calculator.incomplete-parameter-data')
+  ElMessage.error({ message: t('calculator.could-not-save-preset') + detail, customClass: 'wb-message' })
 }
 
 /** 恢复已保存的预设（无预设时提示，不清空当前输入；同值也替换编辑草稿并重算校验） */
@@ -321,15 +323,15 @@ async function restorePreset() {
   const result = readPreset()
   if (!result.ok) {
     if (result.reason === 'empty') {
-      ElMessage.info({ message: '暂无已保存的预设', customClass: 'wb-message' })
+      ElMessage.info({ message: t('calculator.no-saved-preset'), customClass: 'wb-message' })
     } else if (result.reason === 'storage') {
       ElMessage.error({
-        message: '读取预设失败：' + calcPresetErrorMessage(result.error),
+        message: t('calculator.could-not-read-preset') + calcPresetErrorMessage(result.error),
         customClass: 'wb-message'
       })
     } else {
       ElMessage.error({
-        message: '恢复预设失败：数据损坏或不适用于当前工具，已保留当前输入',
+        message: t('calculator.the-preset-is-invalid-for-this-tool-current-inputs-were'),
         customClass: 'wb-message'
       })
     }
@@ -351,9 +353,9 @@ async function restorePreset() {
   ElMessage.success({
     message: props.persistedFields
       ? props.live
-        ? '已恢复参数预设，会话设置已重置'
-        : '已恢复原参数；会话选用值与模式已重置为参考状态'
-      : '已恢复参数预设',
+        ? t('calculator.preset-restored-and-session-settings-reset')
+        : t('calculator.parameters-restored-session-choices-and-mode-reset')
+      : t('calculator.preset-restored'),
     customClass: 'wb-message'
   })
 }
@@ -471,7 +473,7 @@ defineExpose({
         :data-field="field.key"
         class="input-item"
       >
-        <label class="input-label">{{ field.label }}</label>
+        <label class="input-label">{{ calculatorText(field.label) }}</label>
 
         <template v-if="!field.type || field.type === 'number'">
           <div class="input-with-unit">
@@ -511,7 +513,7 @@ defineExpose({
             <el-option
               v-for="opt in field.options"
               :key="String(opt.value)"
-              :label="opt.label"
+              :label="calculatorText(opt.label)"
               :value="opt.value"
             />
           </el-select>
@@ -524,15 +526,15 @@ defineExpose({
       v-if="!hidePresets || !live"
       class="calc-actions"
     >
-      <summary v-if="!hidePresets && live && !inlinePresets">参数预设</summary>
+      <summary v-if="!hidePresets && live && !inlinePresets">{{ t('calculator.parameter-presets') }}</summary>
       <div v-if="!hidePresets" class="calc-actions-left">
-        <el-button size="small" @click="savePreset">保存预设</el-button>
-        <el-button size="small" @click="restorePreset">恢复预设</el-button>
-        <el-button v-if="defaults" size="small" @click="resetDefaults">重置默认参数</el-button>
+        <el-button size="small" @click="savePreset">{{ t('calculator.save-preset') }}</el-button>
+        <el-button size="small" @click="restorePreset">{{ t('calculator.restore-preset') }}</el-button>
+        <el-button v-if="defaults" size="small" @click="resetDefaults">{{ t('calculator.reset-defaults') }}</el-button>
         <span class="calc-preset-status" role="status" data-testid="calc-preset-status">{{ presetStatus }}</span>
       </div>
       <el-button v-if="!live" type="primary" :disabled="!canCommit" @click="handleCalculate">
-        计算
+        {{ t('calculator.calculate') }}
       </el-button>
     </component>
   </div>

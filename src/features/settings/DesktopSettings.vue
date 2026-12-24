@@ -11,6 +11,7 @@
  * - 通过静态 typed sections 组织设置分区，不创建插件框架。
  */
 import { computed, reactive, ref, watch } from 'vue'
+import { locale, setLocale, tr, t } from '@/composables/useLocale'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
@@ -46,6 +47,13 @@ function resolveRouteSection(raw: unknown): SettingsSection {
 }
 
 const activeSection = ref<SettingsSection>(resolveRouteSection(route.query.section))
+const sectionEnglish: Record<SettingsSection, string> = {
+  manufacturers: 'Manufacturers',
+  'manufacturer-preferences': 'Manufacturer preferences',
+  'catalog-maintenance': 'Local Catalog',
+  diagnostics: 'Diagnostics',
+  shortcuts: 'Shortcuts'
+}
 
 // 首次打开偏好时才加载事实，切换分区保留尚未保存的编辑。
 const preferencesVisited = ref(false)
@@ -99,11 +107,11 @@ let pendingLeave: Promise<boolean> | null = null
 onBeforeRouteLeave(() => {
   if (!dirty.value && !manufacturerPreferences.value?.hasUnsavedChanges()) return true
   pendingLeave ??= ElMessageBox.confirm(
-    '厂家设置中有未保存的修改，离开后将丢弃这些修改。',
-    '离开全局设置？',
+    t('settings.unsaved-manufacturer-settings-will-be-discarded-if-you-leave'),
+    t('settings.leave-settings'),
     {
-      confirmButtonText: '放弃修改并离开',
-      cancelButtonText: '继续编辑',
+      confirmButtonText: t('settings.discard-and-leave'),
+      cancelButtonText: t('settings.keep-editing'),
       type: 'warning',
       closeOnClickModal: false,
       customClass: 'wb-overlay'
@@ -119,11 +127,11 @@ const conflict = computed(() => draftRevision.value !== settingsStore.revision)
 const storageHint = computed(() => {
   switch (settingsStore.storageStatus) {
     case 'session-only':
-      return '仅本次会话有效，未能写入本地存储。'
+      return t('settings.applies-to-this-session-only-local-storage-is-unavailable')
     case 'read-unavailable':
-      return '无法读取本地设置，当前有效配置仅在本次会话保留。'
+      return t('settings.cannot-read-local-settings-the-active-configuration-is-retained-for')
     case 'recovered-invalid':
-      return '原设置无法识别，已保留当前有效配置（未覆盖原值）。'
+      return t('settings.unrecognized-saved-settings-active-settings-retained-original-data-not-overwritten')
     default:
       return ''
   }
@@ -139,10 +147,10 @@ function save(): void {
   })
   resetDraft()
   if (result.persisted) {
-    ElMessage.success({ message: '已保存并应用', customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.success({ message: t('settings.saved-and-applied'), customClass: 'wb-message', showClose: true, duration: 3500 })
   } else {
     ElMessage.warning({
-      message: '已应用，但未能保存到本地存储（仅本次会话有效）',
+      message: t('settings.applied-for-this-session-but-not-saved-to-local-storage'),
       customClass: 'wb-message', showClose: true, duration: 3500
     })
   }
@@ -161,9 +169,9 @@ function restoreDefault(): void {
 
 function retryPersist(): void {
   if (settingsStore.retryPersist()) {
-    ElMessage.success({ message: '已保存到本地存储', customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.success({ message: t('settings.saved-to-local-storage'), customClass: 'wb-message', showClose: true, duration: 3500 })
   } else {
-    ElMessage.warning({ message: '仍然无法写入本地存储', customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.warning({ message: t('settings.still-unable-to-write-local-storage'), customClass: 'wb-message', showClose: true, duration: 3500 })
   }
 }
 </script>
@@ -171,12 +179,12 @@ function retryPersist(): void {
 <template>
   <div class="desktop-settings" data-testid="desktop-settings">
     <header class="ds-header">
-      <h2>{{ SETTINGS_ENTRY.title }}</h2>
-      <p class="ds-subtitle">设置保存在本机，离线也可使用。</p>
+      <h2>{{ tr(SETTINGS_ENTRY.title, 'Settings') }}</h2>
+      <p class="ds-subtitle">{{ t('settings.settings-are-stored-locally-and-work-offline') }}</p>
     </header>
 
     <div class="ds-layout">
-      <nav class="ds-nav" aria-label="设置分区">
+      <nav class="ds-nav" :aria-label="t('settings.settings-sections')">
         <button
           v-for="section in SETTINGS_SECTIONS"
           :key="section.id"
@@ -187,27 +195,35 @@ function retryPersist(): void {
           :aria-current="section.id === activeSection ? 'page' : undefined"
           @click="selectSection(section.id)"
         >
-          {{ section.label }}
+          {{ tr(section.label, sectionEnglish[section.id]) }}
         </button>
-        <div class="ds-theme" role="group" aria-label="外观主题">
-          <label for="desktop-theme">外观</label>
-          <select id="desktop-theme" :value="themeMode" @change="changeTheme">
-            <option v-for="(label, mode) in themes" :key="mode" :value="mode">{{ label }}</option>
-          </select>
+        <div class="ds-theme" role="group" :aria-label="t('settings.appearance-theme')">
+          <div class="ds-pref-field">
+            <label for="desktop-theme">{{ t('settings.appearance') }}</label>
+            <select id="desktop-theme" :value="themeMode" @change="changeTheme">
+              <option v-for="(label, mode) in themes" :key="mode" :value="mode">{{ tr(label, mode === 'system' ? 'System' : mode === 'dark' ? 'Dark' : 'Light') }}</option>
+            </select>
+          </div>
+          <div class="ds-pref-field">
+            <label for="desktop-locale">{{ t('settings.language') }}</label>
+            <select id="desktop-locale" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value)">
+              <option value="zh-CN">简体中文</option>
+              <option value="en-US">English</option>
+            </select>
+          </div>
         </div>
       </nav>
 
-      <section v-show="activeSection === 'manufacturers'" class="ds-section" aria-label="厂家管理">
-        <h3 class="ds-section-title">厂家管理</h3>
+      <section v-show="activeSection === 'manufacturers'" class="ds-section" :aria-label="t('settings.manufacturers')">
+        <h3 class="ds-section-title">{{ t('settings.manufacturers') }}</h3>
         <p class="ds-section-desc">
-          仅影响匹配与新增：未启用的厂家不会出现在匹配候选、推荐或新增条目中；
-          料号解析与已有选型结果不受影响。
+          {{ t('settings.only-affects-matching-and-new-entries-disabled-manufacturers-are-excluded') }}
         </p>
 
         <div v-for="category in PART_CATEGORIES" :key="category" class="ds-category">
           <div class="ds-category-head">
-            <span class="ds-category-label">{{ PART_CATEGORY_LABELS[category] }}</span>
-            <span v-if="draft[category].length === 0" class="ds-empty-hint">当前范围为空</span>
+            <span class="ds-category-label">{{ category === 'resistor' ? t('materials.resistor') : category === 'mlcc' ? t('materials.capacitor') : category === 'inductor' ? t('materials.inductor') : PART_CATEGORY_LABELS[category] }}</span>
+            <span v-if="draft[category].length === 0" class="ds-empty-hint">{{ t('settings.no-manufacturers-selected') }}</span>
           </div>
           <el-checkbox-group v-model="draft[category]" class="ds-checkbox-group">
             <el-checkbox
@@ -222,43 +238,43 @@ function retryPersist(): void {
 
         <footer class="ds-actions">
           <el-button type="primary" @click="save">{{
-            conflict ? '仍保存我的修改' : '保存并应用'
+            conflict ? t('settings.save-my-changes-anyway') : t('settings.save-and-apply')
           }}</el-button>
-          <el-button :disabled="!dirty" @click="cancel">取消</el-button>
-          <el-button text @click="restoreDefault">恢复默认</el-button>
+          <el-button :disabled="!dirty" @click="cancel">{{ t('settings.cancel') }}</el-button>
+          <el-button text @click="restoreDefault">{{ t('settings.restore-defaults') }}</el-button>
         </footer>
 
         <p v-if="conflict" data-testid="settings-conflict" role="status">
-          设置已在其他窗口更新，当前修改尚未应用。
-          <el-button size="small" @click="resetDraft">重新载入当前设置</el-button>
+          {{ t('settings.settings-were-updated-in-another-window-your-changes-have-not') }}
+          <el-button size="small" @click="resetDraft">{{ t('settings.reload-current-settings') }}</el-button>
         </p>
 
         <p v-if="dirty" class="ds-dirty" data-testid="settings-dirty" role="status">
-          有未保存的修改；点击「保存并应用」后生效。
+          {{ t('settings.unsaved-changes-save-and-apply-to-activate-them') }}
         </p>
         <p v-if="storageHint" class="ds-storage" data-testid="settings-storage" role="status">
           {{ storageHint }}
           <el-button v-if="canRetryPersist" size="small" text @click="retryPersist"
-            >重试保存</el-button
+            >{{ t('settings.retry-saving') }}</el-button
           >
         </p>
 
       </section>
 
-      <section v-show="activeSection === 'manufacturer-preferences'" class="ds-section" aria-label="厂家偏好">
+      <section v-show="activeSection === 'manufacturer-preferences'" class="ds-section" :aria-label="t('settings.manufacturer-preferences')">
         <ManufacturerPreferences v-if="preferencesVisited" ref="manufacturerPreferences" />
       </section>
 
-      <section v-if="activeSection === 'diagnostics'" class="ds-section" aria-label="诊断信息">
+      <section v-if="activeSection === 'diagnostics'" class="ds-section" :aria-label="t('settings.diagnostics')">
         <DiagnosticSettings />
       </section>
-      <section v-if="activeSection === 'shortcuts'" class="ds-section" aria-label="快捷键">
+      <section v-if="activeSection === 'shortcuts'" class="ds-section" :aria-label="t('settings.shortcuts')">
         <ShortcutSettings />
       </section>
       <section
         v-if="activeSection === 'catalog-maintenance'"
         class="ds-section"
-        aria-label="本地器件库"
+        :aria-label="t('settings.local-catalog')"
       >
         <CatalogMaintenance />
       </section>
@@ -296,7 +312,7 @@ function retryPersist(): void {
 }
 
 .ds-nav {
-  flex: 0 0 160px;
+  flex: 0 0 168px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -304,20 +320,48 @@ function retryPersist(): void {
 
 .ds-theme {
   display: flex;
-  padding: 12px 4px;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 2px 4px;
   margin-top: 12px;
   font-size: 13px;
   border-top: 1px solid var(--tool-wb-border);
-  align-items: center;
-  justify-content: space-between;
+}
+
+.ds-pref-field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ds-pref-field label {
+  font-size: 12px;
+  line-height: 1.3;
+  color: var(--tool-wb-text-secondary, var(--el-text-color-secondary));
+  white-space: nowrap;
 }
 
 .ds-theme select {
-  padding: 5px;
+  width: 100%;
+  height: 32px;
+  min-width: 0;
+  padding: 0 8px;
+  font-size: 13px;
   color: var(--tool-wb-text-primary);
+  cursor: pointer;
   background: var(--tool-wb-surface);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 6px;
+  border-radius: var(--tool-radius-control, 6px);
+  box-sizing: border-box;
+}
+
+.ds-theme select:hover {
+  border-color: var(--tool-wb-text-secondary, var(--el-border-color-hover));
+}
+
+.ds-theme select:focus-visible {
+  outline: 2px solid var(--tool-wb-accent, var(--el-color-primary));
+  outline-offset: 1px;
 }
 
 .ds-nav-item {
@@ -421,6 +465,15 @@ function retryPersist(): void {
   .ds-nav {
     flex-basis: auto;
     flex-flow: row wrap;
+  }
+
+  .ds-theme {
+    width: 100%;
+    flex-direction: row;
+  }
+
+  .ds-pref-field {
+    flex: 1 1 140px;
   }
 }
 </style>

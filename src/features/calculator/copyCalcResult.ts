@@ -1,10 +1,11 @@
+import { t } from '@/composables/useLocale'
 import { ElMessage } from 'element-plus'
 
-export async function copyCalcResult(text: string, successMessage = `已复制：${text}`): Promise<void> {
+export async function copyCalcResult(text: string, successMessage = t('calculator.copy-value', { value: text })): Promise<void> {
   try {
     await navigator.clipboard.writeText(text)
     ElMessage.success(successMessage)
   } catch {
-    ElMessage.warning('复制失败，请手动复制')
+    ElMessage.warning(t('calculator.copy-failed-copy-the-value-manually'))
   }
 }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
 /**
  * 全站计算器统一「页头右侧预设菜单」。
  *
@@ -135,7 +136,7 @@ onBeforeUnmount(() => {
       @click="toggleMenu"
     >
       <span v-if="hasPreset" class="preset-dot" data-testid="calc-preset-dot" aria-hidden="true"></span>
-      <span>预设</span>
+      <span>{{ t('calculator.preset') }}</span>
       <span class="preset-caret" aria-hidden="true">▾</span>
     </button>
     <span v-if="!open" class="sr-only" role="status" data-testid="calc-preset-status">{{ status }}</span>
@@ -144,7 +145,7 @@ onBeforeUnmount(() => {
       v-if="open"
       class="calc-preset-dropdown"
       role="menu"
-      aria-label="参数预设操作"
+      :aria-label="t('calculator.parameter-preset-actions')"
       data-testid="calc-preset-menu"
     >
       <div class="preset-menu-status" role="status" data-testid="calc-preset-status">{{ status }}</div>
@@ -156,7 +157,7 @@ onBeforeUnmount(() => {
         data-testid="calc-preset-save"
         @click="runAction('save')"
       >
-        保存当前预设
+        {{ t('calculator.save-current-preset') }}
       </button>
       <button
         type="button"
@@ -167,7 +168,7 @@ onBeforeUnmount(() => {
         data-testid="calc-preset-restore"
         @click="runAction('restore')"
       >
-        恢复预设
+        {{ t('calculator.restore-preset') }}
       </button>
       <button
         v-if="showReset"
@@ -178,7 +179,7 @@ onBeforeUnmount(() => {
         data-testid="calc-preset-reset"
         @click="runAction('reset')"
       >
-        重置默认参数
+        {{ t('calculator.reset-defaults') }}
       </button>
     </div>
   </div>

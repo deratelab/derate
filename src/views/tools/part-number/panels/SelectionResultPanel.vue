@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tr, t } from '@/composables/useLocale'
+import { materialViewLabel } from '../materialViewLabel'
 /**
  * 统一选型结果面板（恢复 437062ba SelectionResultPanel 的布局/交互）。
  *
@@ -12,8 +14,9 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, CopyDocument } from '@element-plus/icons-vue'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
+import { selectionTone } from './businessCandidateDisplay'
 import type { WorkbenchSnapshot } from '@/features/materials/workbench-session'
-import { businessSelectionOutput, selectionLabels } from '@/features/materials/selection-output'
+import { businessSelectionOutput } from '@/features/materials/selection-output'
 import {
   columnAvailable,
   defaultColumnSelection,
@@ -82,10 +85,10 @@ function onColumnToggle(key: SelectionColumnKey): void {
   if (next === null) {
     ElMessage.warning({
       message: def?.fixed
-        ? `「${def.label}」列始终显示，不能隐藏`
+        ? tr(`「${def.label}」列始终显示，不能隐藏`, `The ${materialViewLabel(def.label)} column cannot be hidden`)
         : def && !defAvailable(def)
-          ? `「${def.label}」列仅在集合含 BOM 来源行时可用`
-          : '至少需要保留一个数据列',
+          ? tr(`「${def.label}」列仅在集合含 BOM 来源行时可用`, `The ${materialViewLabel(def.label)} column is available only for selections with BOM source rows`)
+          : t('materials.keep-at-least-one-data-column'),
       customClass: 'wb-message'
     })
     return
@@ -100,13 +103,13 @@ async function handleClear(): Promise<void> {
   if (count.value === 0) return
   try {
     await ElMessageBox.confirm(
-      '确定退出全部当前活动选型？已核验选用记录按现有替换策略原样保留到历史，所用事实快照不会被删除。',
-      '清空确认',
+      t('materials.clear-all-current-selections-verified-selections-stay-in-history-under'),
+      t('materials.confirm-clearing'),
       {
         customClass: 'wb-overlay',
         type: 'warning',
-        confirmButtonText: '清空当前选型',
-        cancelButtonText: '取消'
+        confirmButtonText: t('materials.clear-current-selections'),
+        cancelButtonText: t('materials.cancel')
       }
     )
     emit('clear')
@@ -119,15 +122,66 @@ async function copyCellText(text: string, label: string): Promise<void> {
   if (!text) return
   const outcome = await writeTextToClipboard(text)
   if (outcome.ok) {
-    ElMessage.success({ message: `已复制${label}`, customClass: 'wb-message' })
+    ElMessage.success({ message: tr(`已复制${label}`, `Copied ${materialViewLabel(label)}`), customClass: 'wb-message' })
     return
   }
-  ElMessage.error({ message: '复制失败，请重试或手动复制', customClass: 'wb-message' })
+  ElMessage.error({ message: t('materials.copy-failed-retry-or-copy-manually'), customClass: 'wb-message' })
 }
 
 function onExportCommand(command: string | number | object): void {
   if (command === 'csv' || command === 'xlsx') emit('export', command)
 }
+function selectionTrustTone(index: number) {
+  return selectionTone(selections.value[index]?.selection)
+}
+function selectionTrustText(index: number): string {
+  const selection = selections.value[index]?.selection
+  if (!selection) return ''
+  const trust =
+    selection.trust === 'catalog-verified'
+      ? t('materials.selection-trust-verified')
+      : selection.trust === 'history-only'
+        ? t('materials.selection-trust-history')
+        : t('materials.unverified-2')
+  return `${t('materials.selection-selected')} · ${trust}`
+}
+function selectionSourceDisplay(index: number): string {
+  const row = selections.value[index]
+  const selection = row?.selection
+  if (!row || !selection) return cellValue(index, 'source')
+  if (selection.trust === 'history-only') return cellValue(index, 'source')
+  const source = {
+    'catalog-local': t('materials.source-local-catalog'),
+    'rule-parsed': t('materials.source-rule-parsed'),
+    'rule-generated': tr('规则生成', 'Rule generated'),
+    'manual-unverified': tr('人工录入', 'Manual entry'),
+    'history-only': tr('文件导入', 'File import'),
+    'bundled-unverified': tr('离线参考', 'Offline reference')
+  }[selection.fact.source]
+  const match = !selection.comparison
+    ? t('materials.not-evaluated')
+    : selection.comparison.hardMatched && selection.comparison.capabilityReasons.length === 0
+      ? tr('兼容', 'Compatible')
+      : tr('参考', 'Reference')
+  const trust =
+    selection.trust === 'catalog-verified'
+      ? t('materials.selection-trust-verified')
+      : t('materials.unverified-2')
+  const entryLabel = {
+    parse: t('materials.parse'),
+    form: tr('规格', 'Spec'),
+    text: t('materials.description'),
+    smart: 'Smart',
+    bom: 'BOM',
+    manual: tr('人工', 'Manual'),
+    import: tr('文件', 'File')
+  }[row.entry]
+  return tr(
+    `${source} · ${match} · ${t('materials.selection-selected')} · ${trust}（入口：${entryLabel}）`,
+    `${source} · ${match} · ${t('materials.selection-selected')} · ${trust} (Entry: ${entryLabel})`
+  )
+}
+
 function selectionRecommended(index: number): boolean {
   const selection = selections.value[index]?.selection
   return Boolean(selection?.recommended && selection.autoRecommendation?.allowed !== false)
@@ -149,8 +203,8 @@ function isHistory(index: number): boolean {
   >
     <div class="panel-header">
       <div class="panel-title">
-        <span>选型结果</span>
-        <span class="count">{{ count }} 条</span>
+        <span>{{ t('materials.selection-results') }}</span>
+        <span class="count">{{ count }} {{ t('materials.items') }}</span>
       </div>
       <div class="panel-actions">
         <el-popover
@@ -161,7 +215,7 @@ function isHistory(index: number): boolean {
         >
           <template #reference>
             <el-button size="small" :disabled="count === 0" data-testid="column-config-button"
-              >显示列</el-button
+              >{{ t('materials.visible-columns') }}</el-button
             >
           </template>
           <div class="column-config">
@@ -173,7 +227,7 @@ function isHistory(index: number): boolean {
               :disabled="!defAvailable(def)"
               @change="onColumnToggle(def.key)"
             >
-              {{ def.label }}
+              {{ materialViewLabel(def.label) }}
             </el-checkbox>
           </div>
         </el-popover>
@@ -182,7 +236,7 @@ function isHistory(index: number): boolean {
           :disabled="count === 0"
           data-testid="column-restore-button"
           @click="onRestoreDefaultColumns"
-          >恢复默认</el-button
+          >{{ t('materials.restore-defaults') }}</el-button
         >
         <el-dropdown size="small" trigger="click" @command="onExportCommand">
           <el-button
@@ -191,7 +245,7 @@ function isHistory(index: number): boolean {
             :disabled="count === 0"
             data-testid="export-button"
           >
-            导出<el-icon class="export-caret"><ArrowDown /></el-icon>
+            {{ t('materials.export') }}<el-icon class="export-caret"><ArrowDown /></el-icon>
           </el-button>
           <template #dropdown>
             <el-dropdown-menu>
@@ -201,14 +255,14 @@ function isHistory(index: number): boolean {
           </template>
         </el-dropdown>
         <el-button size="small" :disabled="count === 0" data-testid="copy-button" @click="emit('copy')"
-          >复制</el-button
+          >{{ t('materials.copy') }}</el-button
         >
-        <el-button size="small" :disabled="count === 0" @click="handleClear">清空</el-button>
+        <el-button size="small" :disabled="count === 0" @click="handleClear">{{ t('materials.clear') }}</el-button>
       </div>
     </div>
 
     <p class="result-hint" data-testid="selection-result-hint">
-      选型结果会保留各自的原始输入与来源；移除结果不会删除原始 BOM 行或确认历史。
+      {{ t('materials.selection-results-preserve-original-input-and-source-removing-results-does') }}
     </p>
 
     <DisplaySettingsStatus />
@@ -224,32 +278,32 @@ function isHistory(index: number): boolean {
     >
       <el-table-column
         v-if="isVisible('rowNumber')"
-        label="行号"
+        :label="t('materials.row')"
         width="64"
         fixed="left"
       >
-        <template #default="{ $index }">{{ $index + 1 }}</template>
+        <template #default="{ $index }"><span class="wb-tabular">{{ $index + 1 }}</span></template>
       </el-table-column>
-      <el-table-column v-if="isVisible('category')" label="类别" width="72">
-        <template #default="{ $index }">{{ cellValue($index, 'category') }}</template>
+      <el-table-column v-if="isVisible('category')" :label="t('materials.category')" width="72">
+        <template #default="{ $index }">{{ materialViewLabel(cellValue($index, 'category')) }}</template>
       </el-table-column>
       <el-table-column
         v-if="isVisible('partNumber')"
-        label="料号"
+        :label="t('materials.part-number')"
         min-width="150"
         show-overflow-tooltip
       >
         <template #default="{ $index }">
           <span v-if="cellValue($index, 'partNumber')" class="pn-copy">
-            <span class="cell-text">{{ cellValue($index, 'partNumber') }}</span>
-            <small class="selection-trust">{{ selectionLabels(selections[$index].selection!, selections[$index].entry).userSelection }} · {{ selectionLabels(selections[$index].selection!, selections[$index].entry).trust }}</small>
+            <span class="cell-text wb-tabular">{{ cellValue($index, 'partNumber') }}</span>
+            <small class="selection-trust wb-trust-badge" :data-trust-tone="selectionTrustTone($index)">{{ selectionTrustText($index) }}</small>
             <el-button
               link
               size="small"
               class="pn-copy-btn"
               :data-testid="`pn-copy-${$index}`"
-              :aria-label="`复制料号 ${cellValue($index, 'partNumber')}`"
-              title="复制完整料号"
+              :aria-label="tr(`复制料号 ${cellValue($index, 'partNumber')}`, `Copy part number ${cellValue($index, 'partNumber')}`)"
+              :title="t('materials.copy-full-part-number')"
               @click.stop="copyCellText(cellValue($index, 'partNumber'), '料号')"
             >
               <el-icon class="pn-copy-icon" aria-hidden="true"><CopyDocument /></el-icon>
@@ -260,7 +314,7 @@ function isHistory(index: number): boolean {
       </el-table-column>
       <el-table-column
         v-if="isVisible('partDescription')"
-        label="料号描述"
+        :label="t('materials.part-description')"
         min-width="200"
         show-overflow-tooltip
       >
@@ -272,7 +326,7 @@ function isHistory(index: number): boolean {
       </el-table-column>
       <el-table-column
         v-if="isVisible('raw')"
-        label="原始描述"
+        :label="t('materials.original-description')"
         min-width="200"
         show-overflow-tooltip
       >
@@ -284,8 +338,8 @@ function isHistory(index: number): boolean {
               size="small"
               class="pn-copy-btn"
               :data-testid="`raw-copy-${$index}`"
-              :aria-label="`复制原始描述 ${cellValue($index, 'raw')}`"
-              title="复制完整原始描述"
+              :aria-label="tr(`复制原始描述 ${cellValue($index, 'raw')}`, `Copy original description ${cellValue($index, 'raw')}`)"
+              :title="t('materials.copy-full-original-description')"
               @click.stop="copyCellText(cellValue($index, 'raw'), '原始描述')"
             >
               <el-icon class="pn-copy-icon" aria-hidden="true"><CopyDocument /></el-icon>
@@ -293,25 +347,25 @@ function isHistory(index: number): boolean {
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('score')" label="匹配度" width="120">
+      <el-table-column v-if="isVisible('score')" :label="t('materials.match-score')" width="120">
         <template #default="{ $index }">
           <div class="score-cell">
-            <span class="score-text">{{ cellValue($index, 'score') || '未评估' }}</span>
-            <el-tag v-if="selectionRecommended($index)" size="small" type="success">推荐</el-tag>
+            <span class="score-text wb-tabular">{{ cellValue($index, 'score') || t('materials.not-evaluated') }}</span>
+            <el-tag v-if="selectionRecommended($index)" size="small" type="success">{{ t('materials.recommended') }}</el-tag>
             <el-tag
               v-else-if="selectionPrefExcluded($index)"
               size="small"
               type="info"
-              title="未纳入自动推荐（本机偏好）"
-              >偏好未纳入</el-tag
+              :title="t('materials.excluded-from-automatic-recommendation-local-preferences')"
+              >{{ t('materials.excluded-by-preference') }}</el-tag
             >
-            <el-tag v-else-if="isHistory($index)" size="small" type="info">原始记录</el-tag>
+            <el-tag v-else-if="isHistory($index)" size="small" type="info">{{ t('materials.original-record') }}</el-tag>
           </div>
         </template>
       </el-table-column>
       <el-table-column
         v-if="isVisible('manufacturer')"
-        label="厂商"
+        :label="t('materials.manufacturer')"
         min-width="96"
         show-overflow-tooltip
       >
@@ -319,7 +373,7 @@ function isHistory(index: number): boolean {
       </el-table-column>
       <el-table-column
         v-if="isVisible('spec')"
-        label="结构规格"
+        :label="t('materials.structured-specifications')"
         min-width="160"
         show-overflow-tooltip
       >
@@ -327,28 +381,28 @@ function isHistory(index: number): boolean {
           <span class="spec-text">{{ cellValue($index, 'spec') }}</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('qty')" label="数量" width="80">
-        <template #default="{ $index }">{{ cellValue($index, 'qty') }}</template>
+      <el-table-column v-if="isVisible('qty')" :label="t('materials.quantity')" width="80">
+        <template #default="{ $index }"><span class="wb-tabular">{{ cellValue($index, 'qty') }}</span></template>
       </el-table-column>
-      <el-table-column v-if="isVisible('recommended')" label="推荐" width="80">
+      <el-table-column v-if="isVisible('recommended')" :label="t('materials.recommended')" width="80">
         <template #default="{ $index }">
-          <el-tag v-if="selectionRecommended($index)" size="small" type="success">推荐</el-tag>
+          <el-tag v-if="selectionRecommended($index)" size="small" type="success">{{ t('materials.recommended') }}</el-tag>
           <el-tag
             v-else-if="selectionPrefExcluded($index)"
             size="small"
             type="info"
-            title="未纳入自动推荐（本机偏好）"
-            >偏好未纳入</el-tag
+            :title="t('materials.excluded-from-automatic-recommendation-local-preferences')"
+            >{{ t('materials.excluded-by-preference') }}</el-tag
           >
           <span v-else class="cell-empty">—</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('source')" label="来源" width="100">
-        <template #default="{ $index }">{{ cellValue($index, 'source') }}</template>
+      <el-table-column v-if="isVisible('source')" :label="t('materials.source')" width="100">
+        <template #default="{ $index }">{{ selectionSourceDisplay($index) }}</template>
       </el-table-column>
       <el-table-column
         v-if="isVisible('remark')"
-        label="备注"
+        :label="t('materials.notes')"
         min-width="140"
         show-overflow-tooltip
       >
@@ -356,12 +410,12 @@ function isHistory(index: number): boolean {
       </el-table-column>
       <el-table-column
         v-if="isVisible('bomSourceRow') && hasBomSnapshot"
-        label="来源行号"
+        :label="t('materials.source-row')"
         width="100"
       >
         <template #default="{ $index }">{{ cellValue($index, 'bomSourceRow') }}</template>
       </el-table-column>
-      <el-table-column v-if="isVisible('actions')" label="操作" width="132" fixed="right">
+      <el-table-column v-if="isVisible('actions')" :label="t('materials.actions')" width="132" fixed="right">
         <template #default="{ $index }">
           <el-button
             v-if="
@@ -373,7 +427,7 @@ function isHistory(index: number): boolean {
             link
             :data-testid="`confirm-selection-${$index}`"
             @click="emit('confirm', selections[$index].id)"
-            >确认</el-button
+            >{{ t('materials.confirm') }}</el-button
           >
           <el-button
             size="small"
@@ -381,18 +435,18 @@ function isHistory(index: number): boolean {
             link
             :title="
               selections[$index]?.selection?.trust === 'catalog-verified'
-                ? '已核验选用记录将按现有替换策略原样保留到历史，所用事实快照不删除'
+                ? t('materials.verified-selections-stay-in-history-under-the-existing-policy-evidence')
                 : undefined
             "
             @click="emit('remove', selections[$index].id)"
-            >移除</el-button
+            >{{ t('materials.remove') }}</el-button
           >
         </template>
       </el-table-column>
     </el-table>
 
-    <el-empty v-else description="暂无选型结果">
-      <p class="empty-tip">在「料号解析 / 规格匹配选型 / BOM 批量匹配」中产出后加入。</p>
+    <el-empty v-else :description="t('materials.no-selection-results')">
+      <p class="empty-tip">{{ t('materials.add-results-from-part-number-parsing-specification-matching-or-bom') }}</p>
     </el-empty>
   </div>
 </template>

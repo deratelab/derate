@@ -1,3 +1,5 @@
+import { tr, t } from '@/composables/useLocale'
+import { materialViewLabel } from './materialViewLabel'
 import type { EdaBomPreset } from '@/features/materials/files/eda-bom'
 import { h, reactive } from 'vue'
 import { ElMessageBox } from 'element-plus'
@@ -17,18 +19,18 @@ const roleChoices: readonly (readonly [BomFieldRole, string])[] = [
   ['temperature', '温度'], ['compliance', '认证'], ['description', '规格描述'], ['remark', '备注']
 ]
 function select(label: string, value: string, choices: readonly Option[], change: (value: string) => void) {
-  return h('p', [h('label', [label + ' ', h('select', {
+  return h('p', [h('label', [materialViewLabel(label) + ' ', h('select', {
     value, onChange: (event: Event) => change((event.target as HTMLSelectElement).value)
-  }, choices.map(([key, text]) => h('option', { value: key }, text)))])])
+  }, choices.map(([key, text]) => h('option', { value: key }, materialViewLabel(text))))])])
 }
 function field(label: string, value: string, change: (value: string) => void) {
-  return h('p', [h('label', [label + ' ', h('input', {
+  return h('p', [h('label', [materialViewLabel(label) + ' ', h('input', {
     value, onInput: (event: Event) => change((event.target as HTMLInputElement).value)
   })])])
 }
 async function confirm(message: () => ReturnType<typeof h>, title: string): Promise<boolean> {
   try {
-    await ElMessageBox({ title, message, showCancelButton: true, confirmButtonText: '确认', cancelButtonText: '取消' })
+    await ElMessageBox({ title: materialViewLabel(title), message, showCancelButton: true, confirmButtonText: t('materials.confirm'), cancelButtonText: t('materials.cancel') })
     return true
   } catch (reason) {
     if (reason === 'cancel' || reason === 'close') return false
@@ -58,7 +60,7 @@ export async function confirmBomColumns(sheet: ImportedSheet, preset?: EdaBomPre
   const columns = previewBomColumns(sheet, preset)
   const roles = reactive<Record<number, BomFieldRole>>({})
   if (!await confirm(() => h('div', columns.map(column =>
-    select(`第 ${column.index + 1} 列 ${column.header || '（空表头）'}${column.sample ? '：' + column.sample : ''}`,
+    select(tr(`第 ${column.index + 1} 列 ${column.header || '（空表头）'}${column.sample ? '：' + column.sample : ''}`, `Column ${column.index + 1}: ${column.header || '(empty header)'}${column.sample ? ': ' + column.sample : ''}`),
       roles[column.index] ?? column.role, roleChoices, value => { roles[column.index] = value as BomFieldRole })
   )), '确认 BOM 列角色')) return null
   return { ...roles }

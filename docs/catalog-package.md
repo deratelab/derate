@@ -73,7 +73,17 @@ cargo run --locked --manifest-path src-tauri/Cargo.toml --no-default-features --
 
 `pack` reads one JSON object with the manifest fields above **except** `files`, plus `documents` and `parts` arrays. It generates the two JSONL members and their digests, validates the result using the same reader as `validate`, then publishes without overwriting an existing destination. The CLI limits the authoring JSON input to 16 MiB; the independent archive reader uses the streaming member limits above. Use a writable output directory that supports hard links. The same input produces identical bytes with the locked implementation: input row order is preserved, JSON keys are sorted, JSONL terminates each row with LF, and ZIP entries use Stored compression and fixed time/metadata. The archive contains no implicit current timestamp. `validate` prints a JSON receipt that includes `archiveSha256`, `packageId`, `version`, `documentCount` and `partCount`. Failures use stderr and exit 1; invalid command usage exits 2. Neither command imports a catalog or modifies SQLite.
 
-`inspect`, `diff` and `unpack` apply the same validator and byte budgets. `inspect PACKAGE.zip` emits the manifest and the same receipt as `validate`. `diff BEFORE.zip AFTER.zip` reports the two validated receipts, sorted added/removed/changed document IDs and part keys, differing part schemas, and different archive identities for the same package/version. Formatting-only differences in a JSON row do not count as record changes, but can still change the archive identity. `unpack PACKAGE.zip NEW_DIRECTORY` requires an existing plain parent with hard-link support, refuses reuse, parent traversal and links, and preserves the precise verified bytes of the three fixed members. No command opens or mutates a desktop database.
+`inspect`, `diff` and `unpack` apply the same validator and byte budgets. `inspect PACKAGE.zip` emits the manifest and the same receipt as `validate`. `diff BEFORE.zip AFTER.zip` reports the two validated receipts, sorted added/removed/changed document IDs and part keys, differing part schemas, and different archive identities for the same package/version. Formatting-only differences in a JSON row do not count as record changes, but can still change the archive identity. `unpack PACKAGE.zip NEW_DIRECTORY` requires an existing plain parent with hard-link support, refuses reuse, parent traversal and links, and preserves the precise verified bytes of the three fixed members. The archive commands do not open or mutate a desktop database.
+
+### Optional read-only local query
+
+The default desktop-feature CLI also supports `query PROFILE EXPECTED_GENERATION OFFSET LIMIT` (page size 1–200). For example:
+
+```sh
+cargo run --locked --manifest-path src-tauri/Cargo.toml --bin derate-catalog -- query /path/to/closed-profile 1 0 25
+```
+
+The profile must be explicitly supplied and already initialized with the v6 database and its existing host lock. Close the desktop app first. The command refuses a live host, rollback journal, WAL, SHM, recovery marker, stale generation, and uncertain or unsupported database state; it never creates or repairs files. The response is the bounded effective-record page and grants no local trust. The headless `--no-default-features` package tools do not include local query support.
 
 ## Retired archive formats and database recovery
 

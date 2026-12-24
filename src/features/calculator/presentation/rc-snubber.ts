@@ -50,8 +50,8 @@ export function formatSnubberResult(r: SnubberResult): CalcResultGroup[] {
     {
       title: '吸收电路参数',
       items: [
-        { label: '吸收电容 Cs', value: formatCapacitance(r.cs), unit: '', description: '高 dv/dt 陶瓷电容 (C0G/NP0)' },
-        { label: '吸收电阻 Rs', value: formatResistance(r.rs), unit: '' },
+        { label: '吸收电容 Cs', highlight: true, value: formatCapacitance(r.cs), unit: '', description: '高 dv/dt 陶瓷电容 (C0G/NP0)' },
+        { label: '吸收电阻 Rs', highlight: true, value: formatResistance(r.rs), unit: '' },
         { label: 'ΔV 能量功率估算', value: formatPower(r.rsPower), unit: '', description: '假设电容跨压为 Vpeak−Vdc，且每周期一次完整充放电；不代表实际总损耗，不用于额定功率选型' }
       ]
     }

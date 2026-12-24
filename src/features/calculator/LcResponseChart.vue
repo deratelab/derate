@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
 import { computed } from 'vue'
 import {
   formatLcResponseFrequency,
@@ -61,13 +62,13 @@ const chart = computed(() => {
 <template>
   <figure data-testid="lc-response-chart" class="response">
     <figcaption>
-      <strong>带载幅频曲线</strong>
+      <strong>{{ t('calculator.loaded-frequency-response') }}</strong>
     </figcaption>
     <div class="plot">
       <svg
         viewBox="0 0 590 240"
         role="img"
-        aria-label="输出与输入电压比的分贝曲线，频率使用对数刻度"
+        :aria-label="t('calculator.output-input-voltage-ratio-in-db-logarithmic-frequency-axis')"
       >
         <text :x="left" y="14">20 log₁₀ |Vout / Vin| (dB)</text>
         <g v-for="tick in chart.gainTicks" :key="tick.label">
@@ -90,13 +91,13 @@ const chart = computed(() => {
           width="7"
           height="7"
         />
-        <text :x="(left + right) / 2" :y="bottom + 40" text-anchor="middle">频率（对数刻度）</text>
+        <text :x="(left + right) / 2" :y="bottom + 40" text-anchor="middle">{{ t('calculator.frequency-log-scale') }}</text>
       </svg>
     </div>
     <div class="legend">
-      <span><i class="reference-key" aria-hidden="true"></i>LC 特征频率 f₀</span>
-      <span><i class="cutoff-key" aria-hidden="true"></i>半功率点（−3 dB）</span>
-      <span><i class="readout-key" aria-hidden="true"></i>20 kHz 读数</span>
+      <span><i class="reference-key" aria-hidden="true"></i>{{ t('calculator.lc-characteristic-frequency-f0') }}</span>
+      <span><i class="cutoff-key" aria-hidden="true"></i>{{ t('calculator.half-power-point-3-db') }}</span>
+      <span><i class="readout-key" aria-hidden="true"></i>{{ t('calculator.20-khz-reading') }}</span>
     </div>
   </figure>
 </template>

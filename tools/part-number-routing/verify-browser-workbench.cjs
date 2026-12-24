@@ -180,9 +180,23 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       }
     }
   })
+  const fetchRouteWithRetry = async (route, options) => {
+    for (let attempt = 1; attempt <= 2; attempt += 1) {
+      try {
+        return await route.fetch(options)
+      } catch (error) {
+        const message = String(error?.message || error)
+        if (/Target page, context or browser has been closed|already handled/i.test(message)) return null
+        if (attempt === 1 && /ECONNRESET|socket hang up/i.test(message)) continue
+        throw error
+      }
+    }
+    return null
+  }
   // 深链接刷新仍由真实 Router 消费当前 URL；仅用同一 host 替代静态入口文档。
   await page.route('**/src/features/materials/application-service.ts*', async (route) => {
-    const response = await route.fetch()
+    const response = await fetchRouteWithRetry(route)
+    if (!response) return
     const body = await response.text()
     await route.fulfill({
       response,
@@ -195,7 +209,8 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       new URL(route.request().url()).pathname.endsWith('.html')
     )
       return route.continue()
-    const response = await route.fetch({ url: BASE })
+    const response = await fetchRouteWithRetry(route, { url: BASE })
+    if (!response) return
     await route.fulfill({ response })
   })
   page.setDefaultTimeout(ACTION_TIMEOUT_MS)
@@ -492,14 +507,19 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       try {
         return [false, true].map((dark) => {
           root.classList.toggle('dark', dark)
-          return getComputedStyle(row).backgroundColor
+          const sample = document.createElement('span')
+          sample.style.color = 'var(--tool-wb-selected)'
+          row.append(sample)
+          const expected = getComputedStyle(sample).color
+          sample.remove()
+          return [getComputedStyle(row).backgroundColor, expected]
         })
       } finally {
         root.classList.toggle('dark', initiallyDark)
         row.style.transition = transition
       }
     })
-    assert.deepEqual(selectedRowColors, ['rgb(232, 239, 250)', 'rgb(39, 56, 79)'])
+    for (const [actual, expected] of selectedRowColors) assert.equal(actual, expected)
     receipt.cases.push({ entry: 'tool-search-selected-row-light-and-dark', ok: true })
     // Test the same list in a short viewport without depending on the current number of tools.
     await scrollWrap.evaluate((element) => { element.style.maxHeight = '160px' })
@@ -712,14 +732,19 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       try {
         return [false, true].map((dark) => {
           root.classList.toggle('dark', dark)
-          return getComputedStyle(button).backgroundColor
+          const sample = document.createElement('span')
+          sample.style.color = 'var(--tool-wb-accent)'
+          button.append(sample)
+          const expected = getComputedStyle(sample).color
+          sample.remove()
+          return [getComputedStyle(button).backgroundColor, expected]
         })
       } finally {
         root.classList.toggle('dark', initiallyDark)
       }
     })
-    assert.notEqual(disabledAddBg[0], 'rgb(36, 94, 199)', '亮色禁用态不得呈现可点击实心主按钮色')
-    assert.notEqual(disabledAddBg[1], 'rgb(138, 180, 255)', '暗色禁用态不得呈现可点击实心主按钮色')
+    assert.notEqual(disabledAddBg[0][0], disabledAddBg[0][1], '亮色禁用态不得呈现可点击实心主按钮色')
+    assert.notEqual(disabledAddBg[1][0], disabledAddBg[1][1], '暗色禁用态不得呈现可点击实心主按钮色')
     const firstCheckboxLabel = candidateTables.locator('label.el-checkbox').first()
     const firstCheckboxInput = candidateTables.locator('input[type="checkbox"]').first()
     assert.equal(await firstCheckboxInput.isChecked(), false, '初始候选复选框应为未勾选')
@@ -906,7 +931,15 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
         window.__wbSession.rows.at(-1).lastRun?.state === 'completed',
       beforeKeyboardBom
     )
-    const checkBomActions = async (expectedColor, themeName) => {
+    const checkBomActions = async (themeName) => {
+      const expectedColor = await page.evaluate(() => {
+        const sample = document.createElement('span')
+        sample.style.color = 'var(--tool-wb-accent)'
+        document.body.append(sample)
+        const value = getComputedStyle(sample).color
+        sample.remove()
+        return value
+      })
       const read = () => page.evaluate(() => {
         const rows = Array.from(document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr'))
         const row = rows.at(-1)
@@ -932,10 +965,10 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
         assert.equal(item.color, expectedColor, `BOM action button ${item.label} readable in ${themeName}`)
       }
     }
-    await checkBomActions('rgb(36, 94, 199)', 'light')
+    await checkBomActions('light')
     await switchTheme(page, '深色')
     await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
-    await checkBomActions('rgb(138, 180, 255)', 'dark')
+    await checkBomActions('dark')
     await switchTheme(page, '浅色')
     await page.waitForFunction(() => !document.documentElement.classList.contains('dark'))
     receipt.cases.push({ entry: 'material-keyboard-submit-real-smart-and-bom-worker', ok: true })
@@ -953,6 +986,51 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       '独立显示设置保留'
     )
     receipt.cases.push({ entry: 'new-session-empty-independent-settings-retained', ok: true })
+    const historyKey = 'derate-recent-inputs:v1'
+    await page.evaluate(key => localStorage.removeItem(key), historyKey)
+    await page.reload({ waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    await page.getByTestId('material-tab-smart').click()
+    const recentSearch = '10kΩ 0603 ±1%'
+    const historySmart = page.getByTestId('material-view-smart')
+    await historySmart.getByTestId('smart-intent-auto').click()
+    const historyInput = historySmart.getByRole('textbox').first()
+    await historyInput.fill(recentSearch)
+    await historyInput.press('Control+Enter')
+    await page.waitForFunction(() => window.__wbSession.rows.length === 1)
+    const recent = historySmart.getByTestId('smart-recent-queries').getByRole('button', { name: recentSearch, exact: true })
+    await recent.waitFor()
+    await page.reload({ waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    await page.getByTestId('material-tab-smart').click()
+    assert.equal(await page.evaluate(() => window.__wbSession.rows.length), 0)
+    await recent.click()
+    await page.waitForFunction(() => window.__wbSession.rows.length === 1)
+    await historySmart.getByTestId('smart-clear-recent').click()
+    await page.reload({ waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    assert.equal(await page.evaluate(key => localStorage.getItem(key), historyKey), null)
+    assert.equal(await recent.count(), 0)
+    receipt.cases.push({ entry: 'recent-input-survives-reload-reruns-and-clears-without-session', ok: true })
+    await open('/tools/circuit-calc/buck')
+    const dutyResult = page.locator('[data-testid="converter-results"] [data-result="duty"]')
+    await dutyResult.getByText('占空比', { exact: true }).waitFor()
+    const dutyZh = await dutyResult.locator('dd').first().innerText()
+    assert.match(dutyZh, /%/)
+    await open('/tools/settings')
+    await page.locator('#desktop-locale').selectOption('en-US')
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en-US')
+    await open('/tools/circuit-calc/buck')
+    await dutyResult.getByText('Duty cycle', { exact: true }).waitFor()
+    assert.equal(await dutyResult.locator('dd').first().innerText(), dutyZh)
+    await page.getByTestId('converter-open-ripple').click()
+    await page.getByText('Buck ripple check', { exact: true }).first().waitFor()
+    await open('/tools/settings')
+    await page.locator('#desktop-locale').selectOption('zh-CN')
+    assert.equal(await page.locator('html').getAttribute('lang'), 'zh-CN')
+    receipt.cases.push({ entry: 'switch-language-via-settings-and-compare-buck-numeric-result', ok: true })
+
+
     }
     receipt.verdict = 'PASS'
     receipt.nativeBoundary ||=

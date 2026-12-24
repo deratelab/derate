@@ -1,3 +1,4 @@
+import { tr, t } from '@/composables/useLocale'
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { CandidateGroupKey } from '@/features/materials/candidate-display'
@@ -243,7 +244,7 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
         )
       }
       if (!isCurrent()) return
-      notice.value = '已加入 ' + selected.size + ' 条选型结果'
+      notice.value = tr('已加入 ' + selected.size + ' 条选型结果', 'Added ' + selected.size + ' selection results')
     })
   }
 
@@ -259,7 +260,7 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
         () => assertDisplayedRun(run)
       )
       if (!isCurrent()) return
-      notice.value = '已加入 ' + row.decision.fact.entry.partNumber
+      notice.value = t('materials.added') + row.decision.fact.entry.partNumber
     })
   }
 

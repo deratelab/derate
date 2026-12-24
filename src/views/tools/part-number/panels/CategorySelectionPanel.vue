@@ -1,11 +1,16 @@
 <script setup lang="ts">
+import { tr, t } from '@/composables/useLocale'
+import { materialViewLabel } from '../materialViewLabel'
 /**
- * 规格匹配面板（内置单行统一品类条：阻/容/感可交互 + 四类 IC 明确预留禁用）。
+ * 规格匹配面板（内置单行统一品类条：阻/容/感规格匹配 + DC-DC/LDO 器件库预筛 + MCU/充电管理预留禁用）。
  *
  * 所有表单草稿、执行与结果由正式页及会话状态持有；本组件只渲染结构化规格匹配表单、
  * 最近查询、快捷示例与候选列表，并按有效计算器联动会话控制「带回计算器验算」入口显隐。
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { categoryCapabilities } from '@/domain/part-number'
+import type { LocalCatalogItem } from '@/features/catalog-records/local-catalog'
+import PowerSpecPanel from './PowerSpecPanel.vue'
 import type { CategoryRecentQuery } from '../sessionView'
 import type { PassiveWorkspaceCategory } from '../materialWorkspaceNavigation'
 import SpecForm from './SpecForm.vue'
@@ -29,6 +34,9 @@ interface SpecQuickExample {
   label: string
   fields: Partial<SpecFormState>
 }
+
+const activePower = ref<'dcdc' | 'ldo' | null>(null)
+const EMPTY_POWER_ITEMS: readonly LocalCatalogItem[] = []
 
 const PASSIVE_CATEGORIES: readonly { id: PassiveWorkspaceCategory; label: string }[] = [
   { id: 'resistor', label: '电阻' },
@@ -62,6 +70,7 @@ const SPEC_EXAMPLES: Record<PassiveWorkspaceCategory, readonly SpecQuickExample[
 const props = withDefaults(
   defineProps<{
     category: PassiveWorkspaceCategory
+    powerItems?: readonly LocalCatalogItem[]
     form: SpecFormState
     run: UiRun | null
     submitted: string
@@ -96,7 +105,13 @@ const emit = defineEmits<{
   (e: 'previous-page'): void
   (e: 'group-page', key: CandidateGroupKey, page: number): void
   (e: 'feedback-missing-spec'): void
+  (e: 'power-detail', item: LocalCatalogItem): void
+  (e: 'power-select', item: LocalCatalogItem): void
 }>()
+
+watch([() => props.category, () => props.run], () => {
+  activePower.value = null
+})
 
 const evidence = computed<BusinessInputEvidence>(
   () => (props.run?.view.inputEvidence ?? {}) as BusinessInputEvidence
@@ -133,14 +148,14 @@ function runRecent(item: CategoryRecentQuery): void {
 </script>
 
 <template>
-  <div class="category-selection-panel" :data-category="category">
-    <section class="category-card" aria-label="规格匹配">
-      <!-- 卡片内单行统一品类条：左侧阻/容/感可交互，分隔线右侧四类 IC 明确标示预留并禁用 -->
+  <div class="category-selection-panel" :data-category="activePower ?? category">
+    <section class="category-card" :aria-label="t('materials.specification-matching')">
+      <!-- 卡片内单行统一品类条：左侧阻/容/感规格匹配，右侧 DC-DC/LDO 器件库预筛与预留禁用品类 -->
       <div class="spec-category-strip" data-testid="spec-category-strip">
         <div
           class="spec-category-group"
           role="radiogroup"
-          aria-label="无源器件品类"
+          :aria-label="t('materials.passive-components')"
         >
           <button
             v-for="item in PASSIVE_CATEGORIES"
@@ -148,11 +163,11 @@ function runRecent(item: CategoryRecentQuery): void {
             type="button"
             role="radio"
             class="spec-cat-btn"
-            :aria-checked="category === item.id"
+            :aria-checked="!activePower && category === item.id"
             :data-testid="`spec-category-${item.id}`"
-            @click="emit('select-category', item.id)"
+            @click="activePower = null; emit('select-category', item.id)"
           >
-            {{ item.label }}
+            {{ materialViewLabel(item.label) }}
           </button>
         </div>
 
@@ -161,31 +176,43 @@ function runRecent(item: CategoryRecentQuery): void {
         <div
           class="spec-reserved-group"
           data-testid="spec-category-reserved-ics"
-          aria-label="预留品类（暂未开放规格匹配）"
+          :aria-label="t('materials.catalog-ic-filtering-and-reserved-categories')"
         >
-          <span class="spec-reserved-badge">预留</span>
+          <span class="spec-reserved-badge">IC</span>
           <button
             v-for="item in RESERVED_IC_CATEGORIES"
             :key="item.id"
             type="button"
-            class="spec-cat-btn spec-cat-btn--reserved"
-            disabled
-            aria-disabled="true"
-            :aria-label="`${item.label}（预留，暂未开放规格匹配）`"
+            class="spec-cat-btn"
+            :class="{ 'spec-cat-btn--reserved': !categoryCapabilities(item.id).filter }"
+            :disabled="!categoryCapabilities(item.id).filter"
+            :aria-disabled="!categoryCapabilities(item.id).filter"
+            :aria-pressed="activePower === item.id"
+            @click="(item.id === 'dcdc' || item.id === 'ldo') && (activePower = item.id)"
+            :aria-label="categoryCapabilities(item.id).filter ? materialViewLabel(item.label) : tr(`${item.label}（预留，暂未开放规格匹配）`, `${materialViewLabel(item.label)} (reserved; specification matching unavailable)`)"
             :data-testid="`spec-category-reserved-${item.id}`"
           >
-            {{ item.label }}
+            {{ materialViewLabel(item.label) }}
           </button>
         </div>
       </div>
 
+      <PowerSpecPanel
+        v-if="activePower"
+        :key="activePower"
+        :category="activePower"
+        :items="powerItems ?? EMPTY_POWER_ITEMS"
+        @detail="emit('power-detail', $event)"
+        @select="emit('power-select', $event)"
+      />
+      <template v-else>
       <div
         v-if="specRecentQueries.length"
         class="recent-queries"
         data-testid="category-recent-queries"
-        aria-label="最近查询"
+        :aria-label="t('materials.recent-queries')"
       >
-        <span class="recent-label">最近查询</span>
+        <span class="recent-label">{{ t('materials.recent-queries') }}</span>
         <div class="guide-chips">
           <button
             v-for="item in specRecentQueries"
@@ -212,13 +239,13 @@ function runRecent(item: CategoryRecentQuery): void {
 
         <div v-if="run" class="category-results">
           <div class="results-header">
-            <span>规格匹配：{{ candidatePoolSummary(run.view) }}</span>
+            <span>{{ t('materials.specification-match') }}{{ candidatePoolSummary(run.view) }}</span>
             <el-button type="primary" size="small" :disabled="!canAddMatchChecked" @click="addChecked">
-              加入选型结果
+              {{ t('materials.add-to-selection-results') }}
             </el-button>
           </div>
           <p class="results-request" data-testid="spec-source">
-            <span class="results-request-label">已提交条件</span>
+            <span class="results-request-label">{{ t('materials.submitted-criteria') }}</span>
             <span class="results-request-text">{{ submitted }}</span>
           </p>
 
@@ -254,7 +281,7 @@ function runRecent(item: CategoryRecentQuery): void {
           />
           <el-empty
             v-else-if="!run.view.opaqueCount"
-            description="未找到匹配，尝试放宽规格或切换智能选型模糊检索"
+            :description="t('materials.no-match-relax-specifications-or-try-fuzzy-search')"
             :image-size="60"
           >
             <el-button
@@ -263,15 +290,15 @@ function runRecent(item: CategoryRecentQuery): void {
               data-testid="spec-feedback-missing-spec"
               @click="emit('feedback-missing-spec')"
             >
-              反馈缺失规格
+              {{ t('materials.report-missing-specifications') }}
             </el-button>
           </el-empty>
         </div>
 
         <div v-else class="empty-guide" data-testid="category-empty-guide">
-          <p class="empty-guide-tip">填写上方规格后点击「匹配选型」，或直接点选下方工程示例：</p>
+          <p class="empty-guide-tip">{{ t('materials.enter-specifications-and-select-match-or-choose-an-engineering-example') }}</p>
           <div class="guide-group">
-            <span class="guide-label">快捷示例</span>
+            <span class="guide-label">{{ t('materials.quick-examples') }}</span>
             <div class="guide-chips">
               <button
                 v-for="example in SPEC_EXAMPLES[category]"
@@ -287,10 +314,11 @@ function runRecent(item: CategoryRecentQuery): void {
           </div>
         </div>
       </div>
+      </template>
     </section>
 
     <CandidatePoolPaging
-      v-if="run && (run.hasMore || run.hasPrevious)"
+      v-if="!activePower && run && (run.hasMore || run.hasPrevious)"
       :offset="run.offset"
       :loaded-count="run.rows.length"
       :total-count="run.totalCount"
@@ -302,7 +330,7 @@ function runRecent(item: CategoryRecentQuery): void {
       @next-page="emit('next-page')"
       @previous-page="emit('previous-page')"
     />
-    <p v-if="error" class="panel-error" role="alert">{{ error }}</p>
+    <p v-if="!activePower && error" class="panel-error" role="alert">{{ error }}</p>
   </div>
 </template>
 
@@ -371,7 +399,8 @@ function runRecent(item: CategoryRecentQuery): void {
   outline-offset: 1px;
 }
 
-.spec-cat-btn[aria-checked='true'] {
+.spec-cat-btn[aria-checked='true'],
+.spec-cat-btn[aria-pressed='true'] {
   font-weight: 600;
   color: var(--tool-wb-accent, var(--el-color-primary));
   background: var(--tool-wb-selected, var(--el-color-primary-light-9));

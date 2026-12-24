@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
 import { clickButtonStub } from '../../support/element-stubs'
 import { describe, expect, it } from 'vitest'
-import { shallowMount } from '@vue/test-utils'
+import { mount, shallowMount } from '@vue/test-utils'
 import CategorySelectionPanel from '@/views/tools/part-number/panels/CategorySelectionPanel.vue'
+import PowerSpecPanel from '@/views/tools/part-number/panels/PowerSpecPanel.vue'
+import type { LocalCatalogItem } from '@/features/catalog-records/local-catalog'
 import SmartSelectionPanel from '@/views/tools/part-number/panels/SmartSelectionPanel.vue'
 import { parsedIdentityFromMatch } from '@/views/tools/part-number/panels/businessCandidateDisplay'
 import type { CategoryRecentQuery } from '@/views/tools/part-number/sessionView'
@@ -143,11 +145,15 @@ describe('CategorySelectionPanel unified spec match strip & guards', () => {
       await wrapper.setProps({ run: completedRun().view, submitted: 'different query' })
       expect(history().isVisible()).toBe(true)
       expect(wrapper.find('[data-testid="smart-empty-guide"]').exists()).toBe(false)
-      await history().get('button').trigger('click')
+      await history().get('[data-testid="smart-clear-recent"]').trigger('click')
+      expect(wrapper.emitted('clear-recent')).toEqual([[]])
+      expect(wrapper.emitted('submit')).toBeUndefined()
+      await history().get('.recent-query-chip').trigger('click')
       expect(wrapper.emitted('update:draft')).toEqual([['saved query']])
       expect(wrapper.emitted('submit')).toEqual([['saved query']])
       await wrapper.setProps({ busy: true })
-      expect(history().get('button').attributes('disabled')).toBeDefined()
+      expect(history().get('.recent-query-chip').attributes('disabled')).toBeDefined()
+      expect(history().get('[data-testid="smart-clear-recent"]').attributes('disabled')).toBeDefined()
       wrapper.unmount()
     })
 
@@ -200,12 +206,18 @@ describe('CategorySelectionPanel unified spec match strip & guards', () => {
     expect(wrapper.emitted('select-category')).toEqual([['mlcc']])
 
     const reserved = wrapper.get('[data-testid="spec-category-reserved-ics"]')
-    expect(reserved.text()).toContain('预留')
-    for (const ic of ['mcu', 'dcdc', 'ldo', 'charger'] as const) {
+    expect(reserved.text()).toContain('IC')
+    for (const ic of ['mcu', 'charger'] as const) {
       const btn = wrapper.get(`[data-testid="spec-category-reserved-${ic}"]`)
       expect(btn.attributes('disabled')).toBeDefined()
       expect(btn.attributes('aria-disabled')).toBe('true')
       await btn.trigger('click')
+    }
+    for (const category of ['dcdc', 'ldo'] as const) {
+      const button = wrapper.get(`[data-testid="spec-category-reserved-${category}"]`)
+      expect(button.attributes('disabled')).toBeUndefined()
+      await button.trigger('click')
+      expect(button.attributes('aria-pressed')).toBe('true')
     }
     expect(wrapper.emitted('select-category')).toEqual([['mlcc']])
     wrapper.unmount()
@@ -316,4 +328,55 @@ describe('SmartSelectionPanel three intents & missing-spec feedback guards', () 
     expect(view?.manufacturer).toBe('GiantOhm（鼎声微电）')
     expect(view?.params.find((p) => p.name === '厂商')?.value).toBe('GiantOhm（鼎声微电）')
   })
+})
+
+it('filters synthetic power records without treating a matching specification as trust', async () => {
+  const item = (mpn: string, maximum: number, status: 'verified' | 'tombstone'): LocalCatalogItem => ({
+    partKey: mpn, packageId: 'synthetic', version: '1.0', archiveSha256: '0'.repeat(64),
+    usage: 'selection', origin: 'external',
+    record: { mfr: 'synthetic', mpn, schemaKey: 'dcdc', status,
+      specs: { inputVoltageMinV: 1, inputVoltageMaxV: maximum } }
+  })
+  const items = [item('DEMO-MATCH', 5, 'verified'), item('DEMO-TOO-SMALL', 2, 'verified'), item('DEMO-REMOVED', 5, 'tombstone')]
+  const wrapper = mount(PowerSpecPanel, { props: { category: 'dcdc', items } })
+  await wrapper.get('[data-testid="power-field-inputMax"]').setValue('3000mV')
+  await wrapper.get('form').trigger('submit')
+  const results = wrapper.get('[data-testid="power-results"]')
+  expect(results.text()).toContain('DEMO-MATCH')
+  expect(results.text()).toContain('仅供参考')
+  expect(results.text()).toContain('未核验')
+  expect(results.text()).not.toContain('DEMO-TOO-SMALL')
+  expect(results.text()).not.toContain('DEMO-REMOVED')
+  await results.get('[data-testid="power-detail-btn"]').trigger('click')
+  expect(wrapper.emitted('detail')).toHaveLength(1)
+  await results.get('[data-testid="power-select-btn"]').trigger('click')
+  expect(wrapper.emitted('select')).toHaveLength(1)
+  await wrapper.setProps({ items: [] })
+  expect(wrapper.find('[data-testid="power-results"]').exists()).toBe(false)
+  wrapper.unmount()
+})
+
+it('hides passive paging and error beneath power filter and resets activePower on external category navigation', async () => {
+  const wrapper = shallowMount(CategorySelectionPanel, {
+    global: { stubs: componentStubs },
+    props: {
+      category: 'resistor',
+      form: emptyForm(),
+      run: { ...completedRun({ totalCount: 40, availableCount: 40 }), hasMore: true },
+      submitted: '10kΩ',
+      error: 'passive-error'
+    }
+  })
+  expect(wrapper.find('.panel-error').exists()).toBe(true)
+  expect(wrapper.findComponent({ name: 'CandidatePoolPaging' }).exists()).toBe(true)
+  await wrapper.get('[data-testid="spec-category-reserved-dcdc"]').trigger('click')
+  expect(wrapper.get('[data-testid="spec-category-reserved-dcdc"]').attributes('aria-pressed')).toBe('true')
+  expect(wrapper.attributes('data-category')).toBe('dcdc')
+  expect(wrapper.find('.panel-error').exists()).toBe(false)
+  expect(wrapper.findComponent({ name: 'CandidatePoolPaging' }).exists()).toBe(false)
+  await wrapper.setProps({ category: 'mlcc' })
+  expect(wrapper.attributes('data-category')).toBe('mlcc')
+  expect(wrapper.get('[data-testid="spec-category-reserved-dcdc"]').attributes('aria-pressed')).toBe('false')
+  expect(wrapper.find('.panel-error').exists()).toBe(true)
+  wrapper.unmount()
 })

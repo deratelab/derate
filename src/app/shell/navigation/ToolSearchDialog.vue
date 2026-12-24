@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr, t } from '@/composables/useLocale'
 /**
  * 全局工具搜索弹窗
  *
@@ -55,7 +56,7 @@ watch([() => props.activeIndex, () => props.tools], () => {
 <template>
   <el-dialog
     :model-value="modelValue"
-    title="工具搜索"
+    :title="t('app.tool-search')"
     width="560px"
     class="tool-search-dialog wb-overlay"
     :close-on-click-modal="true"
@@ -66,14 +67,14 @@ watch([() => props.activeIndex, () => props.tools], () => {
       <el-input
         :model-value="keyword"
         :prefix-icon="Search"
-        placeholder="搜索工具名称 / 描述（Ctrl+K 唤起）"
+        :placeholder="t('app.search-tools-by-name-or-description-ctrl-k')"
         clearable
         @input="(v: string) => emit('update:keyword', v)"
       />
     </div>
 
     <el-scrollbar ref="resultsScrollbar" class="search-list" max-height="360px">
-      <el-empty v-if="tools.length === 0" description="没有匹配的工具或设置" :image-size="72" />
+      <el-empty v-if="tools.length === 0" :description="t('app.no-matching-tools-or-settings')" :image-size="72" />
       <div
         v-for="(tool, index) in tools"
         v-else
@@ -92,7 +93,7 @@ watch([() => props.activeIndex, () => props.tools], () => {
         </span>
         <span class="search-item-meta">
           <el-tag size="small" type="info" effect="plain">
-            {{ tool.category ? TOOL_CATEGORY_LABELS[tool.category] : '设置' }}
+            {{ tool.category ? tr(TOOL_CATEGORY_LABELS[tool.category], ({ 'part-number': 'Part selection', 'circuit-calc': 'Circuits', communication: 'Communication' })[tool.category]) : t('app.settings-2') }}
           </el-tag>
           <kbd v-if="shortcutText(tool.id)" class="search-item-kbd">{{ shortcutText(tool.id) }}</kbd>
         </span>
@@ -100,9 +101,9 @@ watch([() => props.activeIndex, () => props.tools], () => {
     </el-scrollbar>
 
     <div class="search-footer">
-      <span><kbd>↑</kbd><kbd>↓</kbd> 选择</span>
-      <span><kbd>Enter</kbd> 跳转</span>
-      <span><kbd>Esc</kbd> 关闭</span>
+      <span><kbd>↑</kbd><kbd>↓</kbd> {{ t('app.select') }}</span>
+      <span><kbd>Enter</kbd> {{ t('app.open') }}</span>
+      <span><kbd>Esc</kbd> {{ t('app.close') }}</span>
     </div>
   </el-dialog>
 </template>

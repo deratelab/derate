@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { tr, t } from '@/composables/useLocale'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import { catalogMaintenanceIpc, type Change, type ImportPreview, type Lookup, type Mount, type RecoveryPreview, type Summary } from '@/infrastructure/catalog/maintenance'
 import { LOCAL_CATALOG_CHANGE_EVENT, LOCAL_CATALOG_CHANGING_EVENT } from '@/features/catalog-records/events'
@@ -17,12 +18,12 @@ const olderConfirmed = ref(false)
 const selectionReauthorized = ref(false)
 const canReauthorize = computed(() => preview.value?.canReauthorizeSelection === true)
 const cancelButton = ref<{ $el: HTMLButtonElement }>()
-const olderDirectionLabels = {
-  backward: '比当前版本更旧，将向后切换。',
-  forward: '比当前版本更新，但仍早于历史最高版本。',
-  'same-time': '与当前版本同一时刻，但仍早于历史最高版本。',
-  unmounted: '当前未挂载；所选包早于历史最高版本。'
-} as const
+const olderDirectionLabels = computed(() => ({
+  backward: t('catalog.older-than-the-active-version-switches-backwards'),
+  forward: t('catalog.newer-than-the-active-version-but-older-than-the-highest'),
+  'same-time': t('catalog.same-time-as-the-active-version-but-older-than-the'),
+  unmounted: t('catalog.not-mounted-selected-package-is-older-than-the-highest-accepted')
+} as const))
 const recoveryConfirmation = ref('')
 const selectionConfirmation = shallowRef<Mount>()
 const manufacturer = ref('')
@@ -66,14 +67,14 @@ const exactKey = computed(() => {
 function userError(reason: unknown) {
   const code = catalogErrorCode(reason)
   if (code === 'stale-generation' || code === 'generation-conflict')
-    return '器件库已经更新，请刷新并重新预览。'
-  if (code === 'catalog-source-conflict') return '来源冲突。请核对来源后重新预览。'
-  if (code === 'catalog-version-conflict') return '此版本已有不同的归档摘要，未应用变更。'
-  if (code === 'catalog-version-rollback') return '此包早于已接受的版本，未应用变更。'
+    return t('catalog.catalog-changed-refresh-and-preview-again')
+  if (code === 'catalog-source-conflict') return t('catalog.source-conflict-verify-source-and-preview-again')
+  if (code === 'catalog-version-conflict') return t('catalog.a-different-archive-digest-is-recorded-for-this-version-no')
+  if (code === 'catalog-version-rollback') return t('catalog.this-package-is-older-than-an-accepted-version-no-changes')
   if (code === 'catalog-history-in-use' || code === 'history-in-use')
-    return '当前有运行仍引用这个包，不能清除历史。'
-  if (code === 'catalog-history-mounted') return '请先卸载此包，再清除历史。'
-  return formatCatalogUserError(reason) || '操作未完成，请刷新状态后重试。'
+    return t('catalog.a-current-run-references-this-package-history-cannot-be-cleared')
+  if (code === 'catalog-history-mounted') return t('catalog.unmount-this-package-before-clearing-its-history')
+  return formatCatalogUserError(reason) || t('catalog.operation-incomplete-refresh-and-retry')
 }
 
 async function refresh(minimum?: number) {
@@ -207,7 +208,7 @@ function confirmImport() {
           : {})
       })
     )
-    await afterMutation(result, item.olderDirection ? '已切换到所选历史版本。' : '已确认导入。')
+    await afterMutation(result, item.olderDirection ? t('catalog.switched-to-selected-historical-version') : t('catalog.import-confirmed'))
   })
 }
 
@@ -229,7 +230,7 @@ function change(value: Change) {
         change: value
       })
     )
-    await afterMutation(generation, '已更新挂载。')
+    await afterMutation(generation, t('catalog.mount-updated'))
   })
 }
 
@@ -241,7 +242,7 @@ function restoreSeed() {
         expectedGeneration: currentGeneration()
       })
     )
-    await afterMutation(generation, '已恢复内置 Seed。')
+    await afterMutation(generation, t('catalog.built-in-seed-restored'))
   })
 }
 
@@ -301,7 +302,7 @@ function confirmRecovery() {
     const generation = await commitNative(() =>
       catalogMaintenanceIpc.confirmHistory({ token: item.token })
     )
-    await afterMutation(generation, '包历史已清除；重新挂载后需要重新授权。')
+    await afterMutation(generation, t('catalog.package-history-cleared-mounting-again-requires-new-authorization'))
   })
 }
 
@@ -332,8 +333,8 @@ onUnmounted(() => {
 <template>
   <section class="cl-panel" data-testid="catalog-local-maintenance">
     <header>
-      <h3>本地器件库 · Catalog 1.0</h3>
-      <p>高优先级的整条记录胜出。仅供参考的包不会用于自动选用。</p>
+      <h3>{{ t('catalog.local-catalog-catalog-1-0') }}</h3>
+      <p>{{ t('catalog.the-complete-higher-priority-record-wins-reference-only-packages-cannot') }}</p>
     </header>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="error" class="cl-error" role="alert">{{ error }}</p>
@@ -343,27 +344,26 @@ onUnmounted(() => {
         :disabled="busy || !!preview || !!recovery || !!selectionConfirmation"
         @click="refreshManually"
       >
-        刷新状态
+        {{ t('catalog.refresh-status') }}
       </el-button>
       <el-button :disabled="!canManage" data-testid="catalog-local-choose" @click="choose">
-        选择 ZIP 并预览
+        {{ t('catalog.select-zip-and-preview') }}
       </el-button>
       <el-button :disabled="!canManage || seedEnabled" @click="restoreSeed"
-        >恢复内置 Seed</el-button
+        >{{ t('catalog.restore-built-in-seed') }}</el-button
       >
     </div>
 
     <template v-if="summary">
       <p v-if="summary.legacyDetected" role="status" class="cl-notice" data-testid="catalog-local-legacy-notice">
-        检测到旧版元器件库备份，未自动接入；当前仅使用独立 Catalog 1.0 本地库，原旧库文件保持不变。
+        {{ t('catalog.legacy-catalog-backup-detected-but-not-opened-the-separate-catalog') }}
       </p>
       <p data-testid="catalog-local-counts">
-        代数 {{ summary.generation }} · 有效记录：已核验 {{ summary.counts.verified }}、草稿
-        {{ summary.counts.draft }}、屏蔽 {{ summary.counts.tombstone }}
+        {{ tr(`代数 ${summary.generation} · 有效记录：已核验 ${summary.counts.verified}、草稿 ${summary.counts.draft}、屏蔽 ${summary.counts.tombstone}`, `Generation ${summary.generation} · Effective records: ${summary.counts.verified} verified, ${summary.counts.draft} draft, ${summary.counts.tombstone} tombstones`) }}
       </p>
-      <section aria-label="挂载顺序">
-        <h4>挂载顺序（由高到低）</h4>
-        <p v-if="!mounts.length">当前没有挂载包。</p>
+      <section :aria-label="t('catalog.mount-order')">
+        <h4>{{ t('catalog.mount-order-high-to-low') }}</h4>
+        <p v-if="!mounts.length">{{ t('catalog.no-mounted-packages') }}</p>
         <ol v-else class="cl-records">
           <li
             v-for="(item, index) in mounts"
@@ -372,14 +372,14 @@ onUnmounted(() => {
           >
             <p>
               <strong>{{ index + 1 }}. {{ item.packageId }} / {{ item.version }}</strong>
-              · {{ item.enabled ? '启用' : '停用' }} ·
-              {{ item.usage === 'selection' ? '允许选用' : '仅供参考' }}
+              · {{ item.enabled ? t('catalog.enabled') : t('catalog.disabled') }} ·
+              {{ item.usage === 'selection' ? t('catalog.selection-allowed') : t('catalog.reference-only') }}
             </p>
             <p>
-              来源：{{
-                embedded(item.packageId) ? '内置 Seed（虚拟参考，不可采购）' : item.sourceId
+              {{ t('catalog.source') }}{{
+                embedded(item.packageId) ? t('catalog.built-in-seed-virtual-reference-not-for-procurement') : item.sourceId
               }}
-              · 包内 {{ item.partCount }} 条 · 被遮蔽 {{ item.shadowedCount }} 条 ·
+              · {{ tr(`包内 ${item.partCount} 条 · 被遮蔽 ${item.shadowedCount} 条`, `${item.partCount} package records · ${item.shadowedCount} shadowed`) }} ·
               {{ formatLocalDateTime(item.generatedAt) }}
             </p>
             <p v-if="item.archiveSha256"
@@ -387,13 +387,13 @@ onUnmounted(() => {
             >
             <div class="cl-actions">
               <el-button size="small" :disabled="!canManage || index === 0" @click="move(index, -1)"
-                >上移</el-button
+                >{{ t('catalog.move-up') }}</el-button
               >
               <el-button
                 size="small"
                 :disabled="!canManage || index === mounts.length - 1"
                 @click="move(index, 1)"
-                >下移</el-button
+                >{{ t('catalog.move-down') }}</el-button
               >
               <el-button
                 size="small"
@@ -402,7 +402,7 @@ onUnmounted(() => {
                   change({ kind: 'enabled', packageId: item.packageId, enabled: !item.enabled })
                 "
               >
-                {{ item.enabled ? '停用' : '启用' }}
+                {{ item.enabled ? t('catalog.disabled') : t('catalog.enabled') }}
               </el-button>
               <template v-if="item.origin === 'external' && canAuthorize(item.packageId)">
                 <el-button
@@ -411,7 +411,7 @@ onUnmounted(() => {
                   :disabled="!canManage"
                   @click="selectionConfirmation = item"
                 >
-                  授权选用
+                  {{ t('catalog.authorize-selection') }}
                 </el-button>
                 <el-button
                   v-else
@@ -419,7 +419,7 @@ onUnmounted(() => {
                   :disabled="!canManage"
                   @click="change({ kind: 'usage', packageId: item.packageId, usage: 'reference' })"
                 >
-                  撤销选用
+                  {{ t('catalog.revoke-selection') }}
                 </el-button>
               </template>
               <el-button
@@ -427,7 +427,7 @@ onUnmounted(() => {
                 :disabled="!canManage"
                 @click="change({ kind: 'unmount', packageId: item.packageId })"
               >
-                卸载（保留历史）
+                {{ t('catalog.unmount-keep-history') }}
               </el-button>
             </div>
           </li>
@@ -435,59 +435,58 @@ onUnmounted(() => {
       </section>
 
       <section v-if="selectionConfirmation" class="cl-card" data-testid="catalog-local-grant">
-        <h4>允许自动选用 {{ selectionConfirmation.packageId }}？</h4>
-        <p>授权仅适用于当前来源。已核验记录仍须满足偏好、生命周期与证据要求。换源时撤销本授权。</p>
+        <h4>{{ tr(`允许自动选用 ${selectionConfirmation.packageId}？`, `Allow automatic selection of ${selectionConfirmation.packageId}?`) }}</h4>
+        <p>{{ t('catalog.authorization-applies-to-this-source-only-verified-records-must-still') }}</p>
         <div class="cl-actions">
-          <el-button :disabled="busy" type="warning" @click="grantSelection">确认授权</el-button>
-          <el-button :disabled="busy" @click="selectionConfirmation = undefined">取消</el-button>
+          <el-button :disabled="busy" type="warning" @click="grantSelection">{{ t('catalog.confirm-authorization') }}</el-button>
+          <el-button :disabled="busy" @click="selectionConfirmation = undefined">{{ t('catalog.cancel') }}</el-button>
         </div>
       </section>
 
       <section v-if="preview" class="cl-card" data-testid="catalog-local-preview">
-        <h4>预览：{{ preview.packageId }} / {{ preview.version }}</h4>
-        <p>包内 {{ preview.partCount }} 条 · {{ formatLocalDateTime(preview.generatedAt) }}</p>
+        <h4>{{ t('catalog.preview') }} {{ preview.packageId }} / {{ preview.version }}</h4>
+        <p>{{ tr(`包内 ${preview.partCount} 条`, `${preview.partCount} package records`) }} · {{ formatLocalDateTime(preview.generatedAt) }}</p>
         <p
           >ZIP SHA-256：<code>{{ preview.archiveSha256 }}</code></p
         >
         <p data-testid="catalog-local-preview-impact">
-          新增 {{ preview.impact.added }} · 覆盖 {{ preview.impact.overridden }} · 被遮蔽
-          {{ preview.impact.shadowed }} · 草稿 {{ preview.impact.draft }} · 屏蔽
+          {{ tr(`新增 ${preview.impact.added} · 覆盖 ${preview.impact.overridden} · 被遮蔽 ${preview.impact.shadowed} · 草稿 ${preview.impact.draft} · 屏蔽`, `Added ${preview.impact.added} · Overridden ${preview.impact.overridden} · Shadowed ${preview.impact.shadowed} · Draft ${preview.impact.draft} · Tombstones`) }}
           {{ preview.impact.tombstone }}
         </p>
-        <p v-if="preview.impact.retiredWinners">不再胜出 {{ preview.impact.retiredWinners }} 条</p>
+        <p v-if="preview.impact.retiredWinners">{{ tr(`不再胜出 ${preview.impact.retiredWinners} 条`, `${preview.impact.retiredWinners} retired winners`) }}</p>
         <div v-if="preview.olderDirection" data-testid="catalog-local-older-version">
           <p role="alert"
-            >所选数据包不是历史最高版本。{{ olderDirectionLabels[preview.olderDirection] }}</p
+            >{{ t('catalog.selected-package-is-not-the-highest-accepted-version') }}{{ olderDirectionLabels[preview.olderDirection] }}</p
           >
           <p
-            >当前：{{
+            >{{ t('catalog.current') }}{{
               preview.current
                 ? preview.current.version + ' · ' + formatLocalDateTime(preview.current.generatedAt)
-                : '未挂载'
+                : t('catalog.not-mounted')
             }}</p
           >
           <p v-if="preview.highest"
-            >历史最高：{{ preview.highest.version }} ·
+            >{{ t('catalog.highest-accepted') }}{{ preview.highest.version }} ·
             {{ formatLocalDateTime(preview.highest.generatedAt) }}</p
           >
-          <p>不会清除历史或恢复旧授权。</p>
+          <p>{{ t('catalog.this-does-not-clear-history-or-restore-old-authorization') }}</p>
           <label>
             <input v-model="olderConfirmed" type="checkbox" :disabled="busy" />
-            确认使用这份旧版 ZIP
+            {{ t('catalog.confirm-use-of-this-older-zip') }}
           </label>
         </div>
         <label v-if="preview.sourceChanged">
           <input v-model="replaceConfirmed" type="checkbox" :disabled="busy" @change="clearUncheckedSelectionGrant" />
-          确认更换来源。撤销旧来源的选用授权，新来源默认仅供参考。
+          {{ t('catalog.confirm-source-replacement-old-selection-authorization-is-revoked-new-source') }}
         </label>
         <div v-if="canReauthorize" data-testid="catalog-local-reauthorize">
           <p v-if="preview.current">
-            当前授权版本：{{ preview.current.version }} · <code>{{ preview.current.archiveSha256 }}</code>
+            {{ t('catalog.current-authorized-version') }}{{ preview.current.version }} · <code>{{ preview.current.archiveSha256 }}</code>
           </p>
-          <p>只有新来源中满足证据要求的记录能参与自动选用；不会恢复历史授权。</p>
+          <p>{{ t('catalog.only-evidence-eligible-new-source-records-can-be-used-automatically') }}</p>
           <label>
             <input v-model="selectionReauthorized" type="checkbox" :disabled="busy || !replaceConfirmed" />
-            同时授权此新版本选用
+            {{ t('catalog.also-authorize-this-version-for-selection') }}
           </label>
         </div>
         <div class="cl-actions">
@@ -500,40 +499,40 @@ onUnmounted(() => {
             type="primary"
             @click="confirmImport"
           >
-            {{ preview.olderDirection ? '确认切换至所选版本' : '确认导入' }}
+            {{ preview.olderDirection ? t('catalog.confirm-switch-to-selected-version') : t('catalog.confirm-import') }}
           </el-button>
-          <el-button ref="cancelButton" :disabled="busy" @click="cancelImport">取消预览</el-button>
+          <el-button ref="cancelButton" :disabled="busy" @click="cancelImport">{{ t('catalog.cancel-preview') }}</el-button>
         </div>
       </section>
 
-      <section v-if="unmounted.length" aria-label="已卸载包历史">
-        <h4>已卸载包历史</h4>
+      <section v-if="unmounted.length" :aria-label="t('catalog.unmounted-package-history')">
+        <h4>{{ t('catalog.unmounted-package-history') }}</h4>
         <ul class="cl-records">
           <li v-for="item in unmounted" :key="item.packageId">
-            {{ item.packageId }} · {{ item.sourceId }} · {{ item.versions }} 个版本
+            {{ item.packageId }} · {{ item.sourceId }} · {{ tr(`${item.versions} 个版本`, `${item.versions} versions`) }}
             <el-button
               v-if="external(item.packageId)"
               size="small"
               :disabled="!canManage"
               @click="startRecovery(item.packageId)"
             >
-              查看清除历史影响
+              {{ t('catalog.review-history-clearing-impact') }}
             </el-button>
           </li>
         </ul>
       </section>
 
       <section v-if="recovery" class="cl-card" data-testid="catalog-local-recovery">
-        <h4>清除 {{ recovery.packageId }} 的包历史</h4>
+        <h4>{{ tr(`清除 ${recovery.packageId} 的包历史`, `Clear package history: ${recovery.packageId}`) }}</h4>
         <p
-          >来源：{{ recovery.sourceId }} · 最高生成时间：{{
+          >{{ t('catalog.source') }}{{ recovery.sourceId }} · {{ t('catalog.highest-generated-time') }}{{
             formatLocalDateTime(recovery.generatedAt)
           }}</p
         >
-        <p>受影响版本：{{ recovery.versions.join('、') }}</p>
-        <p>清除后失去这些版本的回滚保护，重新导入须重新授权。不删除原包或已有选型历史。</p>
+        <p>{{ t('catalog.affected-versions') }}{{ recovery.versions.join('、') }}</p>
+        <p>{{ t('catalog.clearing-removes-rollback-protection-for-these-versions-reimport-requires-new') }}</p>
         <label>
-          输入包 ID 确认
+          {{ t('catalog.enter-package-id-to-confirm') }}
           <input v-model="recoveryConfirmation" autocomplete="off" :disabled="busy" />
         </label>
         <div class="cl-actions">
@@ -542,17 +541,17 @@ onUnmounted(() => {
             type="danger"
             @click="confirmRecovery"
           >
-            确认清除历史
+            {{ t('catalog.confirm-clear-history') }}
           </el-button>
-          <el-button :disabled="busy" @click="cancelRecovery">取消清除历史</el-button>
+          <el-button :disabled="busy" @click="cancelRecovery">{{ t('catalog.cancel-clearing-history') }}</el-button>
         </div>
       </section>
 
       <section class="cl-card">
-        <h4>按身份精确查询</h4>
+        <h4>{{ t('catalog.exact-identity-lookup') }}</h4>
         <form class="cl-actions" @submit.prevent="search">
           <label>
-            厂家标识
+            {{ t('catalog.manufacturer-identifier') }}
             <input
               v-model="manufacturer"
               :disabled="busy"
@@ -561,7 +560,7 @@ onUnmounted(() => {
             />
           </label>
           <label>
-            完整料号
+            {{ t('catalog.complete-part-number') }}
             <input
               v-model="partNumber"
               :disabled="busy"
@@ -569,19 +568,19 @@ onUnmounted(() => {
               @input="lookup = undefined"
             />
           </label>
-          <el-button native-type="submit" :disabled="!canManage || !exactKey">查询</el-button>
+          <el-button native-type="submit" :disabled="!canManage || !exactKey">{{ t('catalog.search') }}</el-button>
         </form>
-        <p v-if="lookup === null" role="status">当前快照没有该身份。</p>
+        <p v-if="lookup === null" role="status">{{ t('catalog.identity-not-found-in-current-snapshot') }}</p>
         <div v-else-if="lookup" data-testid="catalog-local-lookup" role="status">
           <p>{{ lookup.partKey }} · {{ lookup.packageId }} / {{ lookup.version }}</p>
           <p v-if="lookup.record.status === 'tombstone'"
-            >已被上述来源屏蔽，不可用于推荐或新选用。</p
+            >{{ t('catalog.shadowed-by-the-source-above-unavailable-for-recommendation-or-new') }}</p
           >
           <p v-else>
-            {{ lookup.record.status === 'verified' ? '已核验' : '草稿' }} ·
-            {{ lookup.record.seriesName || lookup.record.series || '未标注系列' }}
+            {{ lookup.record.status === 'verified' ? t('catalog.verified') : t('catalog.draft') }} ·
+            {{ lookup.record.seriesName || lookup.record.series || t('catalog.unspecified-series') }}
             <template v-if="!lookup.record.series && lookup.record.seriesName"
-              >（未标注系列组）</template
+              >{{ t('catalog.unspecified-series-group') }}</template
             >
           </p>
         </div>

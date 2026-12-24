@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
+import { calculatorText } from './calculator-language'
 import { computed, onMounted, ref, useId } from 'vue'
 import BoundPartBadge from './BoundPartBadge.vue'
 import CalcLinkButton from './CalcLinkButton.vue'
@@ -16,6 +18,8 @@ const props = defineProps<{
   dcr?: string
   irms?: string
   comparison: string
+  comparisonWarning?: boolean
+  irmsWarning?: boolean
   irmsComparison?: string
   dcrLossNote?: string
   reference: string
@@ -54,12 +58,12 @@ onMounted(() => {
 <template>
   <section
     class="part-editor"
-    aria-label="元件编辑"
+    :aria-label="t('calculator.component-editor')"
     :aria-labelledby="id"
     @keydown.esc.prevent.stop="emit('close')"
   >
     <header>
-      <h3 :id="id">{{ field.label }}</h3>
+      <h3 :id="id">{{ calculatorText(field.label) }}</h3>
       <div class="header-actions">
         <CalcLinkButton
           variant="slot"
@@ -69,12 +73,12 @@ onMounted(() => {
           :bound-part-number="boundPart?.partNumber"
           @click="emit('link-selection')"
         />
-        <button type="button" @click="emit('close')">完成</button>
+        <button type="button" @click="emit('close')">{{ t('calculator.done') }}</button>
       </div>
     </header>
     <div class="editor-controls">
       <label class="editor-field">
-        {{ field.field }}
+        {{ calculatorText(field.field) }}
         <span class="value-control">
           <input
             ref="input"
@@ -86,7 +90,7 @@ onMounted(() => {
             @input="emit('value', ($event.target as HTMLInputElement).value)"
           />
           <select
-            :aria-label="field.field + '单位'"
+            :aria-label="field.field + t('calculator.unit')"
             :value="scale"
             @change="emit('scale', Number(($event.target as HTMLSelectElement).value))"
           >
@@ -97,7 +101,7 @@ onMounted(() => {
         </span>
       </label>
       <div v-if="quick.length" class="editor-field">
-        <span>快捷值 {{ part === 'l' ? 'μH' : 'μF' }}</span>
+        <span>{{ t('calculator.quick-values') }} {{ part === 'l' ? 'μH' : 'μF' }}</span>
         <div class="quick-buttons">
           <button
             v-for="number in quick"
@@ -110,45 +114,45 @@ onMounted(() => {
         </div>
       </div>
       <label v-if="part === 'l'" class="editor-field">
-        饱和电流 Isat（选填）
+        {{ t('calculator.saturation-current-isat-optional') }}
         <span class="value-control">
           <input
             :value="isat"
-            aria-label="饱和电流 Isat"
+            :aria-label="t('calculator.saturation-current-isat')"
             data-field="isat"
             type="text"
             inputmode="decimal"
-            placeholder="未填写"
+            :placeholder="t('calculator.not-entered')"
             @input="emit('isat', ($event.target as HTMLInputElement).value)"
           />
           <span>A</span>
         </span>
       </label>
       <label v-if="part === 'l'" class="editor-field">
-        温升电流 Irms（选填）
+        {{ t('calculator.thermal-rms-current-irms-optional') }}
         <span class="value-control">
           <input
             :value="irms ?? ''"
-            aria-label="温升电流 Irms"
+            :aria-label="t('calculator.thermal-rms-current-irms')"
             data-field="irms"
             type="text"
             inputmode="decimal"
-            placeholder="未填写"
+            :placeholder="t('calculator.not-entered')"
             @input="emit('irms', ($event.target as HTMLInputElement).value)"
           />
           <span>A</span>
         </span>
       </label>
       <label v-if="part === 'l'" class="editor-field">
-        直流电阻 DCR（选填）
+        {{ t('calculator.dc-resistance-dcr-optional') }}
         <span class="value-control">
           <input
             :value="dcr ?? ''"
-            aria-label="直流电阻 DCR"
+            :aria-label="t('calculator.dc-resistance-dcr')"
             data-field="dcr"
             type="text"
             inputmode="decimal"
-            placeholder="未填写"
+            :placeholder="t('calculator.not-entered')"
             @input="emit('dcr', ($event.target as HTMLInputElement).value)"
           />
           <span>Ω</span>
@@ -156,34 +160,34 @@ onMounted(() => {
       </label>
       <template v-if="basis">
         <label class="editor-field">
-          容量依据
+          {{ t('calculator.capacitance-basis') }}
           <select
             :value="basis"
             @change="
               emit('basis', ($event.target as HTMLSelectElement).value as 'nominal' | 'effective')
             "
           >
-            <option value="nominal">按标称容量</option>
-            <option value="effective">工作条件有效容量</option>
+            <option value="nominal">{{ t('calculator.nominal-capacitance') }}</option>
+            <option value="effective">{{ t('calculator.effective-capacitance-at-operating-conditions') }}</option>
           </select>
         </label>
         <label class="editor-field">
-          合成 ESR
+          {{ t('calculator.combined-esr') }}
           <select
             :value="esrKnown ? 'known' : 'unknown'"
             @change="emit('esr-known', ($event.target as HTMLSelectElement).value === 'known')"
           >
-            <option value="unknown">未知</option>
-            <option value="known">已知</option>
+            <option value="unknown">{{ t('calculator.unknown') }}</option>
+            <option value="known">{{ t('calculator.known') }}</option>
           </select>
         </label>
         <label v-if="esrKnown" class="editor-field">
-          ESR 数值
+          {{ t('calculator.esr-value') }}
           <span class="value-control">
             <input
               :data-field="part === 'cin' ? 'esrIn' : 'esrOut'"
               :value="esr"
-              aria-label="ESR 数值"
+              :aria-label="t('calculator.esr-value')"
               type="text"
               inputmode="decimal"
               @input="emit('esr', ($event.target as HTMLInputElement).value)"
@@ -195,22 +199,22 @@ onMounted(() => {
     </div>
     <div v-if="isPowerPart(part)" class="editor-notes">
       <div v-if="reference" class="reference">
-        <span>计算参考 {{ reference }}</span>
-        <button type="button" @click="emit('adopt')">采用参考</button>
+        <span>{{ t('calculator.design-reference-2') }} {{ reference }}</span>
+        <button type="button" @click="emit('adopt')">{{ t('calculator.apply-reference') }}</button>
       </div>
-      <span v-else :title="referenceError">当前工况无法生成参考值</span>
+      <span v-else :title="referenceError">{{ t('calculator.no-reference-is-available-at-these-conditions') }}</span>
       <span
         v-if="part === 'l' && comparison"
         class="comparison"
-        :class="{ danger: comparison.includes('超过') }"
+        :class="{ danger: comparisonWarning }"
         data-testid="isat-comparison"
         >{{ comparison }}</span
       >
-      <span v-if="part === 'l' && !comparison && isat">当前工况无法比较 Isat</span>
+      <span v-if="part === 'l' && !comparison && isat">{{ t('calculator.isat-cannot-be-compared-at-these-conditions') }}</span>
       <span
         v-if="part === 'l' && irmsComparison"
         class="comparison"
-        :class="{ danger: irmsComparison.includes('超过') }"
+        :class="{ danger: irmsWarning }"
         data-testid="irms-comparison"
         >{{ irmsComparison }}</span
       >

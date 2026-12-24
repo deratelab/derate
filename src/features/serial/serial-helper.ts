@@ -13,14 +13,14 @@ export function countHexBytes(hex: string): number {
 
 /**
  * 校验循环发送参数。
- * 合法返回 null，非法返回错误提示文案（供 ElMessage.warning 直接展示）。
+ * 合法返回 null，非法返回稳定错误码。
  */
-export function validateLoopConfig(count: number, interval: number): string | null {
+export function validateLoopConfig(count: number, interval: number): 'loop-count-invalid' | 'loop-interval-invalid' | null {
   if (!Number.isInteger(count) || count < 1 || count > 9999) {
-    return '循环次数须为 1-9999 的整数'
+    return 'loop-count-invalid'
   }
   if (!Number.isInteger(interval) || interval < 50 || interval > 10000) {
-    return '循环间隔须为 50-10000 ms 的整数'
+    return 'loop-interval-invalid'
   }
   return null
 }

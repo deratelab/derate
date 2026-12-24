@@ -332,6 +332,42 @@ describe('ToolShell 呈现与交互', () => {
     )
   })
 
+  it('窗口边缘缩放时抑制 Rail 提示并在结束后恢复', async () => {
+    setNarrow(true)
+    const { wrapper } = await mountShell('/tools/part-number/selector')
+    const button = wrapper.get('.ws-item[aria-label="物料选型"]')
+    const tooltip = wrapper.findAllComponents({ name: 'ElTooltip' }).find((item) => item.props('content') === '物料选型')
+    expect(tooltip?.props('disabled')).toBe(false)
+    expect(tooltip?.props('showAfter')).toBe(250)
+
+    const buttonEl = button.element as HTMLButtonElement
+    buttonEl.focus()
+    expect(document.activeElement).toBe(buttonEl)
+    buttonEl.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(document.activeElement).not.toBe(buttonEl)
+
+    buttonEl.focus()
+    buttonEl.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    expect(document.activeElement).toBe(buttonEl)
+
+    window.dispatchEvent(new CustomEvent('derate:window-resize-start'))
+    await flushPromises()
+    expect(tooltip?.props('disabled')).toBe(true)
+
+    await vi.waitFor(() => expect(tooltip?.props('disabled')).toBe(false), { timeout: 1000 })
+
+    // 宽窗切回后再手动折叠，不应被残留的 resize 抑制锁死 Rail 提示。
+    setNarrow(false)
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    await wrapper.get('.ws-toggle').trigger('click')
+    await flushPromises()
+    const toggleTooltip = wrapper
+      .findAllComponents({ name: 'ElTooltip' })
+      .find((item) => item.props('content') === '展开导航')
+    expect(toggleTooltip?.props('disabled')).toBe(false)
+  })
+
   it('未注册子路径不冒充命中的 Workspace', () => {
     expect(resolveActiveNav(toolRegistry, '/tools/part-number/selector/not-a-route')).toEqual({
       workspaceId: null,
@@ -373,9 +409,29 @@ describe('ToolShell 呈现与交互', () => {
 
   it('Ctrl+K 搜索弹窗暗色令牌只作用于 html.dark 且选中态使用语义令牌', async () => {
     const compiled = sass.compile(resolve(process.cwd(), 'src/styles/workbench.scss')).css
-    expect(compiled).toContain('html.dark .wb-overlay')
-    expect(compiled).toContain('html.dark .wb-popper')
-    expect(compiled).toContain('html.dark .wb-message')
+    const luminance = (hex: string) => {
+      const linear = [0, 2, 4].map(offset => {
+        const channel = parseInt(hex.slice(offset, offset + 2), 16) / 255
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+    }
+    const themeBlocks = [...compiled.matchAll(/(?:^|\n)(?:html\.dark|:root)\s*\{([^}]*--tool-wb-canvas:[^}]*)\}/g)]
+    expect(themeBlocks).toHaveLength(2)
+    for (const [, block] of themeBlocks) {
+      const color = (key: string) => {
+        const match = block.match(new RegExp(`--tool-wb-${key}: #([0-9a-f]{6});`, 'i'))
+        expect(match).not.toBeNull()
+        return luminance(match![1])
+      }
+      for (const [text, surface] of [['accent', 'selected'], ['warning', 'surface'],
+        ['text-muted', 'surface'], ['accent-contrast', 'accent']]) {
+        const [low, high] = [color(text), color(surface)].sort((a, b) => a - b)
+        expect((high + 0.05) / (low + 0.05)).toBeGreaterThanOrEqual(4.5)
+      }
+    }
+    expect(compiled).toMatch(/html\.dark\s*\{[^}]*--el-bg-color-overlay:/)
+    expect(compiled).toMatch(/:root\s*\{[^}]*--el-bg-color-overlay:/)
     expect(compiled).not.toMatch(/html\.dark \.tool-wb,\s*\.wb-popper/)
 
     const dialogSrc = readFileSync(

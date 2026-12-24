@@ -88,6 +88,16 @@ pnpm test:private
 历史说明、签名与原始哈希不重写。旧 Python 来源准备脚本若要求原路径布局，应仅在具授权的隔离工作副本内按历史相对位置布置原件和转录，不在公开工作树还原，也不把历史过程脚本视为当前测试入口。
 
 
+## 本地只读 MCP 开发与验证
+
+可从当前检出构建[独立 Stdio 服务](../tools/mcp-server/README.md)，用于电路计算、料号解析、器件库查询和 BOM 预检。默认不连接器件库。即使服务只在本地运行，客户端也可能把结果发送到模型提供方。请先用合成数据验证。
+
+运行 `pnpm test:integration` 检查双版本协议与工具行为。安装锁定的前端依赖后，用下列命令单独验证独立 bundle 与真实 Rust 读取器。该测试自建隔离库，检查含空格路径、缺失二进制、同名 PATH 程序、胜出记录及原库文件指纹。普通 Cargo 测试跳过此跨语言用例，公共 CI 另行执行。
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_readonly_cli -- --ignored --exact standalone_mcp_reads_effective_catalog_without_mutation
+```
+
 ## Workbench and Catalog capacity baseline
 
 Run the browser probe on a free non-privileged loopback port, using only synthetic input and a fresh output path. In PowerShell:
@@ -100,3 +110,9 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib isolated_catalog_
 ```
 
 The probe checks worksheet/BOM physical row identity, terminal counters, explicit refusal at 20,001 rows, cancellation and retry, zero automatic selection from reference data, and resource release on clear. Its final JSON separates each measured condition from the outcome it actually observed. Process exit 0 means the observations were recorded, not that all workloads completed. Reuses and repeated runs must use the same build, machine and workload. Main-page JavaScript heap is not total browser or Worker memory, and sampled Worker JSON and native page serialization are not measured desktop IPC bytes. The limited timings are diagnostics, not latency guarantees. The Rust probe uses disposable databases only.
+
+## Workbench language resources
+
+The workbench defaults to `zh-CN`; users can switch to `en-US` in Settings. Add fixed interface messages to both `locales/zh-CN.json` and `locales/en-US.json`, using a stable key in the appropriate namespace. Do not change a key merely to revise its wording. Call the typed `t(key)` formatter; for a parameterized message, put the same named placeholders in both files and declare their types in `src/composables/useLocale.ts`. Keep locale state, domain error codes, protocol values, engineering units and historical value aliases in TypeScript. Existing dynamic display logic may use the local formatter without changing its input data.
+
+Run `node --test tools/locales/check-locales.test.cjs` and `node tools/locales/check-locales.cjs` to check namespace and key parity, duplicate and absent entries, matching placeholders, and abandoned messages. These run in the CI static checks. Run `node tools/part-number-routing/verify-browser-locales.cjs` for the isolated bilingual settings, diagnostics and selection flow.

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { t } from '@/composables/useLocale'
 import { ElMessage } from 'element-plus'
 import ApplicationInfo from './ApplicationInfo.vue'
 import FeedbackDialog from './FeedbackDialog.vue'
@@ -33,48 +34,48 @@ async function exportDiagnosticBundle(): Promise<void> {
   exportingDiagnostics.value = true
   const result = await exportDiagnostics()
   diagnosticsAvailable.value = result !== 'unavailable'
-  if (result === 'exported') ElMessage.success({ message: '诊断文件已保存', customClass: 'wb-message' })
-  else if (result === 'cancelled') ElMessage.info({ message: '已取消导出', customClass: 'wb-message' })
-  else ElMessage.warning({ message: '诊断功能暂不可用', customClass: 'wb-message' })
+  if (result === 'exported') ElMessage.success({ message: t('settings.diagnostics-saved'), customClass: 'wb-message' })
+  else if (result === 'cancelled') ElMessage.info({ message: t('settings.export-cancelled'), customClass: 'wb-message' })
+  else ElMessage.warning({ message: t('settings.diagnostics-unavailable'), customClass: 'wb-message' })
   exportingDiagnostics.value = false
   diagnosticsDropped.value = diagnosticState().dropped
 }
 </script>
 
 <template>
-  <section class="diagnostic-settings" aria-label="诊断信息" data-testid="diagnostic-settings">
-    <h3>诊断信息</h3>
+  <section class="diagnostic-settings" :aria-label="t('settings.diagnostics')" data-testid="diagnostic-settings">
+    <h3>{{ t('settings.diagnostics') }}</h3>
     <ApplicationInfo />
 
     <div class="diag-block">
-      <h4>本机诊断导出与主动反馈</h4>
+      <h4>{{ t('settings.local-diagnostics-export-and-manual-feedback') }}</h4>
       <p class="diag-desc">
-        <strong>本机诊断导出</strong>仅保存脱敏运行日志到本地，不自动上传；
-        <strong>主动反馈</strong>可主动复制或导出为 JSON。
+        <strong>{{ t('settings.local-diagnostics-export') }}</strong>{{ t('settings.stores-redacted-runtime-logs-locally-no-automatic-uploads') }}
+        <strong>{{ t('settings.manual-feedback') }}</strong>{{ t('settings.copy-or-export-json-manually') }}
       </p>
       <div class="diagnostic-actions">
         <el-button :disabled="!diagnosticsAvailable || exportingDiagnostics" @click="exportDiagnosticBundle">
-          {{ diagnosticsAvailable ? '导出诊断' : '诊断功能暂不可用' }}
+          {{ diagnosticsAvailable ? t('settings.export-diagnostics') : t('settings.diagnostics-unavailable') }}
         </el-button>
-        <el-button :disabled="exportingDiagnostics" @click="checkDiagnostics">检查诊断状态</el-button>
+        <el-button :disabled="exportingDiagnostics" @click="checkDiagnostics">{{ t('settings.check-diagnostics-status') }}</el-button>
         <el-button
           type="primary"
           data-testid="open-general-feedback"
           @click="feedbackVisible = true"
         >
-          提交反馈
+          {{ t('settings.give-feedback') }}
         </el-button>
       </div>
       <p v-if="!diagnosticsAvailable || diagnosticsDropped" class="diag-inline-status" role="status">
-        <span v-if="!diagnosticsAvailable">诊断暂不可用，工具功能仍可继续使用。</span>
-        <span v-if="diagnosticsDropped">本次会话已丢弃 {{ diagnosticsDropped }} 条诊断事件。</span>
+        <span v-if="!diagnosticsAvailable">{{ t('settings.diagnostics-are-unavailable-tools-remain-available') }}</span>
+        <span v-if="diagnosticsDropped">{{ t('settings.diagnostic-events-dropped', { count: diagnosticsDropped }) }}</span>
       </p>
     </div>
 
     <FeedbackDialog
       v-model="feedbackVisible"
       kind="general"
-      title="提交反馈"
+      :title="t('settings.give-feedback')"
       :context="feedbackContext"
     />
   </section>

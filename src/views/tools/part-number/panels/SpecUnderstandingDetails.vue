@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { t, tr } from '@/composables/useLocale'
 /**
  * 统一输入证据诊断（恢复自 437062ba SpecUnderstandingDetails 的布局）。
  *
@@ -24,21 +25,21 @@ const residual = computed(() => props.evidence.residualTokens ?? [])
 const allDiagnostics = computed(() => props.diagnostics ?? props.evidence.diagnostics ?? [])
 const blocked = computed(() => props.blocked ?? props.evidence.blocked ?? false)
 
-const FIELD_LABELS: Record<string, string> = {
-  value: '核心值',
-  package: '封装',
-  tolerance: '精度',
-  power: '功率',
-  voltage: '电压',
-  dielectric: '介质',
-  dcr: 'DCR',
-  current: '电流',
-  series: '系列',
-  temperature: '温度',
-  tcr: 'TCR'
-}
 function fieldLabel(field: string): string {
-  return FIELD_LABELS[field] ?? field
+  switch (field) {
+    case 'value': return tr('核心值', 'Core value')
+    case 'package': return t('materials.package')
+    case 'tolerance': return t('materials.tolerance')
+    case 'power': return t('materials.power')
+    case 'voltage': return t('materials.voltage')
+    case 'dielectric': return t('materials.dielectric')
+    case 'dcr': return 'DCR'
+    case 'current': return t('materials.current')
+    case 'series': return t('materials.series')
+    case 'temperature': return t('materials.temperature')
+    case 'tcr': return 'TCR'
+    default: return field
+  }
 }
 
 /** 判定诊断可能是字符串或有限结构；只格式化已有字段，不补造原因。 */
@@ -66,28 +67,28 @@ function diagnosticText(value: unknown): string {
     :data-testid="`${prefix}-understanding`"
   >
     <details class="su-details">
-      <summary class="su-details-summary">识别详情（字段来源 / PN 补缺）</summary>
+      <summary class="su-details-summary">{{ t('materials.recognition-details-field-source-pn-completion') }}</summary>
       <div class="su-fields" :data-testid="`${prefix}-field-origins`">
         <span v-for="origin in fieldOrigins" :key="origin.field" class="su-field">
           {{ fieldLabel(origin.field) }}：{{ origin.display }}
           <em :class="origin.source === 'pn-fallback' ? 'su-from su-from--pn' : 'su-from'">{{
-            origin.source === 'pn-fallback' ? 'PN 补缺' : '描述'
+            origin.source === 'pn-fallback' ? t('materials.pn-completion') : t('materials.description')
           }}</em>
         </span>
       </div>
       <p v-if="residual.length" class="su-residual" :data-testid="`${prefix}-residual`">
-        未理解附加文本：{{ residual.join('、') }}（仅保留原文，不参与候选约束）
+        {{ t('materials.unrecognized-extra-text') }}{{ residual.join('、') }}{{ t('materials.retained-verbatim-does-not-constrain-candidates') }}
       </p>
     </details>
     <p v-if="attributes.length" class="su-attributes" :data-testid="`${prefix}-attributes`">
-      附加属性未验证：{{ attributes.map((attribute) => attribute.raw).join('、') }}（输入陈述，不代表候选已合规）
+      {{ t('materials.unverified-extra-attributes') }}{{ attributes.map((attribute) => attribute.raw).join('、') }}{{ t('materials.input-claim-not-evidence-of-candidate-compliance') }}
     </p>
     <p
       v-if="evidence.sourceManufacturer"
       class="su-source"
       :data-testid="`${prefix}-source-manufacturer`"
     >
-      来源厂家：{{ evidence.sourceManufacturer.raw }}（不限制目标候选厂家）
+      {{ t('materials.source-manufacturer') }}{{ evidence.sourceManufacturer.raw }}{{ t('materials.does-not-constrain-candidate-manufacturers') }}
     </p>
     <ul
       v-if="allDiagnostics.length"
@@ -99,15 +100,15 @@ function diagnosticText(value: unknown): string {
       </li>
     </ul>
     <p v-if="blocked" class="su-blocked" :data-testid="`${prefix}-blocked`" role="status">
-      已停止规格匹配：{{ evidence.blockReason ?? '输入需要澄清' }}
+      {{ t('materials.specification-matching-stopped') }}{{ evidence.blockReason ?? t('materials.input-needs-clarification') }}
     </p>
   </div>
   <div v-else-if="(mode ?? 'full') === 'alerts'" class="su-alerts" :data-testid="`${prefix}-understanding`">
     <p v-if="attributes.length" class="su-attributes" :data-testid="`${prefix}-attributes`">
-      附加属性未验证：{{ attributes.map((attribute) => attribute.raw).join('、') }}（输入陈述，不代表候选已合规）
+      {{ t('materials.unverified-extra-attributes') }}{{ attributes.map((attribute) => attribute.raw).join('、') }}{{ t('materials.input-claim-not-evidence-of-candidate-compliance') }}
     </p>
     <p v-if="residual.length" class="su-residual" :data-testid="`${prefix}-residual`">
-      未理解附加文本：{{ residual.join('、') }}（仅保留原文，不参与候选约束）
+      {{ t('materials.unrecognized-extra-text') }}{{ residual.join('、') }}{{ t('materials.retained-verbatim-does-not-constrain-candidates') }}
     </p>
     <ul
       v-if="allDiagnostics.length"
@@ -119,7 +120,7 @@ function diagnosticText(value: unknown): string {
       </li>
     </ul>
     <p v-if="blocked" class="su-blocked" :data-testid="`${prefix}-blocked`" role="status">
-      已停止规格匹配：{{ evidence.blockReason ?? '输入需要澄清' }}
+      {{ t('materials.specification-matching-stopped') }}{{ evidence.blockReason ?? t('materials.input-needs-clarification') }}
     </p>
   </div>
   <ul

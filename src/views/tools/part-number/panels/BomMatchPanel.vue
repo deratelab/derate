@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { tr, t } from '@/composables/useLocale'
+import { materialViewLabel } from '../materialViewLabel'
 /**
  * BOM 批量匹配（恢复 437062ba BomMatchPanel/BomInput/BomRows 的主布局）。
  *
@@ -84,7 +86,7 @@ const visibleIds = computed(() => JSON.stringify(props.active ? visibleRows.valu
 watch(visibleIds, () => emit('visible-rows', props.active ? visibleRows.value.map((row) => row.id) : []), { immediate: true })
 const selectedIds = computed(() => new Set(selected.value))
 watch(pageCount, (count) => { page.value = Math.min(page.value, count) })
-const recognized = computed(() => props.rows.filter((row) => row.category !== '未识别').length)
+const recognized = computed(() => props.rows.filter((row) => row.recognized === true).length)
 const verifiedCount = computed(
   () => props.rows.filter((row) => row.selectionTrust === 'catalog-verified').length
 )
@@ -117,7 +119,7 @@ function autoSelected(): void {
   if (selected.value.length) emit('auto-selected', [...selected.value])
 }
 function categoryLabel(value: string): string {
-  return value
+  return materialViewLabel(value)
 }
 function closeCandidateDialog(value: boolean): void {
   if (!value) emit('close-candidates')
@@ -141,22 +143,22 @@ function onTargetChange(row: BomRowView, value: string): void {
 <template>
   <div class="bom-panel">
     <div class="bom-toolbar">
-      <span class="toolbar-label">类型</span>
-      <el-select v-model="typeMode" class="type-select" aria-label="类型">
-        <el-option label="自动识别" value="auto" />
-        <el-option label="电阻" value="resistor" />
-        <el-option label="电容（MLCC）" value="mlcc" />
-        <el-option label="电感" value="inductor" />
+      <span class="toolbar-label">{{ t('materials.type') }}</span>
+      <el-select v-model="typeMode" class="type-select" :aria-label="t('materials.type')">
+        <el-option :label="t('materials.auto-detect')" value="auto" />
+        <el-option :label="t('materials.resistor')" value="resistor" />
+        <el-option :label="t('materials.capacitor-mlcc')" value="mlcc" />
+        <el-option :label="t('materials.inductor')" value="inductor" />
       </el-select>
       <div class="toolbar-spacer"></div>
-      <el-button size="small" :disabled="busy" @click="emit('import-mapped', category)">自定义导入</el-button>
-      <el-button v-if="edaReviewAvailable" size="small" :disabled="busy" @click="emit('export-eda-review')">导出审核表</el-button>
+      <el-button size="small" :disabled="busy" @click="emit('import-mapped', category)">{{ t('materials.custom-import') }}</el-button>
+      <el-button v-if="edaReviewAvailable" size="small" :disabled="busy" @click="emit('export-eda-review')">{{ t('materials.export-review-sheet') }}</el-button>
       <el-popover placement="bottom-start" :width="460" trigger="click">
         <template #reference>
-          <el-button size="small">查看示例</el-button>
+          <el-button size="small">{{ t('materials.view-examples') }}</el-button>
         </template>
         <div class="bom-example">
-          <p class="bom-example-title">标准 BOM 行（点击填充到输入框）：</p>
+          <p class="bom-example-title">{{ t('materials.example-bom-lines-click-to-insert') }}</p>
           <div
             v-for="example in ['RC0603FR-0710KL', 'CL10B104KB8NNNC', '10kΩ 0603 ±1% 1/10W', '0603']"
             :key="example"
@@ -169,38 +171,37 @@ function onTargetChange(row: BomRowView, value: string): void {
       </el-popover>
       <el-popover placement="bottom-start" :width="560" trigger="click">
         <template #reference>
-          <el-button size="small">格式说明</el-button>
+          <el-button size="small">{{ t('materials.format-guide') }}</el-button>
         </template>
         <div class="bom-format">
-          <p class="bom-format-title">上传文档格式规范</p>
+          <p class="bom-format-title">{{ t('materials.upload-file-format') }}</p>
           <p class="bom-format-text">
-            支持 .xlsx / .csv（旧版 .xls 请先转存），单文件；每行一条 BOM
-            描述。上传行按列名保留字段身份（数量、行号、物料编号列不参与规格）；粘贴文本按完整行解析。
+            {{ t('materials.upload-a-single-xlsx-or-csv-file-with-one-bom') }}
           </p>
           <p class="bom-format-text">
-            每行输入一条物料描述；原始内容、行号与无法识别的内容会保留。
+            {{ t('materials.enter-one-part-description-per-line-original-text-row-numbers') }}
           </p>
         </div>
       </el-popover>
       <el-button
         size="small"
-        title="读取此前的选型导出；仅作历史展示，不产生已核验选用或提权"
+        :title="t('materials.import-previous-results-for-historical-display-only-no-verified-selection')"
         @click="emit('import-selection')"
-        >导入选型结果</el-button
+        >{{ t('materials.import-selection-results') }}</el-button
       >
-      <el-button type="primary" :loading="running" :disabled="busy" @click="batchMatch">批量匹配</el-button>
+      <el-button type="primary" :loading="running" :disabled="busy" @click="batchMatch">{{ t('materials.batch-match') }}</el-button>
     </div>
 
     <div class="bom-input-section">
       <div class="section-header">
-        <span class="section-title">BOM 输入</span>
+        <span class="section-title">{{ t('materials.bom-input') }}</span>
         <el-button
           size="small"
           text
           class="section-toggle"
           @click="inputCollapsed = !inputCollapsed"
         >
-          {{ inputCollapsed ? '展开输入区' : '收起输入区' }}
+          {{ inputCollapsed ? t('materials.expand-input') : t('materials.collapse-input') }}
           <el-icon class="section-toggle-icon">
             <ArrowUp v-if="!inputCollapsed" /><ArrowDown v-else />
           </el-icon>
@@ -215,17 +216,17 @@ function onTargetChange(row: BomRowView, value: string): void {
           @keyup.enter="importFile"
         >
           <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-          <div class="el-upload__text">将文件拖到此处，或 <em>点击上传</em></div>
+          <div class="el-upload__text">{{ t('materials.drag-a-file-here-or') }} <em>{{ t('materials.click-to-upload') }}</em></div>
           <div class="el-upload__tip">
-            支持 .xlsx / .csv（旧版 .xls 请先转存），单文件；每行一条描述，多列按列名保留字段身份。
+            {{ t('materials.import-one-xlsx-or-csv-file-convert-legacy-xls-first') }}
           </div>
         </div>
         <el-input
           v-model="text"
           type="textarea"
           :rows="5"
-          placeholder="每行一条 BOM 描述，支持粘贴单列文本（Ctrl+Enter 匹配）"
-          aria-label="BOM 文本输入"
+          :placeholder="t('materials.one-bom-description-per-line-paste-a-column-of-text')"
+          :aria-label="t('materials.bom-text-input')"
           @keydown.enter="batchFromShortcut"
         />
       </div>
@@ -238,28 +239,28 @@ function onTargetChange(row: BomRowView, value: string): void {
       <div class="results-header">
         <div class="results-summary">
           <span class="results-count">
-            共 {{ rows.length }} 行 · 已识别 {{ recognized }} 行 · 草稿填入 {{ draftedCount }} 行 · 已核验 {{ verifiedCount }} 行
+            {{ t('materials.rows-summary', { total: rows.length, recognized, draft: draftedCount, verified: verifiedCount }) }}
           </span>
           <span class="results-hint">
-            批量匹配自动填入草稿；勾选行后可一键应用库内已核验料号。
+            {{ t('materials.batch-matching-fills-drafts-select-rows-to-apply-verified-catalog') }}
           </span>
         </div>
         <span class="results-actions">
-          <span class="results-selected">已选 {{ selected.length }} 行</span>
+          <span class="results-selected">{{ tr(`已选 ${selected.length} 行`, `${selected.length} rows selected`) }}</span>
           <el-button size="small" :disabled="busy || rows.length === 0" @click="toggleAll"
-            >整批全选</el-button
+            >{{ t('materials.select-entire-batch') }}</el-button
           >
           <el-button size="small" :disabled="busy || !selected.length" @click="selected = []"
-            >清除选择</el-button
+            >{{ t('materials.clear-selection') }}</el-button
           >
           <el-button
             type="primary"
             size="small"
             data-testid="bom-apply-verified-selected"
-            title="对勾选行批量应用库内已核验料号"
+            :title="t('materials.apply-verified-catalog-parts-to-selected-rows')"
             :disabled="busy || !selected.length"
             @click="autoSelected"
-            >应用已核验 ({{ selected.length }})</el-button
+            >{{ tr(`应用已核验 (${selected.length})`, `Apply verified (${selected.length})`) }}</el-button
           >
         </span>
       </div>
@@ -276,31 +277,31 @@ function onTargetChange(row: BomRowView, value: string): void {
       >
         <el-table-column width="46" align="center">
           <template #header>
-            <el-checkbox :model-value="allSelected" aria-label="全部 BOM 行全选" @change="toggleAll" />
+            <el-checkbox :model-value="allSelected" :aria-label="t('materials.select-all-bom-rows')" @change="toggleAll" />
           </template>
           <template #default="{ row }">
             <el-checkbox
               :model-value="selectedIds.has(row.id)"
-              :aria-label="`勾选来源第${row.ordinal}行`"
+              :aria-label="tr(`勾选来源第${row.ordinal}行`, `Select source row ${row.ordinal}`)"
               @change="toggleRow(row.id)"
             />
           </template>
         </el-table-column>
         <el-table-column label="#" width="52">
-          <template #default="{ row }">{{ row.ordinal }}</template>
+          <template #default="{ row }"><span class="wb-tabular">{{ row.ordinal }}</span></template>
         </el-table-column>
-        <el-table-column label="类别" width="100">
+        <el-table-column :label="t('materials.category')" width="100">
           <template #default="{ row }">
-            <el-tag v-if="row.category && row.category !== '未识别'" size="small" type="info">{{
+            <el-tag v-if="row.recognized === true" size="small" type="info">{{
               categoryLabel(row.category)
             }}</el-tag>
-            <el-tag v-else size="small" type="warning">未识别</el-tag>
+            <el-tag v-else size="small" type="warning">{{ t('materials.unrecognized') }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="原始数据" min-width="200" show-overflow-tooltip>
+        <el-table-column :label="t('materials.raw-data')" min-width="200" show-overflow-tooltip>
           <template #default="{ row }">{{ row.raw }}</template>
         </el-table-column>
-        <el-table-column label="匹配料号" min-width="340">
+        <el-table-column :label="t('materials.matched-part-number')" min-width="340">
           <template #default="{ row }">
             <div class="bom-target-cell">
               <el-tooltip
@@ -310,7 +311,7 @@ function onTargetChange(row: BomRowView, value: string): void {
                 :show-after="250"
                 :disabled="!selectedLabelOf(row)"
               >
-                <div class="bom-target-select-wrap">
+                <div class="bom-target-select-wrap wb-tabular">
                   <el-select
                     :model-value="row.selectionIdentity || ''"
                     popper-class="wb-popper bom-target-popper"
@@ -319,7 +320,7 @@ function onTargetChange(row: BomRowView, value: string): void {
                     default-first-option
                     clearable
                     size="small"
-                    :placeholder="optionsOf(row.id).length ? '从候选选择或输入料号' : '输入料号后验证'"
+                    :placeholder="optionsOf(row.id).length ? t('materials.choose-candidate-or-enter-part-number') : t('materials.enter-a-part-number-to-verify')"
                     @change="(value: string) => onTargetChange(row, value)"
                   >
                     <el-option
@@ -345,24 +346,24 @@ function onTargetChange(row: BomRowView, value: string): void {
                 v-if="row.hasSelection"
                 size="small"
                 :type="row.selectionTrust === 'catalog-verified' ? 'success' : 'info'"
-                :title="row.selectionTrust === 'catalog-verified' ? '已采用库内已核验料号' : '当前为未核验草稿'"
-                >当前目标</el-tag
+                :title="row.selectionTrust === 'catalog-verified' ? t('materials.verified-catalog-part-selected') : t('materials.current-selection-is-an-unverified-draft')"
+                >{{ t('materials.current-target') }}</el-tag
               >
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="料号描述" min-width="180" show-overflow-tooltip>
+        <el-table-column :label="t('materials.part-description')" min-width="180" show-overflow-tooltip>
           <template #default="{ row }">{{ row.matchedDescription || '—' }}</template>
         </el-table-column>
-        <el-table-column label="状态" min-width="150">
+        <el-table-column :label="t('materials.status')" min-width="150">
           <template #default="{ row }">
-            <span class="bom-status">{{ row.status }}</span>
-            <span v-if="row.candidateCount" class="bom-candidate-count"
-              >候选 {{ row.candidateCount }}</span
+            <span class="bom-status wb-trust-badge" :data-trust-tone="row.trustTone">{{ row.status }}</span>
+            <span v-if="row.candidateCount" class="bom-candidate-count wb-tabular"
+              >{{ tr(`候选 ${row.candidateCount}`, `${row.candidateCount} candidates`) }}</span
             >
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="230" fixed="right">
+        <el-table-column :label="t('materials.actions')" width="230" fixed="right">
           <template #default="{ row }">
             <el-button
               size="small"
@@ -370,7 +371,7 @@ function onTargetChange(row: BomRowView, value: string): void {
               type="primary"
               :disabled="busy || !row.canRun"
               @click="emit('run-row', row.id)"
-              >重新判定</el-button
+              >{{ t('materials.re-evaluate') }}</el-button
             >
             <el-button
               size="small"
@@ -378,7 +379,7 @@ function onTargetChange(row: BomRowView, value: string): void {
               type="primary"
               :disabled="busy || !row.canRun"
               @click="emit('open-candidates', row.id)"
-              >查看候选</el-button
+              >{{ t('materials.view-candidates') }}</el-button
             >
             <el-button
               size="small"
@@ -386,7 +387,7 @@ function onTargetChange(row: BomRowView, value: string): void {
               type="primary"
               :disabled="busy || !row.canRun"
               @click="emit('auto-row', row.id)"
-              >自动选型</el-button
+              >{{ t('materials.auto-select') }}</el-button
             >
           </template>
         </el-table-column>
@@ -398,14 +399,14 @@ function onTargetChange(row: BomRowView, value: string): void {
         :total="rows.length"
         layout="prev, pager, next, total"
         size="small"
-        aria-label="BOM 行分页"
+        :aria-label="t('materials.bom-row-paging')"
       />
     </div>
-    <el-empty v-else description="粘贴 BOM 文本或上传文件后批量匹配" :image-size="70" />
+    <el-empty v-else :description="t('materials.paste-bom-text-or-upload-a-file-to-match')" :image-size="70" />
 
     <el-dialog
       :model-value="Boolean(candidateRun)"
-      title="BOM 行候选"
+      :title="t('materials.bom-row-candidates')"
       width="92%"
       class="wb-overlay"
       :append-to-body="false"
@@ -413,7 +414,7 @@ function onTargetChange(row: BomRowView, value: string): void {
     >
       <template v-if="candidateRun">
         <p class="bom-candidate-source">
-          行 {{ candidateRowId }} · {{ candidatePoolSummary(candidateRun.view) }}
+          {{ tr(`行 ${candidateRowId}`, `Row ${candidateRowId}`) }} · {{ candidatePoolSummary(candidateRun.view) }}
         </p>
         <CandidateResults
           :rows="candidateRun.rows"
