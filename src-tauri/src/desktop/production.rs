@@ -62,6 +62,14 @@ pub(super) fn run() {
             app.manage(host);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                if !catalog::host::exit_ready(app) {
+                    api.prevent_exit();
+                    catalog::host::request_exit(app, code.unwrap_or(0));
+                }
+            }
+        });
 }

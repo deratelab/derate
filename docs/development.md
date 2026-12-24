@@ -98,6 +98,18 @@ pnpm test:private
 cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_readonly_cli -- --ignored --exact standalone_mcp_reads_effective_catalog_without_mutation
 ```
 
+### Windows closed-WAL validation
+
+The normal desktop does not enable WAL or permit active database sharing. Only the Windows validation host may opt in with `DERATE_CATALOG_VALIDATION_WAL=1` and a fresh synthetic `DERATE_CATALOG_VALIDATION_PROFILE` UUID; the validation host creates its isolated profile under the operating-system temporary directory. Do not set this configuration for a real profile or reuse an existing user's database.
+
+Run the native, disposable-fixture regression for both closed database header modes and the refusal paths:
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_closed_wal_cli
+```
+
+A static, healthy 2/2 database with no companions is permitted only under the protected Windows local-NTFS read window described in [the Catalog query contract](catalog-package.md#optional-read-only-local-query). The close/drain tests exercise the real writer checkpoint path. During manual validation, request normal desktop shutdown; if the feedback window expires, retry closure rather than forcing a checkpoint or removing sidecars. No test here authorizes active sharing, production WAL, installer acceptance or other platforms' 2/2 support.
+
 ## Workbench and Catalog capacity baseline
 
 Run the browser probe on a free non-privileged loopback port, using only synthetic input and a fresh output path. In PowerShell:

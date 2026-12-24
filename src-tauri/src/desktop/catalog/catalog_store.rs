@@ -19,8 +19,11 @@ use std::{
     collections::BTreeSet,
     io::{Read, Seek},
     path::{Path, PathBuf},
-    sync::{Mutex, MutexGuard},
-    time::Duration,
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        Mutex, MutexGuard,
+    },
+    time::{Duration, Instant},
 };
 
 // Do not grant selection to already converted reference archives.
@@ -351,10 +354,24 @@ impl Drop for StagingFile {
 }
 
 pub(super) struct CatalogDatabase {
-    connection: Mutex<Connection>,
+    connection: Mutex<Option<Connection>>,
+    closing: AtomicBool,
+    target: PathBuf,
     #[cfg(test)]
     preflight_path: PreflightPath,
     legacy_detected: bool,
+}
+pub(super) struct ConnectionGuard<'a>(MutexGuard<'a, Option<Connection>>);
+impl std::ops::Deref for ConnectionGuard<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        self.0.as_ref().expect("checked connection guard")
+    }
+}
+impl std::ops::DerefMut for ConnectionGuard<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.0.as_mut().expect("checked connection guard")
+    }
 }
 impl CatalogDatabase {
     /// Open or freshly initialize a pure v6 SQLite catalog at `path`.
@@ -425,7 +442,9 @@ impl CatalogDatabase {
             }
             let connection = Self::create_fresh(target, initial_seed)?;
             return Ok(Self {
-                connection: Mutex::new(connection),
+                connection: Mutex::new(Some(connection)),
+                closing: AtomicBool::new(false),
+                target: target.to_path_buf(),
                 #[cfg(test)]
                 preflight_path: PreflightPath::FreshCreate,
                 legacy_detected: false,
@@ -453,7 +472,9 @@ impl CatalogDatabase {
         connection.busy_timeout(Duration::from_secs(5))?;
         connection.pragma_update(None, "foreign_keys", "ON")?;
         Ok(Self {
-            connection: Mutex::new(connection),
+            connection: Mutex::new(Some(connection)),
+            closing: AtomicBool::new(false),
+            target: target.to_path_buf(),
             #[cfg(test)]
             preflight_path: _preflight_path,
             legacy_detected,
@@ -539,10 +560,120 @@ impl CatalogDatabase {
         self.legacy_detected
     }
 
-    pub(super) fn lock(&self) -> Result<MutexGuard<'_, Connection>> {
-        self.connection
+    pub(super) fn is_closing(&self) -> bool {
+        self.closing.load(Ordering::Acquire)
+    }
+    pub(super) fn begin_close(&self) {
+        self.closing.store(true, Ordering::Release);
+    }
+    pub(super) fn lock(&self) -> Result<ConnectionGuard<'_>> {
+        if self.is_closing() {
+            return Err(failure("database-unavailable", "Catalog is draining"));
+        }
+        let guard = self
+            .connection
             .lock()
-            .map_err(|_| failure("database-unavailable", "Catalog lock poisoned"))
+            .map_err(|_| failure("database-unavailable", "Catalog lock poisoned"))?;
+        if self.is_closing() || guard.is_none() {
+            return Err(failure("database-unavailable", "Catalog is draining"));
+        }
+        Ok(ConnectionGuard(guard))
+    }
+
+    #[cfg(all(windows, any(test, feature = "workbench-validation")))]
+    pub(super) fn enable_validation_wal(&self) -> Result<()> {
+        let connection = self.lock()?;
+        catalog_schema::verify_full(&connection)?;
+        let locking: String =
+            connection.query_row("PRAGMA locking_mode=NORMAL", [], |row| row.get(0))?;
+        if locking != "normal" {
+            return Err(failure(
+                "database-unavailable",
+                "Catalog requires NORMAL locking",
+            ));
+        }
+        let journal: String =
+            connection.query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))?;
+        if journal != "wal" {
+            return Err(failure(
+                "database-unavailable",
+                "Catalog WAL opt-in was rejected",
+            ));
+        }
+        connection.pragma_update(None, "synchronous", "FULL")?;
+        connection.pragma_update(None, "wal_autocheckpoint", 1000)?;
+        // Enter the WAL pager through an actual bounded read. Switching mode
+        // alone may leave SQLite unable to checkpoint an idle connection.
+        generation(&connection)?;
+        let sync: i64 = connection.pragma_query_value(None, "synchronous", |r| r.get(0))?;
+        if sync != 2 {
+            return Err(failure(
+                "database-unavailable",
+                "Catalog WAL durability verification failed",
+            ));
+        }
+        Ok(())
+    }
+
+    /// Retain ownership on a busy/failed checkpoint. No user files are removed
+    /// manually and no connection is silently reopened after a failed close.
+    pub(super) fn close_until(&self, deadline: Instant) -> Result<()> {
+        self.begin_close();
+        let mut holder = loop {
+            if Instant::now() >= deadline {
+                return Err(failure("database-unavailable", "Catalog drain timed out"));
+            }
+            match self.connection.try_lock() {
+                Ok(guard) => break guard,
+                Err(std::sync::TryLockError::WouldBlock) => {
+                    std::thread::sleep(Duration::from_millis(10))
+                }
+                Err(std::sync::TryLockError::Poisoned(_)) => {
+                    return Err(failure("database-unavailable", "Catalog lock poisoned"))
+                }
+            }
+        };
+        if let Some(connection) = holder.as_ref() {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err(failure("database-unavailable", "Catalog drain timed out"));
+            }
+            connection.busy_timeout(remaining.min(Duration::from_millis(500)))?;
+            let mode: String = connection.pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+            if mode == "wal" {
+                let (busy, log, checkpointed): (i64, i64, i64) =
+                    connection.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                        Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                    })?;
+                if (busy, log, checkpointed) != (0, 0, 0) {
+                    return Err(failure(
+                        "database-unavailable",
+                        "Catalog checkpoint did not drain",
+                    ));
+                }
+            }
+            if Instant::now() >= deadline {
+                return Err(failure("database-unavailable", "Catalog drain timed out"));
+            }
+        }
+        if let Some(connection) = holder.take() {
+            if let Err((connection, error)) = connection.close() {
+                *holder = Some(connection);
+                return Err(error.into());
+            }
+        }
+        for suffix in SIDECARS {
+            if plain_file_exists(&sidecar(&self.target, suffix))? {
+                return Err(failure(
+                    "database-recovery-required",
+                    "Catalog close left a sidecar; preserve original files",
+                ));
+            }
+        }
+        if Instant::now() >= deadline {
+            return Err(failure("database-unavailable", "Catalog drain timed out"));
+        }
+        Ok(())
     }
 
     #[cfg(test)]

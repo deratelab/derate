@@ -138,6 +138,10 @@ Worker 每个驻留快照只收一次 facts，策略上下文通过 factsId 引�
 
 数据库模式定义于 [catalog_schema.sql](../src-tauri/src/desktop/catalog/catalog_schema.sql)。[只读预检](../src-tauri/src/desktop/catalog/catalog_schema.rs) 核对文件组、版本、DDL 和包元数据。新建时临时库全检后无覆盖发布。正常重开无有效 WAL 时用 `immutable=1`，有 WAL 和共享内存时用 `mode=ro&readonly_shm=1` 读取已提交内容，避免改写 `-shm`。WAL 缺少共享内存时仅在 128 MiB 预算内隔离复制并全检。非空回滚日志、硬链接、版本或结构不匹配均停止打开并提示保全原件。轻量预检不遍历全部器件，原生摘要在统计挂载时核对有效投影和遮蔽关系。
 
+正式桌面不主动将现有库切换到 WAL，新建库默认保持 rollback journal；活动库仍不向独立 CLI/MCP 开放。Windows 的隔离验证宿主可在明确选用全新的临时 profile 时设置 `DERATE_CATALOG_VALIDATION_WAL=1`，用合法桌面写者切换 WAL，并核对日志模式与耐久性设置；此开关不属于正式运行配置。关闭态外部读取仍须持有共享 `catalog-host.lock`。无旁文件且健康的静止 1/1 库走原有只读事务；Windows 本地 NTFS 的静止 2/2 库仅在保留文件与祖先目录句柄、拒绝链接/重解析和写者、复核文件组一致后使用 `mode=ro&immutable=1`。两种模式均每事务完整校验，主文件与事务逻辑大小各受 128 MiB 上限约束，不创建或修复伴随文件。其他平台的关闭态 2/2 未验证并拒绝读取。未知活动宿主、任何伴随文件或恢复标记一律拒绝。见 [Catalog 只读入口](../src-tauri/src/desktop/catalog/catalog_readonly.rs)。这不是活动 WAL 共享许可。
+
+正常退出由原生请求统一进入 [宿主排空](../src-tauri/src/desktop/catalog/host.rs)：先关闭新作业入口，撤销本地文件授权并等待在途作业释放，再收回数据库连接；WAL 库由写者检查有界 checkpoint 的 busy 和剩余帧并显式关闭。确认文件组干净后才释放原宿主锁。三秒反馈窗口不足、checkpoint 忙或关闭失败时保持拒接与宿主锁，提示重试；不得手动删除旁文件掩盖失败。异常强退保留完整文件组，下一次仍走既有预检/恢复，不由只读客户端修复。这一路径未授权活动共享或旧版本降级，也不代表已验证 Linux/macOS 或安装包。
+
 原生权威边界见 [Catalog IPC](../src-tauri/src/desktop/catalog/catalog_local_host.rs)，仅限 main 视窗、使用阻塞线程池；选包由原生文件选择器授权，包解析无远端访问。
 
 | IPC | 职责 |

@@ -47,7 +47,13 @@ local directory **containing** `catalog/` as separate arguments, or set
 `DERATE_MCP_CATALOG_PROFILE` for that process. Leave both unset by default.
 The [database and host lock](../../docs/catalog-package.md#optional-read-only-local-query)
 must already exist. An active, legacy, damaged or recovery-pending profile
-is refused. Do not remove companion files to force access.
+is refused. All companion files must be absent, even if empty. Windows can also
+read a healthy, fully checkpointed, closed 2/2 (WAL-format) database on a
+protected local NTFS volume, as specified in the linked Catalog query contract;
+other platforms refuse 2/2 until separately validated. Each request still
+performs full integrity verification in one transaction. Neither the standalone
+service nor its CLI grants permission to read an active database. Do not
+remove companion files or bypass an incomplete desktop shutdown to force access.
 
 ## Check results
 

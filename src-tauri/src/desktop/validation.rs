@@ -30,6 +30,14 @@ pub(super) fn run() {
             host::material_file_cancel,
             host::material_file_export
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running validation application");
+        .build(tauri::generate_context!())
+        .expect("error while building validation application")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                if !host::exit_ready(app) {
+                    api.prevent_exit();
+                    host::request_exit(app, code.unwrap_or(0));
+                }
+            }
+        });
 }

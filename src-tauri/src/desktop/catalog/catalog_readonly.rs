@@ -19,7 +19,7 @@ fn rejected(code: &str) -> CatalogError {
     )
 }
 
-fn clean(target: &Path) -> Result<GroupSnapshot> {
+fn clean(target: &Path) -> Result<(GroupSnapshot, bool)> {
     for suffix in SIDECARS {
         if catalog_schema::plain_file_exists(&catalog_schema::sidecar(target, suffix))? {
             return Err(rejected("database-recovery-required"));
@@ -40,14 +40,112 @@ fn clean(target: &Path) -> Result<GroupSnapshot> {
     }
     let mut header = [0u8; 100];
     File::open(target)?.read_exact(&mut header)?;
-    if &header[..16] != b"SQLite format 3\0" || header[18..20] != [1, 1] {
+    let wal = header[18..20] == [2, 2];
+    if &header[..16] != b"SQLite format 3\0" || (header[18..20] != [1, 1] && !wal) {
         return Err(rejected("database-recovery-required"));
     }
     let user_version = u32::from_be_bytes([header[60], header[61], header[62], header[63]]);
     if user_version != 6 {
         return Err(rejected("database-version-unsupported"));
     }
-    Ok(snapshot)
+    Ok((snapshot, wal))
+}
+
+#[cfg(windows)]
+fn frozen_windows_group(target: &Path) -> Result<Vec<File>> {
+    use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
+    use std::path::{Component, Prefix};
+    const READ: u32 = 1;
+    const WRITE: u32 = 2;
+    const BACKUP: u32 = 0x02000000;
+    const REPARSE: u32 = 0x00200000;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetDriveTypeW(root: *const u16) -> u32;
+        fn GetVolumeInformationW(
+            root: *const u16,
+            name: *mut u16,
+            name_len: u32,
+            serial: *mut u32,
+            max_component: *mut u32,
+            flags: *mut u32,
+            fs: *mut u16,
+            fs_len: u32,
+        ) -> i32;
+    }
+    let mut components = target.components();
+    if !matches!(components.next(),Some(Component::Prefix(prefix)) if matches!(prefix.kind(),Prefix::Disk(_)))
+        || !target.is_absolute()
+        || components.any(|c| matches!(c, Component::ParentDir))
+    {
+        return Err(rejected("database-recovery-required"));
+    }
+    let root = target
+        .ancestors()
+        .last()
+        .ok_or_else(|| rejected("database-recovery-required"))?;
+    let root_wide: Vec<_> = root
+        .as_os_str()
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    // SAFETY: root_wide is NUL-terminated and kept alive for this call.
+    if unsafe { GetDriveTypeW(root_wide.as_ptr()) } != 3 {
+        return Err(rejected("database-recovery-required"));
+    }
+    let mut fs_name = [0u16; 32];
+    // SAFETY: the root string and writable output buffer live for this call.
+    if unsafe {
+        GetVolumeInformationW(
+            root_wide.as_ptr(),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+            fs_name.as_mut_ptr(),
+            fs_name.len() as u32,
+        )
+    } == 0
+        || String::from_utf16_lossy(&fs_name).trim_end_matches('\0') != "NTFS"
+    {
+        return Err(rejected("database-recovery-required"));
+    }
+    let mut guards = Vec::new();
+    let parent = target
+        .parent()
+        .ok_or_else(|| rejected("database-recovery-required"))?;
+    let mut ancestors: Vec<_> = parent.ancestors().collect();
+    ancestors.reverse();
+    for ancestor in ancestors {
+        let handle = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(READ | WRITE)
+            .custom_flags(BACKUP | REPARSE)
+            .open(ancestor)?;
+        let meta = handle.metadata()?;
+        if !meta.is_dir() || catalog_schema::reparse(&meta) {
+            return Err(rejected("database-recovery-required"));
+        }
+        guards.push(handle);
+    }
+    let handle = std::fs::OpenOptions::new()
+        .read(true)
+        .share_mode(READ)
+        .custom_flags(REPARSE)
+        .open(target)
+        .map_err(|_| rejected("database-unavailable"))?;
+    let meta = handle.metadata()?;
+    if !meta.is_file() || catalog_schema::reparse(&meta) {
+        return Err(rejected("database-recovery-required"));
+    }
+    guards.push(handle);
+    Ok(guards)
+}
+
+#[cfg(not(windows))]
+fn frozen_windows_group(_: &Path) -> Result<Vec<File>> {
+    Err(rejected("database-recovery-required"))
 }
 
 pub(super) fn read_profile<T>(
@@ -64,8 +162,17 @@ pub(super) fn read_profile<T>(
     let lock = File::open(lock_path)?;
     fs2::FileExt::try_lock_shared(&lock).map_err(|_| rejected("catalog-profile-in-use"))?;
     let target = root.join("catalog.sqlite3");
-    let before = clean(&target)?;
-    let uri = catalog_schema::sqlite_readonly_uri(&target, false)?;
+    let (before, wal) = clean(&target)?;
+    // Only an independently frozen Windows file group may use immutable WAL reads.
+    let _freeze = if wal {
+        Some(frozen_windows_group(&target)?)
+    } else {
+        None
+    };
+    if clean(&target)? != (before.clone(), wal) {
+        return Err(rejected("database-unavailable"));
+    }
+    let uri = catalog_schema::sqlite_readonly_uri(&target, wal)?;
     let mut db = Connection::open_with_flags(
         uri,
         OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_URI,
@@ -74,18 +181,30 @@ pub(super) fn read_profile<T>(
     db.pragma_update(None, "query_only", "ON")?;
     db.pragma_update(None, "trusted_schema", "OFF")?;
     let tx = db.transaction()?;
-    // First read obtains a regular SQLite shared lock (never immutable). A cooperative
-    // writer cannot replace committed rows while validation and pagination share this snapshot.
+    // Rollback mode uses the original SQLite read transaction; immutable WAL mode
+    // requires the independent retained filesystem guards above.
     #[cfg(test)]
     VERIFY_READS.with(|count| count.set(count.get() + 1));
+    let pages: i64 = tx.pragma_query_value(None, "page_count", |r| r.get(0))?;
+    let size: i64 = tx.pragma_query_value(None, "page_size", |r| r.get(0))?;
+    if pages <= 0
+        || size <= 0
+        || pages
+            .checked_mul(size)
+            .is_none_or(|n| n > 128 * 1024 * 1024)
+    {
+        return Err(rejected("query-budget"));
+    }
     catalog_schema::verify_full(&tx)?;
     let result = operation(&tx)?;
-    if clean(&target)? != before {
+    // POSIX close of a second inode handle can invalidate SQLite process locks.
+    #[cfg(windows)]
+    if clean(&target)? != (before.clone(), wal) {
         return Err(rejected("database-unavailable"));
     }
     tx.commit()?;
     drop(db);
-    if clean(&target)? != before {
+    if clean(&target)? != (before, wal) {
         return Err(rejected("database-unavailable"));
     }
     Ok(result)
