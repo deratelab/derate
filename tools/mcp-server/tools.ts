@@ -8,11 +8,28 @@ type Json = Record<string, unknown>
 export type ReadCatalog = (request: CatalogBatchRequest) => Promise<CatalogBatchResult>
 const integer = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }
 const text = { type: 'string', minLength: 1, maxLength: 512 }
-const categories = { enum: ['resistor', 'mlcc', 'inductor'] }
-const closed = (properties: Json, required: string[] = []): Json =>
+const categories = { type: 'string', enum: ['resistor', 'mlcc', 'inductor'] }
+const allCategories = { type: 'string', enum: [...categories.enum, 'mcu', 'dcdc', 'ldo', 'charger'] }
+const closed = (properties: Json, required: string[] = []) =>
   ({ type: 'object', properties, required, additionalProperties: false })
-const choice = (...variants: Json[]): Json => ({ type: 'object', oneOf: variants })
-const numbers = (keys: string[]): Json =>
+// Some clients only expose top-level properties to the model. Keep the
+// mutually exclusive branches for validators that support the full schema.
+function choice(...variants: ReturnType<typeof closed>[]): Json {
+  const properties: Json = {}
+  for (const variant of variants) Object.assign(properties, variant.properties)
+  for (const key of ['calculator', 'mode']) {
+    if (key in properties) properties[key] = {
+      type: 'string', enum: variants.map(v => (v.properties[key] as Json).const)
+    }
+  }
+  if ('input' in properties) {
+    const inputs = variants.map(v => v.properties.input as ReturnType<typeof closed>)
+    properties.input = closed(Object.assign({}, ...inputs.map(input => input.properties)))
+  }
+  const required = variants[0].required.filter(key => variants.every(v => v.required.includes(key)))
+  return { ...closed(properties, required), oneOf: variants }
+}
+const numbers = (keys: string[]) =>
   closed(Object.fromEntries(keys.map(key => [key, { type: 'number' }])), keys)
 const calculator = (id: string, keys: string[]) => closed({
   calculator: { const: id }, input: numbers(keys)
@@ -34,7 +51,7 @@ export const toolDefinitions: readonly ToolDefinition[] = [
   },
   {
     name: 'parse_part_number',
-    description: 'Parse a passive part number or match caller-supplied candidates. Rules are unverified and never confer selection authority.',
+    description: 'Supply partNumber and optional category to parse, or partNumbers, category, coreValue and optional package to match. Rules are unverified.',
     inputSchema: choice(
       closed({ partNumber: text, category: categories }, ['partNumber']),
       closed({ category: categories, coreValue: { type: 'number' }, package: { type: 'string', maxLength: 32 },
@@ -49,25 +66,26 @@ export const toolDefinitions: readonly ToolDefinition[] = [
   },
   {
     name: 'catalog_query',
-    description: 'Look up exact Catalog identities, page effective records, or scan DC-DC/LDO specifications. Coverage is bounded; records never grant MCP trust.',
+    description: 'Use generation from catalog_overview. lookup takes partKeys (mfr:mpn), page takes offset and limit, power_filter takes category and fields. Coverage is bounded; records never grant MCP trust.',
     inputSchema: choice(
       closed({ generation, mode: { const: 'lookup' }, partKeys: { type: 'array', minItems: 1, maxItems: 50,
         items: { type: 'string', minLength: 3, maxLength: 1085 } } }, ['generation','mode','partKeys']),
       closed({ generation, mode: { const: 'page' }, offset: integer,
         limit: { type: 'integer', minimum: 1, maximum: 50 } }, ['generation','mode','offset','limit']),
-      closed({ generation, mode: { const: 'power_filter' }, category: { enum: ['dcdc','ldo'] },
+      closed({ generation, mode: { const: 'power_filter' }, category: { type: 'string', enum: ['dcdc','ldo'] },
         fields: powerFields, offset: integer }, ['generation','mode','category','fields'])
     )
   },
   {
     name: 'bom_precheck',
-    description: 'Precheck at most 100 BOM rows, optionally with read-only Catalog risks. Does not make purchasing decisions or change any row.',
+    description: 'Supply lines or structured rows, up to 100. For local risk checks set includeLocalCatalogRisks to true. Use manufacturer and manufacturerPartNumber fields for known identities. No purchasing decisions or edits.',
     inputSchema: choice(
-      closed({ lines: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'string' } },
+      closed({ lines: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'string', minLength: 1 } },
         includeLocalCatalogRisks: { type: 'boolean' }, generation }, ['lines']),
       closed({ rows: { type: 'array', minItems: 1, maxItems: 100,
-        items: closed({ fields: { type: 'array', items: closed({ name: { type: 'string' }, value: { type: 'string' } }, ['name','value']) },
-          category: categories }, ['fields']) }, includeLocalCatalogRisks: { type: 'boolean' }, generation }, ['rows'])
+        items: closed({ fields: { type: 'array', minItems: 1, maxItems: 256,
+          items: closed({ name: { type: 'string', minLength: 1 }, value: { type: 'string' } }, ['name','value']) },
+          category: allCategories }, ['fields']) }, includeLocalCatalogRisks: { type: 'boolean' }, generation }, ['rows'])
     )
   }
 ]

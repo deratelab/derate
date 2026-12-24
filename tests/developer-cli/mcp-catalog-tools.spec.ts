@@ -120,6 +120,7 @@ it('projects only approved overview mount, counts and snapshot fields', async ()
   expect(structured(out)).toMatchObject({generation:7,snapshotKey:sha,counts:{draft:2,verified:3,tombstone:1}})
   expect(JSON.stringify(out)).not.toContain('private')
   expect(text(out)).toContain('not purchasable')
+  expect(text(out)).toContain('generation: 7')
 })
 it('rejects a scan with generation mismatch rather than returning partial results', async()=>{
   const out=await catalogTool('catalog_query',args,context(false),async()=>({generation:8,pages:[],parts:[],missingPartKeys:[],checkedCount:0,returnedCount:0,total:0}))

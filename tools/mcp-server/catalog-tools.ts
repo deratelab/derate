@@ -1,5 +1,5 @@
 import { performance } from 'node:perf_hooks'
-import { parsePowerFilter, evaluatePowerFilter, type PowerFilterFields } from '../../src/features/materials/part-number/power-filter'
+import { parsePowerFilter, evaluatePowerFilter, type PowerFilterFields } from '@/features/materials/part-number/power-filter'
 import { catalogBridgeErrorCode, type CatalogBatchRequest, type CatalogBatchResult, type CatalogRecord } from './catalog-bridge'
 import { boundedToolError, frameFits, type ToolContext } from './protocol'
 
@@ -98,8 +98,12 @@ function riskText(records: readonly Dict[]): string {
     ' Read-only; no automatic selection or trust grant.'
 }
 function crop(count: number, render: (n: number) => Dict, context: ToolContext, name: string): Dict {
+  // Fast-path full result first: complete output is often smaller than truncated output.
+  guard(context)
+  const full = render(count)
+  if (fits(full, context)) return full
   // Search a maximal safe prefix; the final whole-frame check is authoritative.
-  let lo = 0, hi = count, best: Dict | undefined
+  let lo = 0, hi = count - 1, best: Dict | undefined
   while (lo <= hi) {
     guard(context)
     const mid = Math.floor((lo + hi) / 2), out = render(mid)
@@ -130,7 +134,7 @@ export async function catalogTool(name: string, args: Dict, context: ToolContext
       const data = await read({ mode: 'summary' }); guard(context)
       if (!data.summary) throw new Error('query-unavailable')
       const payload = overviewPayload(data.summary)
-      const out = result(name, payload, 'Catalog overview only; verified status and mount usage are observations, not procurement or selection authority. Built-in virtual references are not purchasable.')
+      const out = result(name, payload, `Catalog generation: ${data.generation}. Verified status and mount usage are observations, not procurement or selection authority. Built-in virtual references are not purchasable.`)
       return fits(out, context) ? out : boundedToolError(name, 'limit-exceeded')
     }
     if (name !== 'catalog_query' || !uint(args.generation)) invalid()
@@ -206,7 +210,7 @@ export async function catalogTool(name: string, args: Dict, context: ToolContext
     }
     const matchedCount = hits.length, preScanEnd = offset + checkedCount
     const uncheckedCount = Math.max(0,total-preScanEnd)
-    const summaryRisk = riskText(inspected)
+    const summaryRisk = riskText(hits.map(hit => hit.record))
     return crop(matchedCount,n => {
       const nextScanOffset = n < matchedCount ? offset+hits[n].index : preScanEnd
       const scannedCount = nextScanOffset-offset, hasMore = nextScanOffset < total

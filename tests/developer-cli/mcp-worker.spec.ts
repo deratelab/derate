@@ -1,12 +1,12 @@
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { runIsolatedTool, type WorkerCatalogPort } from '../../tools/mcp-server/worker-client'
 
 function fixture(script: string) {
-  const dir = mkdtempSync(join(tmpdir(), 'derate-mcp-worker-'))
+  const dir = mkdtempSync(join(realpathSync.native(tmpdir()), 'derate-mcp-worker-'))
   const file = join(dir, 'worker.cjs')
   writeFileSync(file, script)
   return { file, release() { rmSync(file, { force: true }); rmdirSync(dir) } }
@@ -80,11 +80,12 @@ describe('isolated MCP tool worker', () => {
     })
     expect(built.status).toBe(0)
     expect(built.stderr).toBe('')
-    const dir = mkdtempSync(join(tmpdir(), 'derate mcp standalone-'))
+    const dir = mkdtempSync(join(realpathSync.native(tmpdir()), 'derate mcp standalone-'))
     const file = join(dir, 'service.cjs')
     try {
       writeFileSync(file, built.stdout)
-      const hello = JSON.stringify({ jsonrpc: '2.0', id: 'discovery', method: 'server/discover' })
+      const hello = JSON.stringify({ jsonrpc: '2.0', id: 'discovery', method: 'server/discover',
+        params: { _meta: { 'io.modelcontextprotocol/protocolVersion': '2026-07-28', 'io.modelcontextprotocol/clientCapabilities': {} } } })
       const result = spawnSync(process.execPath, [file], {
         cwd: dir, input: hello + '\n', encoding: 'utf8', timeout: 10000, env
       })

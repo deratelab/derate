@@ -77,6 +77,7 @@ function plainLocal(p: string, kind: 'file' | 'directory', code: CatalogBridgeEr
       const magic = statfsSync(actual).type >>> 0
       if ([0x6969,0x517b,0xff534d42,0xfe534d42,0x65735546,0x01021997,0x00c36400,0x5346414f,0x73757245,0x564c].includes(magic)) fail(code)
     }
+    if (process.platform === 'darwin' && (/^\/(?:Network|net)(?:\/|$)/.test(actual))) fail(code)
     if (process.platform === 'win32' && !/^[A-Za-z]:[\\/]/.test(actual)) fail(code)
     return actual
   } catch {
@@ -248,17 +249,25 @@ export function makeCatalogBridge(options: CatalogBridgeOptions): CatalogBridge 
       let rawCount=0, pendingLength=0
       let pending:Buffer[]=[]
       let stderr=Buffer.alloc(0)
+      let killTimer:ReturnType<typeof setTimeout>|undefined
       const stop=(code:CatalogBridgeError)=>{
         reason??=code
         child.stdin.destroy()
-        if (child.exitCode===null && child.signalCode===null) child.kill()
+        if (child.exitCode===null && child.signalCode===null) {
+          child.kill()
+          if (process.platform!=='win32' && !killTimer) {
+            killTimer=setTimeout(()=>{
+              if (child.exitCode===null && child.signalCode===null) child.kill('SIGKILL')
+            }, 250)
+          }
+        }
       }
       const cancel=()=>stop('cancelled')
       signal.addEventListener('abort',cancel,{once:true})
       if(signal.aborted) cancel()
       const timer=setTimeout(()=>stop('timeout'),Math.max(1, Math.min(2147483647,deadline-performance.now())))
       child.on('error',()=>stop('query-unavailable'))
-      child.stdin.on('error',()=>stop('query-unavailable'))
+      child.stdin.on('error',()=>{ child.stdin.destroy() })
       child.stderr.on('data',(data:Buffer)=>{
         if (stderr.length<2048) stderr=Buffer.concat([stderr,data.subarray(0,2048-stderr.length)])
       })
@@ -286,13 +295,14 @@ export function makeCatalogBridge(options: CatalogBridgeOptions): CatalogBridge 
       child.stderr.on('error',()=>stop('query-unavailable'))
       child.on('close',(code)=>{
         clearTimeout(timer)
+        if(killTimer) clearTimeout(killTimer)
         signal.removeEventListener('abort',cancel)
         child.stdin.destroy()
         if(signal.aborted)reason??='cancelled'
         if(performance.now()>=deadline)reason??='timeout'
         if(reason){reject(new Error(reason));return}
         if(code!==0){
-          const native=stderr.toString('utf8').split(':',1)[0]
+          const native=stderr.toString('utf8').split(':',1)[0].trim()
           reject(new Error(errors.has(native)?native:'query-unavailable'));return
         }
         if(pendingLength!==0){reject(new Error('query-unavailable'));return}

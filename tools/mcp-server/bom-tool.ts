@@ -4,19 +4,26 @@ import type { BusinessBomInput } from '@/features/materials/part-number/input-un
 import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import { resolveBomFieldRole } from '@/features/materials/part-number/bom-field-roles'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
-import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import { createAllEnabledPolicySnapshot, resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import type { PartCategory } from '@/domain/part-number/types'
 import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
 import { ruleCatalogKey, verifyLocalCatalogFact } from '@/features/catalog-records/local-catalog-projection'
 import { associationRuleCandidate } from '@/features/catalog-records/association'
 import { localCatalogPartKey, type LocalCatalogItem } from '@/features/catalog-records/local-catalog'
-import type { CatalogBatchRequest, CatalogBatchResult, CatalogRecord } from './catalog-bridge'
-import { frameFits, type ToolContext } from './protocol'
+import { catalogBridgeErrorCode, type CatalogBatchRequest, type CatalogBatchResult, type CatalogRecord } from './catalog-bridge'
+import { boundedToolError, frameFits, type ToolContext } from './protocol'
 
 type Dict = Record<string,unknown>
 type Input = { readonly rows: BusinessBomInput[]; readonly risks: boolean; readonly generation?: number }
 const tool = 'bom_precheck'
 const categories: readonly PartCategory[] = ['resistor','mlcc','inductor','mcu','dcdc','ldo','charger']
+const BOM_ERRORS: ReadonlySet<string> = new Set(['invalid-input','limit-exceeded','timeout','cancelled','tool-failed'])
+function bomErrorCode(cause:unknown):string {
+  if(cause instanceof Error && BOM_ERRORS.has(cause.message)) return cause.message
+  const bridge=catalogBridgeErrorCode(cause)
+  if(cause instanceof Error && cause.message===bridge) return bridge
+  return 'tool-failed'
+}
 const MAX_CANDIDATES = 3
 const MAX_KEYS = 300
 function fail(code:string): never {throw new Error(code)}
@@ -86,6 +93,7 @@ interface Row {
 function recordView(view:BusinessRunView,input:BusinessBomInput,facts:BusinessFact[],rowNumber:number):Row {
   const e=view.inputEvidence
   const intent=typeof e.inputIntent==='object'&&e.inputIntent!==null?e.inputIntent as Dict:{}
+  const category=view.request?.category??(typeof intent.category==='string'&&categories.includes(intent.category as PartCategory)?intent.category as PartCategory:null)
   const pns = new Set<string>()
   for(const values of [e.sourcePartNumbers,intent.sourcePartNumbers]) {
     if(Array.isArray(values))for(const v of values)if(typeof v==='string'&&v.trim())pns.add(v)
@@ -95,14 +103,19 @@ function recordView(view:BusinessRunView,input:BusinessBomInput,facts:BusinessFa
   let explicitMfr:unknown=manufacturer.id
   let constrainedManufacturer=typeof manufacturer.raw==='string'&&manufacturer.raw.length>0
   if(input.context==='STRUCTURED_BOM_FIELDS'){
-    const explicitSlugs=input.fields.filter(f=>f.name==='mfr').map(f=>f.value)
+    const explicitSlugs=input.fields.filter(f=>f.name==='mfr'&&f.value.trim()).map(f=>f.value.trim())
     const canonical=new Set(explicitSlugs.filter(v=>safeKey(v,'placeholder')!==null))
     // 'mfr' is a protocol field; untyped/display aliases remain the engine's own resolution.
     if(canonical.size===1&&explicitSlugs.length===1){explicitMfr=[...canonical][0];constrainedManufacturer=true}
-    if(new Set(input.fields.filter(f=>resolveBomFieldRole(f.name)==='manufacturer').map(f=>f.value)).size>1){explicitMfr=undefined;constrainedManufacturer=true}
+    const manufacturerValues=input.fields.filter(f=>resolveBomFieldRole(f.name)==='manufacturer'&&f.value.trim()).map(f=>f.value.trim())
+    // Specification inference can leave sourceManufacturer empty. Resolve the
+    // submitted identity independently of any generated alternative.
+    if(!explicitMfr && category && manufacturerValues.length)
+      explicitMfr=resolveManufacturerId(manufacturerValues[0],category)
+    if(new Set(manufacturerValues).size>1){explicitMfr=undefined;constrainedManufacturer=true}
     for(const field of input.fields){
       const role=resolveBomFieldRole(field.name)
-      if(role==='manufacturer')constrainedManufacturer=true
+      if(role==='manufacturer'&&field.value.trim())constrainedManufacturer=true
       if(role==='manufacturerPartNumber'&&field.value.trim())pns.add(field.value)
     }
   }
@@ -117,7 +130,6 @@ function recordView(view:BusinessRunView,input:BusinessBomInput,facts:BusinessFa
     }
     if(key){if(!explicitKeys.includes(key))explicitKeys.push(key)}else explicitUnmapped++
   }
-  const category=view.request?.category??(typeof intent.category==='string'&&categories.includes(intent.category as PartCategory)?intent.category as PartCategory:null)
   const diagnostics=[...new Set(view.diagnostics.flatMap(d=>typeof d==='object'&&d!==null&&'kind' in d&&typeof d.kind==='string'?[d.kind]:[]))]
   return {
     rowNumber,view:{category,coreValue:view.request?.coreValue,package:view.request?.package,
@@ -141,6 +153,7 @@ function riskCodes(hit:CatalogRecord):string[] {
 }
 
 export async function bomTool(args:Dict,context:ToolContext,read:(request:CatalogBatchRequest)=>Promise<CatalogBatchResult>):Promise<Dict> {
+  try {
   const input=parseInput(args)
   const engine=new BusinessEngine(materialRules)
   const policy=createAllEnabledPolicySnapshot()
@@ -200,7 +213,7 @@ export async function bomTool(args:Dict,context:ToolContext,read:(request:Catalo
       return riskCodes(hit).map(code=>{
         risksByCode.set(code,(risksByCode.get(code)??0)+1)
         if(code==='tombstone')blockedKeys.add(key)
-        return {partKey:key,code}
+        return {partKey:key,code,source:row.explicitKeys.includes(key)?'submitted':'rule-candidate'}
       })
     })
     const catalogMatches=checkedRow.flatMap(key=>{
@@ -233,7 +246,12 @@ export async function bomTool(args:Dict,context:ToolContext,read:(request:Catalo
   })
   const originalReasons=[...allReasons]
   const riskSummary=Object.fromEntries(risksByCode)
-  for(let returned=rowResults.length;returned>=0;returned--){
+  const rowNotes=rowResults.slice(0,10).map(row=>{
+    const flags=row.catalogRisks.map(risk=>risk.source+' '+JSON.stringify(risk.partKey)+' '+risk.code)
+    return '#'+row.rowNumber+' '+(row.category??'unknown')+' '+row.catalogStatus+
+      (flags.length?' '+flags.join(', '):'')
+  }).join('; ')
+  for(let returned=rowResults.length;returned>=1;returned--){
     guard(context)
     const reasons=[...originalReasons,...(returned<rowResults.length?['response-budget']:[])]
     const complete=reasons.length===0
@@ -253,9 +271,12 @@ export async function bomTool(args:Dict,context:ToolContext,read:(request:Catalo
       (input.risks?`Checked ${checkedKeys.length} unique Catalog identities; unqueried mapped keys ${unique.size-checkedKeys.length}, unmapped occurrences ${unmapped}, unidentified rows ${unidentified}, unknown candidate enumeration rows ${unknownEnumeration}, omitted rule candidates ${unknownEnumeration?'unknown':omittedCandidates}.`:
         'Catalog not checked; rule results only.')+
       riskText+(blockedKeys.size?` Blocked tombstone identities: ${[...blockedKeys].slice(0,3).join(', ')}${blockedKeys.size>3?' (additional blocked identities in structured output)':''}. Do not use these parts.`:'')+
-      ' No trust, automatic selection, or procurement approval is granted. Narrow the request to inspect any remaining scope.'
+      ' Row preview: '+rowNotes+'. No trust, automatic selection, or procurement approval is granted. Narrow the request to inspect any remaining scope.'
     const result={content:[{type:'text',text}],structuredContent}
     if(frameFits({jsonrpc:'2.0',id:context.id,result:context.modern?{...result,resultType:'complete'}:result}))return result
   }
-  fail('limit-exceeded')
+  return boundedToolError(tool,'limit-exceeded')
+  } catch (cause) {
+    return boundedToolError(tool,bomErrorCode(cause))
+  }
 }

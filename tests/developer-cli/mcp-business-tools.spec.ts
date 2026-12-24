@@ -27,9 +27,16 @@ describe('MCP business tools', () => {
     const result = await run('calculate_circuit', { calculator: 'buck', input: buck }, modern)
     const s = structured(result)
     expect(s.result.dutyCycle).toBeCloseTo(5 / 12)
+    expect(JSON.stringify(result.content)).toContain('dutyCycle=0.41666')
     expect(s.result.inductance).toBeCloseTo(7 * 5 / 12 / 30000, 10)
     expect(s.complete).toBe(true)
     expect(frameFits({ jsonrpc: '2.0', id: 'business-test', result: modern ? { ...result, resultType: 'complete' } : result })).toBe(true)
+  })
+  it('distinguishes the input ripple ratio from Buck peak-to-peak current in text results', async () => {
+    const result = await run('calculate_circuit', { calculator: 'buck', input: { ...buck, iout: 2 } })
+    expect(JSON.stringify(result.content)).toContain('deltaIl is a dimensionless ripple ratio')
+    expect(JSON.stringify(result.content)).toContain('deltaIL=0.6')
+    expect(JSON.stringify(result.content)).toContain('peak-to-peak current in amperes')
   })
   it('calculates boost and snubber through the same dispatcher', async () => {
     const boost = structured(await run('calculate_circuit', { calculator: 'boost', input: {
@@ -60,6 +67,7 @@ describe('MCP business tools', () => {
     expect(s.matches[0]).toMatchObject({ partNumber:pn, provenance:'rule-parsed', skuVerified:false, eligibleForVerifiedSelection:false, automaticApplication:false })
     expect(s.matches[0]).not.toHaveProperty('sourceModule')
     expect(s.matches[0].parameters).toBeInstanceOf(Array)
+    expect(JSON.stringify(result.content)).toContain(pn)
     expect(JSON.stringify(result)).not.toContain('sourceModule')
   })
   it('retains explicit unknown results and distinguishes checked input from returned hits', async () => {

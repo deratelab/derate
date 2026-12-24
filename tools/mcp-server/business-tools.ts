@@ -81,8 +81,11 @@ export async function businessTool(name: string, args: Dict, context: ToolContex
         if (typeof value !== 'number' || !Number.isFinite(value)) return boundedToolError(name, 'invalid-input')
         values[key] = value
       }
+      const summary = Object.entries(values).map(([key, value]) => key + '=' + value).join(', ')
+      const ripple = args.calculator === 'snubber' ? '' :
+        ' Input deltaIl is a dimensionless ripple ratio.' + (args.calculator === 'buck' ? ' Output deltaIL is peak-to-peak current in amperes.' : '')
       return checked(content(name, { calculator: args.calculator, result: values, complete: true },
-        'Read-only circuit calculation completed. This is a design calculation, not component verification or automatic selection.'), context, name)
+        `Read-only ${args.calculator} calculation (SI units): ${summary}.${ripple} No component verification or automatic selection.`), context, name)
     }
     if (name !== 'parse_part_number') return boundedToolError(name, 'unsupported-command')
     const isSingle = Object.hasOwn(args, 'partNumber')
@@ -134,9 +137,15 @@ export async function businessTool(name: string, args: Dict, context: ToolContex
       const allComplete = complete && reasons.length === 0
       const text = allComplete
         ? 'Rule evaluation completed: '
-        : 'Results are incomplete: '
+        : `Results are incomplete: ${reasons.join(', ')}; `
       const coverage = `${checkedCount}/${inputCount} submitted part numbers processed; ${matches.length} candidate entries shown${total === null ? '; candidate total is unknown' : ' of ' + total}`
       const limitations = allComplete ? '.' : `; ${omittedCount === null ? 'omitted candidate count unknown' : omittedCount + ' candidate entries not shown'}; ${omittedExclusionCount} exclusion details omitted. Reduce the submitted scope and retry.`
+      const preview = matches.slice(0, 3).map(match => {
+        const params = Array.isArray(match.parameters)
+          ? match.parameters.map(({ name, value }) => name + '=' + JSON.stringify(value)).join(', ')
+          : ''
+        return [match.category, match.manufacturer, JSON.stringify(match.partNumber), params].filter(Boolean).join(' ')
+      }).join('; ')
       return content(name, {
         mode: isSingle ? 'parse' : 'match', status,
         inputCount, checkedCount, returnedCount: matches.length, total, omittedCount, omittedExclusionCount,
@@ -144,7 +153,7 @@ export async function businessTool(name: string, args: Dict, context: ToolContex
         ...(isSingle ? { matches } : { candidates: matches }), excluded,
         ...(rejected ? { rejected } : {}), conflictingCategories: conflicts, diagnostics,
         localCatalogCheck: 'not-checked'
-      }, text + coverage + limitations + ' ' + disclaimer)
+      }, text + coverage + limitations + ' Status: ' + status + (preview ? '. Preview: ' + preview : '') + '. ' + disclaimer)
     }
     let response = build()
     while (!fits(response, context)) {

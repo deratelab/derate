@@ -120,7 +120,7 @@ export async function dispatchBusiness(input: unknown, options: BusinessDispatch
   const now = options.now ?? (() => performance.now())
   const guard = () => {
     if (options.signal.aborted) fail('cancelled')
-    if (now() >= options.deadline) fail('timeout')
+    if (!(now() < options.deadline)) fail('timeout')
   }
   try {
     guard()

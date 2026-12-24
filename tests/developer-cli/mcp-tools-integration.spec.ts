@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -41,7 +41,7 @@ beforeAll(() => {
     encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, timeout: 25000, env: launchEnv
   })
   expect(bundle.status, bundle.stderr).toBe(0)
-  root = mkdtempSync(join(tmpdir(), 'derate mcp tools-'))
+  root = mkdtempSync(join(realpathSync.native(tmpdir()), 'derate mcp tools-'))
   entry = join(root, 'service.cjs')
   const bin = join(root, 'bin'); mkdirSync(bin)
   binary = join(bin, process.platform === 'win32' ? 'derate-catalog.exe' : 'derate-catalog')
@@ -132,6 +132,15 @@ describe.each([false, true])('MCP business transport modern=%s', modern => {
       const result = (await session.request('tools/list')).result as unknown as { tools: { name: string; annotations: Record<string, boolean> }[] }
       expect(result.tools.map(x=>x.name).sort()).toEqual(['bom_precheck','calculate_circuit','catalog_overview','catalog_query','parse_part_number'])
       expect(result.tools.every(t => t.annotations.readOnlyHint && !t.annotations.destructiveHint && t.annotations.idempotentHint && !t.annotations.openWorldHint)).toBe(true)
+      // Clients that only project top-level properties still need every mode.
+      const schema = (name: string) => result.tools.find(tool => tool.name === name)
+      expect(schema('catalog_query')).toMatchObject({ inputSchema: { required: ['generation', 'mode'],
+        properties: { mode: { enum: ['lookup', 'page', 'power_filter'] }, partKeys: { type: 'array' },
+          fields: { properties: { inputMax: { type: 'string' } } } } } })
+      expect(schema('calculate_circuit')).toMatchObject({ inputSchema: { properties: {
+        input: { properties: { vin: {}, vinMin: {}, fr: {} } } } } })
+      expect(schema('parse_part_number')).toMatchObject({ inputSchema: { properties: { partNumber: {}, partNumbers: {} } } })
+      expect(schema('bom_precheck')).toMatchObject({ inputSchema: { properties: { lines: {}, rows: {}, includeLocalCatalogRisks: {} } } })
       const calc = await tool(session, 'calculate_circuit', { calculator: 'buck', input: {
         vin:12,vout:5,iout:1,fsw:100000,deltaIl:0.3,deltaVout:0.05,deltaVin:0.1,vref:0.6
       } })
@@ -190,4 +199,21 @@ describe.each([false, true])('MCP business transport modern=%s', modern => {
       } else expect(JSON.stringify(body)).not.toContain('"tombstone"')
     } finally { await session.close() }
   }, 16000)
+
+  it('preserves exact bom_precheck error codes over stdio without collapsing into tool-failed', async () => {
+    const session = await host(modern)
+    try {
+      const invalid = await tool(session, 'bom_precheck', { lines: ['10k 0603'], generation: 7 })
+      expect(invalid.isError).toBe(true)
+      expect(invalid.structuredContent).toMatchObject({
+        schemaVersion: 'derate.mcp/1.0', authority: 'read-only', grantsLocalTrust: false,
+        automaticRecommendationAllowed: false, tool: 'bom_precheck', error: { code: 'invalid-input' }
+      })
+      const unconfigured = await tool(session, 'bom_precheck', { rows, includeLocalCatalogRisks: true })
+      expect(unconfigured.isError).toBe(true)
+      expect(unconfigured.structuredContent).toMatchObject({
+        tool: 'bom_precheck', error: { code: 'catalog-not-configured' }
+      })
+    } finally { await session.close() }
+  }, 12000)
 })

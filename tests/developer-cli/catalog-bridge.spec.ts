@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { makeCatalogBridge, resolveCatalogProfile } from '../../tools/mcp-server/catalog-bridge'
-const root = mkdtempSync(path.join(tmpdir(), 'derate bridge '))
+const root = mkdtempSync(path.join(realpathSync.native(tmpdir()), 'derate bridge '))
 const profile = path.join(root, 'synthetic profile')
 const entryFile = path.join(root,'main.cjs')
 const executable = path.join(root,'bin',process.platform==='win32'?'derate-catalog.exe':'derate-catalog')

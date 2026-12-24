@@ -103,7 +103,7 @@ describe('MCP protocol stdio synthetic subprocess', () => {
     try{
       run.send(1,'ping',{_meta:meta})
       expect((await run.read(1)).result.resultType).toBe('complete')
-      run.send(2,'server/discover')
+      run.send(2,'server/discover',{_meta:meta})
       expect((await run.read(2)).result).toMatchObject({supportedVersions:['2025-11-25',version],ttlMs:0,cacheScope:'private',resultType:'complete'})
       run.send(3,'tools/list')
       expect((await run.read(3)).error.code).toBe(-32602)
@@ -128,6 +128,12 @@ describe('MCP protocol stdio synthetic subprocess', () => {
       run.send(13,'ping',{_meta:{...meta,'io.modelcontextprotocol/protocolVersion':'private-path-marker'}})
       expect((await run.read(13)).error.code).toBe(-32602)
       expect(JSON.stringify(await run.read(13))).not.toContain('private-path-marker')
+      run.send(14,'server/discover')
+      expect((await run.read(14)).error.code).toBe(-32602)
+      run.send(15,'server/discover',{_meta:{...meta,'io.modelcontextprotocol/protocolVersion':'2099-01-01'}})
+      expect((await run.read(15)).error.code).toBe(-32022)
+      run.send(16,'server/discover',{_meta:{'io.modelcontextprotocol/protocolVersion':version}})
+      expect((await run.read(16)).error.code).toBe(-32602)
       await run.end()
     }finally{if(run.child.exitCode===null)run.child.kill()}
   })

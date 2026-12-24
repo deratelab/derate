@@ -43,6 +43,18 @@ describe('MCP BOM precheck scope and canonical risk suppression',()=>{
     await bomTool({rows:[{...known,fields:[known.fields[0],{name:'manufacturer',value:'giantohm'}]}],includeLocalCatalogRisks:true},ctx(),read)
     expect(read.mock.calls[0][0]).toMatchObject({mode:'lookup',partKeys:[key,alternate]})
   })
+  it('checks the original manufacturer PN before equivalent generated candidates without a category hint',async()=>{
+    const original='GR0603F1000T5G00'
+    const read=vi.fn(catalog([hit()]))
+    const result=await bomTool({rows:[{fields:[
+      {name:'manufacturer',value:'giantohm'},{name:'manufacturerPartNumber',value:original}
+    ]}],includeLocalCatalogRisks:true},ctx(),read)
+    expect(read.mock.calls[0][0]).toMatchObject({mode:'lookup',partKeys:['giantohm:'+original,key,alternate]})
+    expect(JSON.stringify(result.content)).toContain('rule-candidate')
+    expect(result.structuredContent).toMatchObject({blockedPartKeys:[key],rows:[{
+      catalogCoverage:{unmappedCount:0,missingPartKeys:['giantohm:'+original,alternate]}
+    }]})
+  })
   it('does not mask a candidate from another manufacturer or grant selection for an owned winner',async()=>{
     const read=vi.fn(catalog([hit('tombstone','other')]))
     const result=await bomTool({rows:[known],includeLocalCatalogRisks:true},ctx(),read)
@@ -61,14 +73,30 @@ describe('MCP BOM precheck scope and canonical risk suppression',()=>{
     expect(JSON.stringify(result)).not.toContain('USER-PRIVATE-REF')
     expect(JSON.stringify(result)).not.toContain('9000000')
   })
-  it('rejects 101 rows, oversized rows, forbidden fields, and failed Catalog access',async()=>{
+  it('returns bounded read-only tool errors for 101 rows, oversized rows, forbidden fields, and failed Catalog access',async()=>{
     const read=vi.fn(catalog())
-    await expect(bomTool({lines:Array(101).fill('A')},ctx(),read)).rejects.toThrow('limit-exceeded')
-    await expect(bomTool({lines:['a'.repeat(1025)]},ctx(),read)).rejects.toThrow('limit-exceeded')
-    await expect(bomTool({lines:['a'],generation:7},ctx(),read)).rejects.toThrow('invalid-input')
-    await expect(bomTool({rows:[known],includeLocalCatalogRisks:true},ctx(),async()=>{throw Error('query-unavailable')})).rejects.toThrow('query-unavailable')
+    const expectError=async(args:Record<string,unknown>,code:string,context=ctx(),reader:(request:CatalogBatchRequest)=>Promise<CatalogBatchResult>=read)=>{
+      const result=await bomTool(args,context,reader)
+      expect(result.isError).toBe(true)
+      expect(result.structuredContent).toMatchObject({
+        schemaVersion:'derate.mcp/1.0',authority:'read-only',grantsLocalTrust:false,
+        automaticRecommendationAllowed:false,tool:'bom_precheck',error:{code}
+      })
+    }
+    await expectError({lines:Array(101).fill('A')},'limit-exceeded')
+    await expectError({lines:['a'.repeat(1025)]},'limit-exceeded')
+    await expectError({lines:['a'],generation:7},'invalid-input')
+    await expectError({rows:[known],includeLocalCatalogRisks:true},'query-unavailable',ctx(),async()=>{throw Error('query-unavailable')})
+    await expectError({rows:[known],includeLocalCatalogRisks:true},'catalog-not-configured',ctx(),async()=>{throw Error('catalog-not-configured')})
     const cancelled=new AbortController();cancelled.abort()
-    await expect(bomTool({rows:[known]},{...ctx(),signal:cancelled.signal},read)).rejects.toThrow('cancelled')
+    await expectError({rows:[known]},'cancelled',{...ctx(),signal:cancelled.signal})
+  })
+  it('ignores blank manufacturer cells instead of treating them as conflicting constraints',async()=>{
+    const read=vi.fn(catalog())
+    const result=await bomTool({rows:[{fields:[{name:'manufacturer',value:''},{name:'mpn',value:'GR0603F100RT5G00'}]}],includeLocalCatalogRisks:true},ctx(),read)
+    expect(result.isError).not.toBe(true)
+    expect(read).toHaveBeenCalledTimes(1)
+    expect(read.mock.calls[0][0]).toMatchObject({mode:'lookup',partKeys:[key,alternate]})
   })
 
   it('processes 100 text and 100 structured rows serially, preserving exact row order and release',async()=>{
@@ -103,7 +131,9 @@ describe('MCP BOM precheck scope and canonical risk suppression',()=>{
     const {BusinessEngine}=await import('@/features/materials/engine')
     const release=vi.spyOn(BusinessEngine.prototype,'release')
     try{
-      await expect(bomTool({rows:[known,unknown],includeLocalCatalogRisks:true},ctx(),async()=>{throw Error('timeout')})).rejects.toThrow('timeout')
+      const failed=await bomTool({rows:[known,unknown],includeLocalCatalogRisks:true},ctx(),async()=>{throw Error('timeout')})
+      expect(failed.isError).toBe(true)
+      expect(failed.structuredContent).toMatchObject({tool:'bom_precheck',error:{code:'timeout'}})
       expect(release).toHaveBeenCalledTimes(2)
       await expect(bomTool({rows:[known],includeLocalCatalogRisks:true},ctx(),catalog())).resolves.toHaveProperty('structuredContent')
       expect(release).toHaveBeenCalledTimes(3)

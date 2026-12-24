@@ -25,7 +25,7 @@ function cli(input: unknown) {
 }
 
 describe('shared business dispatcher', () => {
-  it.each([buck, parse, match])('matches the real C1 CLI for $command', async input => {
+  it.each([buck, parse, match])('matches the standalone business CLI for $command', async input => {
     expect(JSON.parse(JSON.stringify(await dispatchBusiness(input, options())))).toEqual(cli(input))
   })
   it.each([buck, parse, match])('checks initial cancellation and expiration for $command', async input => {

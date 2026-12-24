@@ -48,15 +48,25 @@ function encodedFrame(frame: unknown): string | null {
 }
 export function frameFits(frame: unknown): boolean { return encodedFrame(frame) !== null }
 const errorDescriptions: Readonly<Record<string,string>> = {
+  'stale-generation': 'Catalog changed. Read catalog_overview again before querying.',
+  'catalog-not-configured': 'No Catalog profile was configured at startup.',
+  'query-unavailable': 'The local Catalog reader or profile is unavailable.',
   timeout: 'The read-only request timed out. Retry with a smaller scope.',
   busy: 'The read-only server is busy. Retry later.',
   'limit-exceeded': 'The result exceeds its response budget. Reduce the requested scope.',
   'tool-failed': 'The read-only tool could not complete. No result is available.'
 }
+const inputHints: Readonly<Record<string, string>> = {
+  catalog_query: 'Use generation (integer from catalog_overview) and mode. For mode "lookup" supply partKeys: ["mfr:mpn"]. For "power_filter" supply category ("dcdc" or "ldo") and fields (e.g. {"inputMax":"5 V"}). For "page" supply offset and limit.',
+  parse_part_number: 'Supply partNumber (string) to parse, or partNumbers (array), category and coreValue to match.',
+  calculate_circuit: 'Check calculator and input. For buck use numeric vin, vout, iout, fsw, deltaIl, deltaVout, deltaVin and vref inside input, with vin > vout.',
+  bom_precheck: 'Supply lines (array of strings) or rows (array of objects with fields: [{name,value}]). For Catalog checks set includeLocalCatalogRisks: true.'
+}
 export function boundedToolError(tool: string, code: string): Dict {
+  const hint = code === 'query-invalid' || code === 'invalid-input' ? inputHints[tool] : undefined
   return {
     isError: true,
-    content: [{ type: 'text', text: errorDescriptions[code] ?? 'The read-only request could not complete.' }],
+    content: [{ type: 'text', text: hint ?? errorDescriptions[code] ?? 'The read-only request could not complete.' }],
     structuredContent: {
       schemaVersion: 'derate.mcp/1.0',
       authority: 'read-only',
@@ -221,12 +231,17 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
     }
     const params = value.params ?? {} as Dict
     if (method === 'initialize') {
+      if (has(params, '_meta') && !isDict(params._meta)) {
+        write(rpcError(id, -32602, 'Invalid initialization params'))
+        return
+      }
       if (isDict(params._meta) && Object.keys(params._meta).some(key => key.startsWith('io.modelcontextprotocol/'))) {
         write(rpcError(id, -32602, 'Modern clients do not initialize'))
         return
       }
       if (legacy !== 'new') { write(rpcError(id, -32600, 'Already initialized')); return }
-      if (typeof params.protocolVersion !== 'string' || !validInfo(params.clientInfo) || !isDict(params.capabilities)) {
+      if (typeof params.protocolVersion !== 'string' || !params.protocolVersion.trim() || !validInfo(params.clientInfo) || !isDict(params.capabilities) ||
+        Object.keys(params).some(key => !['protocolVersion', 'clientInfo', 'capabilities', '_meta'].includes(key))) {
         write(rpcError(id, -32602, 'Invalid initialization params'))
         return
       }
@@ -234,26 +249,16 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
       write(success(id, { protocolVersion: LEGACY_VERSION, serverInfo: { name: 'derate-mcp', version: '1.0' }, capabilities }, false))
       return
     }
-    if (method === 'server/discover') {
-      if (Object.keys(params).some(key => key !== '_meta')) { write(rpcError(id, -32602, 'Invalid discovery params')); return }
-      write(success(id, { supportedVersions, serverInfo: { name: 'derate-mcp', version: '1.0' },
-        capabilities, ttlMs: 0, cacheScope: 'private' }, true))
-      return
-    }
-
-    if (method !== 'ping' && method !== 'tools/list' && method !== 'tools/call') {
+    const discovery = method === 'server/discover'
+    if (!discovery && method !== 'ping' && method !== 'tools/list' && method !== 'tools/call') {
       write(rpcError(id, -32601, 'Method not found'))
       return
     }
-    const modern = has(params, '_meta') && (legacy !== 'ready' || !isDict(params._meta) ||
+    const modern = discovery || has(params, '_meta') && (legacy === 'new' || !isDict(params._meta) ||
       Object.keys(params._meta).some(key => key.startsWith('io.modelcontextprotocol/')))
     if (modern) {
       const meta = params._meta
-      if (!isDict(meta) || typeof meta[VERSION] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(meta[VERSION]) || !isDict(meta[CLIENT_CAPABILITIES]) ||
-        (has(meta, 'progressToken') && !validId(meta.progressToken)) ||
-        (has(meta, LOG_LEVEL) && (typeof meta[LOG_LEVEL] !== 'string' || !LOG_LEVELS.has(meta[LOG_LEVEL] as string))) ||
-        (has(meta, CLIENT_INFO) && !validInfo(meta[CLIENT_INFO])) ||
-        Object.keys(meta).some(key => key.startsWith('io.modelcontextprotocol/') && !metadataKeysAllowed.has(key))) {
+      if (!isDict(meta) || typeof meta[VERSION] !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(meta[VERSION])) {
         write(rpcError(id, -32602, 'Invalid or missing protocol metadata'))
         return
       }
@@ -261,14 +266,28 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
         write(rpcError(id, -32022, 'Unsupported protocol version', { supported: supportedVersions, requested: meta[VERSION] }))
         return
       }
+      if (!isDict(meta[CLIENT_CAPABILITIES]) ||
+        (has(meta, 'progressToken') && !validId(meta.progressToken)) ||
+        (has(meta, LOG_LEVEL) && (typeof meta[LOG_LEVEL] !== 'string' || !LOG_LEVELS.has(meta[LOG_LEVEL] as string))) ||
+        (has(meta, CLIENT_INFO) && !validInfo(meta[CLIENT_INFO])) ||
+        Object.keys(meta).some(key => key.startsWith('io.modelcontextprotocol/') && !metadataKeysAllowed.has(key))) {
+        write(rpcError(id, -32602, 'Invalid or missing protocol metadata'))
+        return
+      }
     } else if (legacy !== 'ready' && !(method === 'ping' && legacy === 'initializing')) {
       write(rpcError(id, -32602, 'Initialization or protocol metadata required'))
       return
     }
 
-    const { _meta: _metadata, ...business } = params
-    if (method === 'ping' || method === 'tools/list') {
+    const business = { ...params }
+    delete business._meta
+    if (discovery || method === 'ping' || method === 'tools/list') {
       if (Object.keys(business).length) { write(rpcError(id, -32602, 'Invalid params')); return }
+      if (discovery) {
+        write(success(id, { supportedVersions, serverInfo: { name: 'derate-mcp', version: '1.0' },
+          capabilities, ttlMs: 0, cacheScope: 'private' }, true))
+        return
+      }
       write(success(id, method === 'ping' ? {} : { tools }, modern))
       return
     }
@@ -335,7 +354,7 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
     input.pause()
     pausedChunk = undefined
     for (const job of [...jobs.values()]) cancel(job)
-    try { await options.teardown?.(); await activePromise } catch { /* no private errors written */ }
+    await Promise.allSettled([Promise.resolve().then(() => options.teardown?.()), activePromise])
     input.removeListener('data', onData)
     input.removeListener('end', shutdown)
     input.removeListener('error', shutdown)
