@@ -340,15 +340,32 @@ describe('ToolShell 呈现与交互', () => {
     expect(tooltip?.props('disabled')).toBe(false)
     expect(tooltip?.props('showAfter')).toBe(250)
 
-    const mousedown = new MouseEvent('mousedown', { bubbles: true, cancelable: true })
-    button.element.dispatchEvent(mousedown)
-    expect(mousedown.defaultPrevented).toBe(true)
+    const buttonEl = button.element as HTMLButtonElement
+    buttonEl.focus()
+    expect(document.activeElement).toBe(buttonEl)
+    buttonEl.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 1 }))
+    expect(document.activeElement).not.toBe(buttonEl)
+
+    buttonEl.focus()
+    buttonEl.dispatchEvent(new MouseEvent('click', { bubbles: true, detail: 0 }))
+    expect(document.activeElement).toBe(buttonEl)
 
     window.dispatchEvent(new CustomEvent('derate:window-resize-start'))
     await flushPromises()
     expect(tooltip?.props('disabled')).toBe(true)
 
     await vi.waitFor(() => expect(tooltip?.props('disabled')).toBe(false), { timeout: 1000 })
+
+    // 宽窗切回后再手动折叠，不应被残留的 resize 抑制锁死 Rail 提示。
+    setNarrow(false)
+    window.dispatchEvent(new Event('resize'))
+    await flushPromises()
+    await wrapper.get('.ws-toggle').trigger('click')
+    await flushPromises()
+    const toggleTooltip = wrapper
+      .findAllComponents({ name: 'ElTooltip' })
+      .find((item) => item.props('content') === '展开导航')
+    expect(toggleTooltip?.props('disabled')).toBe(false)
   })
 
   it('未注册子路径不冒充命中的 Workspace', () => {

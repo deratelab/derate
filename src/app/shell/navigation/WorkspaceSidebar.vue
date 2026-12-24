@@ -49,6 +49,14 @@ const resizing = ref(false)
 let resizeTimer: number | null = null
 const tooltipDisabled = computed(() => expanded.value || resizing.value)
 
+function clearResizeSuppression() {
+  if (resizeTimer !== null) {
+    window.clearTimeout(resizeTimer)
+    resizeTimer = null
+  }
+  resizing.value = false
+}
+
 function suppressTooltipForResize() {
   resizing.value = true
   if (resizeTimer !== null) window.clearTimeout(resizeTimer)
@@ -58,18 +66,36 @@ function suppressTooltipForResize() {
   }, 250)
 }
 
+function onWindowResize() {
+  if (resizing.value || !expanded.value) suppressTooltipForResize()
+}
+
+function blurOnPointerClick(event: MouseEvent) {
+  if (event.detail > 0 && event.currentTarget instanceof HTMLElement) {
+    event.currentTarget.blur()
+  }
+}
+
+function onToggle(event: MouseEvent) {
+  clearResizeSuppression()
+  blurOnPointerClick(event)
+  emit('toggle')
+}
+
+function onSettingsClick(event: MouseEvent) {
+  blurOnPointerClick(event)
+  emit('navigate', SETTINGS_ENTRY.route)
+}
+
 onMounted(() => {
   window.addEventListener('derate:window-resize-start', suppressTooltipForResize)
-  window.addEventListener('resize', suppressTooltipForResize)
+  window.addEventListener('resize', onWindowResize)
 })
 
 onUnmounted(() => {
   window.removeEventListener('derate:window-resize-start', suppressTooltipForResize)
-  window.removeEventListener('resize', suppressTooltipForResize)
-  if (resizeTimer !== null) {
-    window.clearTimeout(resizeTimer)
-    resizeTimer = null
-  }
+  window.removeEventListener('resize', onWindowResize)
+  clearResizeSuppression()
 })
 const appTitle = import.meta.env.VITE_APP_TITLE?.trim() || 'Derate'
 const toggleLabel = computed(() =>
@@ -84,7 +110,8 @@ function workspaceLabel(workspace: WorkspaceDef): string {
   } as Record<string, string>)[workspace.id] ?? workspace.label)
 }
 
-function onWorkspace(workspace: WorkspaceDef) {
+function onWorkspace(workspace: WorkspaceDef, event: MouseEvent) {
+  blurOnPointerClick(event)
   // 点击已激活 Workspace 不导航、不重置 query
   if (workspace.id === props.activeWorkspaceId) {
     if (props.overlay) emit('close')
@@ -109,8 +136,7 @@ function onWorkspace(workspace: WorkspaceDef) {
             class="ws-toggle"
             :aria-label="toggleLabel"
             :aria-expanded="expanded"
-            @mousedown.prevent
-            @click="emit('toggle')"
+            @click="onToggle"
           >
             <el-icon class="ws-item-icon"><Close v-if="overlay" /><Expand v-else-if="collapsed" /><Fold v-else /></el-icon>
           </button>
@@ -136,8 +162,7 @@ function onWorkspace(workspace: WorkspaceDef) {
               :aria-current="workspace.id === activeWorkspaceId ? 'page' : undefined"
               :aria-label="workspaceLabel(workspace)"
               :disabled="!workspaceTargetRoute(workspace)"
-              @mousedown.prevent
-              @click="onWorkspace(workspace)"
+              @click="onWorkspace(workspace, $event)"
             >
               <ToolIcon class="ws-item-icon" :icon="workspace.icon" :name="workspaceLabel(workspace)" />
               <span v-if="expanded" class="ws-item-label">{{ workspaceLabel(workspace) }}</span>
@@ -156,8 +181,7 @@ function onWorkspace(workspace: WorkspaceDef) {
           :class="{ 'ws-item--active': settingsActive }"
           :aria-current="settingsActive ? 'page' : undefined"
           :aria-label="tr(SETTINGS_ENTRY.label, 'Settings')"
-          @mousedown.prevent
-          @click="emit('navigate', SETTINGS_ENTRY.route)"
+          @click="onSettingsClick"
         >
           <ToolIcon class="ws-item-icon" :icon="SETTINGS_ENTRY.icon" :name="tr(SETTINGS_ENTRY.label, 'Settings')" />
           <span v-if="expanded" class="ws-item-label">{{ tr(SETTINGS_ENTRY.label, 'Settings') }}</span>
