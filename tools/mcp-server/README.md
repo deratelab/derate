@@ -33,6 +33,20 @@ malicious account owner, administrator or OS. Tests so far use Windows
 Debug native synthetic fixtures, not a signed installation or a real client.
 See [development verification](../../docs/development.md#windows-managed-stdio-isolation).
 
+A Windows synthetic active-Catalog isolation path also tests a private native
+broker. Public RPC bytes cannot issue its internal typed messages or supply a
+profile/path, SQL, process or permission. The native operation token, original
+RPC ID, protected authority epoch/session and host liveness are checked
+independently of the Node Worker. Raw reader frames are never forwarded as
+client responses. Revocation can stop related Workers after their reader
+has already closed and suppress stale results before final stdout delivery,
+without cancelling unrelated pure tools. Ordinary Catalog generations are
+separate from permission epochs. Abrupt host loss is observed on the next
+liveness check; already emitted bytes cannot be retracted. This is isolation,
+not a supported managed Catalog configuration or a signed real installation.
+See [managed Catalog isolation](../../docs/development.md#windows-managed-catalog-isolation).
+The C4 standalone instructions below remain unchanged.
+
 ## Build and connect
 
 From a reviewed checkout with Node 20 and the [locked dependencies](../../docs/development.md)

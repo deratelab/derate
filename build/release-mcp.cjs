@@ -14,7 +14,7 @@ const managedResources = Object.freeze({
 const digest = bytes => crypto.createHash('sha256').update(bytes).digest('hex')
 const allowedBuiltins = new Set([
   'node:worker_threads', 'node:child_process', 'node:fs', 'node:path',
-  'node:perf_hooks', 'node:crypto'
+  'node:perf_hooks', 'node:crypto', 'node:stream'
 ])
 
 function buildManagedMcp() {

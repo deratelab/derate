@@ -30,3 +30,8 @@ mod catalog_active_tests;
 
 #[cfg(all(windows, test))]
 mod catalog_active_vfs;
+
+#[cfg(all(windows, test, not(feature = "workbench-validation")))]
+mod catalog_managed_tests;
+#[cfg(all(windows, test, not(feature = "workbench-validation")))]
+pub(in crate::desktop) mod managed_active;

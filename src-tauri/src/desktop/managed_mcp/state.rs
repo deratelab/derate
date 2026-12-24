@@ -458,6 +458,24 @@ fn write_atomic<T: Serialize>(
     }
     result
 }
+#[cfg(test)]
+pub(super) fn known_home() -> Result<PathBuf> {
+    let id = Guid {
+        a: 0x5e6c858f,
+        b: 0x0e22,
+        c: 0x4760,
+        d: [0x9a, 0xfe, 0xea, 0x33, 0x17, 0xb6, 0x71, 0x73],
+    };
+    let mut path = null_mut();
+    if unsafe { SHGetKnownFolderPath(&id, 0, null_mut(), &mut path) } != 0 {
+        return Err(error("managed-unavailable"));
+    }
+    let result = unsafe { utf16_string(path) };
+    unsafe {
+        CoTaskMemFree(path.cast());
+    }
+    Ok(PathBuf::from(result?))
+}
 fn known_state_root() -> Result<PathBuf> {
     let id = Guid {
         a: 0x3eb685db,
@@ -479,10 +497,10 @@ fn known_state_root() -> Result<PathBuf> {
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub(super) struct Snapshot {
+pub(in crate::desktop) struct Snapshot {
     schema: String,
     install_id: String,
-    pub(super) enabled: bool,
+    pub(in crate::desktop) enabled: bool,
     pub(super) service_epoch: u64,
     pub(super) catalog_epoch: u64,
     pub(super) node: Option<PathBuf>,
@@ -492,14 +510,18 @@ pub(super) struct Snapshot {
 #[serde(rename_all = "camelCase")]
 enum CatalogMode {
     Off,
+    #[cfg(test)]
+    ActiveTest {
+        pipes: Vec<String>,
+    },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub(super) struct Authorization {
+pub(in crate::desktop) struct Authorization {
     pub(super) service_epoch: u64,
     pub(super) catalog_epoch: Option<u64>,
 }
 impl Snapshot {
-    pub(super) fn authorization(&self) -> Result<Authorization> {
+    pub(in crate::desktop) fn authorization(&self) -> Result<Authorization> {
         if !self.enabled {
             return Err(error("managed-disabled"));
         }
@@ -514,7 +536,7 @@ struct Stable {
     id: (u32, u64),
     _pin: File,
 }
-pub(super) struct StateStore {
+pub(in crate::desktop) struct StateStore {
     root: PathBuf,
     sid: String,
     install_id: String,
@@ -767,7 +789,7 @@ impl StateStore {
         }
         Ok(state)
     }
-    pub(super) fn snapshot(&self, deadline: Instant) -> Result<Snapshot> {
+    pub(in crate::desktop) fn snapshot(&self, deadline: Instant) -> Result<Snapshot> {
         let _lock = self.lock(&self.authority, false, deadline)?;
         self.read()
     }
@@ -783,6 +805,10 @@ impl StateStore {
             return Err(error("managed-stale"));
         }
         if expected.catalog_epoch.is_some() {
+            #[cfg(test)]
+            if matches!(state.catalog_mode, CatalogMode::ActiveTest { .. }) {
+                return Ok(());
+            }
             return Err(error("query-unavailable"));
         }
         Ok(())
@@ -822,7 +848,7 @@ impl StateStore {
 }
 #[cfg(test)]
 impl StateStore {
-    pub(super) fn test_initialize(parent: &Path, install_id: &str) -> Result<Self> {
+    pub(in crate::desktop) fn test_initialize(parent: &Path, install_id: &str) -> Result<Self> {
         let root = parent.join("managed-mcp-state");
         let root = root.as_path();
         let sid = current_sid()?;
@@ -846,13 +872,17 @@ impl StateStore {
         write_atomic(root, STATE, &state, &sid, MAX_STATE)?;
         Self::open(root, install_id)
     }
-    pub(super) fn test_open(parent: &Path, install_id: &str) -> Result<Self> {
+    pub(in crate::desktop) fn test_open(parent: &Path, install_id: &str) -> Result<Self> {
         Self::open(&parent.join("managed-mcp-state"), install_id)
     }
-    pub(super) fn test_enable(&self, node: &Path, deadline: Instant) -> Result<Authorization> {
+    pub(in crate::desktop) fn test_enable(
+        &self,
+        node: &Path,
+        deadline: Instant,
+    ) -> Result<Authorization> {
         self.enable_checked(node, deadline, || Ok(()))
     }
-    pub(super) fn enable_checked(
+    pub(in crate::desktop) fn enable_checked(
         &self,
         node: &Path,
         deadline: Instant,
@@ -887,13 +917,97 @@ impl StateStore {
         write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
         state.authorization()
     }
-    pub(super) fn disable(&self, deadline: Instant) -> Result<bool> {
+    pub(in crate::desktop) fn test_grant_active(
+        &self,
+        pipe: String,
+        deadline: Instant,
+    ) -> Result<()> {
+        self.test_grant_active_many(vec![pipe], deadline)
+    }
+    pub(in crate::desktop) fn test_grant_active_many(
+        &self,
+        pipes: Vec<String>,
+        deadline: Instant,
+    ) -> Result<()> {
+        let parent = self
+            .root
+            .parent()
+            .ok_or_else(|| error("query-unavailable"))?;
+        super::runtime::validate_private_fixture_root(parent).map_err(super::runtime_error)?;
+        if pipes.is_empty()
+            || pipes.len() > 4
+            || pipes.iter().any(|p| p.len() > 128)
+            || pipes
+                .iter()
+                .enumerate()
+                .any(|(i, p)| pipes[..i].contains(p))
+            || !parent.join("catalog").is_dir()
+        {
+            return Err(error("query-unavailable"));
+        }
+        let _control = self.lock(&self._control, true, deadline)?;
+        let _authority = self.lock(&self.authority, true, deadline)?;
+        let mut state = self.read()?;
+        if !state.enabled {
+            return Err(error("managed-disabled"));
+        }
+        state.catalog_epoch = state
+            .catalog_epoch
+            .checked_add(1)
+            .ok_or_else(|| error("managed-unavailable"))?;
+        state.catalog_mode = CatalogMode::ActiveTest { pipes };
+        write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)
+    }
+    pub(in crate::desktop) fn test_revoke_catalog(&self, deadline: Instant) -> Result<()> {
+        let _control = self.lock(&self._control, true, deadline)?;
+        let _authority = self.lock(&self.authority, true, deadline)?;
+        let mut state = self.read()?;
+        state.catalog_epoch = state
+            .catalog_epoch
+            .checked_add(1)
+            .ok_or_else(|| error("managed-unavailable"))?;
+        state.catalog_mode = CatalogMode::Off;
+        write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)
+    }
+    pub(super) fn capture_active(
+        &self,
+        service: &Authorization,
+        slot: usize,
+        deadline: Instant,
+    ) -> Result<(Authorization, PathBuf, String)> {
+        let _authority = self.delivery_snapshot(service, deadline)?;
+        let state = self.read()?;
+        match state.catalog_mode {
+            CatalogMode::ActiveTest { pipes } => {
+                let parent = self
+                    .root
+                    .parent()
+                    .ok_or_else(|| error("query-unavailable"))?;
+                super::runtime::validate_private_fixture_root(parent)
+                    .map_err(super::runtime_error)?;
+                Ok((
+                    Authorization {
+                        service_epoch: state.service_epoch,
+                        catalog_epoch: Some(state.catalog_epoch),
+                    },
+                    parent.join("catalog"),
+                    pipes
+                        .get(slot)
+                        .cloned()
+                        .ok_or_else(|| error("query-unavailable"))?,
+                ))
+            }
+            CatalogMode::Off => Err(error("catalog-not-configured")),
+        }
+    }
+    pub(in crate::desktop) fn disable(&self, deadline: Instant) -> Result<bool> {
         let _control = self.lock(&self._control, true, deadline)?;
         {
             let _authority = self.lock(&self.authority, true, deadline)?;
             let mut state = self.read()?;
             if state.enabled {
                 state.enabled = false;
+                state.catalog_mode = CatalogMode::Off;
                 state.service_epoch = state
                     .service_epoch
                     .checked_add(1)
@@ -1022,7 +1136,7 @@ impl StateStore {
             std::thread::sleep(Duration::from_millis(5));
         }
     }
-    pub(super) fn observed_count(&self, deadline: Instant) -> Result<usize> {
+    pub(in crate::desktop) fn observed_count(&self, deadline: Instant) -> Result<usize> {
         let state = self.snapshot(deadline)?;
         if !state.enabled {
             return Ok(0);

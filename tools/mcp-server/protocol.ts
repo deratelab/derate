@@ -21,6 +21,13 @@ export type ToolContext = {
   readonly signal: AbortSignal
   readonly id: RequestId
   readonly modern: boolean
+  readonly operationToken?: number
+}
+export interface ManagedLifecycle {
+  takeToken(): number | undefined
+  beforeResponse(operationToken: number): boolean
+  noResponse(operationToken: number, rpcId: RequestId | null): void
+  setCatalogRevoker(handler: ((operationToken: number) => void) | undefined): void
 }
 export interface McpServerOptions {
   readonly input: Readable
@@ -29,6 +36,7 @@ export interface McpServerOptions {
   readonly tools: readonly ToolDefinition[]
   readonly callTool: (name: string, args: Dict, context: ToolContext) => Promise<Dict>
   readonly teardown?: () => Promise<void> | void
+  readonly managedLifecycle?: ManagedLifecycle
 }
 const isDict = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
 const has = (value: Dict, key: string): boolean => Object.prototype.hasOwnProperty.call(value, key)
@@ -93,6 +101,7 @@ type Job = {
   controller: AbortController
   timer?: ReturnType<typeof setTimeout>
   settled: boolean
+  operationToken?: number
 }
 const metadataKeysAllowed = new Set([VERSION, CLIENT_CAPABILITIES, CLIENT_INFO, LOG_LEVEL])
 const LOG_LEVELS = new Set(['debug','info','notice','warning','error','critical','alert','emergency'])
@@ -112,6 +121,7 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
   }))
   let legacy: 'new' | 'initializing' | 'ready' = 'new'
   let stopping = false
+  let currentToken: number | undefined
   let blocked = false
   let active: Job | undefined
   let activePromise: Promise<void> | undefined
@@ -126,12 +136,15 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
   let finish!: () => void
   const finished = new Promise<void>(resolve => { finish = resolve })
 
-  function write(frame: Dict, encoded = encodedFrame(frame)): void {
+  function write(frame: Dict, encoded = encodedFrame(frame), operationToken = currentToken): void {
     if (stopping) return
     if (encoded === null) {
       encoded = encodedFrame(rpcError(validId(frame.id) ? frame.id : null, -32603, 'Response exceeds frame budget'))!
     }
     try {
+      if (options.managedLifecycle && (operationToken === undefined || !options.managedLifecycle.beforeResponse(operationToken))) {
+        void shutdown(); return
+      }
       if (!output.write(encoded + '\n', 'utf8')) {
         // Bound unsent output: only one final response plus already-buffered
         // control messages from a single read chunk can be in production.
@@ -146,10 +159,10 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
     const encoded = encodedFrame(frame)
     if (performance.now() >= job.deadline && !job.controller.signal.aborted) {
       job.controller.abort()
-      write(success(job.id, boundedToolError(job.name, 'timeout'), job.modern))
+      write(success(job.id, boundedToolError(job.name, 'timeout'), job.modern), undefined, job.operationToken)
     } else if (encoded === null) {
-      write(success(job.id, boundedToolError(job.name, 'limit-exceeded'), job.modern))
-    } else write(frame, encoded)
+      write(success(job.id, boundedToolError(job.name, 'limit-exceeded'), job.modern), undefined, job.operationToken)
+    } else write(frame, encoded, job.operationToken)
   }
 
   function settle(job: Job, code?: string, result?: Dict): void {
@@ -162,6 +175,7 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
       if (index >= 0) queue.splice(index, 1)
     }
     if (code || result) replyTool(job, code ? boundedToolError(job.name, code) : result!)
+    else if (job.operationToken !== undefined) options.managedLifecycle?.noResponse(job.operationToken, job.id)
   }
   function expire(job: Job): void {
     if (job.settled) return
@@ -188,7 +202,7 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
     activePromise = (async () => {
       try {
         const result = await Promise.resolve().then(() => callTool(job.name, job.args, {
-          deadline: job.deadline, signal: job.controller.signal, id: job.id, modern: job.modern
+          deadline: job.deadline, signal: job.controller.signal, id: job.id, modern: job.modern, operationToken: job.operationToken
         }))
         if (!job.settled) {
           if (performance.now() >= job.deadline) expire(job)
@@ -219,6 +233,7 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
         const job = jobs.get(value.params.requestId)
         if (job) cancel(job)
       }
+      if (currentToken !== undefined) options.managedLifecycle?.noResponse(currentToken, null)
       return
     }
     if (jobs.has(id) || active?.id === id) {
@@ -298,7 +313,7 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
       return
     }
     const job: Job = { id, name: business.name, args: business.arguments ?? {} as Dict,
-      modern, deadline: received + deadlineMs, controller: new AbortController(), settled: false }
+      modern, deadline: received + deadlineMs, controller: new AbortController(), settled: false, operationToken: currentToken }
     if (queue.length >= MAX_QUEUED_TOOLS) { replyTool(job, boundedToolError(job.name, 'busy')); return }
     jobs.set(id, job)
     job.timer = setTimeout(() => expire(job), Math.max(0, job.deadline - performance.now()))
@@ -307,15 +322,20 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
   }
 
   function frame(received: number): void {
-    const count = length > 0 && bytes[length - 1] === 13 ? length - 1 : length
-    if (discarding || count > MAX_FRAME_BYTES) {
-      write(rpcError(null, -32700, 'Frame exceeds byte limit'))
-      return
+    if (options.managedLifecycle) {
+      currentToken = options.managedLifecycle.takeToken()
+      if (currentToken === undefined) { void shutdown(); return }
     }
     try {
+      const count = length > 0 && bytes[length - 1] === 13 ? length - 1 : length
+      if (discarding || count > MAX_FRAME_BYTES) {
+        write(rpcError(null, -32700, 'Frame exceeds byte limit'))
+        return
+      }
       const text = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(0, count))
       handle(JSON.parse(text), received)
     } catch { write(rpcError(null, -32700, 'Parse error')) }
+    finally { currentToken = undefined }
   }
   function consume(chunk: Buffer, from = 0, received = performance.now()): void {
     for (let i = from; i < chunk.length && !stopping; i++) {
@@ -351,6 +371,7 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
   async function shutdown(): Promise<void> {
     if (stopping) return finished
     stopping = true
+    options.managedLifecycle?.setCatalogRevoker(undefined)
     input.pause()
     pausedChunk = undefined
     for (const job of [...jobs.values()]) cancel(job)
@@ -366,6 +387,14 @@ export function serveMcp(options: McpServerOptions): Promise<void> {
     process.removeListener('SIGTERM', shutdown)
     finish()
   }
+  options.managedLifecycle?.setCatalogRevoker(operationToken => {
+    // The transport only invokes this for the currently Catalog-bearing
+    // operation after a private native revoke, never from public client RPC.
+    const job = active
+    if (!job || job.settled || job.operationToken !== operationToken) return
+    job.controller.abort()
+    settle(job, 'cancelled')
+  })
   input.on('data', onData)
   input.once('end', shutdown)
   input.once('close', shutdown)

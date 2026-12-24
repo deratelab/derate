@@ -837,6 +837,7 @@ dependencies = [
 name = "derate"
 version = "0.2.0"
 dependencies = [
+ "base64 0.22.1",
  "fs2",
  "log",
  "quick-xml 0.39.4",

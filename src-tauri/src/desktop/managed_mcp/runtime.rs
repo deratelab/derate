@@ -616,13 +616,16 @@ pub(super) fn install_identity() -> RuntimeResult<String> {
     bound_identity(&PinnedFile::open(&entry)?, &launcher, ANCHOR)
 }
 #[cfg(test)]
-pub(super) fn test_install_identity(root: &Path, anchor: &[u8]) -> RuntimeResult<String> {
+pub(in crate::desktop) fn test_install_identity(
+    root: &Path,
+    anchor: &[u8],
+) -> RuntimeResult<String> {
     parse_anchor(anchor)?;
     let launcher = PinnedFile::open(&root.join("derate-catalog.exe"))?;
     bound_identity(&launcher, &launcher, anchor)
 }
 
-pub(super) struct VerifiedRuntime {
+pub(in crate::desktop) struct VerifiedRuntime {
     identity: String,
     root: PathBuf,
     _entry: PinnedFile,
@@ -638,14 +641,14 @@ impl VerifiedRuntime {
         Self::resolve_with_anchor(&entry, node_path, ANCHOR)
     }
     #[cfg(test)]
-    pub(super) fn test_resolve(
+    pub(in crate::desktop) fn test_resolve(
         root: &Path,
         node_path: &Path,
         anchor: &[u8],
     ) -> RuntimeResult<Self> {
         Self::resolve_with_anchor(&root.join("derate-catalog.exe"), node_path, anchor)
     }
-    pub(super) fn identity(&self) -> &str {
+    pub(in crate::desktop) fn identity(&self) -> &str {
         &self.identity
     }
     fn resolve_with_anchor(entry: &Path, node_path: &Path, anchor: &[u8]) -> RuntimeResult<Self> {
@@ -708,7 +711,7 @@ impl VerifiedRuntime {
         ))
     }
     #[cfg(test)]
-    pub(super) fn self_check(&self, deadline: Instant) -> RuntimeResult<()> {
+    pub(in crate::desktop) fn self_check(&self, deadline: Instant) -> RuntimeResult<()> {
         if Instant::now() >= deadline {
             return Err("runtime-self-check-timeout");
         }
@@ -927,8 +930,8 @@ fn check_child(
 mod tests;
 
 #[cfg(test)]
-pub(super) fn validate_private_fixture_root(root: &Path) -> RuntimeResult<()> {
-    let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or("runtime-path-invalid")?);
+pub(in crate::desktop) fn validate_private_fixture_root(root: &Path) -> RuntimeResult<()> {
+    let home = super::state::known_home().map_err(|_| "runtime-path-invalid")?;
     let name = root
         .file_name()
         .and_then(|n| n.to_str())
@@ -957,7 +960,7 @@ pub(super) fn validate_private_fixture_root(root: &Path) -> RuntimeResult<()> {
     Ok(())
 }
 #[cfg(test)]
-pub(super) fn create_private_fixture_root(prefix: &str) -> RuntimeResult<PathBuf> {
+pub(in crate::desktop) fn create_private_fixture_root(prefix: &str) -> RuntimeResult<PathBuf> {
     if !prefix.starts_with("derate-")
         || prefix.len() > 80
         || !prefix
@@ -966,7 +969,7 @@ pub(super) fn create_private_fixture_root(prefix: &str) -> RuntimeResult<PathBuf
     {
         return Err("runtime-path-invalid");
     }
-    let home = PathBuf::from(std::env::var_os("USERPROFILE").ok_or("runtime-path-invalid")?);
+    let home = super::state::known_home().map_err(|_| "runtime-path-invalid")?;
     let root = home.join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
     let sid = super::state::current_sid().map_err(|_| "runtime-acl-untrusted")?;
     let _parents = ntfs_ancestors(&root, &sid)?;
@@ -975,7 +978,10 @@ pub(super) fn create_private_fixture_root(prefix: &str) -> RuntimeResult<PathBuf
     Ok(root)
 }
 #[cfg(test)]
-pub(super) fn test_copy_verified_node(source: &Path, destination: &Path) -> RuntimeResult<()> {
+pub(in crate::desktop) fn test_copy_verified_node(
+    source: &Path,
+    destination: &Path,
+) -> RuntimeResult<()> {
     validate_private_fixture_root(destination.parent().ok_or("runtime-path-invalid")?)?;
     if destination.file_name() != Some(std::ffi::OsStr::new("node.exe")) || !source.is_absolute() {
         return Err("runtime-path-invalid");

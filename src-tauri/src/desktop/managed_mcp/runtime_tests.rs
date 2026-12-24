@@ -171,12 +171,18 @@ fn exact_official_node_runs_bounded_real_protocol_without_grant() {
     );
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let script = fs::read(repo.join(".agent/release-mcp/derate-mcp.cjs")).unwrap();
-    assert_eq!(script.len(), 1_014_425);
+    assert_eq!(script.len(), 1_028_313);
     assert_eq!(
         hash(&script),
-        "202fa9a1bc18c3c7326bf0a00b2c47705d3392f17cd379effb83867ebf4126dc"
+        "4a6c45cdb0c61925ee2a47af0bbf92d1124bc2845f2a48e7242e546f48271f04"
+    );
+    let manifest = fs::read(repo.join(".agent/release-mcp/manifest.json")).unwrap();
+    assert_eq!(
+        hash(&manifest),
+        "06603bc0552bad47e883d8adbb30fca066d931f6df7b2b2b929ca19f0e78ec90"
     );
     let (fixture, anchor) = Scratch::new(&script);
+    assert_eq!(anchor, manifest);
     assert_eq!(
         error(PinnedFile::open(&original_node)),
         "runtime-acl-untrusted"

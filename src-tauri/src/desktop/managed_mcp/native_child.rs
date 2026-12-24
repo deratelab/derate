@@ -284,11 +284,13 @@ pub(super) struct NativeChild {
 pub(super) enum ProbeMode {
     #[cfg(test)]
     Version,
+    #[cfg(test)]
     Script,
+    Managed,
 }
 impl NativeChild {
     pub(super) fn spawn(runtime: &VerifiedRuntime, ticket: JobTicket) -> Result<Self> {
-        Self::spawn_inner(runtime, Some(ticket), ProbeMode::Script)
+        Self::spawn_inner(runtime, Some(ticket), ProbeMode::Managed)
     }
     #[cfg(test)]
     pub(super) fn spawn_probe(runtime: &VerifiedRuntime, mode: ProbeMode) -> Result<Self> {
@@ -300,6 +302,40 @@ impl NativeChild {
         mode: ProbeMode,
     ) -> Result<Self> {
         let (exe, script, cwd, system_root) = runtime.launch_parts().map_err(runtime_error)?;
+        let script_text = script
+            .to_str()
+            .ok_or_else(|| state::error("runtime-path-invalid"))?;
+        if script_text.contains('"') {
+            return Err(state::error("runtime-path-invalid"));
+        }
+        let args = match mode {
+            ProbeMode::Managed => format!(r#""{script_text}" --managed-native-transport"#),
+            #[cfg(test)]
+            ProbeMode::Script => format!(r#""{script_text}""#),
+            #[cfg(test)]
+            ProbeMode::Version => r#"-e "process.stdout.write(JSON.stringify({version:process.version,platform:process.platform,arch:process.arch})+'\n')""#.to_owned(),
+        };
+        Self::spawn_fixed(exe, cwd, system_root, args, ticket)
+    }
+    #[cfg(test)]
+    pub(super) fn spawn_reader(runtime: &VerifiedRuntime, ticket: JobTicket) -> Result<Self> {
+        let (_, _, cwd, system_root) = runtime.launch_parts().map_err(runtime_error)?;
+        let exe = std::env::current_exe()?;
+        Self::spawn_fixed(
+            &exe,
+            cwd,
+            system_root,
+            "--exact desktop::catalog::managed_active::reader_child --nocapture".to_owned(),
+            Some(ticket),
+        )
+    }
+    fn spawn_fixed(
+        exe: &Path,
+        cwd: &Path,
+        system_root: &Path,
+        args: String,
+        ticket: Option<JobTicket>,
+    ) -> Result<Self> {
         // Receipt is already durable. Any failure before creation leaves an
         // empty job or no job; retirement proof handles this conservatively.
         let job = Handle::new(match ticket.as_ref() {
@@ -333,17 +369,9 @@ impl NativeChild {
         let exe_text = exe
             .to_str()
             .ok_or_else(|| state::error("runtime-path-invalid"))?;
-        let script_text = script
-            .to_str()
-            .ok_or_else(|| state::error("runtime-path-invalid"))?;
-        if exe_text.contains('"') || script_text.contains('"') {
+        if exe_text.contains('"') {
             return Err(state::error("runtime-path-invalid"));
         }
-        let args = match mode {
-            ProbeMode::Script => format!(r#""{script_text}""#),
-            #[cfg(test)]
-            ProbeMode::Version => r#"-e "process.stdout.write(JSON.stringify({version:process.version,platform:process.platform,arch:process.arch})+'\n')""#.to_owned(),
-        };
         let mut command: Vec<u16> = format!(r#""{exe_text}" {args}"#)
             .encode_utf16()
             .chain(std::iter::once(0))

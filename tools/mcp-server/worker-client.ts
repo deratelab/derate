@@ -7,6 +7,7 @@ export interface IsolatedToolContext {
   readonly signal: AbortSignal
   readonly id: string | number
   readonly modern: boolean
+  readonly operationToken?: number
 }
 export interface WorkerJob {
   readonly kind: 'derate-mcp-tool'
@@ -17,7 +18,7 @@ export interface WorkerJob {
   readonly modern: boolean
 }
 export interface WorkerCatalogPort {
-  read(input: CatalogBatchRequest, context: { deadline: number; signal: AbortSignal }): Promise<CatalogBatchResult>
+  read(input: CatalogBatchRequest, context: { deadline: number; signal: AbortSignal; rpcId: string | number; operationToken?: number }): Promise<CatalogBatchResult>
 }
 const object = (value: unknown): value is Json =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -65,7 +66,7 @@ export function runIsolatedTool(
       // The bridge is parent-owned. The worker can issue one closed data request,
       // never choose a binary, profile, command, path, or transaction.
       catalogWork = Promise.resolve().then(() => catalog.read(message.request as CatalogBatchRequest, {
-        deadline: context.deadline, signal: controller.signal
+        deadline: context.deadline, signal: controller.signal, rpcId: context.id, operationToken: context.operationToken
       })).then(
         (value) => { if (!done) worker.postMessage({ type: 'catalog-result', value }) },
         (error: unknown) => {

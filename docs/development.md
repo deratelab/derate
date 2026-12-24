@@ -158,7 +158,44 @@ Only a disposable, synthetic profile with a test-only live-process lease is elig
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_active_tests
 ```
 
-The tests use the bundled SQLite 3.53.2 Windows DMS layout, retained file identities, native read-only SHM regions, and the dedicated VFS. They cover true independent-process snapshots during a legitimate writer commit, same-generation integrity damage, missing companions, physical and logical capacity boundaries, cancellation/revocation and reader fail-stop after an actual busy close. Valid queries are fully verified once per transaction before closing SQLite and returning any buffered results. Read marks or existing SHM regions that cannot be used safely cause explicit rejection rather than SHM reconstruction. These are isolation tests, not a managed installation/authorization or real-client delivery acceptance; production active reads and Linux/macOS remain disabled pending independent validation.
+The tests use the bundled SQLite 3.53.2 Windows DMS layout, retained file identities, native read-only SHM regions, and the dedicated VFS. They cover true independent-process snapshots during a legitimate writer commit, same-generation integrity damage, missing companions, physical and logical capacity boundaries, cancellation/revocation and reader fail-stop after an actual busy close. Valid queries are fully verified once per transaction before closing SQLite and returning any buffered results. Read marks or existing SHM regions that cannot be used safely cause explicit rejection rather than SHM reconstruction. These are reader isolation tests, not a managed installation/authorization or real-client delivery acceptance; production active reads and Linux/macOS remain disabled pending independent validation.
+
+### Windows managed Catalog isolation
+
+The isolated managed broker connects a controlled active reader through a
+private typed sideband, not the public C4 CLI. Native code assigns each
+client frame an operation token and retains the original RPC ID, deadline,
+protected authority epoch, session and host liveness identity. The Worker
+cannot specify the Catalog path, profile, SQL, executable or client
+configuration. Batch/page/aggregate limits are 512 KiB / 4 MiB / 40 MiB.
+Only a complete, same-generation read collected after transaction and
+connection closure can reach the Worker; raw Rust frames are not public
+MCP responses. Ordinary data generation changes are distinct from
+authorization revocation.
+
+The isolation suite exercises revocation gates inside the snapshot, after
+reader closure, in the broker queue, after completion while the Worker is
+still computing, and after response serialization, plus real stdout
+backpressure. The final native delivery fence remains independent of Worker
+cancellation. The controlled Worker regression demonstrates actual
+post-read termination and subsequent pure computation with a reused RPC ID;
+the five-window native acceptance is recorded separately, not inferred from
+that Worker test. The cooperative revocation boundary stops further delivery
+under its synchronized authority; abrupt host loss is detected at the next
+liveness check, not an atomic retraction of bytes already delivered.
+
+```sh
+pnpm exec vitest run tests/developer-cli/managed-transport.spec.ts
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_managed_tests
+```
+
+The real Node/native cases are explicitly ignored by default and require
+authorized official Node bytes, current audited staged materials and
+disposable synthetic profiles. They are Windows Debug isolation cases, not
+signed installation, actual user host/client or permission-enablement
+acceptance. The public managed entry remains off; do not configure a real
+profile or edit protected state to bypass it. C4 standalone behavior is
+unchanged.
 
 ## Workbench and Catalog capacity baseline
 

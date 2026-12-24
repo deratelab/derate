@@ -221,11 +221,43 @@ impl Egress {
         if self.handle.is_null() {
             return Err(unavailable());
         }
-        let outcome = self.write_checked(frame, store, expected, deadline, cancel);
+        let outcome = self.write_checked(frame, store, expected, deadline, cancel, || true);
         if outcome.is_err() {
             self.close();
         }
         outcome
+    }
+    /// A denial before the first byte can be reported as a bounded control
+    /// error; a partial frame must always close the inherited output.
+    pub(super) fn write_request_frame(
+        &mut self,
+        frame: &[u8],
+        store: &StateStore,
+        expected: &Authorization,
+        deadline: Instant,
+        cancel: &AtomicBool,
+        live: impl Fn() -> bool,
+    ) -> Result<Option<&'static str>> {
+        if self.handle.is_null() {
+            return Err(unavailable());
+        }
+        let before = self.committed;
+        match self.write_checked(frame, store, expected, deadline, cancel, live) {
+            Ok(()) => Ok(None),
+            Err(e) if self.committed == before => match e.code.as_str() {
+                "managed-stale" | "cancelled" => Ok(Some("cancelled")),
+                "query-unavailable" => Ok(Some("query-unavailable")),
+                "timeout" => Ok(Some("timeout")),
+                _ => {
+                    self.close();
+                    Err(e)
+                }
+            },
+            Err(e) => {
+                self.close();
+                Err(e)
+            }
+        }
     }
     fn write_checked(
         &mut self,
@@ -234,6 +266,7 @@ impl Egress {
         expected: &Authorization,
         deadline: Instant,
         cancel: &AtomicBool,
+        live: impl Fn() -> bool,
     ) -> Result<()> {
         // A complete JSON-RPC line only, with a single final transport LF.
         if frame.len() < 2
@@ -258,6 +291,9 @@ impl Egress {
                 // Under it perform at most one proven nonblocking *actual*
                 // OS write, never a stream enqueue or detached asynchronous IO.
                 let _guard = store.delivery_snapshot(expected, deadline)?;
+                if !live() {
+                    return Err(super::state::error("query-unavailable"));
+                }
                 if cancel.load(Ordering::Acquire) {
                     return Err(cancelled());
                 }

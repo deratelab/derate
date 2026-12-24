@@ -1,9 +1,9 @@
 //! Windows managed console authority, deliberately separate from C4 self-managed
 //! CLI and the desktop UI. No caller-selected profile, command, Node or script.
 mod egress;
-mod launcher;
-mod runtime;
-mod state;
+pub(in crate::desktop) mod launcher;
+pub(in crate::desktop) mod runtime;
+pub(in crate::desktop) mod state;
 #[cfg(test)]
 mod tests;
 use crate::catalog_format::{CatalogError, Result};
@@ -15,3 +15,6 @@ fn runtime_error(code: &'static str) -> CatalogError {
 }
 
 mod native_child;
+
+#[cfg(test)]
+mod active;

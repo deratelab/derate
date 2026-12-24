@@ -3,6 +3,7 @@ import { catalogBridgeErrorCode, makeCatalogBridge, resolveCatalogProfile, type 
 import { boundedToolError, serveMcp } from './protocol'
 import { runIsolatedTool, type WorkerJob } from './worker-client'
 import { runTool, toolDefinitions } from './tools'
+import { createManagedTransport, MANAGED_SWITCH } from './managed-transport'
 
 function settings(argv: readonly string[]) {
   const catalogArgs: string[] = []
@@ -31,7 +32,21 @@ function settings(argv: readonly string[]) {
 }
 
 async function run() {
-  const options = settings(process.argv.slice(2))
+  const argv = process.argv.slice(2)
+  if (argv.length === 1 && argv[0] === MANAGED_SWITCH) {
+    // Only a native broker can supply authority and closed-reader frames.
+    // Do not resolve profile arguments/environment or spawn a native process.
+    const transport = createManagedTransport(process.stdin, process.stdout)
+    await serveMcp({
+      input: transport.input, output: transport.output, managedLifecycle: transport.lifecycle,
+      tools: toolDefinitions,
+      callTool: (name, args, context) => runIsolatedTool(__filename, name, args, context, transport),
+      teardown: () => transport.close()
+    })
+    if (transport.failed) throw new Error('managed-transport-invalid')
+    return
+  }
+  const options = settings(argv)
   const catalog = makeCatalogBridge({ entryFile: __filename, profile: options.profile })
   await serveMcp({
     input: process.stdin,
