@@ -1,0 +1,204 @@
+//! Isolated Windows runtime trust tests. No production profile or configuration.
+use super::*;
+use std::fs;
+
+struct Scratch {
+    root: PathBuf,
+}
+impl Scratch {
+    fn new(script: &[u8]) -> (Self, Vec<u8>) {
+        let root = create_private_fixture_root("derate-managed-runtime-中文 with spaces").unwrap();
+        fs::create_dir(root.join("mcp")).unwrap();
+        fs::write(root.join("derate-catalog.exe"), b"test-only entry").unwrap();
+        fs::write(root.join("mcp/derate-mcp.cjs"), script).unwrap();
+        let anchor = format!(
+            concat!(
+                "{{\n  \"schemaVersion\": \"derate.mcp.materials/1.0\",\n",
+                "  \"applicationVersion\": \"{}\",\n  \"script\": {{\n",
+                "    \"path\": \"mcp/derate-mcp.cjs\",\n    \"bytes\": {},\n",
+                "    \"sha256\": \"{}\"\n  }}\n}}\n"
+            ),
+            env!("CARGO_PKG_VERSION"),
+            script.len(),
+            hash(script)
+        )
+        .into_bytes();
+        fs::write(root.join("mcp/manifest.json"), &anchor).unwrap();
+        (Self { root }, anchor)
+    }
+    fn script(&self) -> PathBuf {
+        self.root.join("mcp/derate-mcp.cjs")
+    }
+    fn manifest(&self) -> PathBuf {
+        self.root.join("mcp/manifest.json")
+    }
+    fn fake_node(&self) -> PathBuf {
+        let file = self.root.join("node.exe");
+        fs::write(&file, b"not the verified executable").unwrap();
+        file
+    }
+}
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        validate_private_fixture_root(&self.root).unwrap();
+        // Only the fixed fixture files; never recursively remove a computed tree.
+        for name in [
+            "mcp/derate-mcp.cjs",
+            "mcp/manifest.json",
+            "mcp/second-link.cjs",
+            "mcp/renamed.cjs",
+            "node.exe",
+            "derate-catalog.exe",
+        ] {
+            let file = self.root.join(name);
+            if file.exists() {
+                fs::remove_file(file).unwrap();
+            }
+        }
+        fs::remove_dir(self.root.join("mcp")).unwrap();
+        fs::remove_dir(&self.root).unwrap();
+    }
+}
+fn error<T>(value: RuntimeResult<T>) -> &'static str {
+    match value {
+        Ok(_) => panic!("expected runtime rejection"),
+        Err(code) => code,
+    }
+}
+
+#[test]
+fn sentinel_and_changed_manifest_never_establish_trust() {
+    let (fixture, anchor) = Scratch::new(b"synthetic script");
+    let node = fixture.fake_node();
+    assert_eq!(
+        error(VerifiedRuntime::test_resolve(
+            &fixture.root,
+            &node,
+            b"null\n"
+        )),
+        "managed-materials-unavailable"
+    );
+    assert_eq!(
+        error(VerifiedRuntime::test_resolve(&fixture.root, &node, &anchor)),
+        "runtime-integrity-invalid"
+    );
+    fs::write(fixture.script(), b"edited script").unwrap();
+    assert_eq!(
+        error(VerifiedRuntime::test_resolve(&fixture.root, &node, &anchor)),
+        "managed-materials-integrity-invalid"
+    );
+    let mut replacement: Value = serde_json::from_slice(&anchor).unwrap();
+    replacement["script"]["bytes"] = json!(13);
+    replacement["script"]["sha256"] = json!(hash(b"edited script"));
+    fs::write(
+        fixture.manifest(),
+        serde_json::to_vec(&replacement).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        error(VerifiedRuntime::test_resolve(&fixture.root, &node, &anchor)),
+        "managed-materials-integrity-invalid"
+    );
+}
+
+#[test]
+fn installation_identity_binds_root_and_immutable_anchor() {
+    let (first, anchor) = Scratch::new(b"test");
+    let (second, same) = Scratch::new(b"test");
+    let a = test_install_identity(&first.root, &anchor).unwrap();
+    assert_eq!(a, test_install_identity(&first.root, &anchor).unwrap());
+    assert_ne!(a, test_install_identity(&second.root, &same).unwrap());
+    fs::write(
+        first.root.join("derate-catalog.exe"),
+        b"changed synthetic launcher",
+    )
+    .unwrap();
+    let changed = test_install_identity(&first.root, &anchor).unwrap();
+    assert_ne!(a, changed);
+    let mut different: Value = serde_json::from_slice(&anchor).unwrap();
+    different["script"]["sha256"] = json!(hash(b"another"));
+    assert_ne!(
+        changed,
+        test_install_identity(&first.root, &serde_json::to_vec(&different).unwrap()).unwrap()
+    );
+}
+
+#[test]
+fn retained_regular_file_cannot_be_written_moved_or_hardlinked_before_open() {
+    let (fixture, _) = Scratch::new(b"test");
+    let source = fixture.script();
+    let pin = PinnedFile::open(&source).unwrap();
+    assert!(fs::OpenOptions::new().write(true).open(&source).is_err());
+    assert!(fs::rename(&source, fixture.root.join("mcp/renamed.cjs")).is_err());
+    assert_eq!(pin.bytes(8).unwrap(), b"test");
+    drop(pin);
+    let link = fixture.root.join("mcp/second-link.cjs");
+    fs::hard_link(&source, &link).unwrap();
+    assert_eq!(error(PinnedFile::open(&source)), "runtime-path-invalid");
+    fs::remove_file(link).unwrap();
+}
+
+#[test]
+fn only_local_absolute_plain_paths_are_accepted() {
+    assert_eq!(
+        error(PinnedFile::open(Path::new("relative.exe"))),
+        "runtime-path-invalid"
+    );
+    assert_eq!(
+        error(PinnedFile::open(Path::new(r"\\unknown\share\node.exe"))),
+        "runtime-path-invalid"
+    );
+    let (fixture, _) = Scratch::new(b"x");
+    assert_eq!(
+        error(PinnedFile::open(
+            &fixture.root.join("mcp/../derate-catalog.exe")
+        )),
+        "runtime-path-invalid"
+    );
+    assert_eq!(
+        error(PinnedFile::open(
+            &fixture.root.join("derate-catalog.exe:stream")
+        )),
+        "runtime-path-invalid"
+    );
+}
+
+#[test]
+#[ignore = "requires explicitly supplied verified official temporary Node executable and formal staged source"]
+fn exact_official_node_runs_bounded_real_protocol_without_grant() {
+    let original_node = PathBuf::from(
+        std::env::var_os("DERATE_MANAGED_MCP_TEST_NODE").expect("controlled official Node path"),
+    );
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let script = fs::read(repo.join(".agent/release-mcp/derate-mcp.cjs")).unwrap();
+    assert_eq!(script.len(), 1_014_425);
+    assert_eq!(
+        hash(&script),
+        "202fa9a1bc18c3c7326bf0a00b2c47705d3392f17cd379effb83867ebf4126dc"
+    );
+    let (fixture, anchor) = Scratch::new(&script);
+    assert_eq!(
+        error(PinnedFile::open(&original_node)),
+        "runtime-acl-untrusted"
+    );
+    let node = fixture.root.join("node.exe");
+    test_copy_verified_node(&original_node, &node).unwrap();
+    let runtime = VerifiedRuntime::test_resolve(&fixture.root, &node, &anchor).unwrap();
+    assert_eq!(
+        runtime.identity(),
+        test_install_identity(&fixture.root, &anchor).unwrap()
+    );
+    let (program, managed_script, cwd, system_root) = runtime.launch_parts().unwrap();
+    assert_eq!(program, node);
+    assert_eq!(managed_script, fixture.script());
+    assert_eq!(cwd, fixture.root);
+    assert!(system_root.is_absolute());
+    assert_eq!(
+        runtime.self_check(Instant::now()),
+        Err("runtime-self-check-timeout")
+    );
+    runtime
+        .self_check(Instant::now() + Duration::from_secs(8))
+        .unwrap();
+    assert_eq!(fs::read(fixture.script()).unwrap(), script);
+}

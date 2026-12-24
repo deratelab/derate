@@ -13,3 +13,6 @@ pub(super) fn run() {
     #[cfg(not(feature = "workbench-validation"))]
     production::run();
 }
+
+#[cfg(all(windows, not(feature = "workbench-validation")))]
+pub(crate) mod managed_mcp;

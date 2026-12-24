@@ -20,6 +20,11 @@
 
 原生开发与构建统一使用 `node build/release.cjs dev`、`node build/release.cjs build -- --no-bundle`，隔离验证使用 `node build/release.cjs build --validation -- --no-bundle`。发行构建不含在线更新插件或启动检查，设置页引导手动前往 GitHub Releases；反馈只支持本机预览、复制或导出，不联网。构建不应继承私有环境配置、签名材料或构建令牌。正式原生构建额外生成并固定打包 `mcp/derate-mcp.cjs` 与确定性 `mcp/manifest.json`，使用同一独立 Stdio 入口和锁定源码，并绑定正式构建的原生物料指纹；开发、验证和裸 Cargo 构建不依赖这些物料，不携带 Node/npm/node_modules，不自动探测运行时、连接客户端或授权本地库。具体见[发布与在线更新](发布与在线更新.md)。
 
+Windows 正式构建另有受管 Stdio 原生入口 `derate-catalog managed-mcp`（不接收其他参数），与 C4 独立开发入口分离。物料指纹、固定安装目录及启动器身份须验证；外部 Node 仅接受预先明确选择的 Windows x64 官方 24.24.0 精确摘要与签名，校验普通本地 NTFS 文件/目录身份、可信所有者及 ACL，不搜索 PATH、不自动下载、不调用 shell。开发、验证或无物料指纹构建拒绝启动。受管权限默认为关闭，C5-3 设置界面及实际用户授权尚未接入；活动库与关闭态库在受管入口均不开放。
+
+受管原生[启动器](../src-tauri/src/desktop/managed_mcp/launcher.rs)使用受保护的单一状态源、单调权限代次及独立会话身份；只启动自己拥有的 Job，停止时先拒绝新请求和迟到结果、停止交付，再等待自己的 Job 排空。真实 stdout 须通过非阻塞管道资格检查，交付在权限复核边界内完成，不支持的管道失败关闭；不得强杀外部客户端。此机制防范相互协作的同用户进程中的过期代次、撤销与竞争，不声称抵御控制同一账户、管理员或操作系统的恶意方。当前只在 Windows Debug 原生隔离合成夹具中验证双协议、实际 Node 自检、撤销及交付；未验证正式签名安装、真实客户端/用户会话和其他平台。
+
+
 | 边界 | 当前职责 |
 | --- | --- |
 | [应用装配](../src/app/desktop.ts)、[Pinia](../src/app/pinia.ts) | 正式入口与[验证入口](../src/app/validation/main.ts)独立装配，每个文档一个 Pinia，组件外访问显式绑定它。验证使用内存路由，不装正式壳、快捷键或入口诊断监听 |

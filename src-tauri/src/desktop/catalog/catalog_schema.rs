@@ -94,13 +94,16 @@ pub(super) fn windows_file_id(path: &Path) -> Result<(u32, u64)> {
     extern "system" {
         fn GetFileInformationByHandle(
             handle: std::os::windows::io::RawHandle,
-            info: *mut FileInfo,
+            info: *mut std::ffi::c_void,
         ) -> i32;
     }
     let file = File::open(path)?;
     let mut info = FileInfo::default();
     // SAFETY: the file remains open and FileInfo matches BY_HANDLE_FILE_INFORMATION.
-    if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
+    if unsafe {
+        GetFileInformationByHandle(file.as_raw_handle(), (&mut info as *mut FileInfo).cast())
+    } == 0
+    {
         return Err(io::Error::last_os_error().into());
     }
     if info.links != 1 {

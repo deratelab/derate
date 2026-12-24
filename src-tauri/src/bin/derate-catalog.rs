@@ -234,6 +234,8 @@ fn run() -> Result<()> {
                 "query requires the desktop feature",
             ))
         }
+        #[cfg(all(feature = "desktop", windows, not(feature = "workbench-validation")))]
+        [cmd] if cmd == "managed-mcp" => return derate_lib::managed_mcp(),
         [arg] if matches!(arg.to_str(), Some("--help" | "-h")) => {
             println!("{USAGE}");
             return Ok(());

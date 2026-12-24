@@ -52,7 +52,7 @@ fn clean(target: &Path) -> Result<(GroupSnapshot, bool)> {
 }
 
 #[cfg(windows)]
-pub(super) fn guard_windows_parent(target: &Path) -> Result<Vec<File>> {
+pub(crate) fn guard_windows_parent(target: &Path) -> Result<Vec<File>> {
     use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
     use std::path::{Component, Prefix};
     const READ: u32 = 1;

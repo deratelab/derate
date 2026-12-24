@@ -100,6 +100,33 @@ pnpm test:private
 cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_readonly_cli -- --ignored --exact standalone_mcp_reads_effective_catalog_without_mutation
 ```
 
+### Windows managed stdio isolation
+
+The native `derate-catalog managed-mcp` entry accepts no extra arguments and
+remains separate from the C4 standalone bundle. Missing formal build materials
+or disabled protected authority cause refusal; C5-3 has not yet wired the
+desktop settings or user enable flow. Do not try to change the protected
+state to bypass that boundary. Managed Catalog access remains off.
+
+The Windows isolation tests use private, disposable fixtures, protected
+monotonic authority/session state, and actual Job-owned children. The Node
+self-check accepts only explicitly selected, exact official Windows x64
+24.24.0 bytes and signature on a guarded local NTFS path with trusted ACLs;
+there is no PATH search or automatic installation. Unsupported stdout pipe
+types fail closed. Native delivery and drain exercise the real nonblocking
+pipe and revoke old sessions without killing an external client. Run the
+ordinary focused native tests with:
+
+```sh
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib desktop::managed_mcp
+```
+
+Official Node-backed cases are ignored by default and require separately
+controlled verified test material. The present Windows Debug isolated
+results are not signed installer or real-client acceptance. Enforcement is
+cooperative between same-user components, not a security boundary against a
+malicious account owner, administrator or OS.
+
 ### Windows closed-WAL validation
 
 The normal desktop does not enable WAL or permit active database sharing. Only the Windows validation host may opt in with `DERATE_CATALOG_VALIDATION_WAL=1` and a fresh synthetic `DERATE_CATALOG_VALIDATION_PROFILE` UUID; the validation host creates its isolated profile under the operating-system temporary directory. Do not set this configuration for a real profile or reuse an existing user's database.

@@ -14,6 +14,25 @@ The desktop does not bundle, install or automatically discover Node. The
 independent developer setup below remains separate; no active Catalog access
 or managed startup is authorized by the bundled script.
 
+### Managed desktop entry (not enabled yet)
+
+A separate Windows native `derate-catalog managed-mcp` entry takes no
+additional arguments. It is disabled by default and requires verified formal
+build materials and protected authority. There is not yet a desktop settings
+or user enable flow (C5-3); do not configure this entry as an available client
+service or edit its protected state. Managed Catalog access is off.
+
+The controlled native implementation validates the explicitly selected
+official Windows x64 Node 24.24.0 digest, signature, file identity and trusted
+local NTFS ACLs, with no PATH lookup or download. It uses its own Job, a
+monotonic authority generation and per-session identity. Real stdout delivery
+requires a supported nonblocking pipe; unsupported pipes fail closed.
+Revocation stops delivery and drains only the owned child, never an external
+client. This cooperative same-user boundary is not protection against a
+malicious account owner, administrator or OS. Tests so far use Windows
+Debug native synthetic fixtures, not a signed installation or a real client.
+See [development verification](../../docs/development.md#windows-managed-stdio-isolation).
+
 ## Build and connect
 
 From a reviewed checkout with Node 20 and the [locked dependencies](../../docs/development.md)
