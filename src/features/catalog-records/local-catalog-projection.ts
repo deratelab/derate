@@ -7,6 +7,7 @@ import type { BusinessFact } from '@/features/materials/part-number/candidate-ev
 import { MANUFACTURER_IDENTITIES, resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import { decimalKey, type FieldComparison } from './verification'
+import { normalizeCatalogLifecycleStatus } from './record-facts'
 import {
   hasLocalCatalogEvidence,
   localCatalogIdentity,
@@ -93,9 +94,7 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
     minC: scalar(physical.operatingMinC) ?? undefined,
     maxC: scalar(physical.operatingMaxC) ?? undefined
   } : null
-  const rawLifecycle = p.lifecycleStatus
-  const lifecycle = rawLifecycle === 'active' || rawLifecycle === 'nrnd' ||
-    rawLifecycle === 'eol' || rawLifecycle === 'obsolete' ? rawLifecycle : 'unknown'
+  const lifecycle = normalizeCatalogLifecycleStatus(p.lifecycleStatus)
   const entry: PartDatabaseEntry = {
     partNumber: p.mpn,
     manufacturer,

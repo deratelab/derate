@@ -9,7 +9,8 @@ import type { PartCategory } from '@/domain/part-number/types'
 import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
 import { ruleCatalogKey, verifyLocalCatalogFact } from '@/features/catalog-records/local-catalog-projection'
 import { associationRuleCandidate } from '@/features/catalog-records/association'
-import { localCatalogPartKey, type LocalCatalogItem } from '@/features/catalog-records/local-catalog'
+import { localCatalogPartKey, type LocalCatalogItem, type LocalCatalogStatus } from '@/features/catalog-records/local-catalog'
+import { classifyCatalogRecordFacts } from '@/features/catalog-records/record-facts'
 import { catalogBridgeErrorCode, type CatalogBatchRequest, type CatalogBatchResult, type CatalogRecord } from './catalog-bridge'
 import { boundedToolError, frameFits, type ToolContext } from './protocol'
 
@@ -141,15 +142,13 @@ function ruleSummary(candidate:Candidate) {
   return {partNumber:candidate.partNumber,partKey:candidate.key,category:candidate.category,source:candidate.source,
     skuVerified:false,eligibleForVerifiedSelection:false,automaticApplication:false}
 }
-function riskCodes(hit:CatalogRecord):string[] {
-  const result:string[]=[]
-  if(hit.record.status==='tombstone')result.push('tombstone')
-  if(hit.record.status==='draft')result.push('draft-only')
-  if(hit.origin==='embedded')result.push('virtual-reference-only')
-  const lifecycle=hit.record.lifecycleStatus
-  if(lifecycle==='nrnd'||lifecycle==='eol'||lifecycle==='obsolete')result.push('lifecycle-'+lifecycle)
-  if(hit.evidenceNeedsRecheck)result.push('evidence-needs-recheck')
-  return result
+function recordFacts(hit:CatalogRecord) {
+  return classifyCatalogRecordFacts({
+    origin: hit.origin,
+    status: hit.record.status as LocalCatalogStatus,
+    lifecycleStatus: hit.record.lifecycleStatus,
+    evidenceNeedsRecheck: hit.evidenceNeedsRecheck
+  })
 }
 
 export async function bomTool(args:Dict,context:ToolContext,read:(request:CatalogBatchRequest)=>Promise<CatalogBatchResult>):Promise<Dict> {
@@ -210,7 +209,7 @@ export async function bomTool(args:Dict,context:ToolContext,read:(request:Catalo
     const catalogRisks=checkedRow.flatMap(key=>{
       const hit=byKey.get(key)
       if(!hit)return []
-      return riskCodes(hit).map(code=>{
+      return recordFacts(hit).riskCodes.map(code=>{
         risksByCode.set(code,(risksByCode.get(code)??0)+1)
         if(code==='tombstone')blockedKeys.add(key)
         return {partKey:key,code,source:row.explicitKeys.includes(key)?'submitted':'rule-candidate'}
@@ -219,14 +218,15 @@ export async function bomTool(args:Dict,context:ToolContext,read:(request:Catalo
     const catalogMatches=checkedRow.flatMap(key=>{
       const hit=byKey.get(key)
       if(!hit)return []
+      const facts=recordFacts(hit)
       const conflictFields=hit.record.status==='tombstone'?[]:row.candidates.filter(c=>c.key===key).flatMap(c=>{
         const verification=verifyLocalCatalogFact(c.rule,recordItem(hit))
         return verification.fields.filter(f=>f.state==='conflict').map(f=>f.field)
       })
       return [{generation:catalog!.generation,partKey:key,packageId:hit.packageId,version:hit.version,
         archiveSha256:hit.archiveSha256,origin:hit.origin,desktopMountUsage:hit.usage,
-        recordStatus:hit.record.status,lifecycleStatus:['active','nrnd','eol','obsolete'].includes(String(hit.record.lifecycleStatus))?hit.record.lifecycleStatus:'unknown',
-        evidenceIncluded:false,evidenceNeedsRecheck:hit.evidenceNeedsRecheck,isVirtualReference:hit.origin==='embedded',
+        recordStatus:hit.record.status,lifecycleStatus:facts.lifecycleStatus,
+        evidenceIncluded:false,evidenceNeedsRecheck:hit.evidenceNeedsRecheck,isVirtualReference:facts.isVirtualReference,
         canAutoSelectViaMcp:false,screened:hit.record.status==='tombstone',conflictFields:[...new Set(conflictFields)]}]
     })
     // A known effective winner owns the entire identity. Never fill its missing
