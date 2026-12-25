@@ -53,6 +53,10 @@ const toolDisplay: Readonly<Record<string, readonly [PlainLocaleMessageKey, Plai
     "app.tool-catalog-maintenance-name",
     "app.settings"
   ],
+  "managed-mcp": [
+    "settings.mcp-title",
+    "app.settings"
+  ],
   "diagnostics": [
     "app.tool-diagnostics-name",
     "app.settings"

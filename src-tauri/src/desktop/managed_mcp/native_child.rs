@@ -282,17 +282,13 @@ pub(super) struct NativeChild {
 }
 /// Fixed pre-enable self-check entry points; neither accepts arbitrary arguments.
 pub(super) enum ProbeMode {
-    #[cfg(test)]
     Version,
-    #[cfg(test)]
-    Script,
     Managed,
 }
 impl NativeChild {
     pub(super) fn spawn(runtime: &VerifiedRuntime, ticket: JobTicket) -> Result<Self> {
         Self::spawn_inner(runtime, Some(ticket), ProbeMode::Managed)
     }
-    #[cfg(test)]
     pub(super) fn spawn_probe(runtime: &VerifiedRuntime, mode: ProbeMode) -> Result<Self> {
         Self::spawn_inner(runtime, None, mode)
     }
@@ -310,9 +306,6 @@ impl NativeChild {
         }
         let args = match mode {
             ProbeMode::Managed => format!(r#""{script_text}" --managed-native-transport"#),
-            #[cfg(test)]
-            ProbeMode::Script => format!(r#""{script_text}""#),
-            #[cfg(test)]
             ProbeMode::Version => r#"-e "process.stdout.write(JSON.stringify({version:process.version,platform:process.platform,arch:process.arch})+'\n')""#.to_owned(),
         };
         Self::spawn_fixed(exe, cwd, system_root, args, ticket)

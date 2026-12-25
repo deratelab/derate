@@ -18,3 +18,7 @@ mod native_child;
 
 #[cfg(test)]
 mod active;
+
+pub(in crate::desktop) mod controller;
+#[cfg(test)]
+mod controller_tests;

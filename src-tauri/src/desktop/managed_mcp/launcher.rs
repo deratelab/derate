@@ -455,7 +455,7 @@ pub(super) fn run() -> Result<()> {
     let identity = runtime::install_identity().map_err(runtime_error)?;
     let store = StateStore::open_default(&identity)?;
     let snapshot = store.snapshot(deadline())?;
-    let expected = snapshot.authorization()?;
+    snapshot.authorization()?;
     let selected = snapshot
         .node
         .as_ref()
@@ -464,7 +464,28 @@ pub(super) fn run() -> Result<()> {
     if runtime.identity() != identity {
         return Err(state::error("managed-unavailable"));
     }
-    serve(&store, &runtime, expected)
+    serve_selected(&store, &runtime, &snapshot)
+}
+/// All externally launched production sessions require the exact saved
+/// selection identity, even when the replacement has valid official bytes.
+pub(super) fn check_selected_stamp(
+    snapshot: &state::Snapshot,
+    runtime: &VerifiedRuntime,
+) -> Result<()> {
+    let current = runtime.node_stamp().map_err(runtime_error)?;
+    if !snapshot.node_verified || snapshot.node_stamp.as_ref() != Some(&current) {
+        return Err(state::error("runtime-recheck-required"));
+    }
+    Ok(())
+}
+pub(super) fn serve_selected(
+    store: &StateStore,
+    runtime: &VerifiedRuntime,
+    snapshot: &state::Snapshot,
+) -> Result<()> {
+    let expected = snapshot.authorization()?;
+    check_selected_stamp(snapshot, runtime)?;
+    serve(store, runtime, expected)
 }
 /// Same native session implementation used by the isolated synthetic process
 /// harness. The production entry only supplies a compiled-install runtime and

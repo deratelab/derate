@@ -103,10 +103,12 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_readonly
 ### Windows managed stdio isolation
 
 The native `derate-catalog managed-mcp` entry accepts no extra arguments and
-remains separate from the C4 standalone bundle. Missing formal build materials
-or disabled protected authority cause refusal; C5-3 has not yet wired the
-desktop settings or user enable flow. Do not try to change the protected
-state to bypass that boundary. Managed Catalog access remains off.
+remains separate from the standalone bundle. Missing formal build materials
+or disabled protected authority cause refusal. The Managed MCP settings
+section wires six fixed no-path commands for the formal main window: status,
+native Node picker, recheck, enable, stop/retry, and fixed template. The UI
+defaults off and cannot grant either closed or active Catalog access. Do not
+edit protected state or use an actual user profile to bypass the boundary.
 
 The Windows isolation tests use private, disposable fixtures, protected
 monotonic authority/session state, and actual Job-owned children. The Node
@@ -120,6 +122,27 @@ ordinary focused native tests with:
 ```sh
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib desktop::managed_mcp
 ```
+
+The settings page displays last-verified official Node version/source and
+architecture, not a fresh execution on status refresh. A failed observation
+does not prove a zero session count or drain. Native controls own readiness
+and pending stop; selecting a runtime is explicit and cancelling the picker
+does not change configuration. The JSON/TOML template is previewed and copied
+only, without modifying a client configuration, inheriting a profile or
+disclosing the selected Node path. Re-enable is manual after failed checks.
+
+```sh
+pnpm exec vitest run tests/components/settings/ManagedMcpSettings.spec.ts
+node tools/part-number-routing/verify-browser-managed-mcp.cjs
+```
+
+The browser probe uses page-local synthetic IPC and clipboard, never the
+actual user's settings. Verification separately checks the same native
+controller on disposable synthetic files, all six command refusals from the
+real isolated validation host, and Windows formal `--no-bundle` main-window
+positive IPC with the real OS file picker. Neither the UI nor these checks
+constitute signed installer acceptance, real-client validation, other
+platform qualification, or a production Catalog grant.
 
 Official Node-backed cases are ignored by default and require separately
 controlled verified test material. The present Windows Debug isolated
@@ -193,8 +216,8 @@ The real Node/native cases are explicitly ignored by default and require
 authorized official Node bytes, current audited staged materials and
 disposable synthetic profiles. They are Windows Debug isolation cases, not
 signed installation, actual user host/client or permission-enablement
-acceptance. The public managed entry remains off; do not configure a real
-profile or edit protected state to bypass it. C4 standalone behavior is
+acceptance. Production managed Catalog permissions remain off; do not configure a real
+profile or edit protected state to bypass that boundary. C4 standalone behavior is
 unchanged.
 
 ## Workbench and Catalog capacity baseline

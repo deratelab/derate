@@ -14,13 +14,27 @@ The desktop does not bundle, install or automatically discover Node. The
 independent developer setup below remains separate; no active Catalog access
 or managed startup is authorized by the bundled script.
 
-### Managed desktop entry (not enabled yet)
+### Managed desktop candidate (off by default)
 
 A separate Windows native `derate-catalog managed-mcp` entry takes no
 additional arguments. It is disabled by default and requires verified formal
-build materials and protected authority. There is not yet a desktop settings
-or user enable flow (C5-3); do not configure this entry as an available client
-service or edit its protected state. Managed Catalog access is off.
+build materials and protected authority. The managed desktop candidate
+includes a Managed MCP settings section for the formal main window, with
+explicit native Node selection, recheck, enable, stop/retry, and an inert
+JSON/TOML configuration template. It contains only the fixed launcher and
+`managed-mcp` argument; preview/copy never updates a third-party client
+configuration or contains the chosen Node path, Catalog profile or token.
+Displayed source/version/architecture are last verification results,
+not a fresh execution. Recent session observations may expire or be
+unavailable; pending stop must be retried, not inferred from a count.
+
+The same controller has disposable synthetic verification, the validation
+host refuses the six native commands, isolated Chromium exercises the
+settings with synthetic IPC, and the formal `--no-bundle` Windows main
+window has been exercised with the real OS file picker. This candidate is
+still not a signed installer release or real-client-approved setup. Do not
+edit protected state to bypass verification boundaries. Managed Catalog
+access remains off.
 
 The controlled native implementation validates the explicitly selected
 official Windows x64 Node 24.24.0 digest, signature, file identity and trusted
@@ -45,7 +59,7 @@ separate from permission epochs. Abrupt host loss is observed on the next
 liveness check; already emitted bytes cannot be retracted. This is isolation,
 not a supported managed Catalog configuration or a signed real installation.
 See [managed Catalog isolation](../../docs/development.md#windows-managed-catalog-isolation).
-The C4 standalone instructions below remain unchanged.
+The standalone instructions below remain unchanged.
 
 ## Build and connect
 

@@ -1,7 +1,7 @@
 //! Windows-only packaged MCP executable/material and explicitly selected Node boundary.
 //! A verified digest grants no service or Catalog permission; launcher owns admission.
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
-#[cfg(test)]
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -16,7 +16,6 @@ use std::{
     path::{Component, Path, PathBuf, Prefix},
 };
 
-#[cfg(test)]
 use std::{
     io::{BufRead, BufReader, Write},
     sync::mpsc,
@@ -27,7 +26,6 @@ pub(super) type RuntimeResult<T> = std::result::Result<T, &'static str>;
 const ANCHOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/derate-managed-mcp-anchor.json"));
 const NODE_BYTES: u64 = 91_081_032;
 const NODE_SHA: &str = "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e";
-#[cfg(test)]
 const FRAME_BYTES: usize = 256 * 1024;
 const SCRIPT_LIMIT: u64 = 4 * 1024 * 1024;
 
@@ -528,7 +526,7 @@ fn verify_node(file: &PinnedFile) -> RuntimeResult<()> {
     }
     authentic(file)
 }
-fn system_root() -> RuntimeResult<PathBuf> {
+pub(super) fn system_root() -> RuntimeResult<PathBuf> {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetWindowsDirectoryW(buffer: *mut u16, size: u32) -> u32;
@@ -625,6 +623,51 @@ pub(in crate::desktop) fn test_install_identity(
     bound_identity(&launcher, &launcher, anchor)
 }
 
+fn stamp(file: &PinnedFile) -> RuntimeResult<super::state::NodeStamp> {
+    file.verify()?;
+    let metadata = file
+        .file
+        .metadata()
+        .map_err(|_| "runtime-file-unavailable")?;
+    Ok(super::state::NodeStamp {
+        volume: file.identity.0,
+        file_index: file.identity.1,
+        bytes: metadata.len(),
+        write_time: metadata.last_write_time(),
+    })
+}
+/// A small fixed-material check and a file-identity observation only. It
+/// never executes or hashes the external Node binary. Full resolve and
+/// managed self-check remain mandatory before authorization.
+fn observe_at(entry: &Path, node: &Path, anchor: &[u8]) -> RuntimeResult<super::state::NodeStamp> {
+    entry_name(entry)?;
+    let expected = parse_anchor(anchor)?;
+    let entry = PinnedFile::open(entry)?;
+    let root = entry.path.parent().ok_or("runtime-path-invalid")?;
+    let _launcher = PinnedFile::open(&root.join("derate-catalog.exe"))?;
+    let manifest = PinnedFile::open(&root.join("mcp/manifest.json"))?;
+    if manifest.bytes(4096)? != anchor {
+        return Err("managed-materials-integrity-invalid");
+    }
+    let script = PinnedFile::open(&root.join("mcp/derate-mcp.cjs"))?;
+    let bytes = script.bytes(SCRIPT_LIMIT)?;
+    if bytes.len() as u64 != expected.script.bytes || hash(&bytes) != expected.script.sha256 {
+        return Err("managed-materials-integrity-invalid");
+    }
+    stamp(&PinnedFile::open(node)?)
+}
+pub(super) fn observe_selected(node: &Path) -> RuntimeResult<super::state::NodeStamp> {
+    let entry = std::env::current_exe().map_err(|_| "managed-materials-unavailable")?;
+    observe_at(&entry, node, ANCHOR)
+}
+#[cfg(test)]
+pub(super) fn test_observe_selected(
+    root: &Path,
+    node: &Path,
+    anchor: &[u8],
+) -> RuntimeResult<super::state::NodeStamp> {
+    observe_at(&root.join("derate-catalog.exe"), node, anchor)
+}
 pub(in crate::desktop) struct VerifiedRuntime {
     identity: String,
     root: PathBuf,
@@ -647,6 +690,14 @@ impl VerifiedRuntime {
         anchor: &[u8],
     ) -> RuntimeResult<Self> {
         Self::resolve_with_anchor(&root.join("derate-catalog.exe"), node_path, anchor)
+    }
+    pub(super) fn node_stamp(&self) -> RuntimeResult<super::state::NodeStamp> {
+        self.check()?;
+        stamp(&self.node)
+    }
+    pub(super) fn launcher_path(&self) -> RuntimeResult<PathBuf> {
+        self.check()?;
+        Ok(self.launcher.path.clone())
     }
     pub(in crate::desktop) fn identity(&self) -> &str {
         &self.identity
@@ -710,7 +761,6 @@ impl VerifiedRuntime {
             &self.system_root,
         ))
     }
-    #[cfg(test)]
     pub(in crate::desktop) fn self_check(&self, deadline: Instant) -> RuntimeResult<()> {
         if Instant::now() >= deadline {
             return Err("runtime-self-check-timeout");
@@ -726,28 +776,78 @@ impl VerifiedRuntime {
             Ok(())
         });
         result?;
-        let mut child = NativeChild::spawn_probe(self, ProbeMode::Script)
+        let mut child = NativeChild::spawn_probe(self, ProbeMode::Managed)
             .map_err(|_| "runtime-start-failed")?;
         check_child(&mut child, deadline, |channel, input| {
-            fn request(
-                input: &mut impl Write,
-                id: u32,
-                method: &str,
-                params: Value,
-            ) -> RuntimeResult<()> {
-                let bytes = serde_json::to_vec(
-                    &json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
-                )
-                .map_err(|_| "runtime-self-check-failed")?;
+            fn send(input: &mut impl Write, value: Value) -> RuntimeResult<()> {
+                let bytes = serde_json::to_vec(&value).map_err(|_| "runtime-self-check-failed")?;
+                if bytes.len() > FRAME_BYTES * 2 {
+                    return Err("runtime-self-check-failed");
+                }
                 input
                     .write_all(&bytes)
                     .and_then(|_| input.write_all(b"\n"))
                     .and_then(|_| input.flush())
                     .map_err(|_| "runtime-self-check-failed")
             }
-            fn response(channel: &Lines, deadline: Instant, id: u32) -> RuntimeResult<Value> {
-                let value = channel.next(deadline)?;
-                if value["id"] != id || value["jsonrpc"] != "2.0" || value.get("error").is_some() {
+            fn public(input: &mut impl Write, token: u32, value: Value) -> RuntimeResult<()> {
+                let mut bytes =
+                    serde_json::to_vec(&value).map_err(|_| "runtime-self-check-failed")?;
+                bytes.push(b'\n');
+                send(
+                    input,
+                    json!({"kind":"client-rpc","operationToken":token,"frame":STANDARD.encode(bytes)}),
+                )
+            }
+            fn request(
+                input: &mut impl Write,
+                token: u32,
+                id: u32,
+                method: &str,
+                params: Value,
+            ) -> RuntimeResult<()> {
+                public(
+                    input,
+                    token,
+                    json!({"jsonrpc":"2.0","id":id,"method":method,"params":params}),
+                )
+            }
+            fn response(
+                channel: &Lines,
+                deadline: Instant,
+                token: u32,
+                id: u32,
+            ) -> RuntimeResult<Value> {
+                let envelope = channel.next(deadline)?;
+                if envelope["kind"] != "client-rpc"
+                    || envelope["operationToken"] != token
+                    || envelope.as_object().is_none_or(|v| v.len() != 3)
+                {
+                    return Err("runtime-self-check-failed");
+                }
+                let encoded = envelope["frame"]
+                    .as_str()
+                    .ok_or("runtime-self-check-failed")?;
+                if encoded.len() > (FRAME_BYTES + 1).div_ceil(3) * 4 {
+                    return Err("runtime-self-check-failed");
+                }
+                let bytes = STANDARD
+                    .decode(encoded)
+                    .map_err(|_| "runtime-self-check-failed")?;
+                if bytes.len() > FRAME_BYTES + 1
+                    || bytes.last() != Some(&b'\n')
+                    || bytes[..bytes.len() - 1].contains(&b'\n')
+                    || STANDARD.encode(&bytes) != encoded
+                {
+                    return Err("runtime-self-check-failed");
+                }
+                let value: Value =
+                    serde_json::from_slice(&bytes).map_err(|_| "runtime-self-check-failed")?;
+                if value["id"] != id
+                    || value["jsonrpc"] != "2.0"
+                    || value.get("error").is_some()
+                    || value.get("result").is_none()
+                {
                     return Err("runtime-self-check-failed");
                 }
                 Ok(value["result"].clone())
@@ -755,17 +855,25 @@ impl VerifiedRuntime {
             request(
                 input,
                 1,
+                1,
                 "initialize",
                 json!({"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"derate-managed-check","version":"1"}}),
             )?;
-            if response(channel, deadline, 1)?["protocolVersion"] != "2025-11-25" {
+            if response(channel, deadline, 1, 1)?["protocolVersion"] != "2025-11-25" {
                 return Err("runtime-self-check-failed");
             }
-            input
-                .write_all(b"{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\n")
-                .map_err(|_| "runtime-self-check-failed")?;
-            request(input, 2, "tools/list", json!({}))?;
-            let list = response(channel, deadline, 2)?;
+            public(
+                input,
+                2,
+                json!({"jsonrpc":"2.0","method":"notifications/initialized"}),
+            )?;
+            if channel.next(deadline)?
+                != json!({"kind":"request-settled","operationToken":2,"rpcId":null})
+            {
+                return Err("runtime-self-check-failed");
+            }
+            request(input, 3, 2, "tools/list", json!({}))?;
+            let list = response(channel, deadline, 3, 2)?;
             let mut names = list["tools"]
                 .as_array()
                 .ok_or("runtime-self-check-failed")?
@@ -786,11 +894,12 @@ impl VerifiedRuntime {
             }
             request(
                 input,
+                4,
                 3,
                 "tools/call",
                 json!({"name":"calculate_circuit","arguments":{"calculator":"buck","input":{"vin":12,"vout":5,"iout":1,"fsw":100000,"deltaIl":0.3,"deltaVout":0.05,"deltaVin":0.1,"vref":0.6}}}),
             )?;
-            let calc = response(channel, deadline, 3)?;
+            let calc = response(channel, deadline, 4, 3)?;
             if calc["isError"] == true
                 || calc["structuredContent"]["result"]["dutyCycle"].as_f64() != Some(5.0 / 12.0)
                 || calc["structuredContent"]["grantsLocalTrust"] != false
@@ -799,11 +908,29 @@ impl VerifiedRuntime {
             }
             request(
                 input,
+                5,
                 4,
                 "tools/call",
                 json!({"name":"catalog_overview","arguments":{}}),
             )?;
-            if response(channel, deadline, 4)?["structuredContent"]["error"]["code"]
+            let read = channel.next(deadline)?;
+            if read["kind"] != "catalog-read"
+                || read["operationToken"] != 5
+                || read["rpcId"] != 4
+                || read["requestId"] != 1
+                || read["request"] != json!({"mode":"summary"})
+                || read.as_object().is_none_or(|v| v.len() != 6)
+                || !read["remainingMs"]
+                    .as_u64()
+                    .is_some_and(|n| (1..=10000).contains(&n))
+            {
+                return Err("runtime-self-check-failed");
+            }
+            send(
+                input,
+                json!({"kind":"catalog-error","operationToken":5,"requestId":1,"rpcId":4,"code":"catalog-not-configured"}),
+            )?;
+            if response(channel, deadline, 5, 4)?["structuredContent"]["error"]["code"]
                 != "catalog-not-configured"
             {
                 return Err("runtime-self-check-failed");
@@ -813,9 +940,7 @@ impl VerifiedRuntime {
     }
 }
 
-#[cfg(test)]
 struct Lines(mpsc::Receiver<RuntimeResult<Value>>, std::cell::Cell<usize>);
-#[cfg(test)]
 impl Lines {
     fn next(&self, deadline: Instant) -> RuntimeResult<Value> {
         let value = self
@@ -826,7 +951,6 @@ impl Lines {
         value
     }
 }
-#[cfg(test)]
 fn check_child(
     child: &mut super::native_child::NativeChild,
     deadline: Instant,
@@ -842,7 +966,7 @@ fn check_child(
         loop {
             let mut frame = Vec::new();
             let result = (&mut reader)
-                .take((FRAME_BYTES + 3) as u64)
+                .take((FRAME_BYTES * 2 + 3) as u64)
                 .read_until(b'\n', &mut frame);
             let value = match result {
                 Ok(0) => break,
@@ -851,7 +975,7 @@ fn check_child(
                     if frame.last() == Some(&b'\r') {
                         frame.pop();
                     }
-                    if frame.len() > FRAME_BYTES {
+                    if frame.len() > FRAME_BYTES * 2 {
                         Err("runtime-self-check-failed")
                     } else {
                         serde_json::from_slice(&frame).map_err(|_| "runtime-self-check-failed")

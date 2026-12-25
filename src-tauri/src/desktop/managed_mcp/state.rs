@@ -95,13 +95,9 @@ extern "system" {
         user: *mut FileTime,
     ) -> i32;
     fn CreateJobObjectW(security: *const c_void, name: *const u16) -> *mut c_void;
-    #[cfg(test)]
     fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
-    #[cfg(test)]
     fn WaitForSingleObject(handle: *mut c_void, millis: u32) -> u32;
-    #[cfg(test)]
     fn OpenJobObjectW(access: u32, inherit: i32, name: *const u16) -> *mut c_void;
-    #[cfg(test)]
     fn QueryInformationJobObject(
         job: *mut c_void,
         class: u32,
@@ -113,7 +109,6 @@ extern "system" {
     fn SetLastError(code: u32);
     fn LocalFree(memory: *mut c_void) -> *mut c_void;
     fn GetFileInformationByHandle(handle: *mut c_void, info: *mut c_void) -> i32;
-    #[cfg(test)]
     fn CreateDirectoryW(path: *const u16, security: *const SecurityAttributes) -> i32;
     fn CreateFileW(
         path: *const u16,
@@ -395,7 +390,6 @@ pub(super) fn create_private_fixture_dir(path: &Path, sid: &str) -> Result<()> {
     }
     Ok(())
 }
-#[cfg(test)]
 fn create_dir(path: &Path, sid: &str) -> Result<()> {
     let descriptor = protected_descriptor(sid)?;
     let attrs = SecurityAttributes {
@@ -476,7 +470,7 @@ pub(super) fn known_home() -> Result<PathBuf> {
     }
     Ok(PathBuf::from(result?))
 }
-fn known_state_root() -> Result<PathBuf> {
+pub(super) fn known_state_root() -> Result<PathBuf> {
     let id = Guid {
         a: 0x3eb685db,
         b: 0x65f9,
@@ -495,6 +489,15 @@ fn known_state_root() -> Result<PathBuf> {
         .join("io.github.deratelab.derate")
         .join("managed-mcp"))
 }
+/// Cheap identity observation, never a substitute for full runtime trust.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct NodeStamp {
+    pub(super) volume: u32,
+    pub(super) file_index: u64,
+    pub(super) bytes: u64,
+    pub(super) write_time: u64,
+}
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(in crate::desktop) struct Snapshot {
@@ -504,6 +507,10 @@ pub(in crate::desktop) struct Snapshot {
     pub(super) service_epoch: u64,
     pub(super) catalog_epoch: u64,
     pub(super) node: Option<PathBuf>,
+    #[serde(default)]
+    pub(super) node_verified: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) node_stamp: Option<NodeStamp>,
     catalog_mode: CatalogMode,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -781,8 +788,10 @@ impl StateStore {
             || state.install_id != self.install_id
             || state.catalog_epoch < state.service_epoch
             || state.node.as_ref().is_some_and(|p| !p.is_absolute())
+            || (state.node_verified && state.node.is_none())
             || (state.enabled
                 && (state.node.as_ref().is_none_or(|n| !n.is_absolute())
+                    || !state.node_verified
                     || state.service_epoch == 0))
         {
             return Err(error("managed-unavailable"));
@@ -846,35 +855,88 @@ impl StateStore {
         })
     }
 }
-#[cfg(test)]
 impl StateStore {
+    #[cfg(test)]
     pub(in crate::desktop) fn test_initialize(parent: &Path, install_id: &str) -> Result<Self> {
-        let root = parent.join("managed-mcp-state");
-        let root = root.as_path();
+        Self::initialize_at(&parent.join("managed-mcp-state"), install_id)
+    }
+    pub(super) fn find_at(root: &Path, install_id: &str) -> Result<Option<Self>> {
+        match fs::symlink_metadata(root) {
+            Ok(_) => Self::open(root, install_id).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(error("managed-unavailable")),
+        }
+    }
+    pub(super) fn initialize_at(root: &Path, install_id: &str) -> Result<Self> {
+        if let Some(existing) = Self::find_at(root, install_id)? {
+            existing.snapshot(Instant::now() + Duration::from_secs(1))?;
+            return Ok(existing);
+        }
         let sid = current_sid()?;
+        let parent = root.parent().ok_or_else(|| error("managed-unavailable"))?;
         let _parent = super::super::catalog::catalog_readonly::guard_windows_parent(root)
             .map_err(|_| error("managed-unavailable"))?;
-        create_dir(root, &sid)?;
-        create_dir(&root.join(OBS), &sid)?;
-        create_dir(&root.join(JOBS), &sid)?;
-        for name in [AUTHORITY, SESSIONS, CONTROL] {
-            create_file(&root.join(name), &sid)?;
+        // Never publish a partial authority directory, and never replace an
+        // existing root (including a corrupted or another-install state).
+        let stage = parent.join(format!("managed-mcp-init-{}", uuid::Uuid::new_v4()));
+        create_dir(&stage, &sid)?;
+        let result = (|| {
+            create_dir(&stage.join(OBS), &sid)?;
+            create_dir(&stage.join(JOBS), &sid)?;
+            for name in [AUTHORITY, SESSIONS, CONTROL] {
+                create_file(&stage.join(name), &sid)?;
+            }
+            let state = Snapshot {
+                schema: "derate.mcp.state/1.0".into(),
+                install_id: install_id.into(),
+                enabled: false,
+                service_epoch: 0,
+                catalog_epoch: 0,
+                node: None,
+                node_verified: false,
+                node_stamp: None,
+                catalog_mode: CatalogMode::Off,
+            };
+            write_atomic(&stage, STATE, &state, &sid, MAX_STATE)?;
+            // Verify all protected objects before atomic publication.
+            let check = Self::open(&stage, install_id)?;
+            check.snapshot(Instant::now() + Duration::from_secs(1))?;
+            drop(check);
+            let src = wide(stage.as_os_str());
+            let dst = wide(root.as_os_str());
+            if unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), 8) } == 0 {
+                if let Some(existing) = Self::find_at(root, install_id)? {
+                    existing.snapshot(Instant::now() + Duration::from_secs(1))?;
+                    return Ok(existing);
+                }
+                return Err(error("managed-unavailable"));
+            }
+            Self::open(root, install_id)
+        })();
+        // Only exact files/directories created by this attempt; no recursion,
+        // no deletion of any existing authority root or unknown content.
+        if open_file(&stage, &sid, true).is_ok() {
+            for name in [STATE, AUTHORITY, SESSIONS, CONTROL] {
+                let path = stage.join(name);
+                if open_file(&path, &sid, false).is_ok() {
+                    let _ = fs::remove_file(path);
+                }
+            }
+            for name in [OBS, JOBS] {
+                let path = stage.join(name);
+                if open_file(&path, &sid, true).is_ok() {
+                    let _ = fs::remove_dir(path);
+                }
+            }
+            let _ = fs::remove_dir(&stage);
         }
-        let state = Snapshot {
-            schema: "derate.mcp.state/1.0".into(),
-            install_id: install_id.into(),
-            enabled: false,
-            service_epoch: 0,
-            catalog_epoch: 0,
-            node: None,
-            catalog_mode: CatalogMode::Off,
-        };
-        write_atomic(root, STATE, &state, &sid, MAX_STATE)?;
-        Self::open(root, install_id)
+        result
     }
+    #[cfg(test)]
     pub(in crate::desktop) fn test_open(parent: &Path, install_id: &str) -> Result<Self> {
         Self::open(&parent.join("managed-mcp-state"), install_id)
     }
+    #[cfg(test)]
     pub(in crate::desktop) fn test_enable(
         &self,
         node: &Path,
@@ -882,27 +944,77 @@ impl StateStore {
     ) -> Result<Authorization> {
         self.enable_checked(node, deadline, || Ok(()))
     }
+    #[cfg(test)]
     pub(in crate::desktop) fn enable_checked(
         &self,
         node: &Path,
         deadline: Instant,
         check: impl FnOnce() -> Result<()>,
     ) -> Result<Authorization> {
+        self.enable_inner(node, false, deadline, || check().map(|_| (None, ())))
+    }
+    pub(super) fn enable_selected<T>(
+        &self,
+        deadline: Instant,
+        check: impl FnOnce(&Path) -> Result<(NodeStamp, T)>,
+    ) -> Result<Authorization> {
+        let node = self
+            .snapshot(deadline)?
+            .node
+            .ok_or_else(|| error("runtime-node-not-selected"))?;
+        self.enable_inner(&node, true, deadline, || {
+            check(&node).map(|(stamp, pin)| (Some(stamp), pin))
+        })
+    }
+    fn enable_inner<T>(
+        &self,
+        node: &Path,
+        require_selected: bool,
+        deadline: Instant,
+        check: impl FnOnce() -> Result<(Option<NodeStamp>, T)>,
+    ) -> Result<Authorization> {
         let _control = self.lock(&self._control, true, deadline)?;
         let before = self.snapshot(deadline)?;
-        if before.enabled || !node.is_absolute() {
+        if before.enabled
+            || !node.is_absolute()
+            || (require_selected && (!before.node_verified || before.node.as_deref() != Some(node)))
+        {
             return Err(error("managed-unavailable"));
         }
         let _sessions = self.lock(&self.sessions, true, deadline)?;
         if !self.jobs_drained(deadline)? {
             return Err(error("managed-child-stop-incomplete"));
         }
-        check()?;
+        let (stamp, _verified_pin) = match check() {
+            Ok(value) => value,
+            Err(cause) => {
+                if require_selected {
+                    let _authority = self.lock(
+                        &self.authority,
+                        true,
+                        Instant::now() + Duration::from_secs(1),
+                    )?;
+                    let mut state = self.read()?;
+                    state.node_verified = false;
+                    state.node_stamp = None;
+                    write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
+                }
+                return Err(cause);
+            }
+        };
         expired(deadline)?;
         let _authority = self.lock(&self.authority, true, deadline)?;
         let mut state = self.read()?;
         if state != before {
             return Err(error("managed-stale"));
+        }
+        // Keep the exact verified runtime pin alive through this write. A
+        // changed stamp is a new selection, not an implicit re-enable.
+        if require_selected && (stamp.is_none() || stamp != before.node_stamp) {
+            state.node_verified = false;
+            state.node_stamp = None;
+            write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
+            return Err(error("runtime-recheck-required"));
         }
         state.service_epoch = state
             .service_epoch
@@ -914,9 +1026,123 @@ impl StateStore {
             .ok_or_else(|| error("managed-unavailable"))?;
         state.enabled = true;
         state.node = Some(node.to_owned());
+        state.node_verified = true;
+        state.node_stamp = stamp;
+        state.catalog_mode = CatalogMode::Off;
         write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
         state.authorization()
     }
+    pub(super) fn select_verified(
+        &self,
+        node: &Path,
+        stamp: NodeStamp,
+        deadline: Instant,
+    ) -> Result<()> {
+        let _control = self.lock(&self._control, true, deadline)?;
+        let before = self.snapshot(deadline)?;
+        if before.enabled || !node.is_absolute() {
+            return Err(error("managed-unavailable"));
+        }
+        let _sessions = self.lock(&self.sessions, true, deadline)?;
+        if !self.jobs_drained(deadline)? {
+            return Err(error("managed-child-stop-incomplete"));
+        }
+        let _authority = self.lock(&self.authority, true, deadline)?;
+        let mut state = self.read()?;
+        if state != before {
+            return Err(error("managed-stale"));
+        }
+        state.node = Some(node.to_owned());
+        state.node_verified = true;
+        state.node_stamp = Some(stamp);
+        state.catalog_mode = CatalogMode::Off;
+        write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)
+    }
+    pub(super) fn recheck_selected<T>(
+        &self,
+        deadline: Instant,
+        check: impl FnOnce(&Path) -> Result<(NodeStamp, T)>,
+    ) -> Result<()> {
+        let _control = self.lock(&self._control, true, deadline)?;
+        let before = self.snapshot(deadline)?;
+        let node = before
+            .node
+            .as_deref()
+            .ok_or_else(|| error("runtime-node-not-selected"))?;
+        let result = check(node);
+        let retire_end = Instant::now() + Duration::from_secs(3);
+        {
+            let _authority = self.lock(&self.authority, true, retire_end)?;
+            let mut state = self.read()?;
+            if state != before {
+                return Err(error("managed-stale"));
+            }
+            let stamp = result.as_ref().ok().map(|(stamp, _pin)| stamp.clone());
+            let changed = stamp != before.node_stamp;
+            state.node_verified = result.is_ok();
+            state.node_stamp = stamp;
+            if (result.is_err() || changed) && state.enabled {
+                state.enabled = false;
+                state.catalog_mode = CatalogMode::Off;
+                state.service_epoch = state
+                    .service_epoch
+                    .checked_add(1)
+                    .ok_or_else(|| error("managed-unavailable"))?;
+                state.catalog_epoch = state
+                    .catalog_epoch
+                    .checked_add(1)
+                    .ok_or_else(|| error("managed-unavailable"))?;
+            }
+            write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
+        }
+        if result.is_err()
+            || result.as_ref().ok().map(|(stamp, _pin)| stamp) != before.node_stamp.as_ref()
+        {
+            if let Ok(_sessions) = self.lock(&self.sessions, true, retire_end) {
+                let _ = self.jobs_drained(retire_end);
+            }
+        }
+        result.map(|_| ())
+    }
+    /// Explicit desktop status may withdraw a verified selection on observed
+    /// material/identity drift, only if the captured authority is still current.
+    /// No probe launches, and no grant or automatic reenable.
+    pub(super) fn invalidate_observed(&self, before: &Snapshot, deadline: Instant) -> Result<()> {
+        let _control = self.lock(&self._control, true, deadline)?;
+        let _authority = self.lock(&self.authority, true, deadline)?;
+        let mut state = self.read()?;
+        if &state != before {
+            return Err(error("managed-stale"));
+        }
+        if !state.node_verified {
+            return Ok(());
+        }
+        state.node_verified = false;
+        state.node_stamp = None;
+        if state.enabled {
+            state.enabled = false;
+            state.catalog_mode = CatalogMode::Off;
+            state.service_epoch = state
+                .service_epoch
+                .checked_add(1)
+                .ok_or_else(|| error("managed-unavailable"))?;
+            state.catalog_epoch = state
+                .catalog_epoch
+                .checked_add(1)
+                .ok_or_else(|| error("managed-unavailable"))?;
+        }
+        write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)
+    }
+    /// Read-only controller display: require a real exclusive sessions lock
+    /// and no outstanding durable job receipts; observation TTL is irrelevant.
+    pub(super) fn drained_status(&self, deadline: Instant) -> Result<bool> {
+        match self.lock(&self.sessions, true, deadline) {
+            Ok(_sessions) => Ok(fs::read_dir(self.root.join(JOBS))?.next().is_none()),
+            Err(e) if e.code == "timeout" => Ok(false),
+            Err(e) => Err(e),
+        }
+    }
+    #[cfg(test)]
     pub(in crate::desktop) fn test_grant_active(
         &self,
         pipe: String,
@@ -924,6 +1150,7 @@ impl StateStore {
     ) -> Result<()> {
         self.test_grant_active_many(vec![pipe], deadline)
     }
+    #[cfg(test)]
     pub(in crate::desktop) fn test_grant_active_many(
         &self,
         pipes: Vec<String>,
@@ -958,6 +1185,7 @@ impl StateStore {
         state.catalog_mode = CatalogMode::ActiveTest { pipes };
         write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)
     }
+    #[cfg(test)]
     pub(in crate::desktop) fn test_revoke_catalog(&self, deadline: Instant) -> Result<()> {
         let _control = self.lock(&self._control, true, deadline)?;
         let _authority = self.lock(&self.authority, true, deadline)?;
@@ -969,6 +1197,7 @@ impl StateStore {
         state.catalog_mode = CatalogMode::Off;
         write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)
     }
+    #[cfg(test)]
     pub(super) fn capture_active(
         &self,
         service: &Authorization,
