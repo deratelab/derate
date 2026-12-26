@@ -264,6 +264,9 @@ describe('one application engine full business expectations', () => {
     )
     expect(view.ruleEvidence[0].status).toBe('unknown')
     expect(view.blocked).toBe(true)
+    expect(view.diagnostics).toContainEqual({
+      kind: 'CATALOG_MANUFACTURER_AMBIGUOUS', partNumber: 'DUP-100R', manufacturers: ['giantohm', 'yageo']
+    })
   })
   it('keeps a manually entered unknown PN explicitly unverified and outside automatic confirmation', async () => {
     const engine = new BusinessEngine(registry)
@@ -612,7 +615,9 @@ describe('catalog ownership during specification matching', () => {
     expect(rows.map((row) => row.eligibleForVerifiedSelection)).toEqual([false, false])
     const rule = rows.find((row) => row.fact.source === 'rule-generated')!
     expect(engine.catalogDetails(view.id, rule.fact.identity).totalCount).toBe(0)
-    expect(engine.verifyTarget(view.id, mpn)).toMatchObject({
+    const manual = engine.verifyTarget(view.id, mpn)
+    expect(manual.fact.evidence.ruleConflict).toBeUndefined()
+    expect(manual).toMatchObject({
       fact: { source: 'catalog-local' },
       eligibleForVerifiedSelection: false
     })
@@ -938,6 +943,73 @@ it('isolates a same-spelling tombstone from another manufacturer on a resolved r
 })
 
 describe('catalog tombstone manufacturer isolation', () => {
+  it('isolates a known manufacturer on exact lookup but rejects a bare target with two known makers', async () => {
+    const mpn = 'GR0402F10KTAG00'
+    const { projection, facts } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, {
+        mpn, mfr: 'vishay', manufacturerName: 'Vishay', packageCode: '0402',
+        specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+      })
+    ])
+    const engine = new BusinessEngine(registry)
+    const run = { ...defaults, facts, catalogRules: projection.rules }
+    const view = await engine.run({ ...run, id: 'resolved', input: { kind: 'parse', partNumber: mpn } }, { aborted: false })
+    expect(engine.page(view.id, 0, 10).map((row) => row.fact.source)).toEqual(['rule-parsed'])
+    const manual = await engine.run({
+      ...run, id: 'manual-other',
+      input: { kind: 'manual', category: 'resistor', manufacturer: 'GiantOhm', partNumber: mpn }
+    }, { aborted: false })
+    expect(engine.page(manual.id, 0, 10).map((row) => row.fact.source)).toEqual(['manual-unverified'])
+    const spec = await engine.run({ ...run, id: 'bare', input: { kind: 'text', text: '10kΩ 0402' } }, { aborted: false })
+    expect(() => engine.verifyTarget(spec.id, mpn)).toThrow('target-identity-ambiguous')
+  })
+
+  it('never substitutes a live foreign record for a revoked rule key', async () => {
+    const mpn = 'GR0402F10KTAG00'
+    const { projection, facts } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, { mpn, mfr: 'giantohm', status: 'tombstone' }),
+      catalogPairFixture('resistor', 1, {
+        mpn, mfr: 'vishay', manufacturerName: 'Vishay', packageCode: '0402',
+        specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+      })
+    ])
+    const engine = new BusinessEngine(registry)
+    const run = { ...defaults, facts, catalogRules: projection.rules }
+    const view = await engine.run({ ...run, id: 'foreign', input: { kind: 'parse', partNumber: mpn } }, { aborted: false })
+    expect(view.diagnostics).toContainEqual(expect.objectContaining({ partKey: 'giantohm:' + mpn }))
+    expect(view.availableCount).toBe(0)
+    const spec = await engine.run({ ...run, id: 'spec', input: { kind: 'text', text: '10kΩ 0402' } }, { aborted: false })
+    expect(() => engine.verifyTarget(spec.id, mpn)).toThrow('target-identity-ambiguous')
+  })
+
+  it('normalizes only Unicode whitespace and keeps colons and U+FEFF in the full target key', async () => {
+    const mpn = 'SYN:ABC'
+    const { projection, facts } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, { mpn, mfr: 'giantohm' }),
+      catalogPairFixture('resistor', 1, { mpn: '\uFEFF' + mpn, mfr: 'giantohm', status: 'tombstone' })
+    ])
+    const engine = new BusinessEngine(registry)
+    const raw = '\u3000' + mpn + '\u2003'
+    const view = await engine.run({
+      ...defaults, id: 'unicode', facts, catalogRules: projection.rules, input: { kind: 'parse', partNumber: raw }
+    }, { aborted: false })
+    expect(view.inputEvidence).toMatchObject({ partNumber: raw })
+    expect(view.request?.exactPartNumber).toBe(mpn)
+    expect(view.availableCount).toBe(1)
+    expect(() => engine.verifyTarget(view.id, '\uFEFF' + mpn)).toThrow('target-rule-unsupported')
+  })
+
+  it('keeps padded ambiguous parses blocked even with a fixed category', async () => {
+    const partNumber = '\u3000LQH32PN4R7MGR0 '
+    const view = await new BusinessEngine(registry).run({
+      ...defaults, id: 'padded', input: { kind: 'parse', partNumber, category: 'inductor' }
+    }, { aborted: false })
+    expect(view.inputEvidence).toMatchObject({ partNumber, category: 'inductor' })
+    expect(view.ruleEvidence[0].status).toBe('ambiguous')
+    expect(view.request).toBeNull()
+    expect(view.blocked).toBe(true)
+  })
+
   it('still blocks the rule and reports CATALOG_TOMBSTONE for a true same-key tombstone', async () => {
     const mpn = 'GR0402F10KTAG00'
     const { projection, facts } = catalogFactsFromPairs([

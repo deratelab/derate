@@ -11,7 +11,7 @@
  */
 import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
 import type { ManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
-import type { LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
+import { trimCatalogMpn, type LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
 
 /** 精确身份（类别 + 料号 + 厂家；历史 PN 大小写不敏感，可信条目按 pnKey 精确匹配；身份值原样返回） */
 export interface CatalogIdentity {
@@ -57,18 +57,18 @@ export function createCatalogContext(entries: readonly PartDatabaseEntry[]): Cat
   // 权威条目的精确身份区分大小写比较；
   // 随包/历史条目保持原有大小写不敏感口径。
   const samePn = (entry: PartDatabaseEntry, key: string): boolean => {
-    if (entry.localCatalog) return entry.partNumber === key
+    if (entry.localCatalog) return trimCatalogMpn(entry.partNumber) === key
     return entry.partNumber.toLowerCase() === key.toLowerCase()
   }
   return {
     entries,
     byPartNumber(partNumber: string): PartDatabaseEntry[] {
-      const key = partNumber.trim()
+      const key = trimCatalogMpn(partNumber)
       if (!key) return []
       return matches((entry) => samePn(entry, key))
     },
     byIdentity(identity: CatalogIdentity): PartDatabaseEntry[] {
-      const key = identity.partNumber.trim()
+      const key = trimCatalogMpn(identity.partNumber)
       if (!key) return []
       return matches(
         (entry) =>

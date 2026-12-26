@@ -23,6 +23,7 @@ import type { SpecUnderstanding } from './part-number/spec-understanding-core'
 import type { BusinessRun } from './engine'
 import type { CatalogFactIndex, EvaluatedPool } from './engine-pool-store'
 import { findCatalogTombstonesForMpn } from './engine-candidate-assembly'
+import { trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import type { LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
 
 export const understandingEvidence = (value: SpecUnderstanding) => ({
@@ -117,25 +118,27 @@ function resolveIdentityLookup(
   request: CandidateRequest | null
   parsedFacts: BusinessFact[]
 } {
+  const partNumber = options.partNumber.length <= 512 ? trimCatalogMpn(options.partNumber) : options.partNumber
   const parsed = registry.parse!({
     kind: 'parse',
-    partNumber: options.partNumber,
+    partNumber,
     category: options.category
   })
+  const diagnostics: unknown[] = [...parsed.diagnostics]
   let blocked = parsed.status !== 'matched'
   let request: CandidateRequest | null = null
   let parsedFacts: BusinessFact[] = []
 
   if (parsed.status === 'matched') {
     const match = parsed.matches[0]
-    const projection = projectParsedParams(match.category, match.parameters, options.partNumber)
+    const projection = projectParsedParams(match.category, match.parameters, partNumber)
     request = buildCandidateRequest(match.category, projection, [])
     parsedFacts = parsed.matches.map((item) => parsedFactWithSeries(registry, item))
   } else if (parsed.status === 'unknown') {
-    const signed = (factIndex.catalogParts.get(options.partNumber) ?? []).map(({ fact }) => fact)
+    const signed = (factIndex.catalogParts.get(partNumber) ?? []).map(({ fact }) => fact)
     const matchingTombstones = findCatalogTombstonesForMpn(
       options.catalogRules,
-      options.partNumber
+      partNumber
     )
     const catalogManufacturers = new Set<string>()
     for (const fact of signed) {
@@ -146,6 +149,11 @@ function resolveIdentityLookup(
       catalogManufacturers.add(match.manufacturerSlug)
     }
     const hasCatalogManufacturerAmbiguity = catalogManufacturers.size > 1
+    if (hasCatalogManufacturerAmbiguity) {
+      diagnostics.push({
+        kind: 'CATALOG_MANUFACTURER_AMBIGUOUS', partNumber, manufacturers: [...catalogManufacturers].sort()
+      })
+    }
     if (
       !hasCatalogManufacturerAmbiguity &&
       signed.length === 1 &&
@@ -153,7 +161,7 @@ function resolveIdentityLookup(
     ) {
       request = {
         category: signed[0].entry.category,
-        exactPartNumber: options.partNumber,
+        exactPartNumber: partNumber,
         textTokens: [],
         capability: {}
       }
@@ -165,7 +173,7 @@ function resolveIdentityLookup(
     ) {
       request = {
         category: options.category,
-        exactPartNumber: options.partNumber,
+        exactPartNumber: partNumber,
         textTokens: [],
         capability: {}
       }
@@ -174,7 +182,7 @@ function resolveIdentityLookup(
     if (options.fallbackRequestWhenBlocked && options.category) {
       request = {
         category: options.category,
-        exactPartNumber: options.partNumber,
+        exactPartNumber: partNumber,
         textTokens: [],
         capability: {}
       }
@@ -184,7 +192,7 @@ function resolveIdentityLookup(
   return {
     ruleEvidence: [parsed],
     blocked,
-    diagnostics: parsed.diagnostics,
+    diagnostics,
     request,
     parsedFacts
   }
@@ -209,8 +217,9 @@ export function routeBusinessInput(
   let inputEvidence: Readonly<Record<string, unknown>> = { kind: input.kind }
 
   if (input.kind === 'manual') {
+    const partNumber = trimCatalogMpn(input.partNumber)
     if (
-      !input.partNumber.trim() ||
+      !partNumber ||
       input.partNumber.length > 512 ||
       !input.manufacturer.trim() ||
       input.manufacturer.length > 256 ||
@@ -219,7 +228,7 @@ export function routeBusinessInput(
       throw new Error('manual-input-invalid')
     request = {
       category: input.category,
-      exactPartNumber: input.partNumber,
+      exactPartNumber: partNumber,
       textTokens: [],
       capability: {}
     }
@@ -231,7 +240,7 @@ export function routeBusinessInput(
         source: 'manual-unverified',
         parameterSupport: 'supported',
         entry: {
-          partNumber: input.partNumber,
+          partNumber,
           manufacturer: input.manufacturer,
           category: input.category,
           series: '',

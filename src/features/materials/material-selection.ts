@@ -276,8 +276,7 @@ export class MaterialSelection {
       throw new Error('row-pool-not-loaded')
     const { view } = owner
     const expectedSelection = this.selectionVersion(row.selection)
-    const target = partNumber.trim()
-    const found = await this.computation.verifyTarget(view.id, target)
+    const found = await this.computation.verifyTarget(view.id, partNumber)
     this.pools.assertOwner(rowId, view)
     if (!found) throw new Error('target-rule-unsupported')
     const observed = this.workspace.row(rowId)

@@ -753,6 +753,9 @@ describe('derived selection confirmation and manual target hard gate', () => {
     const h = preferenceHarness({ decisions: [signed], namespace: catalogNamespace })
     const target = await submitted(h)
     await expect(
+      h.application.verifyAndApplySelection(target, '\uFEFFCaseSensitivePN', '人工料号验证')
+    ).rejects.toThrow('target-rule-unsupported')
+    await expect(
       h.application.verifyAndApplySelection(target, 'casesensitivepn', '人工料号验证')
     ).rejects.toThrow('target-rule-unsupported')
     expect(h.workspace.current.rows[0].selection).toBeNull()

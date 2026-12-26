@@ -6,6 +6,7 @@ import {
   type SpecFieldName,
   type SpecDiagnostic
 } from './spec-understanding-core'
+import { trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import { createCatalogContext } from './catalog-context'
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
 import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
@@ -130,11 +131,12 @@ function prepare(
       ...tokens.map((token) => token.text).filter(sourceCandidate)
     ])
   ]
+  const exact = trimCatalogMpn(raw)
   const target =
     !options.bomContext &&
-    (sourceCandidate(raw.trim()) || /^\d{6,}$/.test(raw.trim())) &&
+    (sourceCandidate(exact) || /^\d{6,}$/.test(exact)) &&
     understanding.fieldOrigins.length === 0
-      ? raw.trim()
+      ? exact
       : undefined
   const category = understanding.category ?? options.fixedCategory ?? null
   const fields: Partial<

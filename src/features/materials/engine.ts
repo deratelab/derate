@@ -15,7 +15,7 @@ import type {
   ManufacturerId
 } from '@/domain/part-number/manufacturer-policy'
 import type { PreferenceCapture, CandidateGroupOffsets } from './candidate-display'
-import type { LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
+import { ruleCatalogKey, type LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
 import type { CatalogDetailPage } from '@/features/catalog-records/association'
 import { BUSINESS_POOL_BUDGET, EnginePoolStore } from './engine-pool-store'
 import {
@@ -207,14 +207,14 @@ export class BusinessEngine {
     let supplementation: Readonly<Record<string, unknown>> = { stage: 'initial', requestVersion: 1 }
 
     const folding = createRuleFoldingSession(run, index)
+    const identityKey = mode === 'identity' && parsedFacts.length ? ruleCatalogKey(parsedFacts[0]) : undefined
     parsedFacts = parsedFacts.filter(folding.ruleAvailable)
     const tombstones = collectCatalogTombstoneDiagnostics({
       input: run.input,
       identityPartNumber,
       request,
       ruleEvidence,
-      catalogRules: run.catalogRules,
-      factIndex: index
+      catalogRules: run.catalogRules
     })
     if (tombstones.length) diagnostics = [...diagnostics, ...tombstones]
 
@@ -316,6 +316,7 @@ export class BusinessEngine {
       {
         request,
         mode,
+        identityKey,
         facts: run.facts,
         policy: run.policy,
         preferredManufacturers: run.preferredManufacturers,

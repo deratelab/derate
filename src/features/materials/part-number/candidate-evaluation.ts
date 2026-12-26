@@ -1,5 +1,5 @@
 /** Target candidate evaluation: one comparison per fact, explicit sources, full pool before paging. */
-import { localCatalogPartKey } from '@/features/catalog-records/local-catalog'
+import { localCatalogPartKey, trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import type { PartDatabaseEntry, PartCategory, SpecScoreField } from '@/domain/part-number/types'
 import type { CandidateRequest } from '@/domain/part-number/request'
@@ -57,6 +57,8 @@ export interface BusinessDecision {
 export interface BusinessEvaluationInput {
   readonly request: CandidateRequest
   readonly mode: 'identity' | 'spec' | 'text'
+  /** A resolved rule or manual identity must never select another manufacturer's same-spelling record. */
+  readonly identityKey?: string | null
   readonly facts: readonly BusinessFact[]
   readonly policy: ManufacturerPolicySnapshot
   readonly preferredManufacturers: readonly ManufacturerId[]
@@ -199,7 +201,7 @@ export class BusinessFactIndex {
       this.positions.set(fact, position)
       append(this.categories, fact.entry.category, item)
       if (fact.source === 'catalog-local') {
-        append(this.catalogParts, pn, item)
+        append(this.catalogParts, trimCatalogMpn(pn), item)
         const key = businessCandidatePartKey(fact.entry)
         if (!storedParts.has(key)) {
           storedParts.add(key)
@@ -313,7 +315,7 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
       !exact ||
       (legacyCase
         ? entry.partNumber.toUpperCase() === exact.toUpperCase()
-        : entry.partNumber === exact)
+        : trimCatalogMpn(entry.partNumber) === exact && (input.identityKey === undefined || input.identityKey === partKey))
     if (entry.category !== request.category || !identityMatches) {
       rejected.hard += 1
       return
@@ -335,7 +337,7 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
     }
     const comparison = computeCandidateFacts(
       definition,
-      legacyCase && exact && identityMatches
+      exact && identityMatches && entry.partNumber !== exact
         ? { ...request, exactPartNumber: entry.partNumber }
         : request,
       entry,
