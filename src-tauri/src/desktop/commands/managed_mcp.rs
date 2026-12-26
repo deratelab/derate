@@ -25,7 +25,7 @@ fn response(status: super::super::managed_mcp::controller::ManagedStatus) -> Res
 #[cfg(not(windows))]
 fn unavailable() -> Result<Value, String> {
     Ok(
-        serde_json::json!({"supported":false,"state":"unavailable","nodeSelected":false,"canEnable":false,"minNodeMajor":20,"observedSessions":0,"code":"managed-platform-unavailable","catalogAvailable":false}),
+        serde_json::json!({"supported":false,"state":"unavailable","nodeSelected":false,"canEnable":false,"minNodeMajor":20,"observedSessions":0,"code":"managed-platform-unavailable","catalogAvailable":false,"catalogMode":"off","canEnableCatalog":false}),
     )
 }
 #[cfg(windows)]
@@ -45,7 +45,29 @@ fn consume_token(token: &str) -> Option<std::path::PathBuf> {
     detected_store().lock().ok()?.remove(token)
 }
 #[cfg(windows)]
+fn catalog_host(
+    window: &tauri::WebviewWindow,
+) -> Option<std::sync::Arc<super::super::catalog::host::Host>> {
+    window
+        .try_state::<std::sync::Arc<super::super::catalog::host::Host>>()
+        .map(|state| state.inner().clone())
+}
+#[cfg(windows)]
+fn enrich_status(
+    controller: &super::super::managed_mcp::controller::Controller,
+    host: Option<&super::super::catalog::host::Host>,
+    status: &mut super::super::managed_mcp::controller::ManagedStatus,
+) {
+    let Some(host) = host else {
+        controller.apply_catalog_host(status, false, None);
+        return;
+    };
+    let live_pipe = host.active_catalog_pipe();
+    controller.apply_catalog_host(status, host.catalog_sharing_ready(), live_pipe.as_deref());
+}
+#[cfg(windows)]
 async fn selection_action(
+    host: Option<std::sync::Arc<super::super::catalog::host::Host>>,
     pick: impl FnOnce() -> Result<Option<std::path::PathBuf>, &'static str> + Send + 'static,
 ) -> Result<Value, String> {
     use super::super::managed_mcp::controller::{Controller, ManagedStatus};
@@ -56,12 +78,18 @@ async fn selection_action(
                 before
                     .code
                     .get_or_insert_with(|| "managed-unavailable".into());
+                enrich_status(&controller, host.as_deref(), &mut before);
                 return response(before);
             }
             match pick() {
-                Ok(path) => response(controller.choose(path)),
+                Ok(path) => {
+                    let mut status = controller.choose(path);
+                    enrich_status(&controller, host.as_deref(), &mut status);
+                    response(status)
+                }
                 Err(code) => {
                     before.code = Some(code.into());
+                    enrich_status(&controller, host.as_deref(), &mut before);
                     response(before)
                 }
             }
@@ -78,15 +106,21 @@ async fn selection_action(
 
 #[cfg(windows)]
 async fn status_action(
+    host: Option<std::sync::Arc<super::super::catalog::host::Host>>,
     run: impl FnOnce(
             super::super::managed_mcp::controller::Controller,
+            Option<&super::super::catalog::host::Host>,
         ) -> super::super::managed_mcp::controller::ManagedStatus
         + Send
         + 'static,
 ) -> Result<Value, String> {
     use super::super::managed_mcp::controller::{Controller, ManagedStatus};
     tauri::async_runtime::spawn_blocking(move || match Controller::production() {
-        Ok(controller) => response(run(controller)),
+        Ok(controller) => {
+            let mut status = run(controller.clone(), host.as_deref());
+            enrich_status(&controller, host.as_deref(), &mut status);
+            response(status)
+        }
         Err(e) => response(ManagedStatus::unavailable(e.code)),
     })
     .await
@@ -97,7 +131,21 @@ pub async fn managed_mcp_status(window: tauri::WebviewWindow) -> Result<Value, S
     allowed(&window)?;
     #[cfg(windows)]
     {
-        status_action(|controller| controller.status()).await
+        let host = catalog_host(&window);
+        status_action(host, |controller, host| {
+            let live_pipe = host.and_then(|h| h.active_catalog_pipe());
+            controller.reconcile_catalog_state(live_pipe.as_deref());
+            let status = controller.status();
+            if status.state != "enabled" && live_pipe.is_some() {
+                if let Some(host) = host {
+                    let _ = host.stop_active_catalog_sharing(
+                        std::time::Instant::now() + std::time::Duration::from_secs(3),
+                    );
+                }
+            }
+            status
+        })
+        .await
     }
     #[cfg(not(windows))]
     {
@@ -109,7 +157,8 @@ pub async fn managed_mcp_choose_node(window: tauri::WebviewWindow) -> Result<Val
     allowed(&window)?;
     #[cfg(windows)]
     {
-        selection_action(|| {
+        let host = catalog_host(&window);
+        selection_action(host, || {
             use std::sync::atomic::{AtomicBool, Ordering};
             static PICKING: AtomicBool = AtomicBool::new(false);
             if PICKING
@@ -195,8 +244,12 @@ pub async fn managed_mcp_select_detected(
     allowed(&window)?;
     #[cfg(windows)]
     {
+        let host = catalog_host(&window);
         let selected = consume_token(&token);
-        selection_action(move || selected.map(Some).ok_or("runtime-node-not-selected")).await
+        selection_action(host, move || {
+            selected.map(Some).ok_or("runtime-node-not-selected")
+        })
+        .await
     }
     #[cfg(not(windows))]
     {
@@ -209,7 +262,21 @@ pub async fn managed_mcp_recheck(window: tauri::WebviewWindow) -> Result<Value, 
     allowed(&window)?;
     #[cfg(windows)]
     {
-        status_action(|controller| controller.recheck()).await
+        let host = catalog_host(&window);
+        status_action(host, |controller, host| {
+            let status = controller.recheck();
+            if status.state != "enabled" {
+                if let Some(host) = host {
+                    if host.active_catalog_pipe().is_some() {
+                        let _ = host.stop_active_catalog_sharing(
+                            std::time::Instant::now() + std::time::Duration::from_secs(3),
+                        );
+                    }
+                }
+            }
+            status
+        })
+        .await
     }
     #[cfg(not(windows))]
     {
@@ -221,7 +288,8 @@ pub async fn managed_mcp_enable(window: tauri::WebviewWindow) -> Result<Value, S
     allowed(&window)?;
     #[cfg(windows)]
     {
-        status_action(|controller| controller.enable()).await
+        let host = catalog_host(&window);
+        status_action(host, |controller, _| controller.enable()).await
     }
     #[cfg(not(windows))]
     {
@@ -233,7 +301,67 @@ pub async fn managed_mcp_disable(window: tauri::WebviewWindow) -> Result<Value, 
     allowed(&window)?;
     #[cfg(windows)]
     {
-        status_action(|controller| controller.disable()).await
+        let host = catalog_host(&window);
+        status_action(host, |controller, host| {
+            if let Some(host) = host {
+                let _ = host.disable_active_catalog_sharing(&controller);
+            }
+            controller.disable()
+        })
+        .await
+    }
+    #[cfg(not(windows))]
+    {
+        unavailable()
+    }
+}
+#[tauri::command]
+pub async fn managed_mcp_enable_catalog(window: tauri::WebviewWindow) -> Result<Value, String> {
+    allowed(&window)?;
+    #[cfg(windows)]
+    {
+        let host = catalog_host(&window);
+        status_action(host, |controller, host| {
+            let result = match host {
+                Some(host) => host.enable_active_catalog_sharing(&controller),
+                None => Err(crate::catalog_format::CatalogError::new(
+                    "query-unavailable",
+                    "Local Catalog host unavailable",
+                )),
+            };
+            let mut status = controller.status();
+            if let Err(error) = result {
+                status.code = Some(error.code);
+            }
+            status
+        })
+        .await
+    }
+    #[cfg(not(windows))]
+    {
+        unavailable()
+    }
+}
+#[tauri::command]
+pub async fn managed_mcp_disable_catalog(window: tauri::WebviewWindow) -> Result<Value, String> {
+    allowed(&window)?;
+    #[cfg(windows)]
+    {
+        let host = catalog_host(&window);
+        status_action(host, |controller, host| {
+            let result = match host {
+                Some(host) => host.disable_active_catalog_sharing(&controller),
+                None => controller.revoke_active_catalog(
+                    std::time::Instant::now() + std::time::Duration::from_secs(3),
+                ),
+            };
+            let mut status = controller.status();
+            if let Err(error) = result {
+                status.code = Some(error.code);
+            }
+            status
+        })
+        .await
     }
     #[cfg(not(windows))]
     {

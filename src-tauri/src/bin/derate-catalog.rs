@@ -236,6 +236,8 @@ fn run() -> Result<()> {
         }
         #[cfg(all(feature = "desktop", windows, not(feature = "workbench-validation")))]
         [cmd] if cmd == "managed-mcp" => return derate_lib::managed_mcp(),
+        #[cfg(all(feature = "desktop", windows, not(feature = "workbench-validation")))]
+        [cmd] if cmd == "managed-mcp-reader" => return derate_lib::managed_mcp_reader(),
         [arg] if matches!(arg.to_str(), Some("--help" | "-h")) => {
             println!("{USAGE}");
             return Ok(());

@@ -27,6 +27,10 @@ struct ProfileLock {
 pub(crate) struct Host {
     root: PathBuf,
     profile_lock: Mutex<Option<ProfileLock>>,
+    #[cfg(all(windows, not(feature = "workbench-validation")))]
+    active_bridge: Mutex<Option<super::catalog_active_bridge::ActiveBridge>>,
+    #[cfg(all(windows, not(feature = "workbench-validation")))]
+    sharing_op: Mutex<()>,
     closing: AtomicBool,
     closed: AtomicBool,
     draining: AtomicBool,
@@ -105,6 +109,15 @@ impl Host {
     }
     fn drain(&self, deadline: std::time::Instant) -> CatalogResult<()> {
         self.closing.store(true, Ordering::Release);
+        #[cfg(all(windows, not(feature = "workbench-validation")))]
+        {
+            let _op = drain_lock(&self.sharing_op, deadline)?;
+            if let Ok(controller) = super::super::managed_mcp::controller::Controller::production()
+            {
+                let _ = controller.revoke_active_catalog(deadline);
+            }
+            self.stop_active_catalog_sharing(deadline)?;
+        }
         self.local.database.begin_close();
         drain_lock(&self.files, deadline)?.revoke_window("main");
         for cancel in drain_lock(&self.jobs, deadline)?.values() {
@@ -139,6 +152,193 @@ impl Host {
         lock.take();
         self.closed.store(true, Ordering::Release);
         Ok(())
+    }
+}
+
+#[cfg(all(windows, not(feature = "workbench-validation")))]
+impl Host {
+    pub(crate) fn active_catalog_pipe(&self) -> Option<String> {
+        self.active_bridge
+            .lock()
+            .ok()
+            .and_then(|guard| guard.as_ref().map(|bridge| bridge.pipe().to_owned()))
+    }
+
+    fn expected_peer_image(&self) -> CatalogResult<super::catalog_permit_transport::VerifiedImage> {
+        #[cfg(test)]
+        let exe = std::env::current_exe().map_err(|_| {
+            CatalogError::new("catalog-permit-denied", "peer executable unavailable")
+        })?;
+        #[cfg(not(test))]
+        let exe = super::catalog_permit_transport::sibling_exe("derate-catalog.exe")?;
+        super::catalog_permit_transport::VerifiedImage::pin(&exe)
+    }
+
+    fn canonical_profile_allowed(&self) -> bool {
+        #[cfg(test)]
+        {
+            self.root.is_dir()
+        }
+        #[cfg(not(test))]
+        {
+            let Ok(expected) = super::super::managed_mcp::state::known_catalog_profile() else {
+                return false;
+            };
+            let (Ok(expected), Ok(actual)) = (
+                std::fs::canonicalize(&expected),
+                std::fs::canonicalize(&self.root),
+            ) else {
+                return false;
+            };
+            actual == expected
+        }
+    }
+
+    pub(crate) fn catalog_sharing_ready(&self) -> bool {
+        !self.closing.load(Ordering::Acquire)
+            && self
+                .profile_lock
+                .lock()
+                .ok()
+                .is_some_and(|guard| guard.is_some())
+            && self.canonical_profile_allowed()
+            && self.expected_peer_image().is_ok()
+    }
+
+    pub(crate) fn stop_active_catalog_sharing(
+        &self,
+        deadline: std::time::Instant,
+    ) -> CatalogResult<()> {
+        let bridge = drain_lock(&self.active_bridge, deadline)?.take();
+        if let Some(bridge) = bridge {
+            if let Some(lifecycle) = bridge.stop() {
+                if let Some(lock) = drain_lock(&self.profile_lock, deadline)?.as_mut() {
+                    lock.lifecycle = Some(lifecycle);
+                }
+            }
+        }
+        if let Some(lifecycle) = drain_lock(&self.profile_lock, deadline)?
+            .as_mut()
+            .and_then(|lock| lock.lifecycle.as_mut())
+        {
+            lifecycle.drain(deadline)?;
+        }
+        Ok(())
+    }
+
+    pub(in crate::desktop) fn enable_active_catalog_sharing(
+        &self,
+        controller: &super::super::managed_mcp::controller::Controller,
+    ) -> CatalogResult<()> {
+        let _op = self.sharing_op.lock().map_err(|_| {
+            CatalogError::new("managed-unavailable", "Catalog sharing lock poisoned")
+        })?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        if !self.catalog_sharing_ready() {
+            return Err(CatalogError::new(
+                "query-unavailable",
+                "Local Catalog sharing is unavailable",
+            ));
+        }
+        let status = controller.status();
+        if status.state != "enabled" {
+            return Err(CatalogError::new(
+                "managed-disabled",
+                "Enable Managed MCP before sharing local Catalog",
+            ));
+        }
+        if let Some(existing_pipe) = self.active_catalog_pipe() {
+            controller.grant_active_catalog(existing_pipe)?;
+            return Ok(());
+        }
+        let peer_image = self.expected_peer_image()?;
+        let mut lifecycle = {
+            let mut lock_guard = drain_lock(&self.profile_lock, deadline)?;
+            let Some(lock) = lock_guard.as_mut() else {
+                return Err(CatalogError::new(
+                    "database-unavailable",
+                    "Catalog profile is closed",
+                ));
+            };
+            if lock._path_guards.is_none() {
+                lock._path_guards = Some(super::catalog_readonly::guard_windows_parent(
+                    &self.root.join("catalog-host.lock"),
+                )?);
+            }
+            match lock.lifecycle.take() {
+                Some(lifecycle) => lifecycle,
+                None => super::catalog_lifecycle::Lifecycle::initialize(&self.root)?,
+            }
+        };
+        let restore_lifecycle = |lifecycle: super::catalog_lifecycle::Lifecycle| {
+            if let Ok(mut guard) = self.profile_lock.lock() {
+                if let Some(lock) = guard.as_mut() {
+                    lock.lifecycle = Some(lifecycle);
+                }
+            }
+        };
+        if let Err(error) = self.local.database.enable_wal() {
+            restore_lifecycle(lifecycle);
+            return Err(error);
+        }
+        if let Err(error) = lifecycle.publish() {
+            restore_lifecycle(lifecycle);
+            return Err(error);
+        }
+        let bridge = match super::catalog_active_bridge::ActiveBridge::start(lifecycle, peer_image)
+        {
+            Ok(bridge) => bridge,
+            Err(boxed) => {
+                let (error, mut lifecycle) = *boxed;
+                let _ = lifecycle.drain(deadline);
+                restore_lifecycle(lifecycle);
+                return Err(error);
+            }
+        };
+        let pipe = bridge.pipe().to_owned();
+        *drain_lock(&self.active_bridge, deadline)? = Some(bridge);
+        if let Err(error) = controller.grant_active_catalog(pipe) {
+            let _ = self.stop_active_catalog_sharing(deadline);
+            return Err(error);
+        }
+        Ok(())
+    }
+
+    pub(in crate::desktop) fn disable_active_catalog_sharing(
+        &self,
+        controller: &super::super::managed_mcp::controller::Controller,
+    ) -> CatalogResult<()> {
+        let _op = self.sharing_op.lock().map_err(|_| {
+            CatalogError::new("managed-unavailable", "Catalog sharing lock poisoned")
+        })?;
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        let revoke = controller.revoke_active_catalog(deadline);
+        let stop = self.stop_active_catalog_sharing(deadline);
+        revoke.and(stop)
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_open_profile_host(app_root: &std::path::Path) -> Self {
+        let now = std::time::Duration::from_secs(1_800_000_000);
+        let (root, profile_lock, local) = open_profile(app_root, now).unwrap();
+        Self {
+            root,
+            profile_lock: Mutex::new(Some(profile_lock)),
+            active_bridge: Mutex::new(None),
+            sharing_op: Mutex::new(()),
+            closing: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            draining: AtomicBool::new(false),
+            local,
+            files: Mutex::new(FileGrants::default()),
+            jobs: Mutex::new(HashMap::new()),
+            dialog: AtomicBool::new(false),
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn test_drain(&self, deadline: std::time::Instant) -> CatalogResult<()> {
+        self.drain(deadline)
     }
 }
 
@@ -342,6 +542,10 @@ pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
     let host = Arc::new(Host {
         root,
         profile_lock: Mutex::new(Some(file)),
+        #[cfg(all(windows, not(feature = "workbench-validation")))]
+        active_bridge: Mutex::new(None),
+        #[cfg(all(windows, not(feature = "workbench-validation")))]
+        sharing_op: Mutex::new(()),
         closing: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         draining: AtomicBool::new(false),
@@ -479,6 +683,10 @@ mod tests {
         let host = Host {
             root,
             profile_lock: Mutex::new(Some(profile_lock)),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            active_bridge: Mutex::new(None),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_op: Mutex::new(()),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             draining: AtomicBool::new(false),
@@ -494,6 +702,61 @@ mod tests {
             1
         );
         drop(host);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn native_wal_reopen_materializes_sidecars_without_advancing_generation() {
+        let dir = std::env::temp_dir().join(format!("derate-wal-reopen-{}", uuid::Uuid::new_v4()));
+        let now = std::time::Duration::from_secs(1_800_000_000);
+        let (root, profile_lock, local) = open_profile(&dir, now).unwrap();
+        local.database.enable_wal().unwrap();
+        let host = Host {
+            root: root.clone(),
+            profile_lock: Mutex::new(Some(profile_lock)),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            active_bridge: Mutex::new(None),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_op: Mutex::new(()),
+            closing: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            draining: AtomicBool::new(false),
+            local,
+            files: Mutex::new(FileGrants::default()),
+            jobs: Mutex::new(HashMap::new()),
+            dialog: AtomicBool::new(false),
+        };
+        host.drain(std::time::Instant::now() + std::time::Duration::from_secs(3))
+            .unwrap();
+        drop(host);
+        assert!(!root.join("catalog.sqlite3-wal").exists());
+        assert!(!root.join("catalog.sqlite3-shm").exists());
+        let (root2, profile_lock2, local2) = open_profile(&dir, now).unwrap();
+        assert_eq!(local2.database.native_summary().unwrap().generation, 1);
+        local2.database.enable_wal().unwrap();
+        assert!(root2.join("catalog.sqlite3-wal").is_file());
+        assert!(root2.join("catalog.sqlite3-shm").is_file());
+        assert_eq!(local2.database.native_summary().unwrap().generation, 1);
+        let host2 = Host {
+            root: root2,
+            profile_lock: Mutex::new(Some(profile_lock2)),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            active_bridge: Mutex::new(None),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_op: Mutex::new(()),
+            closing: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            draining: AtomicBool::new(false),
+            local: local2,
+            files: Mutex::new(FileGrants::default()),
+            jobs: Mutex::new(HashMap::new()),
+            dialog: AtomicBool::new(false),
+        };
+        host2
+            .drain(std::time::Instant::now() + std::time::Duration::from_secs(3))
+            .unwrap();
+        drop(host2);
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -535,6 +798,10 @@ mod tests {
         let host = Host {
             root: root.clone(),
             profile_lock: Mutex::new(Some(profile_lock)),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            active_bridge: Mutex::new(None),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_op: Mutex::new(()),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             draining: AtomicBool::new(false),
@@ -596,6 +863,10 @@ mod tests {
         let host = Host {
             root: root.clone(),
             profile_lock: Mutex::new(Some(profile_lock)),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            active_bridge: Mutex::new(None),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_op: Mutex::new(()),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             draining: AtomicBool::new(false),

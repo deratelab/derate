@@ -1,6 +1,7 @@
 import { invoke } from '@tauri-apps/api/core'
 
 export type ManagedMcpState = 'unconfigured' | 'disabled' | 'enabled' | 'stopping' | 'unavailable'
+export type ManagedMcpCatalogMode = 'off' | 'active'
 export interface ManagedMcpStatus {
   supported: boolean
   state: ManagedMcpState
@@ -14,7 +15,9 @@ export interface ManagedMcpStatus {
   observedSessions: number
   code?: string
   cancelled?: boolean
-  catalogAvailable: false
+  catalogAvailable: boolean
+  catalogMode: ManagedMcpCatalogMode
+  canEnableCatalog: boolean
 }
 export interface DetectedManagedNode {
   token?: string
@@ -34,6 +37,8 @@ type StatusCommand =
   | 'managed_mcp_recheck'
   | 'managed_mcp_enable'
   | 'managed_mcp_disable'
+  | 'managed_mcp_enable_catalog'
+  | 'managed_mcp_disable_catalog'
 const states: readonly ManagedMcpState[] = [
   'unconfigured',
   'disabled',
@@ -41,6 +46,7 @@ const states: readonly ManagedMcpState[] = [
   'stopping',
   'unavailable'
 ]
+const catalogModes: readonly ManagedMcpCatalogMode[] = ['off', 'active']
 const object = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value)
 function stableCode(value: unknown): string | undefined {
@@ -66,7 +72,9 @@ export function unavailableManagedMcp(code = 'managed-unavailable'): ManagedMcpS
     minNodeMajor: 20,
     observedSessions: 0,
     code,
-    catalogAvailable: false
+    catalogAvailable: false,
+    catalogMode: 'off',
+    canEnableCatalog: false
   }
 }
 function decodeStatus(value: unknown): ManagedMcpStatus {
@@ -79,13 +87,20 @@ function decodeStatus(value: unknown): ManagedMcpStatus {
     typeof value.observedSessions !== 'number' ||
     !Number.isSafeInteger(value.observedSessions) ||
     value.observedSessions < 0 ||
-    value.catalogAvailable !== false ||
+    typeof value.catalogAvailable !== 'boolean' ||
+    !catalogModes.includes(value.catalogMode as ManagedMcpCatalogMode) ||
+    typeof value.canEnableCatalog !== 'boolean' ||
     (value.minNodeMajor !== undefined &&
       (typeof value.minNodeMajor !== 'number' ||
         !Number.isSafeInteger(value.minNodeMajor) ||
         value.minNodeMajor < 1)) ||
     (value.cancelled !== undefined && typeof value.cancelled !== 'boolean') ||
     (!value.supported && value.state !== 'unavailable') ||
+    (!value.supported &&
+      (value.catalogAvailable || value.catalogMode !== 'off' || value.canEnableCatalog)) ||
+    (!value.catalogAvailable && (value.catalogMode !== 'off' || value.canEnableCatalog)) ||
+    (value.state !== 'enabled' && (value.catalogMode !== 'off' || value.canEnableCatalog)) ||
+    (value.catalogMode === 'active' && value.canEnableCatalog) ||
     (value.state === 'enabled' && !value.nodeSelected) ||
     (value.state === 'unconfigured' && value.nodeSelected) ||
     (value.canEnable && (!value.supported || !value.nodeSelected || value.state !== 'disabled'))
@@ -100,7 +115,9 @@ function decodeStatus(value: unknown): ManagedMcpStatus {
     canEnable: value.canEnable,
     minNodeMajor: typeof value.minNodeMajor === 'number' ? value.minNodeMajor : 20,
     observedSessions: value.observedSessions,
-    catalogAvailable: false,
+    catalogAvailable: value.catalogAvailable,
+    catalogMode: value.catalogMode as ManagedMcpCatalogMode,
+    canEnableCatalog: value.canEnableCatalog,
     ...(nodePath ? { nodePath } : {}),
     ...(typeof value.version === 'string' && /^v?\d+\.\d+\.\d+$/.test(value.version)
       ? { version: value.version }
@@ -123,6 +140,8 @@ export const chooseManagedNode = () => status('managed_mcp_choose_node')
 export const recheckManagedNode = () => status('managed_mcp_recheck')
 export const enableManagedMcp = () => status('managed_mcp_enable')
 export const disableManagedMcp = () => status('managed_mcp_disable')
+export const enableManagedMcpCatalog = () => status('managed_mcp_enable_catalog')
+export const disableManagedMcpCatalog = () => status('managed_mcp_disable_catalog')
 
 export async function detectManagedNodes(): Promise<DetectedManagedNode[] | null> {
   try {

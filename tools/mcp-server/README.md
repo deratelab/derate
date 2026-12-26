@@ -14,18 +14,19 @@ The desktop does not bundle, install or automatically discover Node. The
 independent developer setup below remains separate; no active Catalog access
 or managed startup is authorized by the bundled script.
 
-### Managed desktop candidate (off by default)
+### Managed desktop service (off by default)
 
 A separate Windows native `derate-catalog managed-mcp` entry takes no
 additional arguments. It is disabled by default and requires verified desktop
 build materials and protected authority. The MCP Service section in Settings offers
-explicit native Node selection, recheck, enable, stop/retry, and an inert
-JSON/TOML configuration template. It contains only the fixed launcher and
-`managed-mcp` argument; preview/copy never updates a third-party client
-configuration or contains the chosen Node path, Catalog profile or token.
-Displayed version and architecture are last verification results,
-not a fresh execution. Recent session observations may expire or be
-unavailable; pending stop must be retried, not inferred from a count.
+explicit native Node selection, recheck, enable, stop/retry, an independent
+read-only local Catalog sharing toggle, and an inert JSON/TOML configuration
+template. It contains only the fixed launcher and `managed-mcp` argument;
+preview/copy never updates a third-party client configuration or contains the
+chosen Node path, Catalog profile or token. Displayed version and architecture
+are last verification results, not a fresh execution. Recent session
+observations may expire or be unavailable; pending stop must be retried, not
+inferred from a count.
 
 For Windows builds, run `pnpm tauri build` from the repository root.
 Running the raw Tauri CLI bypasses MCP packaging. If the app reports
@@ -39,11 +40,11 @@ permission store per installation identity. In Settings, select a trusted
 Node executable and wait for the check. Turn on the switch to display the
 configuration automatically. Paste JSON or TOML into the client and reconnect.
 
-The validation host registers none of the eight native commands. Isolated
-Chromium exercises the settings with synthetic IPC. Controller tests use
-disposable fixtures. Check the real file picker and both selection paths
-in the formal Windows main window before installer acceptance. Managed
-Catalog access remains off. Do not edit protected state to bypass checks.
+The validation host registers none of the ten native commands. Local Catalog
+sharing is strictly separate from the MCP master switch, defaults to off, is
+never auto-enabled on overwrite upgrades, and requires an explicit privacy
+confirmation while MCP is enabled on Windows. Non-Windows platforms stay
+fail-closed. Do not edit protected state to bypass checks.
 
 The controlled native implementation validates explicitly confirmed,
 local Windows x64 Node.js `>= 20.0.0` using executable and file identity
@@ -56,21 +57,23 @@ and per-session identity. Real stdout delivery requires a supported
 nonblocking pipe; unsupported pipes fail closed. Revocation stops delivery
 and drains only the owned child, never an external client. This cooperative
 same-user boundary is not protection against a
-malicious account owner, administrator or OS. Tests so far use Windows
-Debug native synthetic fixtures, not a signed installation or a real client.
+malicious account owner, administrator or OS.
 See [development verification](../../docs/development.md#windows-managed-stdio-isolation).
 
-A Windows synthetic active-Catalog isolation path also tests a private native
-broker. Public RPC bytes cannot issue its internal typed messages or supply a
-profile/path, SQL, process or permission. The native operation token, original
-RPC ID, protected authority epoch/session and host liveness are checked
-independently of the Node Worker. Raw reader frames are never forwarded as
-client responses. Revocation can stop related Workers after their reader
-has already closed and suppress stale results before final stdout delivery,
-without cancelling unrelated pure tools. Ordinary Catalog generations are
-separate from permission epochs. Abrupt host loss is observed on the next
-liveness check; already emitted bytes cannot be retracted. This is isolation,
-not a supported managed Catalog configuration or a signed real installation.
+When Windows read-only local Catalog sharing is enabled while Derate is
+running, the desktop host activates WAL mode with a bounded local permit bridge
+and isolated `derate-catalog managed-mcp-reader` subprocesses guarded by a
+strict read-only SQLite VFS (zero writes, zero local trust granted, no original
+datasheet evidence). Public RPC bytes cannot issue internal typed messages or
+supply a profile/path, SQL, process or permission. The native operation token,
+original RPC ID, protected authority epoch/session and host liveness are
+checked independently of the Node Worker. Raw reader frames are never forwarded
+as client responses. Turning off Catalog sharing revokes active Catalog queries
+immediately without interrupting offline circuit calculators or rule parsing;
+normal desktop exit revokes sharing, drains reader leases, and checkpoints WAL
+within its exit budget. Ordinary Catalog generations are separate from
+permission epochs. Abrupt host loss is observed on the next liveness check;
+already emitted bytes cannot be retracted.
 See [managed Catalog isolation](../../docs/development.md#windows-managed-catalog-isolation).
 The standalone instructions below remain unchanged.
 

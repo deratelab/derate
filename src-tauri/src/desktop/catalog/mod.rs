@@ -20,18 +20,20 @@ pub(crate) mod catalog_batch;
 
 #[cfg(windows)]
 mod catalog_lifecycle;
-#[cfg(all(windows, test))]
-mod catalog_permit_transport;
+#[cfg(all(windows, any(test, not(feature = "workbench-validation"))))]
+pub(in crate::desktop) mod catalog_permit_transport;
 
-#[cfg(all(windows, test))]
+#[cfg(all(windows, any(test, not(feature = "workbench-validation"))))]
 mod catalog_active_read;
 #[cfg(all(windows, test))]
 mod catalog_active_tests;
 
-#[cfg(all(windows, test))]
+#[cfg(all(windows, any(test, not(feature = "workbench-validation"))))]
 mod catalog_active_vfs;
 
+#[cfg(all(windows, not(feature = "workbench-validation")))]
+mod catalog_active_bridge;
 #[cfg(all(windows, test, not(feature = "workbench-validation")))]
 mod catalog_managed_tests;
-#[cfg(all(windows, test, not(feature = "workbench-validation")))]
-pub(in crate::desktop) mod managed_active;
+#[cfg(all(windows, not(feature = "workbench-validation")))]
+pub(crate) mod managed_active;

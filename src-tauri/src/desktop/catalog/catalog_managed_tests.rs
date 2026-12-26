@@ -1213,3 +1213,130 @@ fn managed_master_disable_during_active_snapshot_drains_native_reader_and_old_re
     assert_eq!(f.jobs(), 0);
     println!("actual master disable during pinned snapshot: elapsedMs={}, old client bytes=0, both Node/reader jobs and leases retired, new pure service with Catalog off",elapsed.as_millis());
 }
+
+#[test]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
+fn managed_catalog_production_bridge_concurrent_clients_and_revoke_keeps_offline_alive() {
+    use crate::desktop::{catalog::host::Host, managed_mcp::controller::Controller};
+
+    let f = Fixture::new();
+    let anchor = f.prepare_runtime();
+    let host = Host::test_open_profile_host(&f.0);
+    let controller = Controller::test_fixture(&f.0, &f.install(), &anchor).unwrap();
+
+    // Configure & enable MCP via real controller (Catalog sharing defaults to OFF).
+    let chosen = controller.choose(Some(f.node()));
+    assert_eq!(chosen.state, "disabled");
+    assert!(chosen.can_enable);
+    let enabled = controller.enable();
+    assert_eq!(enabled.state, "enabled");
+    assert_eq!(enabled.catalog_mode, "off");
+
+    // Two concurrent live clients start with MCP ON + Catalog sharing OFF.
+    let mut client_a = Client::new(&f);
+    let mut client_b = Client::new(&f);
+    client_a.init();
+    client_b.init();
+    assert_pure(&mut client_a, 3);
+    assert_pure(&mut client_b, 3);
+    client_a.call(4, "catalog_overview", json!({}));
+    let denied_off = client_a.reply(4);
+    assert_query_denied(&denied_off);
+    assert!(
+        denied_off.to_string().contains("catalog-not-configured"),
+        "{denied_off}"
+    );
+
+    // Enable production active Catalog sharing via Host::enable_active_catalog_sharing.
+    host.enable_active_catalog_sharing(&controller).unwrap();
+    let mut status = controller.status();
+    let live_pipe = host.active_catalog_pipe();
+    assert!(live_pipe.is_some());
+    controller.apply_catalog_host(
+        &mut status,
+        host.catalog_sharing_ready(),
+        live_pipe.as_deref(),
+    );
+    assert!(status.catalog_available);
+    assert_eq!(status.catalog_mode, "active");
+    assert!(!status.can_enable_catalog);
+
+    let before = f.source_receipt();
+    // Both concurrent clients query the active WAL Catalog simultaneously.
+    client_a.call(5, "catalog_overview", json!({}));
+    client_b.call(
+        5,
+        "catalog_query",
+        json!({"generation":1,"mode":"page","offset":0,"limit":5}),
+    );
+    let reply_a = client_a.reply(5);
+    let reply_b = client_b.reply(5);
+    assert_eq!(
+        reply_a["result"]["structuredContent"]["generation"], 1,
+        "{reply_a}"
+    );
+    assert_eq!(
+        reply_b["result"]["structuredContent"]["generation"], 1,
+        "{reply_b}"
+    );
+    assert_eq!(
+        reply_a["result"]["structuredContent"]["grantsLocalTrust"],
+        false
+    );
+    assert_eq!(
+        reply_a["result"]["structuredContent"]["automaticRecommendationAllowed"],
+        false
+    );
+    let first_record = &reply_b["result"]["structuredContent"]["records"][0];
+    assert_eq!(first_record["canAutoSelectViaMcp"], false, "{reply_b}");
+    assert_eq!(first_record["evidenceIncluded"], false, "{reply_b}");
+    assert_eq!(f.source_receipt(), before);
+
+    // Disable Catalog sharing only: host reclaims exclusive catalog-lifecycle.lock,
+    // all 4 reader slots are free, catalog queries fail immediately, pure tools keep working.
+    host.disable_active_catalog_sharing(&controller).unwrap();
+    assert!(host.active_catalog_pipe().is_none());
+    let maintenance = File::open(f.catalog().join("catalog-lifecycle.lock")).unwrap();
+    assert_eq!(
+        FileExt::try_lock_shared(&maintenance)
+            .unwrap_err()
+            .raw_os_error(),
+        Some(33)
+    );
+    drop(maintenance);
+    for slot in 0..4 {
+        let lock = File::open(f.catalog().join(format!("catalog-reader-{slot}.lock"))).unwrap();
+        lock.try_lock_exclusive()
+            .expect("reader slot survived catalog sharing disable");
+        FileExt::unlock(&lock).unwrap();
+    }
+
+    client_a.call(6, "catalog_overview", json!({}));
+    client_b.call(6, "catalog_overview", json!({}));
+    assert_query_denied(&client_a.reply(6));
+    assert_query_denied(&client_b.reply(6));
+    assert_pure(&mut client_a, 7);
+    assert_pure(&mut client_b, 7);
+
+    // Re-enable sharing and confirm graceful Host::drain cleans up bridge + WAL cleanly.
+    host.enable_active_catalog_sharing(&controller).unwrap();
+    client_a.call(8, "catalog_overview", json!({}));
+    assert_eq!(
+        client_a.reply(8)["result"]["structuredContent"]["generation"],
+        1
+    );
+
+    client_a.input.take();
+    client_b.input.take();
+    assert!(client_a.wait().success());
+    assert!(client_b.wait().success());
+
+    host.test_drain(deadline()).unwrap();
+    assert!(host.active_catalog_pipe().is_none());
+    f.assert_reader_locks_released();
+    assert!(!f.catalog().join("catalog.sqlite3-wal").exists());
+    assert!(!f.catalog().join("catalog.sqlite3-shm").exists());
+    let final_disable = controller.disable();
+    assert_eq!(final_disable.state, "disabled");
+    assert_eq!(f.jobs(), 0);
+}

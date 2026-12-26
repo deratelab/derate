@@ -18,7 +18,7 @@ pub(in crate::desktop) struct ManagedStatus {
     pub(super) supported: bool,
     pub(in crate::desktop) state: &'static str,
     pub(super) node_selected: bool,
-    pub(super) can_enable: bool,
+    pub(in crate::desktop) can_enable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) node_path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -33,7 +33,9 @@ pub(in crate::desktop) struct ManagedStatus {
     pub(in crate::desktop) code: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) cancelled: Option<bool>,
-    pub(super) catalog_available: bool,
+    pub(in crate::desktop) catalog_available: bool,
+    pub(in crate::desktop) catalog_mode: &'static str,
+    pub(in crate::desktop) can_enable_catalog: bool,
 }
 impl ManagedStatus {
     fn new(value: &'static str) -> Self {
@@ -51,6 +53,8 @@ impl ManagedStatus {
             code: None,
             cancelled: None,
             catalog_available: false,
+            catalog_mode: "off",
+            can_enable_catalog: false,
         }
     }
     // Builds without a wrapper can preview a local file but have no materials
@@ -115,7 +119,11 @@ impl Controller {
         })
     }
     #[cfg(test)]
-    pub(super) fn test_fixture(parent: &Path, install_root: &Path, anchor: &[u8]) -> Result<Self> {
+    pub(in crate::desktop) fn test_fixture(
+        parent: &Path,
+        install_root: &Path,
+        anchor: &[u8],
+    ) -> Result<Self> {
         runtime::validate_private_fixture_root(parent).map_err(runtime_error)?;
         if install_root.parent() != Some(parent)
             || !matches!(
@@ -181,6 +189,57 @@ impl Controller {
     pub(in crate::desktop) fn status(&self) -> ManagedStatus {
         self.read_status(deadline())
             .unwrap_or_else(|e| ManagedStatus::unavailable(e.code))
+    }
+    pub(in crate::desktop) fn apply_catalog_host(
+        &self,
+        status: &mut ManagedStatus,
+        catalog_ready: bool,
+        active_pipe: Option<&str>,
+    ) {
+        status.catalog_available = false;
+        status.catalog_mode = "off";
+        status.can_enable_catalog = false;
+        if !status.supported || !catalog_ready || status.state == "unavailable" {
+            return;
+        }
+        status.catalog_available = true;
+        if status.state != "enabled" {
+            return;
+        }
+        let state_pipe = self
+            .store()
+            .ok()
+            .flatten()
+            .and_then(|store| store.snapshot(Instant::now() + Duration::from_secs(1)).ok())
+            .and_then(|snapshot| snapshot.catalog_active_pipe().map(str::to_owned));
+        if let (Some(live), Some(saved)) = (active_pipe, state_pipe.as_deref()) {
+            if live == saved {
+                status.catalog_mode = "active";
+                status.can_enable_catalog = false;
+                return;
+            }
+        }
+        status.can_enable_catalog = true;
+    }
+    pub(in crate::desktop) fn reconcile_catalog_state(&self, active_pipe: Option<&str>) {
+        if let Ok(Some(store)) = self.store() {
+            let _ = store.revoke_stale_active_if_needed(
+                active_pipe,
+                Instant::now() + Duration::from_secs(1),
+            );
+        }
+    }
+    pub(in crate::desktop) fn grant_active_catalog(&self, pipe: String) -> Result<()> {
+        let store = self
+            .store()?
+            .ok_or_else(|| state::error("managed-disabled"))?;
+        store.grant_active(pipe, deadline())
+    }
+    pub(in crate::desktop) fn revoke_active_catalog(&self, end: Instant) -> Result<()> {
+        let Some(store) = self.store()? else {
+            return Ok(());
+        };
+        store.revoke_catalog(end)
     }
     fn read_status(&self, end: Instant) -> Result<ManagedStatus> {
         let Some(store) = self.store()? else {

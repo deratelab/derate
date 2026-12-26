@@ -226,7 +226,7 @@ fn execute_request(
         }
     }
 }
-#[cfg(all(windows, test))]
+#[cfg(all(windows, any(test, not(feature = "workbench-validation"))))]
 pub(super) fn collect_request(
     tx: &rusqlite::Connection,
     profile: &Path,
