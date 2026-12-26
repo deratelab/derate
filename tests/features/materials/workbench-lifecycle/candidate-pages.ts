@@ -14,6 +14,8 @@ export function installPagedCandidates(defaultChecked = false) {
       overrides: {
         mpn: partNumber,
         packageId: `page-${index}`,
+        ...(defaultChecked ? { specs: { capacitanceF: 1e-7, tolerancePercent: index ? 10 : 5,
+          ratedVoltageV: 25, dielectric: 'X7R' } } : {}),
         mfr: index === 24 ? 'samsung' : 'cctc',
         manufacturerName: index === 24 ? 'Samsung' : 'CCTC'
       }
@@ -36,7 +38,7 @@ export function installPagedCandidates(defaultChecked = false) {
   mocks.computation.run.mockImplementation(async (run: { id: string }) => ({
     ...completedView(),
     id: run.id,
-    request: { category: 'mlcc', coreValue: 1e-7, textTokens: [], capability: {} },
+    request: { category: 'mlcc', coreValue: 1e-7, textTokens: [], capability: defaultChecked ? { voltage: 25 } : {} },
     availableCount: 42,
     totalCount: 42,
     inputEvidence: { intent: 'DESCRIPTION_SPEC' }

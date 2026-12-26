@@ -71,6 +71,8 @@ self.onmessage = async (event: MessageEvent) => {
       result = engine.verifyTarget(message.id, message.partNumber)
     else if (message.operation === 'page')
       result = engine.page(message.id, message.offset, message.limit)
+    else if (message.operation === 'automaticChoice')
+      result = engine.automaticChoice(message.id, message.captured, message.allowDraft)
     else if (message.operation === 'displayPage')
       result = engine.displayPage(
         message.id,

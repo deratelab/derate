@@ -16,6 +16,7 @@ interface BatchSummary {
   readonly complete: boolean
 }
 export interface BatchResult {
+  readonly completedRuns: ReadonlyMap<string, string>
   readonly summary: BatchSummary
   readonly cancelled: boolean
   readonly failure?: { readonly cause: unknown }
@@ -54,6 +55,7 @@ export async function executeMaterialBatch(
   if (workspace.hasRunningRows(membership, document)) throw new Error('row-run-active')
   const id = crypto.randomUUID()
   const context = captureContext()
+  const completedRuns = new Map<string, string>()
   const outcomes = { completed: 0, partial: 0, blocked: 0 }
   let aborted = false
   let current = ''
@@ -109,6 +111,8 @@ export async function executeMaterialBatch(
     const retired = entries.map(({ row, view }) =>
       pools.publishPool(row.id, { view, catalogKey: context.catalogRules?.key, preference: capturePreference(context, row.input, view) })
     )
+    for (const { row, view, outcome } of entries)
+      if (outcome === 'completed') completedRuns.set(row.id, view.id)
     pending.clear()
     processed = nextProcessed
     Object.assign(outcomes, next)
@@ -149,7 +153,7 @@ export async function executeMaterialBatch(
             } : job)
       }
     })
-    return { summary, cancelled: aborted, ...(failure ? { failure } : {}) }
+    return { summary, completedRuns, cancelled: aborted, ...(failure ? { failure } : {}) }
   }
   try {
     await workspace.update((doc) => ({

@@ -24,6 +24,7 @@ import type { BusinessRunView } from '@/features/materials/engine'
 import type { BusinessDecision, BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import type { CandidateRequest } from '@/domain/part-number/request'
 import type { PartDatabaseEntry } from '@/domain/part-number/types'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
 import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
 import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
 import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
@@ -41,13 +42,12 @@ function harness(
   onStart?: (count: number) => void,
   initial?: AutoRecommendationSnapshot,
   namespace?: AutoRecommendationNamespace,
-  facts: readonly BusinessFact[] = []
+  facts: readonly BusinessFact[] = [],
+  registry = createRuleRegistry([cctcRule, createGrAgRule('GR'), createGrAgRule('AG')])
 ) {
   let count = 0
   const workspace = new WorkbenchSession()
-  const engine = new BusinessEngine(
-    createRuleRegistry([cctcRule, createGrAgRule('GR'), createGrAgRule('AG')])
-  )
+  const engine = new BusinessEngine(registry)
   const signals = new Map<string, { aborted: boolean }>()
   const computation: BusinessComputationPort = {
     verifyTarget: async (id, pn) => engine.verifyTarget(id, pn),
@@ -85,6 +85,7 @@ function harness(
   return {
     workspace,
     application,
+    engine,
     computation,
     setRecommendation: (next: AutoRecommendationSnapshot) => {
       recommendation = next
@@ -339,7 +340,7 @@ function catalogDecision(id: string, entryValue: PartDatabaseEntry): BusinessDec
     comparison: {
       hardMatched: true,
       capabilityReasons: [],
-      specMatch: { score: 1 }
+      specMatch: { score: 1, breakdown: [] }
     } as unknown as BusinessDecision['comparison'],
     compatible: true,
     relevance: 'strong',
@@ -372,13 +373,14 @@ function preferenceHarness(opts: {
   facts?: readonly BusinessFact[]
   recommendation?: AutoRecommendationSnapshot
   namespace?: AutoRecommendationNamespace
+  request?: CandidateRequest
   beforeApply?: ()=>Promise<void>
 }) {
   const workspace=new WorkbenchSession()
   if(opts.beforeApply){const apply=workspace.applyVerified.bind(workspace);vi.spyOn(workspace,'applyVerified').mockImplementation(async(...args)=>{await opts.beforeApply!();return apply(...args)})}
   const baseView: BusinessRunView = {
     id: 'view',
-    request: { category: 'mlcc', textTokens: [], capability: {} } as CandidateRequest,
+    request: opts.request ?? { category: 'mlcc', coreValue: 1e-7, textTokens: [], capability: { voltage: 16 } },
     blocked: false,
     complete: true,
     totalCount: opts.decisions.length,
@@ -861,7 +863,7 @@ describe('automatic confirmation publication fencing', () => {
     expect(h.workspace.current.rows[0].selection).toBeNull()
   })
 
-  it('keeps a manual choice if Catalog automatic publication rejects', async () => {
+  it('keeps a manual choice without entering automatic publication', async () => {
     const decisions = [catalogDecision('target', catalogEntry())]
     const h = preferenceHarness({
       decisions,
@@ -873,7 +875,7 @@ describe('automatic confirmation publication fencing', () => {
     const rowId = await submitted(h)
     await h.application.saveDraft(rowId, decisions[0], 'manual choice')
     const before = h.workspace.current.rows[0].selection
-    await expect(h.application.autoApply(rowId)).rejects.toThrow('selection-rejected')
+    expect(await h.application.autoApply(rowId)).toEqual({ outcome: 'retained', checked: 0 })
     expect(h.workspace.current.rows[0].selection).toEqual(before)
   })
 })
@@ -1123,15 +1125,21 @@ describe('BOM automatic draft keeps recommendation and trusted confirmation inde
     await expect(h.application.autoApply(id, 'bom-default')).rejects.toThrow('page-invalid')
     expect(h.workspace.row(id)?.selection).toBeNull()
   })
-  it('uses original candidate order, skips scores below 100%, and never issues a signature receipt for a rule draft', async () => {
+  it('does not break ties by order or score, and never issues a signature receipt for a rule draft', async () => {
     const decisions = [generated('partial', 0.99), generated('first'), generated('second')]
     const h = preferenceHarness({ decisions, beforeApply: async () => { throw new Error('must-not-confirm-rule') } })
     const id = await bom(h)
     expect(await h.application.autoApply(id)).toEqual({ outcome: 'exhausted', checked: 3 })
-    expect(await h.application.autoApply(id, 'bom-default')).toEqual({ outcome: 'drafted', checked: 3 })
-    expect(h.workspace.current.rows[0].selection).toMatchObject({ manual: false, trust: 'unverified', recommended: false, fact: { identity: decisions[1].fact.identity } })
+    expect(await h.application.autoApply(id, 'bom-default')).toMatchObject({ outcome: 'blocked', checked: 3 })
+    expect(h.workspace.row(id)?.selection).toBeNull()
     expect((await h.application.page(id, 0, 10)).map(d => d.fact.identity)).toEqual(decisions.map((d) => d.fact.identity))
-    await expect(h.application.applyStoredVerifiedSelection(id)).rejects.toThrow('candidate-confirmation-ineligible')
+    const single = preferenceHarness({ decisions: [decisions[0]], request: {
+      category: 'resistor', coreValue: 100, capability: {}, textTokens: [] } })
+    const only = await bom(single)
+    expect(await single.application.autoApply(only, 'bom-default')).toEqual({ outcome: 'drafted', checked: 1 })
+    expect(single.workspace.row(only)?.selection).toMatchObject({ manual: false, trust: 'unverified',
+      recommended: false, fact: { identity: decisions[0].fact.identity } })
+    await expect(single.application.applyStoredVerifiedSelection(only)).rejects.toThrow('candidate-confirmation-ineligible')
   })
   it.each(['incompatible', 'hard', 'opaque', 'parsed', 'nrnd', 'incomplete'] as const)('does not fill %s candidates/pools', async (kind) => {
     let decision = generated()
@@ -1179,12 +1187,13 @@ describe('BOM automatic draft keeps recommendation and trusted confirmation inde
   })
 })
 
-describe('BOM score and first-match publication', () => {
+describe('BOM whole-pool publication', () => {
   it.each([0.899999, 0.9, 0.900001, 1])(
-    'applies the verified MLCC hit rate at %s',
+    'does not infer unspecified operating voltage from a hit rate of %s',
     async (submittedScore) => {
       const decision = catalogDecision('threshold', catalogEntry())
       const h = preferenceHarness({
+        request: { category: 'mlcc', coreValue: 1e-7, capability: {}, textTokens: [] },
         decisions: [
           {
             ...decision,
@@ -1202,10 +1211,10 @@ describe('BOM score and first-match publication', () => {
       })
       const id = (await h.application.submitBomText('100nF 0603 X7R', 'mlcc'))[0]
       expect(await h.application.autoApply(id, 'bom-default')).toEqual({
-        outcome: submittedScore < 0.9 ? 'exhausted' : 'selected',
+        outcome: 'blocked', reason: 'voltage-required',
         checked: 1
       })
-      expect(Boolean(h.workspace.current.rows[0].selection)).toBe(submittedScore >= 0.9)
+      expect(Boolean(h.workspace.current.rows[0].selection)).toBe(false)
     }
   )
 
@@ -1278,16 +1287,18 @@ describe('BOM score and first-match publication', () => {
     expect(h.workspace.current.rows[0].selection).toBeNull()
   })
 
-  it('exhausts an incomplete resistor specification without a source', async () => {
+  it('uses the known equivalent GR preference despite the historical 80/90 score', async () => {
     const h = harness()
     const id = (await h.application.submitBomText('10kΩ 0402 ±1%', 'resistor'))[0]
     const rows = await h.application.page(id, 0, 10)
     expect(rows.map((row) => row.comparison.specMatch?.score)).toEqual([80 / 90, 80 / 90])
     expect(await h.application.autoApply(id, 'bom-default')).toEqual({
-      outcome: 'exhausted',
+      outcome: 'drafted',
       checked: 2
     })
-    expect(h.workspace.current.rows[0].selection).toBeNull()
+    expect(h.workspace.current.rows[0].selection).toMatchObject({
+      trust: 'unverified', recommended: false, fact: { entry: { series: 'GR' } }
+    })
   })
 
   it('keeps a missing catalog power separate from the independent AG draft', async () => {
@@ -1323,7 +1334,7 @@ describe('BOM score and first-match publication', () => {
     ['', undefined, 'drafted'],
     [' 49V', 'satisfied', 'drafted'],
     [' 50V', 'satisfied', 'drafted'],
-    [' 60V', 'unsatisfied', 'exhausted']
+    [' 60V', 'unsatisfied', 'blocked']
   ] as const)(
     'gates automatic BOM draft against resistor MWV reference for working voltage "%s"',
     async (suffix, status, expectedOutcome) => {
@@ -1336,7 +1347,7 @@ describe('BOM score and first-match publication', () => {
       expect(gr.comparison.specMatch?.score).toBe(1)
       expect(gr.comparison.voltageReference?.status).toBe(status)
       expect(ag.comparison.voltageReference?.status).toBe(status ? 'unverified' : undefined)
-      expect(await h.application.autoApply(id, 'bom-default')).toEqual({
+      expect(await h.application.autoApply(id, 'bom-default')).toMatchObject({
         outcome: expectedOutcome,
         checked: 2
       })
@@ -1375,7 +1386,7 @@ describe('BOM score and first-match publication', () => {
     const record = rows.find((row) => row.fact.source === 'catalog-local')
     expect(record?.comparison.voltageReference?.status).toBe(status)
     if (status === 'unverified') {
-      expect((await h.application.autoApply(id, 'bom-default')).outcome).toBe('exhausted')
+      expect((await h.application.autoApply(id, 'bom-default')).outcome).toBe('blocked')
       expect(h.workspace.row(id)?.selection).toBeNull()
     }
   })
@@ -1420,10 +1431,10 @@ describe('BOM score and first-match publication', () => {
       expect(overRows.find((r) => r.fact.entry.partNumber === 'GR0402F10KTAG00')?.comparison.voltageReference?.status).toBe('unsatisfied')
       expect(overRows.find((r) => r.fact.entry.partNumber === 'ZZZ10000')?.comparison.voltageReference?.status).toBe('unverified')
       expect(await overHarness.application.autoApply(overId, 'catalog-verified')).toMatchObject({
-        outcome: 'exhausted'
+        outcome: 'blocked'
       })
       expect(await overHarness.application.autoApply(overId, 'bom-default')).toMatchObject({
-        outcome: 'exhausted'
+        outcome: 'blocked'
       })
       expect(overHarness.workspace.current.rows[0].selection).toBeNull()
 
@@ -1433,7 +1444,7 @@ describe('BOM score and first-match publication', () => {
         await unverifiedOnly.application.submitBomText('10kΩ 0402 ±1% 1/16W 50V', 'resistor')
       )[0]
       expect(await unverifiedOnly.application.autoApply(unverifiedId, 'catalog-verified')).toMatchObject({
-        outcome: 'exhausted'
+        outcome: 'blocked'
       })
       expect(unverifiedOnly.workspace.current.rows[0].selection).toBeNull()
     } finally {
@@ -1441,4 +1452,115 @@ describe('BOM score and first-match publication', () => {
       nativeDetails.delete(unverifiedKey)
     }
   })
+})
+
+describe('automatic choices from the complete permitted pool', () => {
+  function rated(mpn: string, ratedPowerW?: number) {
+    const { fact, pair } = catalogFactFixture('resistor', 0, { hydrated: false, overrides: {
+      mpn, specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW }
+    } })
+    nativeDetails.set(`${pair.item.partKey}:${pair.item.packageId}:${pair.item.version}:${pair.item.archiveSha256}`, pair.detail)
+    return fact
+  }
+  it.each([0.25, 0.1, undefined])('checks the final alternative before publication at %s W', async (power) => {
+    const first = rated('FIRST', 0.1)
+    const last = rated('LAST', power)
+    const h = harness(undefined, undefined, undefined, [first, last])
+    const [id] = await h.application.submitBomText('10kΩ 0603 ±1%', 'resistor')
+    const page = h.computation.page
+    const rows = await page(h.application.view(id)!.id, 0, 20)
+    const ordered = [...rows.filter((row) => row.fact.identity !== last.identity),
+      rows.find((row) => row.fact.identity === last.identity)!]
+    h.computation.page = async (_, start) => ordered.slice(start, start + 1)
+    const identity = await h.application.defaultIdentity(id)
+    const result = await h.application.autoApply(id, 'bom-default')
+    expect(result.checked).toBe(rows.length)
+    if (power === 0.25) {
+      expect(identity).toBe(last.identity)
+      expect(result.outcome).toBe('selected')
+      expect(h.workspace.row(id)?.selection?.fact.identity).toBe(last.identity)
+    } else {
+      expect(identity).toBeUndefined()
+      expect(result).toMatchObject({ outcome: 'blocked', reason: power ? 'equivalent' : 'missing-evidence' })
+      expect(h.workspace.row(id)?.selection).toBeNull()
+    }
+  })
+  it('returns one verified decision without transferring pool pages to the application', async () => {
+    const record = rated('ONLY', 0.1)
+    const h = harness(undefined, undefined, undefined, [record])
+    h.computation.automaticChoice = async (...args) => h.engine.automaticChoice(...args)
+    h.computation.page = async () => { throw new Error('unexpected-page') }
+    const [id] = await h.application.submitBomText('10kΩ 0603 ±1%', 'resistor')
+    expect(await h.application.defaultIdentity(id)).toBe(record.identity)
+    expect((await h.application.autoApply(id, 'bom-default')).outcome).toBe('selected')
+    expect(h.workspace.row(id)?.selection?.trust).toBe('catalog-verified')
+  })
+  it('keeps zero DCR visible for manual review and blocks automatic publication under a limit', async () => {
+    const { fact } = catalogFactFixture('inductor', 0, { overrides: {
+      mpn: 'COIL-ZERO', specs: { inductanceH: 1e-6, dcrOhm: 0 }
+    } })
+    const h = harness(undefined, undefined, undefined, [fact])
+    const [id] = await h.application.submitBomText('1uH DCR 100mΩ', 'inductor')
+    const [row] = await h.application.page(id, 0, 10)
+    expect(row.compatible).toBe(true)
+    expect(await h.application.defaultIdentity(id)).toBeUndefined()
+    expect(await h.application.autoApply(id, 'bom-default')).toMatchObject({ outcome: 'blocked', reason: 'zero-dcr' })
+    await h.application.saveDraft(id, row, 'manual review', h.application.recommendationFor(id, row))
+    expect(h.workspace.row(id)?.selection).toMatchObject({ manual: true, trust: 'unverified', recommended: false })
+  })
+  it('publishes 97 completed rows while preserving two invalid rows and one ambiguous source', async () => {
+    const h = harness(undefined, undefined, undefined, [], materialRules)
+    const text = [...Array<string>(97).fill('10kΩ 0603 ±1%'), 'invalid', 'invalid', 'LQH32PN100MGR0'].join('\n')
+    const batch = await h.application.runBomBatch(text, null, [])
+    expect(batch.summary).toMatchObject({ completed: 97, blocked: 3 })
+    expect(h.application.view(batch.rowIds[99])?.ruleEvidence).toMatchObject([{ status: 'ambiguous' }])
+    const counts = await h.application.applyBomRows(batch.rowIds, batch)
+    expect(counts).toMatchObject({ drafted: 97, blocked: 3, unprocessed: 0, stopped: null })
+    expect(h.workspace.current.rows.slice(97).map((row) => [row.source.rowNumber, row.selection]))
+      .toEqual([[98, null], [99, null], [100, null]])
+  })
+  it('stops before the next write on a changed recommendation revision', async () => {
+    const h = harness()
+    const batch = await h.application.runBomBatch('10kΩ 0603 ±1%\n20kΩ 0603 ±1%', 'resistor', [])
+    const apply = h.application.autoApply.bind(h.application)
+    vi.spyOn(h.application, 'autoApply').mockImplementationOnce(async (...args) => {
+      const result = await apply(...args)
+      h.setRecommendation({ revision: 5, config: defaultAutoRecommendationConfig() })
+      return result
+    })
+    expect(await h.application.applyBomRows(batch.rowIds, batch)).toMatchObject({
+      stopped: 'context-changed-rerun-required', drafted: 1, unprocessed: 1 })
+    expect(h.workspace.row(batch.rowIds[1])?.selection).toBeNull()
+  })
+})
+
+it('stops between completed BOM writes when the batch is cancelled', async () => {
+  const h = harness()
+  const batch = await h.application.runBomBatch('10kΩ 0603 ±1%\n20kΩ 0603 ±1%', 'resistor', [])
+  const apply = h.application.autoApply.bind(h.application)
+  vi.spyOn(h.application, 'autoApply').mockImplementationOnce(async (...args) => {
+    const result = await apply(...args)
+    h.application.cancelAll()
+    return result
+  })
+  expect(await h.application.applyBomRows(batch.rowIds, batch)).toMatchObject({
+    drafted: 1, unprocessed: 1, stopped: 'cancelled' })
+  expect(h.workspace.row(batch.rowIds[1])?.selection).toBeNull()
+})
+
+it('withholds all automatic writes when a zero DCR is the only checked record under a limit across pages', async () => {
+  const { fact } = catalogFactFixture('inductor', 0, { overrides: {
+    mpn: 'COIL-ZERO-LAST', specs: { inductanceH: 1e-6, dcrOhm: 0 }
+  } })
+  const h = harness(undefined, undefined, undefined, [fact])
+  const [id] = await h.application.submitBomText('1uH DCR 100mΩ', 'inductor')
+  const [zero] = await h.application.page(id, 0, 1)
+  const refs = Array.from({ length: 65 }, (_, index) => ({ ...zero, eligibleForVerifiedSelection: false,
+    fact: { ...zero.fact, identity: 'reference-' + index, source: 'history-only' as const } }))
+  const list = [...refs, zero]
+  const port = preferenceHarness({ decisions: list, request: h.application.view(id)!.request! })
+  const [target] = await port.application.submitBomText('1uH DCR 100mΩ', 'inductor')
+  expect(await port.application.autoApply(target, 'bom-default')).toMatchObject({
+    outcome: 'blocked', reason: 'zero-dcr', checked: 66 })
+  expect(port.workspace.row(target)?.selection).toBeNull()
 })

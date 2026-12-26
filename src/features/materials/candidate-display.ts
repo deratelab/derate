@@ -167,7 +167,7 @@ export function readCandidateDisplayPage(
 /** Read-only Worker-side decision. An incomplete scan cannot publish even a provisional winner. */
 export function assessCandidatePool(pool: CandidatePoolReader & { complete: boolean; totalCount: number | null },
   request: CandidateRequest, preferred: readonly ManufacturerId[], captured: PreferenceCapture,
-  allowDraft: boolean, signal: { readonly aborted: boolean }): PoolJudgment {
+  allowDraft: boolean, signal: { readonly aborted: boolean }, select?: (row: BusinessDecision) => void): PoolJudgment {
   const incomplete = { state: 'pending', reason: 'incomplete' } as const
   if (!pool.complete || pool.totalCount !== pool.availableCount || !Number.isSafeInteger(pool.availableCount) ||
       pool.availableCount < 0) return incomplete
@@ -185,7 +185,15 @@ export function assessCandidatePool(pool: CandidatePoolReader & { complete: bool
       offset += page.length
     }
   }
-  const result = judgePermitted(permitted(), request, new Set(preferred), allowDraft)
+  let winner: BusinessDecision | undefined
+  const result = judgePermitted(permitted(), request, new Set(preferred), allowDraft, (row) => { winner = row })
   if (signal.aborted) return { state: 'pending', reason: 'cancelled' }
-  return offset === pool.availableCount ? result : incomplete
+  if (offset !== pool.availableCount) return incomplete
+  if (winner) select?.(winner)
+  return result
+}
+
+export interface AutomaticChoice {
+  readonly judgment: PoolJudgment
+  readonly winner?: BusinessDecision
 }

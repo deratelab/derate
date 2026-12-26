@@ -118,14 +118,21 @@ export class BusinessEngine {
     return this.store.opaquePage(id, offset, limit)
   }
 
+  automaticChoice(id: string, captured: PreferenceCapture, allowDraft: boolean) {
+    let winner: BusinessDecision | undefined
+    const judgment = this.assessPool(id, captured, allowDraft ? 'bom-default' : 'verified',
+      { aborted: false }, (row) => { winner = row })
+    return { judgment, winner }
+  }
+
   assessPool(id: string, captured: PreferenceCapture, mode: 'verified' | 'bom-default',
-    signal: { readonly aborted: boolean }) {
+    signal: { readonly aborted: boolean }, select?: (row: BusinessDecision) => void) {
     const context = this.store.getContext(id)
     const pool = this.store.getPool(id)
-    if (!context || !pool || context.mode !== 'spec' || context.blocked)
+    if (!context || !pool || context.mode === 'text' || context.blocked)
       return { state: 'pending', reason: 'unavailable' } as const
     return assessCandidatePool(pool, context.request, context.run.preferredManufacturers, captured,
-      mode === 'bom-default' && context.run.input.kind === 'bom', signal)
+      mode === 'bom-default' && context.run.input.kind === 'bom', signal, select)
   }
 
   displayPage(

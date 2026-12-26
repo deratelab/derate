@@ -1,4 +1,4 @@
-import { t } from '@/composables/useLocale'
+import { t, tr } from '@/composables/useLocale'
 import { edaReviewTable, type AuditedEdaRow } from '@/features/materials/files/eda-bom'
 import { previewBomColumns } from '@/features/materials/files/bom-columns'
 import { configureBomLayout, confirmBomColumns } from './bomImportDialogs'
@@ -13,6 +13,22 @@ import type { BomCandidateOption, BomRowView } from './panels/ui-run'
 import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { type SelectionActions } from './selectionActions'
+
+function pendingReason(reason?: string): string {
+  switch (reason) {
+    case 'voltage-required': return tr('请先确认所需耐压', 'Confirm the required voltage rating')
+    case 'voltage-exceeded': return tr('工作电压超出参考上限', 'Working voltage exceeds the reference limit')
+    case 'voltage-unverified': return tr('工作电压上限待核实', 'Check the working voltage limit')
+    case 'zero-dcr': return tr('请核实器件库中的零直流电阻', 'Review the zero DCR in the catalog')
+    case 'invalid-dcr': return tr('器件库直流电阻异常', 'Invalid catalog DCR')
+    case 'equivalent': return tr('多个等效候选，请手动选择', 'Choose between equivalent candidates')
+    case 'tradeoff':
+    case 'incomparable': return tr('候选规格存在取舍，请手动比较', 'Compare the tradeoffs before selecting')
+    case 'missing-evidence': return tr('候选缺少可核对的参数', 'Candidate specifications are incomplete')
+    case 'unmet': return tr('候选不满足已指定条件', 'Candidates do not meet the requirements')
+    default: return tr('当前行判定受阻或候选池不完整', 'Row blocked or candidate pool incomplete')
+  }
+}
 
 export function useBomSelection(
   { application, sessionView, busy, act, loadRun, currentRun }: SelectionActions,
@@ -177,9 +193,10 @@ export function useBomSelection(
               batchRows.value = liveBomRows.value
             }
           }, { flush: 'sync' })
-          const { rowIds, textCount, summary, failure } = await application.runBomBatch(text, category, imported)
+          const batch = await application.runBomBatch(text, category, imported)
             .finally(stop)
           if (!isSessionCurrent()) return
+          const { rowIds, textCount, summary, failure } = batch
           if (!summary.complete) {
             if (isCurrent()) {
               bomNotice.value = summary.total === 0 ? '没有可匹配的 BOM 行'
@@ -187,33 +204,25 @@ export function useBomSelection(
               if (failure) bomError.value = failure.cause instanceof Error ? failure.cause.message : String(failure.cause)
             }
 
-            return
+            if (!summary.total || failure || batch.cancelled || !summary.completed) return
           }
-          let drafted = 0
-          let confirmed = 0
-          let retained = 0
-          let failed = 0
-          for (const id of rowIds) {
-            if (!isSessionCurrent()) return
-            try {
-              const result = await application.autoApply(id, 'bom-default')
-              if (result.outcome === 'drafted') drafted++
-              if (result.outcome === 'selected') confirmed++
-              if (result.outcome === 'retained') retained++
-            } catch (reason) {
-              failed++
-              if (isCurrent()) bomError.value = `${failed} 行自动选用未完成：${reason instanceof Error ? reason.message : String(reason)}`
-            }
-          }
-
+          const result = await application.applyBomRows(rowIds, batch)
           if (!isCurrent()) return
-          if (textCount && imported.length)
-            bomNotice.value = `已完成 ${textCount} 行文本与 ${imported.length} 行导入 BOM 匹配`
-          else if (textCount) bomNotice.value = `已完成 ${textCount} 行 BOM 匹配`
-          else bomNotice.value = `已完成 ${imported.length} 行导入 BOM 匹配`
+          if (result.stopped) bomError.value = `自动选用已停止，未处理 ${result.unprocessed} 行（${result.stopped}）`
+          const { drafted, selected: confirmed, retained } = result
+          if (summary.complete) {
+            if (textCount && imported.length)
+              bomNotice.value = `已完成 ${textCount} 行文本与 ${imported.length} 行导入 BOM 匹配`
+            else if (textCount) bomNotice.value = `已完成 ${textCount} 行 BOM 匹配`
+            else bomNotice.value = `已完成 ${imported.length} 行导入 BOM 匹配`
+          }
           const parts = [`自动填入草稿 ${drafted} 行`]
           if (confirmed > 0) parts.push(`已核验应用 ${confirmed} 行`)
           if (retained > 0) parts.push(`沿用原选型 ${retained} 行`)
+          if (result.blocked) parts.push(`受阻 ${result.blocked} 行`)
+          if (result.exhausted) parts.push(`无合格候选 ${result.exhausted} 行`)
+          if (result.failed) parts.push(`失败 ${result.failed} 行`)
+          if (result.firstReason) parts.push(pendingReason(result.firstReason))
           bomNotice.value += `（${parts.join('，')}）`
         },
         (reason) => {
@@ -321,7 +330,9 @@ export function useBomSelection(
             ? '已自动选型并请求核验选用'
             : result.outcome === 'exhausted'
               ? '没有全部合格的自动候选'
-              : '当前行判定受阻或候选池不完整'
+              : result.outcome === 'retained'
+                ? tr('已保留原选型', 'Kept the existing selection')
+                : pendingReason(result.reason)
 
       },
       (reason) => (bomError.value = reason)
@@ -330,19 +341,11 @@ export function useBomSelection(
   async function autoBomSelected(ids: string[]): Promise<void> {
     await act(
       async (isCurrent) => {
-        let selected = 0
-        let exhausted = 0
-        let blocked = 0
-        for (const id of ids) {
-          await requireRowRun(id)
-          const result = await application.autoApply(id)
-          if (result.outcome === 'selected') selected++
-          else if (result.outcome === 'exhausted') exhausted++
-          else blocked++
-
-        }
+        const result = await application.applyBomRows(ids)
         if (!isCurrent()) return
-        bomNotice.value = `自动选型：选中 ${selected}，无合格 ${exhausted}，受阻 ${blocked}`
+        if (result.stopped) bomError.value = `自动选用已停止，未处理 ${result.unprocessed} 行（${result.stopped}）`
+        bomNotice.value = `自动选型：选中 ${result.selected}，无合格 ${result.exhausted}，受阻 ${result.blocked}，沿用 ${result.retained}，失败 ${result.failed}`
+        if (result.firstReason) bomNotice.value += `（${pendingReason(result.firstReason)}）`
       },
       (reason) => (bomError.value = reason)
     )

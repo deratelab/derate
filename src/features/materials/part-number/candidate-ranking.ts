@@ -1,3 +1,4 @@
+import { resolveGiantohmResistorSeries } from '@/domain/part-number/rule-core/capabilities'
 import type { CandidateRequest } from '@/domain/part-number/request'
 import type { PartDatabaseEntry, SpecScoreItem } from '@/domain/part-number/types'
 import { candidateCurrents, resolveEffectiveCurrentLimit } from '@/domain/part-number/capability-model'
@@ -213,11 +214,11 @@ function fixedSpecifications(entry: PartDatabaseEntry, request: CandidateRequest
 
 export type PoolJudgment =
   | { state: 'pending'; reason: string; field?: string }
-  | { state: 'unique' | 'dominant' | 'equivalent'; source: 'verified' | 'draft'; identity: string; equivalentCount: number }
+  | { state: 'unique' | 'dominant' | 'equivalent'; source: 'verified' | 'draft'; identity: string; equivalentCount: number; unresolvedTie?: true }
 
 /** Only rows already permitted for this operation enter the comparison. Never resolve tradeoffs by identity. */
 export function judgePermitted(rows: Iterable<BusinessDecision>, request: CandidateRequest,
-  preferred: ReadonlySet<ManufacturerId>, allowDraft: boolean): PoolJudgment {
+  preferred: ReadonlySet<ManufacturerId>, allowDraft: boolean, select?: (row: BusinessDecision) => void): PoolJudgment {
   let top: Ranked[] = []
   let pending: SpecificationKey | undefined
   for (const decision of rows) {
@@ -234,7 +235,10 @@ export function judgePermitted(rows: Iterable<BusinessDecision>, request: Candid
   if (!top.length) return { state: 'pending', reason: pending?.assessment.reason ?? 'no-candidate',
     field: pending?.assessment.field }
   const source = top[0].decision.eligibleForVerifiedSelection ? 'verified' : 'draft'
-  if (top.length === 1) return { state: 'unique', source, identity: top[0].key.identity, equivalentCount: 1 }
+  if (top.length === 1) {
+    select?.(top[0].decision)
+    return { state: 'unique', source, identity: top[0].key.identity, equivalentCount: 1 }
+  }
   const groups = markGroupLeaders(top, request)
   if (groups.size !== 1) return { state: 'pending', reason: 'incomparable' }
   const [group] = groups.values()
@@ -243,7 +247,17 @@ export function judgePermitted(rows: Iterable<BusinessDecision>, request: Candid
   const fixed = new Set(top.map(({ decision }) => fixedSpecifications(decision.fact.entry, request)))
   if (fixed.has(null)) return { state: 'pending', reason: 'missing-evidence' }
   if (fixed.size > 1 || !group.winners.length) return { state: 'pending', reason: 'tradeoff' }
-  const winner = group.winners.reduce((a, b) => compareSpecificationKeys(a.key, b.key) <= 0 ? a : b)
+  const fewest = group.winners.reduce((count, row) => Math.min(count, row.key.defaults), Infinity)
+  let finalists = group.winners.filter((row) => row.key.defaults === fewest)
+  // Only the established GR/AG series preference can break a tie between those two series.
+  if (!request.series && request.category === 'resistor' && finalists.length > 1 &&
+      finalists.every(({ decision }) => resolveGiantohmResistorSeries(decision.fact.entry))) {
+    const gr = finalists.filter(({ decision }) => resolveGiantohmResistorSeries(decision.fact.entry) === 'GR')
+    if (gr.length) finalists = gr
+  }
+  const winner = finalists.reduce((a, b) => compareSpecificationKeys(a.key, b.key) <= 0 ? a : b)
+  if (finalists.length === 1) select?.(winner.decision)
   return { state: group.winners.length === 1 ? 'dominant' : 'equivalent', source,
-    identity: winner.key.identity, equivalentCount: group.winners.length }
+    identity: winner.key.identity, equivalentCount: group.winners.length,
+    ...(finalists.length > 1 ? { unresolvedTie: true as const } : {}) }
 }

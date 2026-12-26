@@ -3,11 +3,10 @@ import {
   mayAuthorizeLocalCatalog
 } from '@/features/catalog-records/local-catalog-projection'
 import { hydrateLocalCatalogFact } from '@/infrastructure/catalog/read'
-import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import type { ManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import type { CandidateRequest } from '@/domain/part-number/request'
-import { readBomDecisionScore } from '@/features/materials/part-number/bom-decision'
+import { automaticAssessment } from './part-number/candidate-ranking'
 import type { BusinessRow, BusinessSelection, WorkbenchSession } from './workbench-session'
 import type { BusinessInput, BusinessRunView } from './engine'
 import type { BusinessComputationPort } from './worker-client'
@@ -15,7 +14,8 @@ import type { CandidatePoolOwnership } from './candidate-pool-ownership'
 import {
   recommendationForDecision,
   recommendationState,
-  voltageReferenceAllowsAutoProcessing,
+  assessCandidatePool,
+  type AutomaticChoice,
   type BusinessRecommendation
 } from './candidate-display'
 import { snapshot, SELECTION_HISTORY_LIMIT, type BusinessContext } from './application-context'
@@ -120,7 +120,8 @@ export class MaterialSelection {
     // 推荐标签沿用当前资格门槛：只有 eligibleForVerifiedSelection 的候选才可能被偏好纳入；
     // 调用方传入的 allowed=true 不能把生成/参考/未验证候选提升为推荐。
     const eligible =
-      recommendationState(found, recommendation?.allowed === true) === 'recommended'
+      recommendationState(found, recommendation?.allowed === true) === 'recommended' &&
+      (!request || automaticAssessment(found, request).allowed)
     return {
       userSelection: 'selected',
       trust: 'unverified',
@@ -171,9 +172,11 @@ export class MaterialSelection {
     reason: string,
     recommendation: BusinessRecommendation | undefined,
     expectedSelection: string,
-    manual = true
+    manual = true,
+    guard?: () => void
   ): Promise<void> {
     return this.workspace.update((doc) => {
+      guard?.()
       this.assertSelectionContext(rowId, view)
       const row = this.workspace.row(rowId, doc)
       if (
@@ -407,16 +410,60 @@ export class MaterialSelection {
       this.selectionSnapshot(found,'用户采用当前运行的库内已核验记录',recommendation,row.request), () => this.assertSelectionContext(sourceRowId, view))
   }
 
+  /** Production scans in the Worker. In-process ports can supply bounded pages instead. */
+  private async choice(rowId: string, view: BusinessRunView, allowDraft: boolean,
+    current: () => void): Promise<AutomaticChoice> {
+    const captured = this.pools.get(rowId)?.preference
+    if (!captured || !view.request || !view.complete || view.blocked || view.totalCount !== view.availableCount)
+      return { judgment: { state: 'pending', reason: 'incomplete' } }
+    if (this.computation.automaticChoice)
+      return this.computation.automaticChoice(view.id, captured, allowDraft)
+    const rows: BusinessDecision[] = []
+    for await (const page of readCandidatePages(this.computation, view, current)) {
+      rows.push(...page)
+      if (rows.length < view.availableCount) {
+        await new Promise<void>((resolve) => setTimeout(resolve, 0))
+        current()
+      }
+    }
+    let winner: BusinessDecision | undefined
+    const judgment = assessCandidatePool({
+      complete: true, totalCount: view.totalCount, availableCount: view.availableCount,
+      page: (start, limit) => rows.slice(start, start + limit)
+    }, view.request, this.workspace.current.settings.preferred, captured, allowDraft,
+    { aborted: false }, (row) => { winner = row })
+    return { judgment, winner }
+  }
+
+  async defaultIdentity(rowId: string): Promise<string | undefined> {
+    const view = this.pools.view(rowId)
+    const row = this.workspace.row(rowId)
+    const captured = this.pools.get(rowId)?.preference
+    if (!view?.complete || !view.request || view.blocked || !row || !captured || row.lastRun?.summary.replacementOutcome) return
+    const eda = row.source.eda
+    if (eda && typeof eda === 'object' && 'allowAutomatic' in eda && eda.allowAutomatic !== true) return
+    const current = () => this.assertSelectionContext(rowId, view)
+    const { winner, judgment } = await this.choice(rowId, view, false, current)
+    current()
+    if (this.workspace.row(rowId)?.lastRun?.id !== view.id || captured.revision !== this.context().recommendation.revision ||
+        (row.lastRun?.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision !== this.context().policy.revision) return
+    if (winner && judgment.state !== 'pending' && judgment.source === 'verified' &&
+        judgment.identity === winner.fact.identity && !judgment.unresolvedTie &&
+        winner.eligibleForVerifiedSelection && mayAuthorizeLocalCatalog(winner.fact) &&
+        this.recommendationFor(rowId, winner).allowed && automaticAssessment(winner, view.request).allowed)
+      return winner.fact.identity
+  }
+
   async autoApply(
     rowId: string,
     mode: 'catalog-verified' | 'bom-default' = 'catalog-verified'
-  ): Promise<{ outcome: 'selected' | 'drafted' | 'retained' | 'exhausted' | 'blocked'; checked: number }> {
+  ): Promise<{ outcome: 'selected' | 'drafted' | 'retained' | 'exhausted' | 'blocked'; checked: number; reason?: string; field?: string }> {
     if (mode === 'bom-default') {
       const row = this.workspace.row(rowId)
       if ((row?.source.input as BusinessInput | undefined)?.kind !== 'bom' || typeof row?.source.selectionOf === 'string')
         throw new Error('bom-default-input-required')
-      if (row?.selection) return { outcome: 'retained', checked: 0 }
     }
+    if (this.workspace.row(rowId)?.selection) return { outcome: 'retained', checked: 0 }
     const view = this.pools.view(rowId)
     if (!view || !view.complete || view.blocked) return { outcome: 'blocked', checked: 0 }
     const target = this.workspace.row(rowId)
@@ -435,7 +482,6 @@ export class MaterialSelection {
     const captured = this.pools.get(rowId)?.preference
     if (
       captured &&
-      !captured.bypass &&
       captured.revision !== this.context().recommendation.revision
     )
       throw new Error('preference-changed-rerun-required')
@@ -458,7 +504,7 @@ export class MaterialSelection {
           this.selectionVersion(row.selection) !== originalSelection
         )
           throw new Error('session-selection-superseded')
-        if (captured && !captured.bypass && captured.revision !== this.context().recommendation.revision)
+        if (captured && captured.revision !== this.context().recommendation.revision)
           throw new Error('preference-changed-rerun-required')
         if (
           (row.lastRun?.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision !==
@@ -466,83 +512,34 @@ export class MaterialSelection {
         )
           throw new Error('policy-changed-rerun-required')
       }
-      let checked = 0
-      let yieldedAt = Date.now()
-      let firstDraft: {
-        readonly decision: BusinessDecision
-        readonly recommendation: BusinessRecommendation
-      } | null = null
-      for await (const decisions of readCandidatePages(this.computation, view, current)) {
-        for (const decision of decisions) {
-          checked++
-          if (checked % 50 === 0 || Date.now() - yieldedAt >= 8) {
-            await new Promise<void>((resolve) => setTimeout(resolve, 0))
-            yieldedAt = Date.now()
-          }
-          current()
-          const verifiedEligible =
-            decision.eligibleForVerifiedSelection && mayAuthorizeLocalCatalog(decision.fact)
-          const generatedDraft =
-            mode === 'bom-default' &&
-            decision.fact.source === 'rule-generated' &&
-            decision.fact.parameterSupport === 'supported' &&
-            decision.compatible &&
-            decision.comparison.hardMatched
-          if (
-            (!verifiedEligible && !generatedDraft) ||
-            !lifecycleAllowsAutoRecommendation(decision.fact.entry) ||
-            !voltageReferenceAllowsAutoProcessing(decision)
-          ) continue
-          // 本机偏好：与结果标签/默认勾选共用本次捕获的决定；自定义空系列/空介质不参与自动推荐。
-          const recommendation = this.recommendationFor(rowId, decision)
-          if (!recommendation.allowed) continue
-          const score = decision.comparison.specMatch
-            ? readBomDecisionScore({
-                category: decision.fact.entry.category,
-                ...decision.comparison.specMatch
-              }).score
-            : null
-          if (score === null || score < 0.9) continue
-          if (!verifiedEligible) {
-            // 全池扫描完成前禁止提前写入规则草稿，避免遮蔽跨页或后序合格已核验记录。
-            if (score === 1 && firstDraft === null) firstDraft = { decision, recommendation }
-            continue
-          }
-          // 合格仓记录进入原生详情复核；复核失败直接中止，不得降级为规则草稿。
-          const verified = await this.verifiedDecision(rowId, view, decision)
-          current()
-          await this.workspace.applyVerified(
-            {
-              rowId,
-              automatic: true,
-              factIdentity: decision.fact.identity,
-              runId: view.id
-            },
-            this.selectionSnapshot(
-              verified,
-              '完整候选池判定通过；采用库内已核验记录',
-              recommendation,
-              this.workspace.row(rowId)?.request ?? null
-            ),
-            current
-          )
-          return { outcome: 'selected', checked }
-        }
+      const allowDraft = mode === 'bom-default'
+      const { judgment, winner } = await this.choice(rowId, view, allowDraft, current)
+      current()
+      const checked = view.availableCount
+      if (judgment.state === 'pending') {
+        if (['reference', 'no-candidate'].includes(judgment.reason)) return { outcome: 'exhausted', checked }
+        return { outcome: 'blocked', checked, reason: judgment.reason, field: judgment.field }
       }
-      if (firstDraft !== null) {
+      if (judgment.unresolvedTie) return { outcome: 'blocked', checked, reason: 'equivalent' }
+      if (!winner || winner.fact.identity !== judgment.identity) throw new Error('candidate-not-in-pool')
+      const recommendation = this.recommendationFor(rowId, winner)
+      const check = automaticAssessment(winner, target.request)
+      if (!recommendation.allowed || !check.allowed || judgment.source !== check.source)
+        throw new Error('candidate-confirmation-ineligible')
+      if (judgment.source === 'verified') {
+        const verified = await this.verifiedDecision(rowId, view, winner)
         current()
-        await this.commitSelection(
-          rowId,
-          view,
-          firstDraft.decision,
-          'BOM 匹配后按候选原序自动填入 100% 规则候选；未确认草稿',
-          firstDraft.recommendation,
-          originalSelection,
-          false
+        await this.workspace.applyVerified(
+          { rowId, automatic: true, factIdentity: winner.fact.identity, runId: view.id },
+          this.selectionSnapshot(verified, '完整候选池判定通过，采用库内已核验记录', recommendation, target.request),
+          current
         )
-        return { outcome: 'drafted', checked }
+        return { outcome: 'selected', checked }
       }
-      return { outcome: 'exhausted', checked }
+      if (!allowDraft || winner.fact.source !== 'rule-generated') throw new Error('candidate-confirmation-ineligible')
+      await this.commitSelection(rowId, view, winner, '完整候选池判定通过，填入未核验规则草稿',
+        recommendation, originalSelection, false, current)
+      return { outcome: 'drafted', checked }
     } finally {
       if (this.automaticRuns.get(rowId) === automatic) this.automaticRuns.delete(rowId)
     }
