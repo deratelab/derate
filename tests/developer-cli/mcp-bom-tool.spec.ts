@@ -172,3 +172,29 @@ describe('MCP BOM precheck scope and canonical risk suppression',()=>{
     expect(JSON.stringify(result.content)).toContain('tombstone 300')
   })
 })
+
+it('suppresses the same-key rule for a conflicting verified resistance without authorizing a replacement', async () => {
+  const owned = hit('verified')
+  const result = await bomTool(
+    { rows: [known], includeLocalCatalogRisks: true, generation: 7 },
+    ctx(),
+    catalog([{ ...owned, record: { ...owned.record, specs: { resistanceOhm: 101 } } }])
+  )
+  expect(result.structuredContent).toMatchObject({
+    rows: [
+      {
+        candidates: [{ partKey: alternate }],
+        diagnostics: expect.arrayContaining(['RULE_CATALOG_CONFLICT']),
+        candidateCoverage: { suppressedCount: 1, returnedCount: 1, withheldUncheckedCount: 0 },
+        catalogMatches: [
+          {
+            partKey: key,
+            recordStatus: 'verified',
+            conflictFields: ['resistanceOhm'],
+            canAutoSelectViaMcp: false
+          }
+        ]
+      }
+    ]
+  })
+})
