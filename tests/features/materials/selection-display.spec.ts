@@ -56,7 +56,7 @@ function harness() {
   }
 }
 describe('selection identity and submitted comparison evidence', () => {
-  it('refuses the reachable Murata ambiguous decision at every application selection entry', async () => {
+  it('isolates the Murata ambiguous parse without projecting a request and refuses every application selection entry', async () => {
     const { application, workspace, engine, confirm } = harness()
     const { rowId, view } = await application.submit({
       kind: 'parse',
@@ -64,16 +64,35 @@ describe('selection identity and submitted comparison evidence', () => {
       partNumber: 'LQH32PN100MGR0'
     })
     expect(view.ruleEvidence[0].status).toBe('ambiguous')
+    expect(view.ruleEvidence[0].matches.map((match) => match.ruleId)).toEqual([
+      'murata-lqh',
+      'murata-general-inductor'
+    ])
     expect(view.blocked).toBe(true)
-    const decisions = await application.page(rowId, 0, 100)
-    expect(decisions.length).toBeGreaterThan(0) // Murata is enabled; this is an application gate, not a hidden candidate.
-    const decision = decisions[0]
-    await expect(application.addSelection(rowId, decision, 'explicit user click')).rejects.toThrow(
-      'selection-input-unresolved'
-    )
-    await expect(application.saveDraft(rowId, decision, 'explicit BOM target')).rejects.toThrow(
-      'selection-input-unresolved'
-    )
+    expect(view.request).toBeNull()
+    expect(view.availableCount).toBe(0)
+    expect(view.inputEvidence).toEqual({
+      kind: 'parse',
+      partNumber: 'LQH32PN100MGR0',
+      category: 'inductor'
+    })
+    await expect(application.page(rowId, 0, 100)).rejects.toThrow('pool-not-found')
+    const fact = parsedBusinessFact(view.ruleEvidence[0].matches[0])
+    const syntheticDecision = {
+      fact,
+      comparison: { hardMatched: true, capabilityReasons: [], specMatch: null, matchedItems: [] },
+      compatible: true,
+      relevance: 'strong' as const,
+      textScore: 0,
+      eligibleForVerifiedSelection: false,
+      automaticApplication: false as const
+    }
+    await expect(
+      application.addSelection(rowId, syntheticDecision, 'explicit user click')
+    ).rejects.toThrow('selection-input-unresolved')
+    await expect(
+      application.saveDraft(rowId, syntheticDecision, 'explicit BOM target')
+    ).rejects.toThrow('selection-input-unresolved')
     expect(workspace.current.rows).toHaveLength(1)
     expect(workspace.current.rows[0].selection).toBeNull()
     await workspace.update((doc) => ({
@@ -84,7 +103,7 @@ describe('selection identity and submitted comparison evidence', () => {
           userSelection: 'selected',
           trust: 'unverified',
           manual: true,
-          fact: decision.fact,
+          fact,
           reason: 'stale draft'
         }
       }))
@@ -93,7 +112,9 @@ describe('selection identity and submitted comparison evidence', () => {
       'selection-input-unresolved'
     )
     expect(confirm).not.toHaveBeenCalled()
-    expect(() => engine.verifyTarget(view.id, 'LQH32PN100MGR0')).toThrow('target-context-blocked')
+    expect(() => engine.verifyTarget(view.id, 'LQH32PN100MGR0')).toThrow(
+      'target-context-unavailable'
+    )
   })
   it.each<BusinessInput>([
     {

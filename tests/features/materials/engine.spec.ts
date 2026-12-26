@@ -164,6 +164,12 @@ describe('one application engine full business expectations', () => {
       { aborted: false }
     )
     expect(view.blocked).toBe(true)
+    expect(view.request).toBeNull()
+    expect(view.availableCount).toBe(0)
+    expect(view.inputEvidence).toMatchObject({
+      kind: 'parse',
+      partNumber: 'LQH32PN4R7MGR0'
+    })
     expect(view.ruleEvidence[0].status).toBe('ambiguous')
     expect(view.ruleEvidence[0].matches.map((m) => m.ruleId)).toEqual([
       'murata-lqh',
@@ -766,6 +772,138 @@ it('keeps ambiguous inductor identities out of BOM confirmation and manual verif
     { aborted: false }
   )
   expect(() => engine.verifyTarget('manual', partNumber)).toThrow('target-identity-ambiguous')
+})
+
+describe('ambiguous parse request isolation and equivalent multi-pattern retention', () => {
+  it('keeps ambiguous parse blocked with null request while retaining raw part number, specified category, and all interpretations', async () => {
+    const engine = new BusinessEngine(registry)
+    const partNumber = 'LQH32PN4R7MGR0'
+
+    const withoutCategory = await engine.run(
+      { ...defaults, id: 'ambiguous-parse-auto', input: { kind: 'parse', partNumber } },
+      { aborted: false }
+    )
+    expect(withoutCategory.blocked).toBe(true)
+    expect(withoutCategory.request).toBeNull()
+    expect(withoutCategory.availableCount).toBe(0)
+    expect(withoutCategory.inputEvidence).toEqual({ kind: 'parse', partNumber })
+    expect(withoutCategory.ruleEvidence[0]).toMatchObject({
+      status: 'ambiguous',
+      matches: [
+        { ruleId: 'murata-lqh', partNumber },
+        { ruleId: 'murata-general-inductor', partNumber }
+      ]
+    })
+    expect(() => engine.page(withoutCategory.id, 0, 10)).toThrow('pool-not-found')
+
+    const withCategory = await engine.run(
+      {
+        ...defaults,
+        id: 'ambiguous-parse-inductor',
+        input: { kind: 'parse', partNumber, category: 'inductor' }
+      },
+      { aborted: false }
+    )
+    expect(withCategory.blocked).toBe(true)
+    expect(withCategory.request).toBeNull()
+    expect(withCategory.availableCount).toBe(0)
+    expect(withCategory.inputEvidence).toEqual({
+      kind: 'parse',
+      partNumber,
+      category: 'inductor'
+    })
+    expect(withCategory.ruleEvidence[0]).toMatchObject({
+      status: 'ambiguous',
+      matches: [
+        { ruleId: 'murata-lqh', partNumber },
+        { ruleId: 'murata-general-inductor', partNumber }
+      ]
+    })
+    expect(() => engine.page(withCategory.id, 0, 10)).toThrow('pool-not-found')
+  })
+
+  it('preserves user-supplied specifications without overwrite across smart and BOM when paired with an ambiguous source PN', async () => {
+    const engine = new BusinessEngine(registry)
+    const partNumber = 'LQH32PN4R7MGR0'
+
+    const smartStandalone = await engine.run(
+      { ...defaults, id: 'ambiguous-smart-only', input: { kind: 'smart', text: partNumber } },
+      { aborted: false }
+    )
+    expect(smartStandalone.blocked).toBe(true)
+    expect(smartStandalone.request).toBeNull()
+    expect(smartStandalone.availableCount).toBe(0)
+    expect(smartStandalone.ruleEvidence[0]?.matches.map((m) => m.ruleId)).toEqual([
+      'murata-lqh',
+      'murata-general-inductor'
+    ])
+
+    const smartWithSpec = await engine.run(
+      {
+        ...defaults,
+        id: 'ambiguous-smart-with-spec',
+        input: { kind: 'smart', text: `电感 10uH ${partNumber}` }
+      },
+      { aborted: false }
+    )
+    expect(smartWithSpec.blocked).toBe(false)
+    expect(smartWithSpec.request?.category).toBe('inductor')
+    expect(smartWithSpec.request?.coreValue).toBeCloseTo(10e-6, 12)
+    expect(() => engine.verifyTarget(smartWithSpec.id, partNumber)).toThrow(
+      'target-identity-ambiguous'
+    )
+
+    const bomWithSpec = await engine.run(
+      {
+        ...defaults,
+        id: 'ambiguous-bom-with-spec',
+        input: {
+          kind: 'bom',
+          input: {
+            context: 'STRUCTURED_BOM_FIELDS',
+            category: 'inductor',
+            fields: [
+              { name: '描述', value: '10uH' },
+              { name: 'MPN', value: partNumber }
+            ]
+          }
+        }
+      },
+      { aborted: false }
+    )
+    expect(bomWithSpec.blocked).toBe(false)
+    expect(bomWithSpec.request?.category).toBe('inductor')
+    expect(bomWithSpec.request?.coreValue).toBeCloseTo(10e-6, 12)
+    expect(() => engine.verifyTarget(bomWithSpec.id, partNumber)).toThrow(
+      'target-identity-ambiguous'
+    )
+  })
+
+  it('parses equivalent multi-pattern part numbers normally and retains all pattern evidences across parse and smart', async () => {
+    const engine = new BusinessEngine(registry)
+    const partNumber = 'TCC0603X7R104K500CT'
+
+    for (const [id, input] of [
+      ['tcc-parse-auto', { kind: 'parse' as const, partNumber }],
+      ['tcc-parse-mlcc', { kind: 'parse' as const, partNumber, category: 'mlcc' as const }],
+      ['tcc-smart', { kind: 'smart' as const, text: partNumber }]
+    ] as const) {
+      const view = await engine.run({ ...defaults, id, input }, { aborted: false })
+      expect(view.blocked).toBe(false)
+      expect(view.request?.category).toBe('mlcc')
+      expect(view.request?.exactPartNumber).toBe(partNumber)
+      expect(view.availableCount).toBeGreaterThan(0)
+      expect(view.ruleEvidence[0]?.status).toBe('matched')
+      expect(view.ruleEvidence[0]?.matches.map((match) => match.patternIndex)).toEqual([0, 4])
+      const verified = engine.verifyTarget(view.id, partNumber)
+      expect(verified.fact.entry.partNumber).toBe(partNumber)
+      expect(
+        (verified.fact.evidence.matches as readonly { patternIndex: number }[]).map(
+          (match) => match.patternIndex
+        )
+      ).toEqual([0, 4])
+    }
+  })
 })
 
 it('isolates a same-spelling tombstone from another manufacturer on a resolved rule lookup', async () => {

@@ -108,7 +108,6 @@ function resolveIdentityLookup(
     partNumber: string
     category?: PartCategory
     catalogRules?: LocalCatalogRules
-    includeAmbiguousMatches: boolean
     fallbackRequestWhenBlocked: boolean
   }
 ): {
@@ -127,20 +126,17 @@ function resolveIdentityLookup(
   let request: CandidateRequest | null = null
   let parsedFacts: BusinessFact[] = []
 
-  const useParsedMatches = options.includeAmbiguousMatches
-    ? parsed.matches.length > 0
-    : parsed.status === 'matched'
-  if (useParsedMatches) {
+  if (parsed.status === 'matched') {
     const match = parsed.matches[0]
     const projection = projectParsedParams(match.category, match.parameters, options.partNumber)
     request = buildCandidateRequest(match.category, projection, [])
     parsedFacts = parsed.matches.map((item) => parsedFactWithSeries(registry, item))
-  } else {
+  } else if (parsed.status === 'unknown') {
     const signed = (factIndex.catalogParts.get(options.partNumber) ?? []).map(({ fact }) => fact)
-    const matchingTombstones =
-      parsed.status === 'unknown'
-        ? findCatalogTombstonesForMpn(options.catalogRules, options.partNumber)
-        : []
+    const matchingTombstones = findCatalogTombstonesForMpn(
+      options.catalogRules,
+      options.partNumber
+    )
     const catalogManufacturers = new Set<string>()
     for (const fact of signed) {
       const slug = fact.entry.localCatalog?.manufacturerSlug
@@ -151,7 +147,6 @@ function resolveIdentityLookup(
     }
     const hasCatalogManufacturerAmbiguity = catalogManufacturers.size > 1
     if (
-      parsed.status === 'unknown' &&
       !hasCatalogManufacturerAmbiguity &&
       signed.length === 1 &&
       (!options.category || signed[0].entry.category === options.category)
@@ -168,6 +163,15 @@ function resolveIdentityLookup(
       options.category &&
       !hasCatalogManufacturerAmbiguity
     ) {
+      request = {
+        category: options.category,
+        exactPartNumber: options.partNumber,
+        textTokens: [],
+        capability: {}
+      }
+    }
+  } else if (parsed.status === 'rejected') {
+    if (options.fallbackRequestWhenBlocked && options.category) {
       request = {
         category: options.category,
         exactPartNumber: options.partNumber,
@@ -245,11 +249,15 @@ export function routeBusinessInput(
     if (!hasBaseParser) throw new Error('parse-unsupported')
     mode = 'identity'
     identityPartNumber = input.partNumber
+    inputEvidence = {
+      kind: 'parse',
+      partNumber: input.partNumber,
+      ...(input.category !== undefined ? { category: input.category } : {})
+    }
     const resolved = resolveIdentityLookup(registry, factIndex, {
       partNumber: input.partNumber,
       category: input.category,
       catalogRules: run.catalogRules,
-      includeAmbiguousMatches: true,
       fallbackRequestWhenBlocked: true
     })
     ruleEvidence = resolved.ruleEvidence
@@ -290,7 +298,6 @@ export function routeBusinessInput(
         partNumber: target,
         category: input.category,
         catalogRules: run.catalogRules,
-        includeAmbiguousMatches: false,
         fallbackRequestWhenBlocked: false
       })
       ruleEvidence = resolved.ruleEvidence
