@@ -1,3 +1,4 @@
+import { readInductorParams } from '@/features/materials/part-number/categories/inductor/projection'
 import * as bomScoring from '@/features/materials/part-number/bom-decision'
 import { describe, expect, it, vi } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
@@ -790,3 +791,90 @@ it.each(['no source', 'rule only', 'owned without power'] as const)(
     }
   }
 )
+
+describe('DCR field boundaries', () => {
+  it.each(['100mΩ', '0.1Ω', 'DCR 0.1Ω', '直流电阻：0.1Ω', '100 mΩ'])(
+    'reads one explicit DCR value %s from a BOM column and a rule parameter',
+    (value) => {
+      const prepared = prepareBusinessBom(
+        {
+          context: 'STRUCTURED_BOM_FIELDS',
+          category: 'inductor',
+          fields: [
+            { name: '感值', value: '1uH' },
+            { name: 'DCR', value }
+          ]
+        },
+        { facts: [] }
+      )
+      expect(prepared.classification?.fieldErrors).toEqual([])
+      expect(prepared.blocked).toBe(false)
+      expect(prepared.request?.capability.dcrLimit).toBe(0.1)
+      expect(readInductorParams([{ name: 'DCR', value, description: '' }]).dcr).toBe(0.1)
+    }
+  )
+
+  it.each(['-1mΩ', '100mΩjunk', '1mΩ 2mΩ', '0Ω'])('rejects invalid DCR %s', (value) => {
+    const prepared = prepareBusinessBom(
+      {
+        context: 'STRUCTURED_BOM_FIELDS',
+        category: 'inductor',
+        fields: [
+          { name: '感值', value: '1uH' },
+          { name: 'DCR', value }
+        ]
+      },
+      { facts: [] }
+    )
+    expect(prepared.blocked).toBe(true)
+    expect(prepared.classification?.fieldErrors).toContainEqual({
+      field: 'dcr',
+      value,
+      code: 'INVALID_VALUE'
+    })
+    expect(readInductorParams([{ name: 'DCR', value, description: '' }]).dcr).toBeUndefined()
+  })
+
+  it('keeps bare ohms as resistance and requires a DCR context for ohms on an inductor', () => {
+    const parse = (text: string) => prepareBusinessText(text, { facts: [] }).request
+    expect(parse('电阻 0.1Ω')).toMatchObject({ category: 'resistor', coreValue: 0.1 })
+    expect(parse('电感 1uH 0.1Ω')?.capability.dcrLimit).toBeUndefined()
+    expect(parse('电感 1uH DCR 0.1Ω')?.capability.dcrLimit).toBe(0.1)
+    expect(parse('电感 1uH 100mΩ')?.capability.dcrLimit).toBe(0.1)
+  })
+})
+
+it('compares a structured BOM DCR against the catalog through paging and target verification', async () => {
+  const pair = (mpn: string, dcrOhm: number) =>
+    catalogPairFixture('inductor', 0, { mpn, specs: { inductanceH: 1e-6, dcrOhm } })
+  const { facts, projection } = catalogFactsFromPairs([
+    pair('COIL-OVER', 0.10000000000000002),
+    pair('COIL-EQUAL', 0.1)
+  ])
+  const engine = new BusinessEngine(materialRules)
+  const view = await engine.run(
+    {
+      ...base, id: 'coil-limit', facts, catalogRules: projection.rules,
+      input: {
+        kind: 'bom',
+        input: {
+          context: 'STRUCTURED_BOM_FIELDS', category: 'inductor',
+          fields: [{ name: '感值', value: '1uH' }, { name: 'DCR', value: '100mΩ' }]
+        }
+      }
+    },
+    { aborted: false }
+  )
+  expect(view).toMatchObject({ blocked: false, complete: true, totalCount: 2 })
+  for (const [offset, mpn, met] of [[0, 'COIL-EQUAL', true], [1, 'COIL-OVER', false]] as const) {
+    const [row] = engine.page(view.id, offset, 1)
+    expect(row.fact.entry.partNumber).toBe(mpn)
+    for (const result of [row, engine.verifyTarget(view.id, mpn)]) {
+      expect(result.compatible).toBe(met)
+      expect(result.eligibleForVerifiedSelection).toBe(met)
+      expect(result.comparison.specMatch?.score).toBe(met ? 1 : 60 / 70)
+    }
+  }
+  engine.release(view.id)
+  expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+})

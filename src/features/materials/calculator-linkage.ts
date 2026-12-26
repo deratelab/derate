@@ -31,6 +31,7 @@ import {
   parseVoltage
 } from '@/shared/units/component-units'
 import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
+import { readInductorDcr } from './part-number/categories/inductor/projection'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import type { CalculatorLinkageFormFields } from './calculator-linkage-contract'
 
@@ -466,11 +467,11 @@ export function extractReversePassiveData(
       if (Number.isFinite(l) && l > 0) patch.inductanceH = l
     }
 
-    if (typeof rawSpecs.dcrOhm === 'number' && Number.isFinite(rawSpecs.dcrOhm) && rawSpecs.dcrOhm > 0) {
+    if (typeof rawSpecs.dcrOhm === 'number' && Number.isFinite(rawSpecs.dcrOhm) && rawSpecs.dcrOhm >= 0) {
       patch.dcrOhm = rawSpecs.dcrOhm
-    } else if (specs.dcr) {
-      const dcr = parseDcr(specs.dcr)
-      if (Number.isFinite(dcr) && dcr > 0) patch.dcrOhm = dcr
+    } else if (specs.dcr || fact.entry.dcrOhm != null) {
+      const dcr = readInductorDcr(fact.entry)
+      if (dcr !== null) patch.dcrOhm = dcr
     } else {
       const customDcr = readCustomParamNumber(rawSpecs, /\bdcr\b|直流电阻/i, parseDcrValue)
       if (customDcr !== undefined) patch.dcrOhm = customDcr

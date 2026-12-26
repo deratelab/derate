@@ -1,4 +1,5 @@
-import { parseCapacitance, parseDcr, parseInductance, parsePower, parseVoltage } from '@/shared/units/component-units'
+import { parseDcrField } from './categories/inductor/projection'
+import { parseCapacitance, parseInductance, parsePower, parseVoltage } from '@/shared/units/component-units'
 import type { BomFieldRole } from './bom-field-roles'
 import { parseCurrentAmps, parseTemperatureRequest, type CurrentDimension } from '@/domain/part-number/capability-model'
 import { normalizeDielectricKey } from './categories/mlcc/spec'
@@ -158,8 +159,8 @@ export function applyStructuredField(
       break
     }
     case 'dcr': {
-      const dcr = parseDcr(value)
-      if (dcr <= 0) {
+      const dcr = parseDcrField(value)
+      if (dcr === null) {
         draft.c.fieldErrors.push({ field: 'dcr', value, code: 'INVALID_VALUE' })
         break
       }

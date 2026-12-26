@@ -88,7 +88,7 @@ BOM 只允许一个前向补充阶段：首阶段明确因缺核心阻断，或�
 
 电阻明确的 0/0R/0Ω 有效，不能按 truthy 判缺失；R/K/M 既有合法写法保持数值等价。GR/AG 保留完整编码、包装后缀、合法封装和精度码；显式无对应精度码不得替换生成。规则 id/version/contentHash 绑定实际编码依赖，解析成功只证明规则解释，不证明 SKU 入库或设计适用。
 
-电感 effective/rated/saturation/rms 电流维度保持独立，不能互换；DCR 不充当电流条件。工作温度不能用测试或存储温度替代；未知条件或不支持单位保留限制，不能默认为满足。电阻 MWV 仅为封装参考，不代表器件实际额定耐压或安全选型。字段投影与判定分别由各品类 `projection.ts`、`semantics.ts` 持有，MWV 边界见 [voltage-reference.ts](../src/domain/part-number/categories/resistor/voltage-reference.ts)。
+电感 effective/rated/saturation/rms 电流维度保持独立，不能互换；DCR 不充当电流条件。电感 DCR 上限按 Ω 比较，等于上限视为满足。Catalog 的有限非负数值直接参与比较，保留明确的 0，缺失或非法值保持未知。仅有文本时，明确的 DCR 字段接受带 Ω 或 mΩ 的单个正值；自由文本中的裸 Ω 不作为 DCR。工作温度不能用测试或存储温度替代；未知条件或不支持单位保留限制，不能默认为满足。电阻 MWV 仅为封装参考，不代表器件实际额定耐压或安全选型。字段投影与判定分别由各品类 `projection.ts`、`semantics.ts` 持有，MWV 边界见 [voltage-reference.ts](../src/domain/part-number/categories/resistor/voltage-reference.ts)。
 
 <a id="candidate-contract"></a>
 <a id="approved-catalog-association"></a>

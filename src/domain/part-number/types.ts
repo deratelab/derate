@@ -98,6 +98,8 @@ export interface PartDatabaseEntry {
   catalogPreferenceId?: ManufacturerId
   /** 权威电阻 typed facts（Decimal 原值）；缺省 = 非权威/非电阻条目。 */
   catalogResistorFacts?: ResistorCatalogFacts
+  /** SI value from an inductor record or decoded field. Null means unavailable, undefined allows text-only entries. */
+  dcrOhm?: number | null
   /** 权威生命周期（仅新 Catalog 条目携带）。 */
   catalogLifecycle?: { readonly status: CatalogLifecycleStatus; readonly sourceText: string | null }
   /** 有界生成候选的逐料号证据；来源/评分/recommended 不得替代此字段 */

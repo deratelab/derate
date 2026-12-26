@@ -110,6 +110,10 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
     catalogLifecycle: { status: lifecycle, sourceText: null },
     catalogPreferenceId: manufacturerConflict ? undefined : expected
   }
+  if (p.schemaKey === 'inductor') {
+    const dcr = raw.dcrOhm
+    entry.dcrOhm = typeof dcr === 'number' && Number.isFinite(dcr) && dcr >= 0 ? dcr : null
+  }
   if (p.schemaKey === 'resistor') entry.catalogResistorFacts = {
     resistanceOhm: scalar(raw.resistanceOhm), tolerancePercent: scalar(raw.tolerancePercent),
     ratedPowerW: scalar(raw.ratedPowerW), tcrPpmPerC: raw.tcrPpmPerC === undefined ? null :
