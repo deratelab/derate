@@ -444,11 +444,17 @@ pub(in crate::desktop) fn bounded<T: Send + 'static>(
     if Instant::now() >= end {
         return Err(TIMEOUT);
     }
-    ACTIVE
-        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-            (n < 4).then_some(n + 1)
-        })
-        .map_err(|_| TIMEOUT)?;
+    let mut active = ACTIVE.load(Ordering::Acquire);
+    loop {
+        if active >= 4 {
+            return Err(TIMEOUT);
+        }
+        match ACTIVE.compare_exchange_weak(active, active + 1, Ordering::AcqRel, Ordering::Acquire)
+        {
+            Ok(_) => break,
+            Err(current) => active = current,
+        }
+    }
     struct Slot;
     impl Drop for Slot {
         fn drop(&mut self) {
