@@ -469,12 +469,9 @@ export function extractReversePassiveData(
 
     if (typeof rawSpecs.dcrOhm === 'number' && Number.isFinite(rawSpecs.dcrOhm) && rawSpecs.dcrOhm >= 0) {
       patch.dcrOhm = rawSpecs.dcrOhm
-    } else if (fact.entry.catalogInductorFacts?.dcrOhm != null || (!fact.entry.catalogInductorFacts && specs.dcr)) {
+    } else {
       const dcr = readInductorDcr(fact.entry)
       if (dcr !== null) patch.dcrOhm = dcr
-    } else {
-      const customDcr = readCustomParamNumber(rawSpecs, /\bdcr\b|直流电阻/i, parseDcrValue)
-      if (customDcr !== undefined) patch.dcrOhm = customDcr
     }
 
     if (typeof rawSpecs.saturationCurrentA === 'number' && Number.isFinite(rawSpecs.saturationCurrentA) && rawSpecs.saturationCurrentA > 0) {

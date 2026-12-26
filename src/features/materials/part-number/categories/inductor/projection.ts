@@ -89,6 +89,7 @@ export function readInductorDcr(entry: PartDatabaseEntry): number | null {
     const value = entry.catalogInductorFacts.dcrOhm
     return value !== null && Number.isFinite(value) && value >= 0 ? value : null
   }
+  if (entry.localCatalog) return null
   return parseDcrField(entry.specs.dcr ?? '')
 }
 

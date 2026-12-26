@@ -884,6 +884,15 @@ it('compares a structured BOM DCR against the catalog through paging and target 
 })
 
 describe('resistance values matching EIA package digits', () => {
+  it.each(['0603', '1206', ''])('rejects ambiguous bare package digits in the resistance field with package "%s"', (size) => {
+    const form = understandBusinessForm({
+      category: 'resistor',
+      fields: { resistance: '1206', package: size, tolerance: '±1%', power: '', voltage: '', raw: '' }
+    })
+    expect(form.requestErrors).toEqual([{ code: 'INVALID_FORM_FIELD', field: 'resistance', raw: '1206' }])
+    expect(form.request?.coreValue).not.toBe(1206)
+  })
+
   it.each([
     ['1206Ω', '1.206kΩ', 1206],
     ['1210Ω', '1.21kΩ', 1210],

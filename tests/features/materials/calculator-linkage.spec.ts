@@ -292,6 +292,16 @@ it.each(['0.1Ω', '100mΩ', 'DCR 0.1Ω'])('carries a rule DCR of %s into the cal
   expect(patch.dcrOhm).toBe(0.1)
 })
 
+it.each([undefined, -1])('keeps missing or invalid catalog DCR (%s) unknown despite custom text', (dcrOhm) => {
+  const decision = makeCatalogInductorDecision({
+    dcrOhm,
+    customParams: [{ key: 'coil_dcr', label: '直流电阻', value: '100', unit: 'mΩ' }]
+  })
+  const { patch, binding } = extractReversePassiveData(decision, ['dcr'])
+  expect(patch.dcrOhm).toBeUndefined()
+  expect(binding.missingFields).toContain('DCR')
+})
+
 it('preserves explicit zero catalog DCR and never substitutes a malformed rule value', () => {
   const measured = makeCatalogInductorDecision({ dcrOhm: 0 })
   const malformed = makeUnverifiedRuleDecision('inductor', { inductance: '1μH', dcr: '-5mΩ' })

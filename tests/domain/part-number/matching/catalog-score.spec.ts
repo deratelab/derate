@@ -380,6 +380,15 @@ it('preserves decoded DCR below the decimal display range without granting rule 
   expect(row.eligibleForVerifiedSelection).toBe(false)
 })
 
+it('never promotes display text to a catalog DCR when the projection is absent', () => {
+  const legacy = structuredClone(coil)
+  delete legacy.entry.catalogInductorFacts
+  legacy.entry.specs.dcr = '1mΩ'
+  const [row] = pool(coilRequest, [legacy], ['value', 'dcr']).page(0, 1)
+  expect(row.comparison.capabilityReasons).toMatchObject([{ field: 'dcr', actual: 'unknown' }])
+  expect(row.eligibleForVerifiedSelection).toBe(false)
+})
+
 it('separates catalogInductorFacts from rule and text sources and preserves legacy snapshots', () => {
   const catalogFact = catalogFactFixture('inductor', 0, {
     overrides: { mpn: 'COIL-SAME-KEY', specs: { inductanceH: 1e-6, dcrOhm: 0.1 } }

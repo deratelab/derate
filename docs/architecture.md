@@ -90,6 +90,8 @@ BOM 只允许一个前向补充阶段：首阶段明确因缺核心阻断，或�
 
 电感 effective/rated/saturation/rms 电流维度保持独立，不能互换；DCR 不充当电流条件。电感 DCR 上限按 Ω 比较，等于上限视为满足。Catalog 的有限非负数值直接参与比较，保留明确的 0，缺失或非法值保持未知。仅有文本时，明确的 DCR 字段接受带 Ω 或 mΩ 的单个正值；自由文本中的裸 Ω 不作为 DCR。工作温度不能用测试或存储温度替代；未知条件或不支持单位保留限制，不能默认为满足。电阻 MWV 仅为封装参考，不代表器件实际额定耐压或安全选型。字段投影与判定分别由各品类 `projection.ts`、`semantics.ts` 持有，MWV 边界见 [voltage-reference.ts](../src/domain/part-number/categories/resistor/voltage-reference.ts)。
 
+仓库电感的评分和计算器回填只采用结构化 `specs.dcrOhm` 或其投影 `catalogInductorFacts.dcrOhm`。缺失或非法时，展示文本和自定义参数不能补值，计算器保留原输入。规则与纯文本候选按单值规则读取 `specs.dcr`，不获得仓库核验资格。
+
 <a id="candidate-contract"></a>
 <a id="approved-catalog-association"></a>
 <a id="candidate-display-contract"></a>
