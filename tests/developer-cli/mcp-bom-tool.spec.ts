@@ -198,3 +198,84 @@ it('suppresses the same-key rule for a conflicting verified resistance without a
     ]
   })
 })
+
+describe('bounded BOM previews after specification ranking', () => {
+  const prefix = ['GR0402J9R95TAG00', 'AG0402J9R95TAG00', 'GR0402F9R95TAG00']
+  const keys = prefix.map((pn) => 'giantohm:' + pn)
+  const owned = { ...hit(), partKey: keys[0], record: { ...hit().record, mpn: prefix[0] } }
+  it.each([false, true])('reports the three-record prefix and nine omitted rules before suppression (%s)', async (risks) => {
+    const read = vi.fn(catalog([owned]))
+    const result = await bomTool({ lines: ['9.95Ω'], includeLocalCatalogRisks: risks }, ctx(), read)
+    expect(read).toHaveBeenCalledTimes(risks ? 1 : 0)
+    if (risks) expect(read.mock.calls[0][0]).toMatchObject({ mode: 'lookup', partKeys: keys })
+    const remaining = risks ? prefix.slice(1) : prefix
+    expect(result.structuredContent).toMatchObject({
+      complete: false, incompleteReasons: ['candidate-limit'], inputCount: 1, checkedCount: 1, returnedCount: 1,
+      omittedCount: 0, grantsLocalTrust: false, automaticRecommendationAllowed: false,
+      catalogStatus: risks ? 'incomplete' : 'not-checked',
+      catalogCoverage: { checkedCount: risks ? 3 : 0, knownIdentityCount: 3, omittedCandidateCount: 9 },
+      rows: [{ candidates: remaining.map(partNumber => ({ partNumber, automaticApplication: false,
+        skuVerified: false, eligibleForVerifiedSelection: false })),
+        complete: false, candidateCoverage: { total: 12, omittedCount: 9, returnedCount: remaining.length,
+          suppressedCount: risks ? 1 : 0, withheldUncheckedCount: 0 },
+        catalogCoverage: { checkedCount: risks ? 3 : 0, missingPartKeys: risks ? keys.slice(1) : [] },
+        catalogMatches: risks ? [{ partKey: keys[0], screened: true, canAutoSelectViaMcp: false }] : []
+      }]
+    })
+    expect(JSON.stringify(result.content)).toMatch(/incomplete.*candidate-limit/i)
+    expect(JSON.stringify(result)).not.toContain('AG0402F9R95TAG00')
+  })
+  it('reserves the key budget for submitted identities and withholds all unchecked preview candidates', async () => {
+    const submitted = Array.from({ length: 75 }, (_, index) => ({ fields: [
+      { name: 'mfr', value: 'synthetic' },
+      ...Array.from({ length: 4 }, (_, part) => ({ name: 'mpn', value: 'INPUT-' + index + '-' + part }))
+    ] }))
+    const preview = { category: 'resistor', fields: [{ name: 'value', value: '9.95Ω' }] }
+    const read = vi.fn(catalog())
+    const result = await bomTool({ rows: [preview, ...submitted], includeLocalCatalogRisks: true }, ctx(), read)
+    const request = read.mock.calls[0][0]
+    if (request.mode !== 'lookup') throw Error('expected lookup')
+    expect(request.partKeys).toHaveLength(300)
+    expect(request.partKeys.every(key => key.startsWith('synthetic:INPUT-'))).toBe(true)
+    expect(result.structuredContent).toMatchObject({ complete: false, catalogCoverage: {
+      checkedCount: 300, knownIdentityCount: 303, knownUncheckedCount: 3, uncheckedKeyOccurrences: 3 } })
+    const data = result.structuredContent as { rows: unknown[] }
+    expect(data.rows[0]).toMatchObject({ candidates: [], catalogStatus: 'incomplete',
+      incompleteReasons: expect.arrayContaining(['candidate-limit', 'catalog-key-budget']),
+      candidateCoverage: { total: 12, returnedCount: 0, withheldUncheckedCount: 3, suppressedCount: 0, omittedCount: 9 },
+      catalogCoverage: { checkedCount: 0, missingPartKeys: [], uncheckedPartKeys: keys, omittedCount: 12 }
+    })
+  })
+  it('keeps an MLCC without a package in rule-only scope without generating packages', async () => {
+    const read = vi.fn(catalog())
+    const result = await bomTool({ lines: ['100nF'] }, ctx(), read)
+    expect(read).not.toHaveBeenCalled()
+    expect(result.structuredContent).toMatchObject({ catalogStatus: 'not-checked', rows: [{
+      category: 'mlcc', candidates: [], candidateCoverage: { total: 0, returnedCount: 0, omittedCount: 0 },
+      catalogCoverage: { checkedCount: 0, missingPartKeys: [] }
+    }] })
+  })
+  it('does not turn an unknown total into an empty verified pool', async () => {
+    const result = await bomTool({ rows: [unknown], includeLocalCatalogRisks: true }, ctx(), catalog())
+    expect(result.structuredContent).toMatchObject({ complete: false, catalogStatus: 'incomplete',
+      catalogCoverage: { unknownCandidateEnumerationRows: 1, omittedCandidateCount: null },
+      rows: [{ blocked: true, candidateCoverage: { total: null, omittedCount: null, returnedCount: 0 },
+        catalogCoverage: { checkedCount: 0, missingPartKeys: [], omittedCount: null } }] })
+    expect(JSON.stringify(result.content)).toMatch(/incomplete.*omitted rule candidates unknown/i)
+  })
+  it.each(['stale-generation', 'query-unavailable', 'cancelled'] as const)(
+    'fails closed on a late or incomplete lookup with %s', async code => {
+      const controller = new AbortController()
+      const result = await bomTool({ rows: [known], generation: 7, includeLocalCatalogRisks: true },
+        { ...ctx(), signal: controller.signal }, async request => {
+          const response = await catalog()(request)
+          if (code === 'cancelled') controller.abort()
+          if (code === 'stale-generation') return { ...response, generation: 8 }
+          if (code === 'query-unavailable') return { ...response, missingPartKeys: [] }
+          return response
+        })
+      expect(result).toMatchObject({ isError: true, structuredContent: { error: { code },
+        automaticRecommendationAllowed: false, grantsLocalTrust: false } })
+      expect(result.structuredContent).not.toHaveProperty('rows')
+    })
+})

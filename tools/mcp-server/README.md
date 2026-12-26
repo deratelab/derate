@@ -128,7 +128,9 @@ remove companion files or bypass an incomplete desktop shutdown to force access.
   For Buck and Boost, input `deltaIl` is a dimensionless ratio (0.3 means
   30%). Buck output `deltaIL` is the peak-to-peak current in amperes.
 - `parse_part_number` parses one passive part or matches supplied candidates.
-  Rule results are unverified.
+  Matching ranks only the distinct part numbers supplied by the caller,
+  using the same specification ordering as the business CLI. It does not
+  generate alternatives or apply desktop preferences. Rule results are unverified.
 - `catalog_overview` supplies the current generation. Use it for
   `catalog_query` lookup, page and DC-DC/LDO power filters. If the generation
   changes, restart the query. Built-in references cannot be purchased.
@@ -136,7 +138,19 @@ remove companion files or bypass an incomplete desktop shutdown to force access.
 - `bom_precheck` accepts up to 100 lines or structured rows. Catalog risks
   require `includeLocalCatalogRisks: true`. Use `mfr` for a canonical
   manufacturer ID and `manufacturerPartNumber` for the full part number.
+  The preview takes the first three ranked rule candidates per row before
+  checking the Catalog. A Catalog lookup checks up to 300 distinct keys,
+  prioritizing submitted identities. An effective Catalog record suppresses
+  the corresponding rule candidate. Unchecked candidates are withheld when
+  risk checks are requested. Neither case pulls a fourth candidate into the preview.
   No source file is opened or modified.
+
+For a known candidate total, add the row's `candidateCoverage.returnedCount`,
+`suppressedCount`, `withheldUncheckedCount` and `omittedCount` to reconcile
+the total. A null total leaves the omitted count unknown. Top-level counts
+refer to BOM rows. With `catalogStatus: "not-checked"`, there is no evidence
+of Catalog absence. Only a checked key in `missingPartKeys` establishes a
+miss for that generation. The preview grants no automatic selection authority.
 
 Check `structuredContent.complete` even after a successful request. A false
 value means the answer covers only part of the requested work. Read

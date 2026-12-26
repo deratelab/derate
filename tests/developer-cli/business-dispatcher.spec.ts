@@ -1,3 +1,4 @@
+import { businessTool } from '../../tools/mcp-server/business-tools'
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
@@ -81,4 +82,35 @@ describe('shared business dispatcher', () => {
       rmdirSync(root)
     }
   })
+})
+
+it('keeps CLI and both MCP match modes aligned on the submitted subset without expansion or selection', async () => {
+  const order = ['GR0402J9R95TAG00', 'AG0402J9R95TAG00', 'GR0402F9R95TAG00', 'GR0201F9R95TBG00', 'GR0603J9R95T5G00']
+  const args = { category: 'resistor', coreValue: 9.95, partNumbers: [...order].reverse().concat(order[0], 'UNKNOWN-PN') }
+  const input = { command: 'match', ...args }
+  const standalone = cli(input)
+  const result = await dispatchBusiness(input, options())
+  expect(JSON.parse(JSON.stringify(result))).toEqual(standalone)
+  if (!('candidates' in result)) throw Error('expected match output')
+  expect(result.candidates.map((row) => row.fact.entry.partNumber)).toEqual(order)
+  expect(result).toMatchObject({ complete: true, totalCount: 5, availableCount: 5, returnedCount: 5,
+    excluded: [{ partNumber: 'UNKNOWN-PN' }] })
+  for (const modern of [true, false]) {
+    const output = await businessTool('parse_part_number', args, { modern, id: 1,
+      deadline: performance.now() + 5000, signal: new AbortController().signal })
+    const data = output.structuredContent as { candidates: Record<string, unknown>[] }
+    expect(data).toMatchObject({ schemaVersion: 'derate.mcp/1.0', authority: 'read-only',
+      grantsLocalTrust: false, automaticRecommendationAllowed: false, complete: true,
+      inputCount: 7, checkedCount: 7, total: 5, returnedCount: 5, omittedCount: 0, excluded: result.excluded })
+    expect(data.candidates).toHaveLength(5)
+    for (const [index, candidate] of data.candidates.entries()) {
+      const row = result.candidates[index]
+      expect(row).toMatchObject({ compatible: true, automaticApplication: false, eligibleForVerifiedSelection: false })
+      expect(candidate).toMatchObject({ partNumber: order[index], compatible: true, provenance: 'rule-parsed',
+        score: 60 / 90, coverage: 60 / 90, skuVerified: false, automaticApplication: false, eligibleForVerifiedSelection: false })
+      for (const key of ['score', 'submittedScore', 'coverage'] as const)
+        expect(candidate[key]).toBe(row.comparison.specMatch?.[key])
+      expect(candidate).not.toHaveProperty('judgment')
+    }
+  }
 })
