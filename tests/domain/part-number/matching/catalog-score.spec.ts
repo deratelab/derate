@@ -7,7 +7,7 @@ import {
   type BusinessFact
 } from '@/features/materials/part-number/candidate-evaluation'
 import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
-import { explicitFit } from '@/features/materials/part-number/candidate-ranking'
+import { automaticAssessment, explicitFit } from '@/features/materials/part-number/candidate-ranking'
 import { readBomDecisionScore } from '@/features/materials/part-number/bom-decision'
 import { parseBareDcrValue, parseDcrValue } from '@/shared/units/component-units'
 import { catalogFactFixture } from '../../../features/catalog/record-fixture'
@@ -137,6 +137,11 @@ for (const { category, coreValue, fact, tolerance, fields, denominator } of matr
           expect(row.comparison.capabilityReasons.map((reason) => reason.field)).toEqual([])
           expect(row.compatible).toBe(true)
           expect(row.eligibleForVerifiedSelection).toBe(catalog)
+          const pendingVoltage = category === 'mlcc' && !has('voltage')
+          expect(automaticAssessment(row, request)).toMatchObject({
+            allowed: catalog && !pendingVoltage,
+            reason: pendingVoltage ? 'voltage-required' : catalog ? null : 'reference'
+          })
           const decision = readBomDecisionScore({ category, ...score }).score!
           expect(decision).toBe(category === 'mlcc' ? 1 : expected)
           expect(row.eligibleForVerifiedSelection && decision >= 0.9).toBe(

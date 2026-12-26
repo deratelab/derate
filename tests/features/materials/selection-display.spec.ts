@@ -390,7 +390,9 @@ describe('selection identity and submitted comparison evidence', () => {
       }
     })
     expect(explicit.view.availableCount).toBe(0)
-    expect(explicit.view.ruleEvidence).toEqual([])
+    expect(explicit.view.ruleEvidence).toMatchObject([{ status: 'ambiguous' }])
+    expect(explicit.view.request).toMatchObject({ coreValue: 2.2e-6, package: '0603' })
+    expect(explicit.view.inputEvidence.supplementation).toMatchObject({ changed: false })
     expect((explicit.view.inputEvidence.inputIntent as { sourcePartNumbers: string[] }).sourcePartNumbers).toEqual(['LQH32PN100MGR0'])
     expect(explicit.view.blocked).toBe(false)
     const target = await application.verifyAndApplySelection(

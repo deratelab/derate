@@ -1,3 +1,4 @@
+import { autoRecommendationIdentityForEntry, defaultAutoRecommendationConfig } from '@/features/materials/part-number/auto-recommendation-preferences'
 import { describe, it, expect } from 'vitest'
 import { BusinessEngine, BUSINESS_POOL_BUDGET, type BusinessRun } from '@/features/materials/engine'
 import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
@@ -736,14 +737,9 @@ describe('catalog ownership during specification matching', () => {
           })
         expect(new Set(rows.map((row) => row.fact.entry.localCatalog?.partKey)).size).toBe(count)
         const powers = rows.map((row) => row.fact.entry.catalogResistorFacts?.ratedPowerW)
-        expect(powers.slice(0, -1)).toEqual(Array(count - 1).fill('0.1'))
-        expect(powers.at(-1)).toBe(
-          scenario === 'unknown'
-            ? null
-            : ['different', 'last page'].includes(scenario)
-              ? '0.125'
-              : '0.1'
-        )
+        const others = Array(count - 1).fill('0.1')
+        expect(powers).toEqual(['different', 'last page'].includes(scenario)
+          ? ['0.125', ...others] : [...others, scenario === 'unknown' ? null : '0.1'])
         snapshots.push(
           rows.map((row) => [row.fact.entry.localCatalog?.partKey, row.fact.entry.specs.power])
         )
@@ -1407,4 +1403,40 @@ it.each([false, true])('requires a package for TCC generation with catalog prese
     expect(rows.filter((row) => row.fact.source === 'catalog-local')).toHaveLength(Number(present))
     engine.release(view.id)
   }
+})
+
+it.each([0.25, undefined])('recomputes permitted advantages for shared BOM pools with second rating %s', async (power) => {
+  const pair = (mpn: string, series: string, ratedPowerW?: number) => catalogPairFixture('resistor', 0, {
+    mpn, series, seriesName: series.toUpperCase(), specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW }
+  })
+  const { facts, projection } = catalogFactsFromPairs([pair('RA', 'gr', 0.1), pair('RB', 'ag', power)])
+  const engine = new BusinessEngine(registry)
+  const run = { ...defaults, facts, catalogRules: projection.rules, reuseScope: 'job',
+    input: { kind: 'bom', input: { context: 'FULL_BOM_ROW', text: '10kΩ 0603 ±1%' } } } as const
+  const signal = { aborted: false }
+  const a = await engine.run({ ...run, id: 'all' }, signal)
+  const before = engine.page(a.id, 0, 20)
+  const usage = engine.poolUsage
+  const b = await engine.run({ ...run, id: 'limited' }, signal)
+  expect(engine.poolUsage.candidates).toBe(usage.candidates)
+  expect(engine.poolUsage.bytes).toBeGreaterThan(usage.bytes)
+  expect(engine.page(b.id, 0, 1)[0]).toBe(before[0])
+  const capture = { revision: 1, snapshot: { revision: 1, config: defaultAutoRecommendationConfig() },
+    namespace: { kind: 'bundled' }, bypass: false } as const
+  const first = autoRecommendationIdentityForEntry(facts[0].entry, capture.namespace)
+  const config = defaultAutoRecommendationConfig()
+  config.resistor[first.manufacturerKey!] = { mode: 'selected', seriesKeys: [first.seriesKey!], seriesDielectricKeys: {} }
+  const restricted = { ...capture, revision: 2, snapshot: { revision: 2, config } }
+  const expected = power ? { state: 'dominant', identity: facts[1].identity } :
+    { state: 'pending', reason: 'missing-evidence', field: 'power' }
+  expect(engine.assessPool(a.id, capture, 'bom-default', signal)).toMatchObject(expected)
+  expect(engine.assessPool(b.id, restricted, 'bom-default', signal)).toMatchObject({
+    state: 'unique', source: 'verified', identity: facts[0].identity })
+  expect(engine.assessPool(a.id, capture, 'bom-default', signal)).toMatchObject(expected)
+  expect(engine.page(b.id, 0, 20)).toEqual(before)
+  expect(before.some((row) => row.fact.identity === facts[1].identity)).toBe(true)
+  expect(before.some((row) => row.fact.source === 'rule-generated')).toBe(true)
+  engine.release(a.id)
+  engine.release(b.id)
+  expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
 })

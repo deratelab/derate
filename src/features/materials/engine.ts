@@ -14,7 +14,7 @@ import type {
   ManufacturerPolicySnapshot,
   ManufacturerId
 } from '@/domain/part-number/manufacturer-policy'
-import type { PreferenceCapture, CandidateGroupOffsets } from './candidate-display'
+import { assessCandidatePool, type PreferenceCapture, type CandidateGroupOffsets } from './candidate-display'
 import { ruleCatalogKey, type LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
 import type { CatalogDetailPage } from '@/features/catalog-records/association'
 import { BUSINESS_POOL_BUDGET, EnginePoolStore } from './engine-pool-store'
@@ -116,6 +116,16 @@ export class BusinessEngine {
 
   opaquePage(id: string, offset: number, limit: number) {
     return this.store.opaquePage(id, offset, limit)
+  }
+
+  assessPool(id: string, captured: PreferenceCapture, mode: 'verified' | 'bom-default',
+    signal: { readonly aborted: boolean }) {
+    const context = this.store.getContext(id)
+    const pool = this.store.getPool(id)
+    if (!context || !pool || context.mode !== 'spec' || context.blocked)
+      return { state: 'pending', reason: 'unavailable' } as const
+    return assessCandidatePool(pool, context.request, context.run.preferredManufacturers, captured,
+      mode === 'bom-default' && context.run.input.kind === 'bom', signal)
   }
 
   displayPage(

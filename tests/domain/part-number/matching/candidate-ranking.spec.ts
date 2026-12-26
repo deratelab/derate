@@ -1,3 +1,5 @@
+import { assessCandidatePool } from '@/features/materials/candidate-display'
+import { defaultAutoRecommendationConfig } from '@/features/materials/part-number/auto-recommendation-preferences'
 import { expect, it } from 'vitest'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import type { CandidateRequest } from '@/domain/part-number/request'
@@ -78,4 +80,104 @@ it('requires an operating voltage even for one capacitor and separates absent fr
   const request = { ...resistor, capability: { power: 0.25 } }
   const candidates = rows(request, [resistance('A', '0603', 1), resistance('B', '0603', 1, 0.1)])
   expect(candidates.map((row) => automaticAssessment(row, request).reason)).toEqual(['missing-evidence', 'unmet'])
+})
+
+const capture = { revision: 1, snapshot: { revision: 1, config: defaultAutoRecommendationConfig() },
+  namespace: { kind: 'bundled' }, bypass: false } as const
+function assess(request: CandidateRequest, list: ReturnType<typeof rows>, width = 1) {
+  return assessCandidatePool({ complete: true, totalCount: list.length, availableCount: list.length,
+    page: (offset, limit) => list.slice(offset, offset + Math.min(limit, width)) },
+  request, [], capture, true, { aborted: false })
+}
+
+it('scans short pages for a dominant rating without letting another package change the winner', () => {
+  const strong = resistance('Z', '0402', 5, 0.1)
+  const weak = resistance('A', '0402', 5, 0.0625)
+  for (const facts of [[weak, strong], [strong, resistance('B', '0603', 1, 0.125), weak]]) {
+    const list = rows(resistor, facts)
+    expect(names(list).slice(0, 2)).toEqual(['Z', 'A'])
+    expect(assess(resistor, list.reverse())).toEqual({
+      state: 'dominant', source: 'verified', identity: strong.identity, equivalentCount: 1 })
+  }
+})
+it('requires complete comparable evidence for ties but accepts a sole eligible record', () => {
+  const one = resistance('A', '0603', 1)
+  const two = resistance('B', '0603', 1)
+  const known = resistance('Z', '0603', 1, 0.1)
+  expect(assess(resistor, rows(resistor, [one])).state).toBe('unique')
+  for (const list of [[one, two], [one, known]]) {
+    expect(assess(resistor, rows(resistor, list))).toEqual({
+      state: 'pending', reason: 'missing-evidence', field: 'power' })
+  }
+  const equal = resistance('C', '0603', 1, 0.1)
+  expect(assess(resistor, rows(resistor, [known, equal]))).toMatchObject({
+    state: 'equivalent', identity: equal.identity, equivalentCount: 2 })
+  const explicit = { ...resistor, capability: { power: 0.1 } }
+  expect(assess(explicit, rows(explicit, [known, equal])).state).toBe('equivalent')
+  const tied = [resistance('D', '0603', 0.1, 0.1), resistance('E', '0603', 0.5, 0.1)]
+  expect(assess(explicit, rows(explicit, tied))).toEqual({ state: 'pending', reason: 'tradeoff' })
+})
+it('does not resolve incomparable branches, unlisted packages or dielectrics by stable identity', () => {
+  const other = catalogFactFixture('resistor', 0, { overrides: { mpn: 'Other',
+    specs: { resistanceOhm: 10, tolerancePercent: 1, ratedPowerW: 0.1 } } }).fact
+  const branches = { ...resistor, coreValue: undefined, coreValueBranches: [10, 10000] }
+  const voltage = { ...cap, capability: { voltage: 16 } }
+  const pending = { state: 'pending', reason: 'incomparable' }
+  expect(assess(branches, rows(branches, [other, resistance('A', '0603', 1, 0.1)]))).toEqual(pending)
+  expect(assess(resistor, rows(resistor, [resistance('A', '0805', 1, 0.1), resistance('B', '1206', 1, 0.25)]))).toEqual(pending)
+  expect(assess(voltage, rows(voltage, [capacitor('A', 16, 'X7R'), capacitor('B', 16, 'C0G')]))).toEqual(pending)
+})
+it('keeps voltage qualification separate from the capacitor display preset', () => {
+  const list = [capacitor('C', 50), capacitor('A', 6.3), capacitor('B', 16)]
+  for (const facts of [list, [list[2]]])
+    expect(assess(cap, rows(cap, facts))).toMatchObject({ state: 'pending', reason: 'voltage-required' })
+  const minimum = { ...cap, capability: { voltage: 16 } }
+  expect(assess(minimum, rows(minimum, list, ['value', 'voltage']))).toMatchObject({
+    state: 'unique', identity: list[2].identity })
+})
+it('keeps current dimensions independent and minimizes only positive DCR and comparable tolerance', () => {
+  const request: CandidateRequest = { category: 'inductor', coreValue: 1e-6, textTokens: [], capability: {} }
+  const coil = (mpn: string, ratedCurrentA: number, saturationCurrentA: number, dcrOhm: number, tolerancePercent: number) =>
+    catalogFactFixture('inductor', 0, { overrides: { mpn, specs: {
+      inductanceH: 1e-6, ratedCurrentA, saturationCurrentA, rmsCurrent: '2A', dcrOhm, tolerancePercent } } }).fact
+  const baseline = coil('A', 1, 2, 0.2, 20)
+  const best = coil('Z', 2, 2, 0.1, 10)
+  expect(assess(request, rows(request, [baseline, best]))).toMatchObject({ state: 'dominant', identity: best.identity })
+  for (const item of [coil('B', 1, 3, 0.1, 10), coil('C', 1, 2, 0.05, 10), coil('D', 1, 2, 0.1, 5)])
+    expect(assess(request, rows(request, [best, item]))).toEqual({ state: 'pending', reason: 'tradeoff' })
+  expect(assess(request, rows(request, [best, coil('E', 3, 3, 0, 5)]))).toEqual({
+    state: 'pending', reason: 'missing-evidence', field: 'dcr' })
+})
+it('withholds decisions for interrupted, truncated or empty intermediate pages', () => {
+  const list = rows(resistor, [resistance('A', '0603', 1, 0.1)])
+  for (const mode of ['aborted', 'incomplete', 'short', 'truncated']) {
+    const signal = { aborted: false }
+    const result = assessCandidatePool({ complete: mode !== 'incomplete', totalCount: mode === 'truncated' ? null : 2,
+      availableCount: 2, page(offset) {
+        if (mode === 'aborted') signal.aborted = true
+        return offset ? [] : list
+      } }, resistor, [], capture, true, signal)
+    expect(result).toEqual({ state: 'pending', reason: mode === 'aborted' ? 'cancelled' : 'incomplete' })
+  }
+})
+it('checks all identities across a thousand-row boundary even when the last candidate is unknown', () => {
+  const basis = rows(resistor, [resistance('A', '0603', 1, 0.1)])[0]
+  const many = Array.from({ length: 1000 }, (_, i) => ({ ...basis,
+    fact: { ...basis.fact, identity: String(i), entry: { ...basis.fact.entry, partNumber: 'R' + i } } }))
+  const [last] = rows(resistor, [resistance('Z', '0603', 1, 0.25)])
+  expect(assess(resistor, [...many, last], 1000)).toMatchObject({ state: 'dominant', identity: last.fact.identity })
+  const [missing] = rows(resistor, [resistance('Y', '0603', 1)])
+  expect(assess(resistor, [...many, missing], 1000)).toEqual({ state: 'pending', reason: 'missing-evidence', field: 'power' })
+})
+
+it('does not use lexical order to resolve a large current versus resistance tradeoff', () => {
+  const request: CandidateRequest = { category: 'inductor', coreValue: 1e-6, textTokens: [], capability: {} }
+  const facts = Array.from({ length: 128 }, (_, i) => catalogFactFixture('inductor', 0, { overrides: {
+    mpn: 'COIL-' + i, specs: { inductanceH: 1e-6, tolerancePercent: 10, ratedCurrentA: i + 1,
+      saturationCurrentA: 200, rmsCurrent: '2A', dcrOhm: (i + 1) / 1000 }
+  } }).fact)
+  const list = rows(request, facts)
+  expect(list).toHaveLength(facts.length)
+  for (const order of [list, [...list].reverse()])
+    expect(assess(request, order, 7)).toEqual({ state: 'pending', reason: 'tradeoff' })
 })

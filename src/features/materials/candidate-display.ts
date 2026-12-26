@@ -1,3 +1,6 @@
+import type { CandidateRequest } from '@/domain/part-number/request'
+import type { ManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import { judgePermitted, type PoolJudgment } from './part-number/candidate-ranking'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { lifecycleAllowsAutoRecommendation } from './part-number/catalog-authority'
 import type { BusinessDecision } from './part-number/candidate-evaluation'
@@ -159,4 +162,30 @@ export function readCandidateDisplayPage(
       : []
   })
   return { groups }
+}
+
+/** Read-only Worker-side decision. An incomplete scan cannot publish even a provisional winner. */
+export function assessCandidatePool(pool: CandidatePoolReader & { complete: boolean; totalCount: number | null },
+  request: CandidateRequest, preferred: readonly ManufacturerId[], captured: PreferenceCapture,
+  allowDraft: boolean, signal: { readonly aborted: boolean }): PoolJudgment {
+  const incomplete = { state: 'pending', reason: 'incomplete' } as const
+  if (!pool.complete || pool.totalCount !== pool.availableCount || !Number.isSafeInteger(pool.availableCount) ||
+      pool.availableCount < 0) return incomplete
+  let offset = 0
+  function* permitted() {
+    while (offset < pool.availableCount) {
+      if (signal.aborted) return
+      const limit = Math.min(1000, pool.availableCount - offset)
+      const page = pool.page(offset, limit)
+      if (!page.length || page.length > limit) return
+      for (const row of page) {
+        if (signal.aborted) return
+        if (recommendationForDecision(captured, row).allowed) yield row
+      }
+      offset += page.length
+    }
+  }
+  const result = judgePermitted(permitted(), request, new Set(preferred), allowDraft)
+  if (signal.aborted) return { state: 'pending', reason: 'cancelled' }
+  return offset === pool.availableCount ? result : incomplete
 }

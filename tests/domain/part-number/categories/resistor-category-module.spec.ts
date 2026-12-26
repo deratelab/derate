@@ -462,7 +462,7 @@ describe('原始生成与正式判定边界（RuleCore）', () => {
     expect(candidate).not.toHaveProperty('source')
   })
 
-  it('默认展开的完整编码集合（12 条），V2 池按冻结排序稳定输出', async () => {
+  it('默认展开的完整编码集合（12 条），按封装、精度和系列稳定输出', async () => {
     const { decisions } = await runMaterialBusiness({
       kind: 'form',
       input: {
@@ -470,19 +470,18 @@ describe('原始生成与正式判定边界（RuleCore）', () => {
         fields: { resistance: '9.95R', package: '', tolerance: '', power: '', voltage: '', raw: '' }
       }
     })
-    // V2 完整池在判定后按可重复的比较器排序；旧展开顺序不是目标契约，
-    // 但集合必须完整（GR/AG × 3 封装 × 2 精度），且结果确定。
+    // 0402、0201、0603 内先 ±5% 再 ±1%，同档 GR 在 AG 前。
     expect(
       decisions
         .filter((decision) => decision.fact.source === 'rule-generated')
         .map((decision) => decision.fact.entry.partNumber)
     ).toEqual([
-      'GR0201F9R95TBG00', 'GR0201J9R95TBG00',
-      'GR0402F9R95TAG00', 'GR0402J9R95TAG00',
-      'GR0603F9R95T5G00', 'GR0603J9R95T5G00',
-      'AG0201F9R95TBG00', 'AG0201J9R95TBG00',
-      'AG0402F9R95TAG00', 'AG0402J9R95TAG00',
-      'AG0603F9R95T5G00', 'AG0603J9R95T5G00'
+      'GR0402J9R95TAG00', 'AG0402J9R95TAG00',
+      'GR0402F9R95TAG00', 'AG0402F9R95TAG00',
+      'GR0201J9R95TBG00', 'AG0201J9R95TBG00',
+      'GR0201F9R95TBG00', 'AG0201F9R95TBG00',
+      'GR0603J9R95T5G00', 'AG0603J9R95T5G00',
+      'GR0603F9R95T5G00', 'AG0603F9R95T5G00'
     ])
   })
 

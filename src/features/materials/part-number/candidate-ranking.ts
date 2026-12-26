@@ -108,13 +108,14 @@ export function specificationKey(row: BusinessDecision, request: CandidateReques
   const assessment = automaticAssessment(row, request)
   const source = assessment.source === 'verified' ? 0 : assessment.source === 'draft' ? 1 : 2
   const group = assessment.group
-  const priority = [group, source, Number(!fit.required || fit.equal !== fit.required), -fit.equal,
+  // Mixed specification searches retain keyword strength within the same qualification tier.
+  const priority = [group, ...(request.textTokens.length ? [-row.textScore] : []), source, Number(!fit.required || fit.equal !== fit.required), -fit.equal,
     Number(!maker || !preferred.has(maker)), minimum && volts >= minimum ? volts - minimum : 0, ...preset]
   const core = row.comparison.specMatch?.breakdown.find((item) => item.field === 'value')?.actual
   const structure = JSON.stringify([entry.category, core, size, dielectric])
   const candidate = row.fact.evidence.candidate as { fieldSources?: Record<string, string> } | undefined
   const defaults = Object.values(candidate?.fieldSources ?? {}).filter((value) => value === 'default').length
-  return { priority, structure, defaults, manufacturer, mpn: entry.partNumber, identity: row.fact.identity, best: false }
+  return { priority, structure, assessment, defaults, manufacturer, mpn: entry.partNumber, identity: row.fact.identity, best: false }
 }
 
 export type SpecificationKey = ReturnType<typeof specificationKey>
@@ -134,4 +135,115 @@ export function compareBusinessKeys(a: SpecificationKey, b: SpecificationKey) {
 export function compareSpecificationKeys(a: SpecificationKey, b: SpecificationKey) {
   return compareBusinessKeys(a, b) || lexical(a.manufacturer, b.manufacturer) ||
     lexical(a.mpn, b.mpn) || lexical(a.identity, b.identity)
+}
+
+type Ranked = { decision: BusinessDecision; key: SpecificationKey }
+type Measure = (entry: PartDatabaseEntry) => number | null | undefined
+
+/** Orient every participating dimension toward a maximum, preserving missing evidence. */
+function measures(request: CandidateRequest) {
+  const fields = new Map<string, Measure>()
+  const cap = request.capability
+  if (request.category === 'resistor') {
+    if (!cap.power) fields.set('power', ratedPower)
+    return fields
+  }
+  if (!cap.tolerance) fields.set('tolerance', (entry) => {
+    const value = tolerance(entry)
+    return value === null ? null : -value
+  })
+  if (request.category === 'inductor') {
+    for (const kind of ['rated', 'saturation', 'rms'] as const)
+      if (!cap.current?.[kind]) fields.set(kind, (entry) => candidateCurrents(entry)[kind])
+    if (!cap.dcrLimit) fields.set('dcr', (entry) => {
+      const value = readInductorDcr(entry)
+      return value && value > 0 ? -value : null
+    })
+  }
+  return fields
+}
+
+type Dimension = { field: string; read: Measure; best?: number; unknown: boolean }
+type Group = { members: Ranked[]; dimensions: Dimension[]; winners: Ranked[] }
+
+/** Temporary groups only. Keys belong to this invocation, never to shared decisions. */
+export function markGroupLeaders(rows: Ranked[], request: CandidateRequest) {
+  const fields = measures(request)
+  const groups = new Map<string, Group>()
+  for (const row of rows) {
+    const id = JSON.stringify(row.key.priority) + row.key.structure
+    let group = groups.get(id)
+    if (!group) {
+      group = { members: [], winners: [],
+        dimensions: Array.from(fields, ([field, read]) => ({ field, read, unknown: false })) }
+      groups.set(id, group)
+    }
+    group.members.push(row)
+    for (const dimension of group.dimensions) {
+      const value = dimension.read(row.decision.fact.entry)
+      if (value == null || !Number.isFinite(value)) dimension.unknown = true
+      else if (dimension.best === undefined || value > dimension.best) dimension.best = value
+    }
+  }
+  for (const group of groups.values()) {
+    for (const row of group.members) {
+      row.key.best = group.dimensions.every((dimension) =>
+        dimension.best !== undefined && dimension.read(row.decision.fact.entry) === dimension.best)
+      if (row.key.best) group.winners.push(row)
+    }
+  }
+  return groups
+}
+
+function fixedSpecifications(entry: PartDatabaseEntry, request: CandidateRequest) {
+  const cap = request.capability
+  const values: (string | number | null | undefined)[] = [normalizeSize(entry.specs.size ?? '')]
+  if (entry.category === 'resistor' || cap.tolerance) values.push(tolerance(entry))
+  if (entry.category === 'resistor' && cap.power) values.push(ratedPower(entry))
+  if (entry.category === 'mlcc') values.push(entry.catalogFacts?.dielectric?.code ?? entry.specs.dielectric,
+    entry.catalogFacts ? entry.catalogFacts.ratedVoltageV : parseVoltage(entry.specs.voltage ?? '') || null)
+  if (entry.category === 'inductor') {
+    if (cap.dcrLimit) values.push(readInductorDcr(entry))
+    const currents = candidateCurrents(entry)
+    for (const kind of ['rated', 'saturation', 'rms'] as const)
+      if (cap.current?.[kind]) values.push(currents[kind])
+  }
+  return values.some((value) => value == null || value === '') ? null : JSON.stringify(values)
+}
+
+export type PoolJudgment =
+  | { state: 'pending'; reason: string; field?: string }
+  | { state: 'unique' | 'dominant' | 'equivalent'; source: 'verified' | 'draft'; identity: string; equivalentCount: number }
+
+/** Only rows already permitted for this operation enter the comparison. Never resolve tradeoffs by identity. */
+export function judgePermitted(rows: Iterable<BusinessDecision>, request: CandidateRequest,
+  preferred: ReadonlySet<ManufacturerId>, allowDraft: boolean): PoolJudgment {
+  let top: Ranked[] = []
+  let pending: SpecificationKey | undefined
+  for (const decision of rows) {
+    const key = specificationKey(decision, request, preferred)
+    if (!allowDraft && key.assessment.source === 'draft') continue
+    if (!key.assessment.allowed) {
+      if (!pending || compareSpecificationKeys(key, pending) < 0) pending = key
+      continue
+    }
+    const order = top.length ? comparePriority(key, top[0].key) : -1
+    if (order < 0) top = []
+    if (order <= 0) top.push({ decision, key })
+  }
+  if (!top.length) return { state: 'pending', reason: pending?.assessment.reason ?? 'no-candidate',
+    field: pending?.assessment.field }
+  const source = top[0].decision.eligibleForVerifiedSelection ? 'verified' : 'draft'
+  if (top.length === 1) return { state: 'unique', source, identity: top[0].key.identity, equivalentCount: 1 }
+  const groups = markGroupLeaders(top, request)
+  if (groups.size !== 1) return { state: 'pending', reason: 'incomparable' }
+  const [group] = groups.values()
+  const missing = group.dimensions.find((dimension) => dimension.unknown)
+  if (missing) return { state: 'pending', reason: 'missing-evidence', field: missing.field }
+  const fixed = new Set(top.map(({ decision }) => fixedSpecifications(decision.fact.entry, request)))
+  if (fixed.has(null)) return { state: 'pending', reason: 'missing-evidence' }
+  if (fixed.size > 1 || !group.winners.length) return { state: 'pending', reason: 'tradeoff' }
+  const winner = group.winners.reduce((a, b) => compareSpecificationKeys(a.key, b.key) <= 0 ? a : b)
+  return { state: group.winners.length === 1 ? 'dominant' : 'equivalent', source,
+    identity: winner.key.identity, equivalentCount: group.winners.length }
 }

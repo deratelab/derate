@@ -27,7 +27,7 @@ import {
 import { normalizeSize } from '@/shared/units/component-units'
 import { resolveGiantohmResistorSeries } from '@/domain/part-number/rule-core/capabilities'
 
-import { specificationKey, compareBusinessKeys, compareSpecificationKeys } from './candidate-ranking'
+import { markGroupLeaders, specificationKey, compareBusinessKeys, compareSpecificationKeys } from './candidate-ranking'
 
 const semantics: Readonly<Partial<Record<PartCategory, CategoryEvaluation>>> = Object.freeze({
   resistor: resistorSemantics,
@@ -157,6 +157,7 @@ function sortDecisions(
   const exact = new Set(partNumberTokens.map((part) => part.toUpperCase()))
   if (specification) {
     const ranked = decisions.map((decision) => ({ decision, key: specificationKey(decision, specification, preferred) }))
+    markGroupLeaders(ranked, specification)
     ranked.sort((a, b) => compareSpecificationKeys(a.key, b.key))
     if (!explicitSeries) reorderGiantohmGrAgSlots(ranked, (a, b) => compareBusinessKeys(a, b) === 0)
     for (let i = 0; i < ranked.length; i++) decisions[i] = ranked[i].decision

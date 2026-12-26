@@ -273,17 +273,17 @@
       ],
       "order": [
         {
-          "partNumber": "RS-10K-0603-1-10W",
-          "source": "bundled-unverified",
-          "category": "resistor"
-        },
-        {
           "partNumber": "RS-10K-0603-1-2W",
           "source": "bundled-unverified",
           "category": "resistor"
         },
         {
           "partNumber": "RS-10K-0603-5-2W",
+          "source": "bundled-unverified",
+          "category": "resistor"
+        },
+        {
+          "partNumber": "RS-10K-0603-1-10W",
           "source": "bundled-unverified",
           "category": "resistor"
         }
