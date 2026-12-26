@@ -52,7 +52,7 @@ const sectionEnglish: Record<SettingsSection, string> = {
   manufacturers: 'Manufacturers',
   'manufacturer-preferences': 'Manufacturer preferences',
   'catalog-maintenance': 'Local Catalog',
-  'managed-mcp': 'Managed MCP',
+  'managed-mcp': 'MCP Service',
   diagnostics: 'Diagnostics',
   shortcuts: 'Shortcuts'
 }
@@ -267,7 +267,7 @@ function retryPersist(): void {
         <ManufacturerPreferences v-if="preferencesVisited" ref="manufacturerPreferences" />
       </section>
 
-      <section v-if="activeSection === 'managed-mcp'" class="ds-section" :aria-label="t('settings.mcp-title')">
+      <section v-if="activeSection === 'managed-mcp'" class="ds-section ds-mcp" :aria-label="t('settings.mcp-title')">
         <ManagedMcpSettings />
       </section>
       <section v-if="activeSection === 'diagnostics'" class="ds-section" :aria-label="t('settings.diagnostics')">
@@ -465,6 +465,10 @@ function retryPersist(): void {
 @media (max-width: $bp-compact) {
   .ds-layout {
     flex-direction: column;
+  }
+
+  .ds-mcp {
+    align-self: stretch;
   }
 
   .ds-nav {

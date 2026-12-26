@@ -99,8 +99,8 @@ impl Fixture {
     }
 
     fn prepare_runtime(&self) -> Vec<u8> {
-        let official = std::env::var_os(NODE_ENV).expect("Owner-authorized official Node");
-        runtime::test_copy_verified_node(Path::new(&official), &self.node()).unwrap();
+        let local = std::env::var_os(NODE_ENV).expect("Owner-authorized local Node");
+        runtime::test_copy_verified_node(Path::new(&local), &self.node()).unwrap();
         let install = self.install();
         fs::create_dir(&install).unwrap();
         fs::create_dir(install.join("mcp")).unwrap();
@@ -489,7 +489,7 @@ fn assert_pure(client: &mut Client, id: i64) {
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node, staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn managed_catalog_actual_query_stale_and_catalog_only_revoke() {
     let f = Fixture::new();
     let (_lock, mut life, db) = f.writer();
@@ -558,13 +558,13 @@ fn managed_catalog_actual_query_stale_and_catalog_only_revoke() {
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node, staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn managed_catalog_actual_page_backpressure_revocation_stops_at_exact_byte() {
     blocked_page(false);
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node, staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn managed_catalog_actual_host_disconnect_stops_at_exact_byte() {
     blocked_page(true);
 }
@@ -678,7 +678,7 @@ fn blocked_page(host_disconnect: bool) {
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node, staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn managed_unknown_active_host_and_client_envelope_never_grant_read() {
     let f = Fixture::new();
     let (_lock, mut life, _db) = f.writer();
@@ -718,7 +718,7 @@ fn managed_unknown_active_host_and_client_envelope_never_grant_read() {
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node, staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn managed_catalog_revoke_before_reader_admission_never_returns_old_result() {
     let f = Fixture::new();
     let (_lock, mut life, _db) = f.writer();
@@ -751,7 +751,7 @@ fn managed_catalog_revoke_before_reader_admission_never_returns_old_result() {
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node, staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn two_managed_sessions_share_one_generation_and_revoke_independently() {
     let f = Fixture::new();
     let (_lock, mut life, db) = f.writer();
@@ -913,7 +913,7 @@ fn two_managed_sessions_share_one_generation_and_revoke_independently() {
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node, staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn actual_managed_revocation_at_snapshot_close_queue_and_serialized_response() {
     for phase in [
         "snapshot",
@@ -1018,7 +1018,7 @@ fn actual_managed_revocation_at_snapshot_close_queue_and_serialized_response() {
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node, staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn actual_managed_native_token_retires_over_64_silent_cancels_and_invalid_ids() {
     let f = Fixture::new();
     let store = setup(&f);
@@ -1120,7 +1120,7 @@ fn actual_managed_native_token_retires_over_64_silent_cancels_and_invalid_ids() 
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node, staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn managed_master_disable_during_active_snapshot_drains_native_reader_and_old_result() {
     let f = Fixture::new();
     let (_lock, mut life, _db) = f.writer();
@@ -1185,7 +1185,7 @@ fn managed_master_disable_during_active_snapshot_drains_native_reader_and_old_re
     assert_eq!(f.source_receipt(), before);
     life.drain(deadline()).unwrap();
 
-    // Explicitly re-enable only the master using the same official runtime.
+    // Explicitly re-enable only the master using the same local runtime.
     // The old Catalog grant is not carried across this service epoch.
     let anchor = fs::read(f.install().join("mcp/manifest.json")).unwrap();
     let rt = runtime::VerifiedRuntime::test_resolve(&f.install(), &f.node(), &anchor).unwrap();

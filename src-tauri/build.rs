@@ -159,13 +159,14 @@ mod managed_mcp_anchor {
         any_managed(&config["bundle"]["resources"])
     }
     #[cfg(feature = "workbench-validation")]
-    fn require_formal_profile() {
+    fn require_desktop_profile() {
         panic!("validation cannot include a managed MCP anchor");
     }
     #[cfg(not(feature = "workbench-validation"))]
-    fn require_formal_profile() {}
+    fn require_desktop_profile() {}
 
     pub(super) fn prepare(child: &Path, out: &Path) {
+        println!("cargo:rustc-check-cfg=cfg(derate_mcp_dev)");
         println!("cargo:rerun-if-env-changed={MARKER}");
         println!("cargo:rerun-if-env-changed={STAGED_DIGEST}");
         println!("cargo:rerun-if-env-changed=TAURI_CONFIG");
@@ -179,22 +180,28 @@ mod managed_mcp_anchor {
         if marker.is_none() {
             assert!(
                 !has_managed_resource(&config) && env::var_os(STAGED_DIGEST).is_none(),
-                "managed MCP resources require the formal release marker"
+                "managed MCP resources require the desktop build marker"
             );
-            // Never trust or reuse the previous formal artifact in a developer
+            // Never trust or reuse the previous desktop artifact in a bare Cargo
             // or validation build, even with stale ignored staging files.
             fs::write(destination, b"null\n").expect("write unavailable managed MCP anchor");
             return;
         }
-        assert!(
-            marker.as_deref() == Some(std::ffi::OsStr::new("1")),
-            "invalid formal release marker"
-        );
-        require_formal_profile();
+        require_desktop_profile();
+        match marker.as_deref().and_then(std::ffi::OsStr::to_str) {
+            Some("1") => {}
+            Some("dev")
+                if env::var("PROFILE").as_deref() == Ok("debug")
+                    && env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") =>
+            {
+                println!("cargo:rustc-cfg=derate_mcp_dev");
+            }
+            _ => panic!("invalid managed MCP build profile"),
+        }
         let expected = json!({"bundle":{"resources":{(SCRIPT_SOURCE):SCRIPT_DEST,(MANIFEST_SOURCE):MANIFEST_DEST}}});
         assert!(
             config == expected,
-            "formal managed MCP resource overlay is not the fixed release mapping"
+            "desktop managed MCP resource overlay is not the fixed release mapping"
         );
         let stage = child.parent().expect("repo root").join(".agent");
         plain_dir(&stage);
@@ -207,10 +214,10 @@ mod managed_mcp_anchor {
         let script_bytes = read_plain(&script, 4 * 1024 * 1024);
         let manifest_bytes = read_plain(&manifest, 4096);
         let generated_digest =
-            env::var(STAGED_DIGEST).expect("formal wrapper manifest digest missing");
+            env::var(STAGED_DIGEST).expect("desktop wrapper manifest digest missing");
         assert!(
             generated_digest == format!("{:x}", Sha256::digest(&manifest_bytes)),
-            "managed MCP staged manifest differs from formal wrapper output"
+            "managed MCP staged manifest differs from desktop wrapper output"
         );
         let digest = format!("{:x}", Sha256::digest(&script_bytes));
         let version = env::var("CARGO_PKG_VERSION").expect("cargo package version");
@@ -233,7 +240,7 @@ mod managed_mcp_anchor {
             expected_manifest.as_bytes() == manifest_bytes,
             "managed MCP manifest or script bytes differ from the fixed release contract"
         );
-        // C5-2 embeds this immutable build output. No runtime mutable sidecar
+        // Embed this immutable build output. No runtime mutable sidecar
         // serves as the trust source; this phase grants no runtime authority.
         fs::write(destination, manifest_bytes).expect("write verified managed MCP anchor");
     }

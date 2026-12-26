@@ -53,6 +53,19 @@ impl ManagedStatus {
             catalog_available: false,
         }
     }
+    // Builds without a wrapper can preview a local file but have no materials
+    // for the protocol check. Never persist this path or grant readiness.
+    pub(in crate::desktop) fn preview(selected: Option<PathBuf>) -> Self {
+        let mut status = Self::unavailable("managed-materials-unavailable".into());
+        match selected {
+            None => status.cancelled = Some(true),
+            Some(path) => match runtime::preview_node(path) {
+                Ok(path) => status.node_path = path.to_str().map(str::to_owned),
+                Err(code) => status.code = Some(code.into()),
+            },
+        }
+        status
+    }
     pub(in crate::desktop) fn unavailable(code: String) -> Self {
         let mut status = Self::new("unavailable");
         status.code = Some(code);
@@ -81,6 +94,7 @@ pub(in crate::desktop) struct ManagedTemplate {
 pub(in crate::desktop) fn managed_mcp_allowed(label: &str, identifier: &str) -> bool {
     label == "main" && identifier == "io.github.deratelab.derate"
 }
+#[derive(Clone)]
 pub(in crate::desktop) struct Controller {
     root: PathBuf,
     install_id: String,
@@ -92,9 +106,10 @@ fn deadline() -> Instant {
 }
 impl Controller {
     pub(in crate::desktop) fn production() -> Result<Self> {
+        let install_id = runtime::install_identity().map_err(runtime_error)?;
         Ok(Self {
-            root: state::known_state_root()?,
-            install_id: runtime::install_identity().map_err(runtime_error)?,
+            root: state::known_state_root(&install_id)?,
+            install_id,
             #[cfg(test)]
             fixture: None,
         })
@@ -153,16 +168,21 @@ impl Controller {
         node: &Path,
         end: Instant,
     ) -> Result<(state::NodeStamp, String, VerifiedRuntime)> {
-        let runtime = self.resolve(node)?;
-        let version = runtime.self_check(end).map_err(runtime_error)?;
-        let stamp = runtime.node_stamp().map_err(runtime_error)?;
-        Ok((stamp, version, runtime))
+        let controller = self.clone();
+        let path = node.to_owned();
+        runtime::bounded(end, move || {
+            let runtime = controller.resolve(&path)?;
+            let version = runtime.self_check(end).map_err(runtime_error)?;
+            let stamp = runtime.node_stamp().map_err(runtime_error)?;
+            Ok((stamp, version, runtime))
+        })
+        .map_err(runtime_error)?
     }
     pub(in crate::desktop) fn status(&self) -> ManagedStatus {
-        self.read_status()
+        self.read_status(deadline())
             .unwrap_or_else(|e| ManagedStatus::unavailable(e.code))
     }
-    fn read_status(&self) -> Result<ManagedStatus> {
+    fn read_status(&self, end: Instant) -> Result<ManagedStatus> {
         let Some(store) = self.store()? else {
             return Ok(ManagedStatus::new("unconfigured"));
         };
@@ -176,7 +196,12 @@ impl Controller {
                 .node
                 .as_deref()
                 .ok_or_else(|| state::error("runtime-node-not-selected"))
-                .and_then(|node| self.observe(node));
+                .and_then(|node| {
+                    let controller = self.clone();
+                    let path = node.to_owned();
+                    runtime::bounded(end, move || controller.observe(&path))
+                        .map_err(runtime_error)?
+                });
             match observed {
                 Ok(stamp) if current.node_stamp.as_ref() == Some(&stamp) => {}
                 result => {
@@ -209,7 +234,7 @@ impl Controller {
         if current.node_verified {
             status.version = current.node_version.clone();
             status.architecture = Some("x64");
-            status.source = Some("official-node");
+            status.source = Some("user-selected");
         }
         if current.enabled {
             match store.observed_count(Instant::now() + Duration::from_millis(100)) {
@@ -226,8 +251,13 @@ impl Controller {
         }
         Ok(status)
     }
-    fn result_status(&self, result: Result<()>) -> ManagedStatus {
-        let mut status = self.status();
+    fn result_status(&self, end: Instant, result: Result<()>) -> ManagedStatus {
+        if Instant::now() >= end {
+            return ManagedStatus::unavailable("runtime-self-check-timeout".into());
+        }
+        let mut status = self
+            .read_status(end)
+            .unwrap_or_else(|e| ManagedStatus::unavailable(e.code));
         if let Err(e) = result {
             status.code = Some(e.code);
         }
@@ -239,59 +269,66 @@ impl Controller {
             status.cancelled = Some(true);
             return status;
         };
-        self.result_status((|| {
-            let status = self.read_status()?;
-            if !matches!(status.state, "unconfigured" | "disabled") {
-                return Err(state::error("managed-unavailable"));
-            }
-            if !node.is_absolute() {
-                return Err(state::error("runtime-path-invalid"));
-            }
-            // No authority directory or selected node is persisted until the
-            // actual selected runtime has completed its bounded managed probe.
-            let verified = self.resolve(&node)?;
-            let version = verified.self_check(deadline()).map_err(runtime_error)?;
-            let stamp = verified.node_stamp().map_err(runtime_error)?;
-            let store = StateStore::initialize_at(&self.root, &self.install_id)?;
-            store.select_verified(
-                &node,
-                stamp,
-                version,
-                Instant::now() + Duration::from_secs(3),
-            )
-        })())
+        let end = deadline();
+        self.result_status(
+            end,
+            (|| {
+                let status = self.read_status(end)?;
+                if !matches!(status.state, "unconfigured" | "disabled") {
+                    return Err(state::error("managed-unavailable"));
+                }
+                if !node.is_absolute() {
+                    return Err(state::error("runtime-path-invalid"));
+                }
+                // No authority directory or selected node is persisted until the
+                // actual selected runtime has completed its bounded managed probe.
+                let (stamp, version, _pin) = self.verified_stamp(&node, end)?;
+                let store = StateStore::initialize_at(&self.root, &self.install_id)?;
+                store.select_verified(&node, stamp, version, end)
+            })(),
+        )
     }
     pub(in crate::desktop) fn recheck(&self) -> ManagedStatus {
-        self.result_status((|| {
-            let store = self
-                .store()?
-                .ok_or_else(|| state::error("runtime-node-not-selected"))?;
-            let end = deadline();
-            store.recheck_selected(end, |node| self.verified_stamp(node, end))
-        })())
+        let end = deadline();
+        self.result_status(
+            end,
+            (|| {
+                let store = self
+                    .store()?
+                    .ok_or_else(|| state::error("runtime-node-not-selected"))?;
+                store.recheck_selected(end, |node| self.verified_stamp(node, end))
+            })(),
+        )
     }
     pub(in crate::desktop) fn enable(&self) -> ManagedStatus {
-        self.result_status((|| {
-            let store = self
-                .store()?
-                .ok_or_else(|| state::error("runtime-node-not-selected"))?;
-            let end = deadline();
-            store
-                .enable_selected(end, |node| self.verified_stamp(node, end))
-                .map(|_| ())
-        })())
+        let end = deadline();
+        self.result_status(
+            end,
+            (|| {
+                let store = self
+                    .store()?
+                    .ok_or_else(|| state::error("runtime-node-not-selected"))?;
+                store
+                    .enable_selected(end, |node| self.verified_stamp(node, end))
+                    .map(|_| ())
+            })(),
+        )
     }
     pub(in crate::desktop) fn disable(&self) -> ManagedStatus {
-        self.result_status((|| {
-            let Some(store) = self.store()? else {
-                return Ok(());
-            };
-            if store.disable(Instant::now() + Duration::from_secs(3))? {
-                Ok(())
-            } else {
-                Err(state::error("managed-child-stop-incomplete"))
-            }
-        })())
+        let end = deadline();
+        self.result_status(
+            end,
+            (|| {
+                let Some(store) = self.store()? else {
+                    return Ok(());
+                };
+                if store.disable(Instant::now() + Duration::from_secs(3))? {
+                    Ok(())
+                } else {
+                    Err(state::error("managed-child-stop-incomplete"))
+                }
+            })(),
+        )
     }
     pub(in crate::desktop) fn template(&self) -> Result<ManagedTemplate> {
         let store = self
@@ -305,7 +342,10 @@ impl Controller {
             .node
             .as_deref()
             .ok_or_else(|| state::error("runtime-node-not-selected"))?;
-        let runtime = self.resolve(node)?;
+        let controller = self.clone();
+        let path = node.to_owned();
+        let runtime = runtime::bounded(deadline(), move || controller.resolve(&path))
+            .map_err(runtime_error)??;
         super::launcher::check_selected_stamp(&snapshot, &runtime)?;
         let launcher = runtime.launcher_path().map_err(runtime_error)?;
         let command = launcher

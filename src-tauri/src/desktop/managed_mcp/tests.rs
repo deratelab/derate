@@ -1,4 +1,4 @@
-//! Synthetic native process tests. The official Node path is supplied only to
+//! Synthetic native process tests. The local Node path is supplied only to
 //! this test process by the explicitly authorized Owner, never production.
 use super::{launcher, runtime::VerifiedRuntime, state::StateStore};
 use serde_json::{json, Value};
@@ -271,7 +271,7 @@ impl Drop for Client {
     }
 }
 #[test]
-#[ignore = "requires Owner-authorized exact official Node and C5-1 staged manifest"]
+#[ignore = "requires Owner-authorized local Node and staged manifest"]
 fn two_real_managed_sessions_disable_idle_and_inflight_then_reenable() {
     let source = PathBuf::from(std::env::var_os(NODE).expect("authorized Node path"));
     let f = Fixture::new();

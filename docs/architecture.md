@@ -18,9 +18,13 @@
 
 独立的 Tauri 2 + Vue 3 + Rust 应用；`@/` 只指本仓库 `src/`，依赖由两份 lockfile 固定。业务流为 UI → 应用服务 → Worker → 纯规则与统一评价；Rust 独立拥有原生文件授权、Catalog 导入及 SQLite。跨仓后端只作协议生产者参考，不是运行或测试依赖。
 
-原生开发与构建统一使用 `node build/release.cjs dev`、`node build/release.cjs build -- --no-bundle`，隔离验证使用 `node build/release.cjs build --validation -- --no-bundle`。发行构建不含在线更新插件或启动检查，设置页引导手动前往 GitHub Releases；反馈只支持本机预览、复制或导出，不联网。构建不应继承私有环境配置、签名材料或构建令牌。正式原生构建额外生成并固定打包 `mcp/derate-mcp.cjs` 与确定性 `mcp/manifest.json`，使用同一独立 Stdio 入口和锁定源码，并绑定正式构建的原生物料指纹；开发、验证和裸 Cargo 构建不依赖这些物料，不携带 Node/npm/node_modules，不自动探测运行时、连接客户端或授权本地库。具体见[发布与在线更新](发布与在线更新.md)。
+原生开发与构建使用 `pnpm tauri dev`、`pnpm tauri build`，两者通过同一个 [release.cjs](../build/release.cjs) 入口准备物料，隔离验证使用 `node build/release.cjs build --validation -- --no-bundle`。发行构建不含在线更新插件或启动检查，设置页引导手动前往 GitHub Releases；反馈只支持本机预览、复制或导出，不联网。构建不应继承私有环境配置、签名材料或构建令牌。正式原生构建额外生成并固定打包 `mcp/derate-mcp.cjs` 与确定性 `mcp/manifest.json`，使用同一独立 Stdio 入口和锁定源码，并绑定正式构建的原生物料指纹；Windows 桌面开发入口准备同样的物料，隔离验证和裸 Cargo 构建不依赖这些物料。桌面不携带 Node/npm/node_modules，不自动探测运行时、连接客户端或授权本地库。具体见[发布与在线更新](发布与在线更新.md)。
 
-Windows 正式构建另有受管 Stdio 原生入口 `derate-catalog managed-mcp`（不接收其他参数），与独立开发入口分离。物料指纹、固定安装目录及启动器身份须验证；外部 Node 仅接受用户确认的官方签名 Windows x64 Node.js `≥ 20.0.0`（校验 PE32+ x64、Authenticode 签名、普通本地 NTFS 文件/目录身份、可信所有者/ACL 及完整 MCP/Worker 协议自检），不随启动自动探测、不自动下载、不调用 shell。开发、验证或无物料指纹构建拒绝启动。受管权限默认为关闭。设置页提供「受管 MCP」分区（`/tools/settings?section=managed-mcp`）三卡片单页轻引导与正式主窗口八个无调用方路径参数的原生操作：状态、主动点击检测本机 Node 候选、以原生不透明令牌确认候选、原生文件选择器选定、重检、启用、停用/重试及模板。状态展示上次完整验证的官方版本/架构、按需在本机设置页显示的已选路径（不进诊断日志与模板）及近期 TTL 会话观察；观察不可用不等于已排空。重检与启用仍由原生控制，失败不自动恢复启用。JSON/TOML 双卡片模板预览/复制只含固定启动器和 `managed-mcp` 参数，不写第三方客户端配置。隔离控制器、验证宿主拒绝接口、浏览器合成 IPC 及 Windows 正式无打包主窗口正向 IPC 与原生文件选择器已完成验证，但尚未验收签名实装包、真实外部客户端与其他平台，不代表发布。活动库与关闭态库在受管入口均不开放。
+Windows 桌面开发与正式构建复用受管 Stdio 入口 `derate-catalog managed-mcp`（不接受额外参数）。开发入口 `node build/release.cjs dev` 在启动桌面前生成确定性脚本与清单、构建同批启动器。开发授权按安装身份独立存储，启动器身份或物料变化后重新确认，不读取正式版授权。裸 Cargo 构建缺物料时只能预览路径。验证宿主不注册 MCP 命令。
+
+「MCP 服务」位于 `/tools/settings?section=managed-mcp`。八个原生操作仅对主窗口开放，涵盖状态、检测、一次性令牌选用、原生文件选择、重检、启用、停用或重试、读取配置模板。调用方不能指定任意程序路径。默认关闭，不随桌面启动探测或下载 Node。检测只列出候选，用户确认后运行本机 Windows x64 node.exe，校验真实版本（`≥ 20.0.0`）与 MCP/Worker 握手。用户负责选择可信程序，准入不依赖发行商签名或目录 ACL。包内物料指纹、文件身份及原生授权仍须校验。
+
+开关以原生返回为准。零会话时隐藏计数，观测失败不能推定已排空。启用后自动展示 JSON/TOML 模板，复制内容仅含固定启动器与 `managed-mcp` 参数，不修改客户端配置。已选 Node 路径仅在本机显示。页面不展示未开放的器件库权限，受管模式始终拒绝活动与关闭态库。
 
 受管原生[启动器](../src-tauri/src/desktop/managed_mcp/launcher.rs)使用受保护的单一状态源、单调权限代次及独立会话身份；只启动自己拥有的 Job，停止时先拒绝新请求和迟到结果、停止交付，再等待自己的 Job 排空。真实 stdout 须通过非阻塞管道资格检查，交付在权限复核边界内完成，不支持的管道失败关闭；不得强杀外部客户端。此机制防范相互协作的同用户进程中的过期代次、撤销与竞争，不声称抵御控制同一账户、管理员或操作系统的恶意方。当前只在 Windows Debug 原生隔离合成夹具中验证双协议、实际 Node 自检、撤销及交付；未验证正式签名安装、真实客户端/用户会话和其他平台。
 

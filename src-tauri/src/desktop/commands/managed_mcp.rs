@@ -38,6 +38,45 @@ fn detected_store(
 }
 
 #[cfg(windows)]
+fn consume_token(token: &str) -> Option<std::path::PathBuf> {
+    if token.len() > 64 || uuid::Uuid::parse_str(token).is_err() {
+        return None;
+    }
+    detected_store().lock().ok()?.remove(token)
+}
+#[cfg(windows)]
+async fn selection_action(
+    pick: impl FnOnce() -> Result<Option<std::path::PathBuf>, &'static str> + Send + 'static,
+) -> Result<Value, String> {
+    use super::super::managed_mcp::controller::{Controller, ManagedStatus};
+    tauri::async_runtime::spawn_blocking(move || match Controller::production() {
+        Ok(controller) => {
+            let mut before = controller.status();
+            if !matches!(before.state, "unconfigured" | "disabled") {
+                before
+                    .code
+                    .get_or_insert_with(|| "managed-unavailable".into());
+                return response(before);
+            }
+            match pick() {
+                Ok(path) => response(controller.choose(path)),
+                Err(code) => {
+                    before.code = Some(code.into());
+                    response(before)
+                }
+            }
+        }
+        Err(e) if e.code == "managed-materials-unavailable" => match pick() {
+            Ok(path) => response(ManagedStatus::preview(path)),
+            Err(code) => response(ManagedStatus::unavailable(code.into())),
+        },
+        Err(e) => response(ManagedStatus::unavailable(e.code)),
+    })
+    .await
+    .map_err(|_| "managed-unavailable".to_owned())?
+}
+
+#[cfg(windows)]
 async fn status_action(
     run: impl FnOnce(
             super::super::managed_mcp::controller::Controller,
@@ -70,22 +109,14 @@ pub async fn managed_mcp_choose_node(window: tauri::WebviewWindow) -> Result<Val
     allowed(&window)?;
     #[cfg(windows)]
     {
-        status_action(|controller| {
+        selection_action(|| {
             use std::sync::atomic::{AtomicBool, Ordering};
             static PICKING: AtomicBool = AtomicBool::new(false);
-            let mut before = controller.status();
-            if !matches!(before.state, "unconfigured" | "disabled") {
-                if before.code.is_none() {
-                    before.code = Some("managed-unavailable".into());
-                }
-                return before;
-            }
             if PICKING
                 .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
                 .is_err()
             {
-                before.code = Some("managed-dialog-busy".into());
-                return before;
+                return Err("managed-dialog-busy");
             }
             struct Guard;
             impl Drop for Guard {
@@ -98,7 +129,7 @@ pub async fn managed_mcp_choose_node(window: tauri::WebviewWindow) -> Result<Val
                 .set_title("Node.js")
                 .add_filter("Node.js executable", &["exe"])
                 .pick_file();
-            controller.choose(selected)
+            Ok(selected)
         })
         .await
     }
@@ -114,8 +145,13 @@ pub async fn managed_mcp_detect_nodes(window: tauri::WebviewWindow) -> Result<Va
     {
         use super::super::managed_mcp::{controller::DetectedNodeItem, runtime};
         use std::time::{Duration, Instant};
+        let end = Instant::now() + Duration::from_secs(8);
         tauri::async_runtime::spawn_blocking(move || {
-            let detected = runtime::detect_local_nodes(Instant::now() + Duration::from_secs(8));
+            detected_store()
+                .lock()
+                .map_err(|_| "managed-unavailable".to_owned())?
+                .clear();
+            let detected = runtime::detect_local_nodes(end).map_err(str::to_owned)?;
             let mut items = Vec::with_capacity(detected.len());
             let mut tokens = std::collections::HashMap::new();
             for entry in detected {
@@ -159,25 +195,8 @@ pub async fn managed_mcp_select_detected(
     allowed(&window)?;
     #[cfg(windows)]
     {
-        status_action(move |controller| {
-            let selected = if token.len() <= 64 && uuid::Uuid::parse_str(&token).is_ok() {
-                detected_store()
-                    .lock()
-                    .ok()
-                    .and_then(|mut guard| guard.remove(&token))
-            } else {
-                None
-            };
-            match selected {
-                Some(path) => controller.choose(Some(path)),
-                None => {
-                    let mut status = controller.status();
-                    status.code = Some("runtime-node-not-selected".into());
-                    status
-                }
-            }
-        })
-        .await
+        let selected = consume_token(&token);
+        selection_action(move || selected.map(Some).ok_or("runtime-node-not-selected")).await
     }
     #[cfg(not(windows))]
     {
@@ -240,4 +259,17 @@ pub async fn managed_mcp_template(window: tauri::WebviewWindow) -> Result<Value,
     {
         Err("managed-platform-unavailable".into())
     }
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn detected_candidate_can_only_be_consumed_once() {
+    let token = uuid::Uuid::new_v4().to_string();
+    let path = std::path::PathBuf::from(r"C:\node.exe");
+    detected_store()
+        .lock()
+        .unwrap()
+        .insert(token.clone(), path.clone());
+    assert_eq!(consume_token(&token), Some(path));
+    assert_eq!(consume_token(&token), None);
 }

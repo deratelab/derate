@@ -67,7 +67,7 @@ fn error<T>(value: RuntimeResult<T>) -> &'static str {
 }
 
 #[test]
-fn version_floor_and_volume_root_acl_rules_enforce_bounds() {
+fn version_floor_enforces_platform_and_architecture() {
     assert_eq!(parse_node_version("v20.0.0"), Some((20, 0, 0)));
     assert_eq!(parse_node_version("v20.19.4"), Some((20, 19, 4)));
     assert_eq!(parse_node_version("v24.24.0"), Some((24, 24, 0)));
@@ -98,25 +98,6 @@ fn version_floor_and_volume_root_acl_rules_enforce_bounds() {
         parse_probe_version(&json!({"version":"v20.19.4","platform":"win32","arch":"arm64"})),
         Err("runtime-architecture-invalid")
     );
-    // Standard Windows secondary NTFS volume root Modify mask (0x001301BF)
-    // contains only non-child-deleting bits when intersected with MUTATING_ACCESS.
-    let secondary_root_modify = 0x0013_01bf_u32 & MUTATING_ACCESS;
-    assert_eq!(secondary_root_modify & !VOLUME_ROOT_ALLOWED_MUTATING, 0);
-    // FILE_DELETE_CHILD (0x40), WRITE_DAC (0x40000), WRITE_OWNER (0x80000),
-    // and generic write/all remain rejected even on volume roots.
-    for dangerous in [
-        0x0000_0040_u32,
-        0x0004_0000,
-        0x0008_0000,
-        0x1000_0000,
-        0x4000_0000,
-    ] {
-        assert_ne!(
-            (dangerous & MUTATING_ACCESS) & !VOLUME_ROOT_ALLOWED_MUTATING,
-            0,
-            "{dangerous:#x}"
-        );
-    }
 }
 
 #[test]
@@ -192,6 +173,62 @@ fn retained_regular_file_cannot_be_written_moved_or_hardlinked_before_open() {
 }
 
 #[test]
+fn only_the_matching_cargo_executable_pair_can_share_a_file() {
+    let (fixture, _) = Scratch::new(b"test");
+    let root = fixture.root.join("release");
+    let deps = root.join("deps");
+    fs::create_dir_all(&deps).unwrap();
+    for (name, target) in [
+        ("derate.exe", "derate.exe"),
+        ("derate-catalog.exe", "derate_catalog.exe"),
+        ("node.exe", "node.exe"),
+    ] {
+        let exe = root.join(name);
+        let peer = deps.join(target);
+        let other = root.join("other.exe");
+        fs::write(&exe, b"fixture").unwrap();
+        fs::hard_link(&exe, &other).unwrap();
+        fs::write(&peer, b"fixture").unwrap();
+        assert_eq!(error(PinnedFile::open(&exe)), "runtime-path-invalid");
+        fs::remove_file(&peer).unwrap();
+        fs::hard_link(&exe, &peer).unwrap();
+        assert_eq!(error(PinnedFile::open(&exe)), "runtime-path-invalid");
+        fs::remove_file(&other).unwrap();
+        if name == "node.exe" {
+            assert_eq!(error(PinnedFile::open(&exe)), "runtime-path-invalid");
+        } else {
+            PinnedFile::open(&exe).unwrap().verify().unwrap();
+        }
+        fs::remove_file(peer).unwrap();
+        fs::remove_file(exe).unwrap();
+    }
+    fs::remove_dir(deps).unwrap();
+    fs::remove_dir(root).unwrap();
+}
+
+#[test]
+#[ignore = "requires a matching desktop build and user-confirmed local Node"]
+fn built_desktop_and_launcher_share_materials_and_pass_node_self_check() {
+    let node = PathBuf::from(std::env::var_os("DERATE_MANAGED_MCP_TEST_NODE").unwrap());
+    let test = std::env::current_exe().unwrap();
+    let root = test.parent().unwrap().parent().unwrap();
+    let desktop = root.join("derate.exe");
+    let launcher = root.join("derate-catalog.exe");
+    let manifest = fs::read(root.join("mcp/manifest.json")).unwrap();
+    assert_eq!(ANCHOR, manifest);
+    for entry in [&desktop, &launcher] {
+        let binary = fs::read(entry).unwrap();
+        assert!(binary.windows(manifest.len()).any(|w| w == manifest));
+    }
+    let runtime = VerifiedRuntime::resolve_with_anchor(&desktop, &node, ANCHOR).unwrap();
+    let companion = VerifiedRuntime::resolve_with_anchor(&launcher, &node, ANCHOR).unwrap();
+    assert_eq!(runtime.identity(), companion.identity());
+    runtime
+        .self_check(Instant::now() + Duration::from_secs(10))
+        .unwrap();
+}
+
+#[test]
 fn only_local_absolute_plain_paths_are_accepted() {
     assert_eq!(
         error(PinnedFile::open(Path::new("relative.exe"))),
@@ -217,29 +254,36 @@ fn only_local_absolute_plain_paths_are_accepted() {
 }
 
 #[test]
-#[ignore = "requires explicitly supplied verified official temporary Node executable and formal staged source"]
-fn exact_official_node_runs_bounded_real_protocol_without_grant() {
+#[ignore = "requires explicitly supplied verified local temporary Node executable and formal staged source"]
+fn exact_local_node_runs_bounded_real_protocol_without_grant() {
     let original_node = PathBuf::from(
-        std::env::var_os("DERATE_MANAGED_MCP_TEST_NODE").expect("controlled official Node path"),
+        std::env::var_os("DERATE_MANAGED_MCP_TEST_NODE").expect("controlled local Node path"),
     );
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let script = fs::read(repo.join(".agent/release-mcp/derate-mcp.cjs")).unwrap();
-    assert_eq!(script.len(), 1_028_313);
+    assert_eq!(script.len(), 1_029_629);
     assert_eq!(
         hash(&script),
-        "4a6c45cdb0c61925ee2a47af0bbf92d1124bc2845f2a48e7242e546f48271f04"
+        "812add960cdeaeba1cd6ce66bf3db61376291f5dc90c1a263c097e13488411a0"
     );
     let manifest = fs::read(repo.join(".agent/release-mcp/manifest.json")).unwrap();
     assert_eq!(
         hash(&manifest),
-        "06603bc0552bad47e883d8adbb30fca066d931f6df7b2b2b929ca19f0e78ec90"
+        "88cc111806e5af2982bf4fc39c7ee77a5899051147c17ca0d8181c9ea180ba92"
+    );
+    #[cfg(derate_mcp_dev)]
+    assert_eq!(
+        ANCHOR,
+        manifest.as_slice(),
+        "development anchor must match staged resources"
     );
     let (fixture, anchor) = Scratch::new(&script);
     assert_eq!(anchor, manifest);
-    assert_eq!(
-        error(PinnedFile::open(&original_node)),
-        "runtime-acl-untrusted"
-    );
+    let detected = detect_local_nodes(Instant::now() + Duration::from_secs(8)).unwrap();
+    assert!(detected
+        .iter()
+        .any(|item| item.path == resolve_node(&original_node).unwrap() && item.eligible));
+    verify_node(&PinnedFile::open(&resolve_node(&original_node).unwrap()).unwrap()).unwrap();
     let node = fixture.root.join("node.exe");
     test_copy_verified_node(&original_node, &node).unwrap();
     let runtime = VerifiedRuntime::test_resolve(&fixture.root, &node, &anchor).unwrap();
@@ -266,4 +310,81 @@ fn exact_official_node_runs_bounded_real_protocol_without_grant() {
         .unwrap();
     assert!(major >= MIN_NODE_MAJOR, "{verified_version}");
     assert_eq!(fs::read(fixture.script()).unwrap(), script);
+}
+
+#[test]
+fn discovery_rejects_nonlocal_names_before_inspection_and_bounds_work() {
+    let paths = [
+        r"\\host\share\node.exe",
+        r"\\?\C:\node.exe",
+        r"\\.\C:\node.exe",
+        r"C:node.exe",
+        r".\node.exe",
+        r"C:\..\node.exe",
+    ];
+    let end = Instant::now() + Duration::from_secs(1);
+    assert!(scan(paths.into_iter().map(PathBuf::from), end, |_| panic!(
+        "unexpected file access"
+    ))
+    .unwrap()
+    .is_empty());
+    let valid = PathBuf::from(r"C:\node.exe");
+    assert_eq!(
+        scan(std::iter::once(valid.clone()), Instant::now(), |_| panic!(
+            "expired"
+        ))
+        .unwrap_err(),
+        "runtime-self-check-timeout"
+    );
+    let mut count = 0;
+    scan(std::iter::repeat(valid.clone()), end, |_| {
+        count += 1;
+        Err("missing")
+    })
+    .unwrap();
+    assert_eq!(count, 68);
+    let result = scan(
+        std::iter::once(valid),
+        Instant::now() + Duration::from_millis(10),
+        |_| {
+            std::thread::sleep(Duration::from_millis(30));
+            Err("missing")
+        },
+    );
+    assert_eq!(result.unwrap_err(), "runtime-self-check-timeout");
+}
+
+#[test]
+fn slow_native_inspection_returns_before_worker_finishes() {
+    let (release, wait) = std::sync::mpsc::channel::<()>();
+    let end = Instant::now() + Duration::from_millis(50);
+    let result = bounded(end, move || {
+        let _ = wait.recv_timeout(Duration::from_secs(3));
+    });
+    assert_eq!(result, Err("runtime-self-check-timeout"));
+    assert!(Instant::now() < end + Duration::from_secs(2));
+    let _ = release.send(());
+}
+
+#[test]
+fn unsigned_header_is_a_candidate_only_and_scripts_are_never_candidates() {
+    let (fixture, _) = Scratch::new(b"not an executable script");
+    let mut image = [0u8; 96];
+    image[..2].copy_from_slice(b"MZ");
+    image[60..64].copy_from_slice(&64u32.to_le_bytes());
+    image[64..70].copy_from_slice(b"PE\0\0\x64\x86");
+    image[88..90].copy_from_slice(&0x20bu16.to_le_bytes());
+    let path = fixture.root.join("node.exe");
+    fs::write(&path, image).unwrap();
+    let list = scan(
+        ["node.cmd", "node.bat", "node.exe"]
+            .into_iter()
+            .map(|name| fixture.root.join(name)),
+        Instant::now() + Duration::from_secs(2),
+        resolve_node,
+    )
+    .unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].path, path);
+    assert!(list[0].eligible && list[0].version.is_none());
 }

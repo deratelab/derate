@@ -5,7 +5,7 @@ const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
 const { spawnSync } = require('node:child_process')
-const { resolveRelease, validationPath, managedReleaseOverlay } = require('./release-config.cjs')
+const { resolveRelease, validationPath, managedReleaseOverlay, managedBuildMode, desktopReleaseArgs } = require('./release-config.cjs')
 const { prepareManagedMcpResources } = require('./release-mcp.cjs')
 
 const root = path.resolve(__dirname, '..')
@@ -144,6 +144,14 @@ function packageCli(args) {
 
 function main(args) {
   const mode = args.shift()
+  if (mode === 'tauri') {
+    const desktop = desktopReleaseArgs(args)
+    if (desktop) return main(desktop)
+    const cli = spawnSync(process.execPath, [require.resolve('@tauri-apps/cli/tauri.js'), ...args],
+      { cwd: root, stdio: 'inherit', windowsHide: true })
+    if (cli.error) throw cli.error
+    return cli.status ?? 1
+  }
   if (mode === 'verify-version') return verifyVersion(args)
   if (mode === 'package-cli') return packageCli(args)
   if (!['build', 'dev', 'web', 'inspect'].includes(mode)) {
@@ -166,17 +174,27 @@ function main(args) {
   delete env.TAURI_CONFIG
   delete env.DERATE_MANAGED_MCP_BUILD
   delete env.DERATE_MANAGED_MCP_MANIFEST_SHA256
-  const formalBuild = mode === 'build' && !validation
-  if (formalBuild) {
+  const managed = managedBuildMode(mode, validation)
+  const overlay = JSON.stringify(managedReleaseOverlay())
+  if (managed) {
     const manifest = prepareManagedMcpResources()
-    env.DERATE_MANAGED_MCP_BUILD = '1'
+    env.DERATE_MANAGED_MCP_BUILD = managed
     env.DERATE_MANAGED_MCP_MANIFEST_SHA256 = sha256(Buffer.from(JSON.stringify(manifest, null, 2) + '\n', 'utf8'))
+  }
+  // Tauri dev runs only the desktop binary. Build its stdio companion with
+  // the same resource mapping and manifest before starting the watcher.
+  if (managed === 'dev') {
+    const companion = spawnSync('cargo', [
+      'build', '--locked', '--manifest-path', cargoManifest, '--bin', 'derate-catalog'
+    ], { cwd: root, env: { ...env, TAURI_CONFIG: overlay }, stdio: 'inherit', windowsHide: true })
+    if (companion.error) throw companion.error
+    if (companion.status !== 0) return companion.status ?? 1
   }
   const cli = mode === 'web'
     ? [path.join(path.dirname(require.resolve('vite/package.json')), 'bin/vite.js'), 'build', '--mode', validation ? 'workbench-validation' : 'tools']
     : [require.resolve('@tauri-apps/cli/tauri.js'), mode,
       ...(validation ? ['--config', validationPath, '--features', 'workbench-validation'] : []),
-      ...(formalBuild ? ['--config', JSON.stringify(managedReleaseOverlay())] : []), ...args]
+      ...(managed ? ['--config', overlay] : []), ...args]
   const child = spawnSync(process.execPath, cli, { cwd: root, env, stdio: 'inherit', windowsHide: true })
   if (child.error) throw child.error
   return child.status ?? 1

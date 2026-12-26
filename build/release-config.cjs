@@ -31,4 +31,21 @@ function managedReleaseOverlay() {
   return { bundle: { resources: managedResources } }
 }
 
-module.exports = { resolveRelease, validationPath, managedReleaseOverlay }
+function managedBuildMode(mode, validation, platform = process.platform) {
+  if (validation) return null
+  if (mode === 'build') return '1'
+  return mode === 'dev' && platform === 'win32' ? 'dev' : null
+}
+
+// pnpm tauri accepts native flags directly. Keep a second separator (if
+// supplied) for Cargo and route only desktop build/dev through our profiles.
+function desktopReleaseArgs(args) {
+  const index = args.findIndex(arg => !/^(?:-v+|--verbose)$/.test(arg))
+  const mode = args[index]
+  if (!['build', 'dev'].includes(mode)) return null
+  const flags = [...args.slice(0, index), ...args.slice(index + 1)]
+  if (['--help', '-h', '--version', '-V'].includes(args[index + 1])) return null
+  return [mode, '--', ...flags]
+}
+
+module.exports = { resolveRelease, validationPath, managedReleaseOverlay, managedBuildMode, desktopReleaseArgs }

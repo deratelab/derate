@@ -11,6 +11,7 @@
     "ts:check:tauri": "node --max-old-space-size=4096 ./node_modules/vue-tsc/bin/vue-tsc.js --noEmit -p tsconfig.strict.json",
     "ts:check:tools": "node --max-old-space-size=4096 ./node_modules/typescript/bin/tsc --noEmit -p tsconfig.tools.json",
     "build:tools": "node --max_old_space_size=4096 ./node_modules/vite/bin/vite.js build --mode tools",
+    "tauri": "node build/release.cjs tauri",
     "tauri:build:tools": "node build/release.cjs build",
     "tauri:dev:tools": "node build/release.cjs dev",
     "clean": "rimraf node_modules",

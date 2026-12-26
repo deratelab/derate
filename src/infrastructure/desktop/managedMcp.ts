@@ -9,7 +9,7 @@ export interface ManagedMcpStatus {
   nodePath?: string
   version?: string
   architecture?: string
-  source?: 'official-node'
+  source?: 'user-selected'
   minNodeMajor: number
   observedSessions: number
   code?: string
@@ -106,7 +106,7 @@ function decodeStatus(value: unknown): ManagedMcpStatus {
       ? { version: value.version }
       : {}),
     ...(value.architecture === 'x64' ? { architecture: value.architecture } : {}),
-    ...(value.source === 'official-node' ? { source: value.source } : {}),
+    ...(value.source === 'user-selected' ? { source: value.source } : {}),
     ...(stableCode(value.code) ? { code: stableCode(value.code) } : {}),
     ...(value.cancelled === true ? { cancelled: true } : {})
   }

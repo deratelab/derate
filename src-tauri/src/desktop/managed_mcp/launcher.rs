@@ -467,7 +467,7 @@ pub(super) fn run() -> Result<()> {
     serve_selected(&store, &runtime, &snapshot)
 }
 /// All externally launched production sessions require the exact saved
-/// selection identity, even when the replacement has valid official bytes.
+/// selection identity, even when the replacement has valid local bytes.
 pub(super) fn check_selected_stamp(
     snapshot: &state::Snapshot,
     runtime: &VerifiedRuntime,

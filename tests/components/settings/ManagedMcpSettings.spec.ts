@@ -3,7 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { setLocale, t } from '@/composables/useLocale'
 import type { ManagedMcpStatus } from '@/infrastructure/desktop/managedMcp'
-import { managedMcpGuideCopy, managedMcpSteps } from '@/features/settings/managedMcpGuide'
+import { managedMcpGuideCopy } from '@/features/settings/managedMcpGuide'
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), clipboard: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => native.invoke(...args) }))
@@ -29,7 +29,7 @@ const ready: ManagedMcpStatus = {
   nodePath: 'D:\\Program Files\\nodejs\\node.exe',
   version: '20.19.4',
   architecture: 'x64',
-  source: 'official-node'
+  source: 'user-selected'
 }
 const enabled: ManagedMcpStatus = { ...ready, state: 'enabled', canEnable: false }
 const stopping: ManagedMcpStatus = {
@@ -60,14 +60,10 @@ describe('managed MCP settings native authority', () => {
       expect(wrapper.get(by('choose')).attributes('disabled')).toBeUndefined()
       expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
       expect(wrapper.get(by('copy')).attributes()).toHaveProperty('disabled')
-      const boxes = wrapper.findAll('input[type=checkbox]')
-      expect(boxes).toHaveLength(2)
-      expect(
-        boxes.every(
-          (box) =>
-            box.attributes().disabled !== undefined && !(box.element as HTMLInputElement).checked
-        )
-      ).toBe(true)
+      expect(wrapper.findAll('input[type=checkbox]')).toHaveLength(0)
+      expect(wrapper.findAll('[role=switch]')).toHaveLength(1)
+      expect(wrapper.get('[role=switch]').attributes('aria-checked')).toBe('false')
+      expect(wrapper.find('details').attributes('open')).toBeUndefined()
     } finally {
       wrapper.unmount()
     }
@@ -101,7 +97,8 @@ describe('managed MCP settings native authority', () => {
       await flushPromises()
       expect(wrapper.get(by('enable')).attributes('disabled')).toBeUndefined()
       expect(wrapper.text()).toContain('20.19.4')
-      expect(wrapper.text()).toContain('Last verified version')
+      expect(wrapper.text()).toContain('Turn on the switch above')
+      expect(wrapper.get('[title="Last verified version"]').text()).toContain('20.19.4')
       expect(wrapper.text()).toContain('Refreshing status does not execute Node')
       expect(wrapper.get(by('node-path')).text()).toBe('D:\\Program Files\\nodejs\\node.exe')
     } finally {
@@ -118,14 +115,10 @@ describe('managed MCP settings native authority', () => {
           {
             token,
             path: 'D:\\Program Files\\nodejs\\node.exe',
-            version: '20.19.4',
-            architecture: 'x64',
             eligible: true
           },
           {
             path: 'C:\\Legacy\\node.exe',
-            version: '18.20.4',
-            architecture: 'x64',
             eligible: false,
             code: 'runtime-version-invalid'
           }
@@ -141,13 +134,14 @@ describe('managed MCP settings native authority', () => {
       await flushPromises()
       const detectedList = wrapper.get(by('detected-list'))
       expect(detectedList.text()).toContain('D:\\Program Files\\nodejs\\node.exe')
-      expect(detectedList.text()).toContain('v20.19.4')
+      expect(detectedList.text()).toContain('Check after selection')
       expect(detectedList.text()).toContain('C:\\Legacy\\node.exe')
       const buttons = wrapper.findAll(by('use-detected'))
       expect(buttons).toHaveLength(2)
       expect(buttons[0].attributes('disabled')).toBeUndefined()
       expect(buttons[1].attributes()).toHaveProperty('disabled')
-      await buttons[0].trigger('click')
+      await Promise.all([buttons[0].trigger('click'), buttons[0].trigger('click')])
+      expect(wrapper.find(by('detected-list')).exists()).toBe(false)
       await flushPromises()
       expect(native.invoke.mock.calls).toEqual([
         ['managed_mcp_status'],
@@ -161,7 +155,7 @@ describe('managed MCP settings native authority', () => {
     }
   })
 
-  it('still allows local Node detection in dev/missing-materials state while keeping selection and enable disabled', async () => {
+  it('allows preview via the native picker without materials and never enables', async () => {
     const devMissing: ManagedMcpStatus = {
       ...defaults,
       supported: true,
@@ -174,25 +168,52 @@ describe('managed MCP settings native authority', () => {
             {
               token: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
               path: 'D:\\Program Files\\nodejs\\node.exe',
-              version: '20.19.4',
-              architecture: 'x64',
               eligible: true
             }
           ])
-        : Promise.resolve(devMissing)
+        : Promise.resolve(
+            cmd === 'managed_mcp_choose_node'
+              ? { ...devMissing, nodePath: ready.nodePath }
+              : devMissing
+          )
     )
     const wrapper = mount(ManagedMcpSettings)
     try {
       await flushPromises()
       expect(wrapper.get(by('detect')).attributes('disabled')).toBeUndefined()
-      expect(wrapper.get(by('choose')).attributes()).toHaveProperty('disabled')
+      expect(wrapper.get(by('choose')).attributes('disabled')).toBeUndefined()
+      await wrapper.get(by('choose')).trigger('click')
+      await flushPromises()
+      expect(wrapper.get(by('node-path')).text()).toBe(ready.nodePath)
       expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
+      expect(wrapper.get(by('reason')).text()).toContain('pnpm tauri build')
+      setLocale('zh-CN')
+      await flushPromises()
+      expect(wrapper.get(by('reason')).text()).toContain('暂时无法自检 Node')
+      expect(wrapper.get(by('reason')).text()).toContain('pnpm tauri build')
       await wrapper.get(by('detect')).trigger('click')
       await flushPromises()
       expect(wrapper.get(by('detected-list')).text()).toContain(
         'D:\\Program Files\\nodejs\\node.exe'
       )
-      expect(wrapper.get(by('use-detected')).attributes()).toHaveProperty('disabled')
+      expect(wrapper.get(by('use-detected')).attributes('disabled')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('reports an empty search without enabling and keeps manual selection available', async () => {
+    native.invoke.mockImplementation((cmd: string) =>
+      Promise.resolve(cmd === 'managed_mcp_detect_nodes' ? [] : defaults)
+    )
+    const wrapper = mount(ManagedMcpSettings)
+    try {
+      await flushPromises()
+      await wrapper.get(by('detect')).trigger('click')
+      await flushPromises()
+      expect(wrapper.get(by('notice')).text()).toContain('No local Node.js found')
+      expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
+      expect(wrapper.get(by('choose')).attributes('disabled')).toBeUndefined()
     } finally {
       wrapper.unmount()
     }
@@ -222,7 +243,7 @@ describe('managed MCP settings native authority', () => {
       await wrapper.get(by('disable')).trigger('click')
       await flushPromises()
       expect(wrapper.get(by('disable')).text()).toBe('Retry stop')
-      expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
+      expect(wrapper.find(by('enable')).exists()).toBe(false)
       expect(wrapper.text().match(/Sessions have not drained\./g)).toHaveLength(1)
       await wrapper.get(by('disable')).trigger('click')
       await flushPromises()
@@ -230,6 +251,7 @@ describe('managed MCP settings native authority', () => {
       expect(native.invoke.mock.calls).toEqual([
         ['managed_mcp_status'],
         ['managed_mcp_enable'],
+        ['managed_mcp_template'],
         ['managed_mcp_disable'],
         ['managed_mcp_disable']
       ])
@@ -244,7 +266,7 @@ describe('managed MCP settings native authority', () => {
       Promise.resolve(
         cmd === 'managed_mcp_recheck'
           ? ++recheck === 1
-            ? { ...ready, canEnable: false, code: 'runtime-signature-invalid' }
+            ? { ...ready, canEnable: false, code: 'runtime-integrity-invalid' }
             : { ...ready, canEnable: true, catalogAvailable: true }
           : ready
       )
@@ -254,13 +276,13 @@ describe('managed MCP settings native authority', () => {
       await flushPromises()
       await wrapper.get(by('recheck')).trigger('click')
       await flushPromises()
-      expect(wrapper.get(by('reason')).text()).toContain('signature')
+      expect(wrapper.get(by('reason')).text()).toContain('integrity')
       expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
       await wrapper.get(by('recheck')).trigger('click')
       await flushPromises()
       expect(wrapper.get(by('status')).text()).toContain('Unavailable')
       expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
-      expect(wrapper.text()).not.toContain('runtime-signature-invalid')
+      expect(wrapper.text()).not.toContain('runtime-integrity-invalid')
     } finally {
       wrapper.unmount()
     }
@@ -297,7 +319,7 @@ describe('managed MCP settings native authority', () => {
       expect(wrapper.get(by('notice')).text()).toContain('Client configuration unchanged')
       setLocale('zh-CN')
       await flushPromises()
-      expect(wrapper.get(by('copy')).text()).toBe('复制模板')
+      expect(wrapper.get(by('copy')).text()).toBe('复制配置')
       expect(wrapper.text()).toContain('模型提供方')
       expect((wrapper.get(by('template')).element as HTMLTextAreaElement).value).toBe(toml)
     } finally {
@@ -379,7 +401,7 @@ describe('managed MCP settings native authority', () => {
       await flushPromises()
       expect(wrapper.get(by('notice')).text()).toContain('unchanged')
       expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
-      expect(wrapper.get(by('reason')).text()).toContain('Managed materials')
+      expect(wrapper.get(by('reason')).text()).toContain('Missing or invalid MCP files')
       expect(wrapper.find(by('template')).exists()).toBe(false)
     } finally {
       wrapper.unmount()
@@ -409,52 +431,14 @@ describe('managed MCP settings native authority', () => {
     expect(t(withCatalog.tryPromptKey)).toContain('datasheet verification')
   })
 
-  it('tracks three setup steps, supports keyboard dual-card switching, and copies plain-text try prompt without fake chat inputs', async () => {
-    expect(
-      managedMcpSteps({
-        supported: true,
-        state: 'unconfigured',
-        nodeSelected: false,
-        canEnable: false,
-        templateLoaded: false
-      }).map((s) => s.state)
-    ).toEqual(['current', 'upcoming', 'upcoming'])
-    expect(
-      managedMcpSteps({
-        supported: true,
-        state: 'disabled',
-        nodeSelected: true,
-        canEnable: true,
-        templateLoaded: false
-      }).map((s) => s.state)
-    ).toEqual(['done', 'current', 'upcoming'])
-    expect(
-      managedMcpSteps({
-        supported: true,
-        state: 'enabled',
-        nodeSelected: true,
-        canEnable: false,
-        templateLoaded: true
-      }).map((s) => s.state)
-    ).toEqual(['done', 'done', 'done'])
-    expect(
-      managedMcpSteps({
-        supported: true,
-        state: 'stopping',
-        nodeSelected: true,
-        canEnable: false,
-        templateLoaded: false
-      }).map((s) => s.state)
-    ).toEqual(['done', 'blocked', 'upcoming'])
-
+  it('supports keyboard format changes and copies a plain-text prompt without chat inputs', async () => {
     native.invoke.mockResolvedValue(enabled)
     native.clipboard.mockResolvedValue({ ok: true, channel: 'async-api' })
     const wrapper = mount(ManagedMcpSettings)
     try {
       await flushPromises()
-      expect(wrapper.get(by('step-runtime')).attributes('data-step-state')).toBe('done')
-      expect(wrapper.get(by('step-service')).attributes('data-step-state')).toBe('done')
-      expect(wrapper.get(by('step-client')).attributes('data-step-state')).toBe('current')
+      expect(wrapper.get('[role=switch]').attributes('aria-checked')).toBe('true')
+      expect(wrapper.find(by('steps')).exists()).toBe(false)
       expect(wrapper.get(by('value')).text()).toContain('offline circuit calculators')
       expect(wrapper.get(by('format-cards')).findAll('img')).toHaveLength(0)
 
@@ -471,7 +455,7 @@ describe('managed MCP settings native authority', () => {
       await flushPromises()
       expect(native.clipboard).toHaveBeenCalledWith(promptText)
       expect(wrapper.get(by('notice')).text()).toContain('Prompt copied')
-      expect(native.invoke.mock.calls).toEqual([['managed_mcp_status']])
+      expect(native.invoke.mock.calls).toEqual([['managed_mcp_status'], ['managed_mcp_template']])
     } finally {
       wrapper.unmount()
     }

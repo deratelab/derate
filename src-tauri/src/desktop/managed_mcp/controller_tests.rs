@@ -34,7 +34,7 @@ impl Fixture {
         fs::create_dir(&install).unwrap();
         fs::create_dir(install.join("mcp")).unwrap();
         let anchor = if formal {
-            // The real signed Node selected later will run the exact staged
+            // The local Node selected later will run the exact staged
             // managed bundle; this copied Rust entry provides only the
             // independently pinned fixture installation identity.
             fs::copy(
@@ -88,8 +88,8 @@ impl Fixture {
         Controller::test_fixture(&self.root, &self.install(), &self.anchor).unwrap()
     }
 
-    fn copy_official_node(&self) {
-        let source = std::env::var_os(NODE).expect("Owner-authorized exact official Node");
+    fn copy_local_node(&self) {
+        let source = std::env::var_os(NODE).expect("Owner-authorized local Node");
         runtime::test_copy_verified_node(Path::new(&source), &self.node()).unwrap();
     }
 
@@ -176,13 +176,21 @@ fn default_status_and_native_picker_cancellation_are_read_only() {
 }
 
 #[test]
-#[ignore = "requires Owner-authorized official Node and exact staged managed bundle"]
+#[ignore = "requires Owner-authorized local Node and exact staged managed bundle"]
 fn actual_native_controller_choose_enable_recheck_fail_closed_and_retry_stop() {
     let f = Fixture::new(true);
     let controller = f.controller();
     assert_eq!(controller.status().state, "unconfigured");
     assert!(!f.authority().exists());
-    f.copy_official_node();
+    let installed = PathBuf::from(std::env::var_os(NODE).unwrap());
+    let preview = super::controller::ManagedStatus::preview(Some(installed.clone()));
+    assert!(!preview.can_enable && !preview.node_selected && !f.authority().exists());
+    assert!(preview.node_path.is_some());
+    let manual = controller.choose(Some(installed.clone()));
+    assert!(manual.can_enable, "{manual:?}");
+    assert_eq!(manual.source, Some("user-selected"));
+    assert_eq!(manual.node_path.as_deref(), installed.to_str());
+    f.copy_local_node();
     let selected = controller.choose(Some(f.node()));
     assert_eq!(selected.state, "disabled");
     assert!(selected.node_selected);
@@ -267,7 +275,7 @@ fn actual_native_controller_choose_enable_recheck_fail_closed_and_retry_stop() {
             "template exposed {forbidden}"
         );
     }
-    println!("native selected official Node actual selfcheck enabled in {}ms, no child residue, fixed two-field template",started.elapsed().as_millis());
+    println!("native selected local Node actual selfcheck enabled in {}ms, no child residue, fixed two-field template",started.elapsed().as_millis());
 
     // Alter only the expendable staged script. The immutable formal anchor
     // remains unchanged; no new untrusted executable is executed.
@@ -318,7 +326,7 @@ fn actual_native_controller_choose_enable_recheck_fail_closed_and_retry_stop() {
 
     // An isolated selected Node copy with identical bytes but changed
     // filesystem write-time must lose its last-verified metadata stamp.
-    // No process spawn or original official source is changed.
+    // No process spawn or original local source is changed.
     let selected_path = f.node();
     let digest = |path: &Path| {
         use std::io::Read;
@@ -404,7 +412,7 @@ fn actual_native_controller_choose_enable_recheck_fail_closed_and_retry_stop() {
     assert!(!observed_node.can_enable);
     assert!(!store.snapshot(deadline()).unwrap().enabled);
     assert!(store.delivery_snapshot(&newer, deadline()).is_err());
-    // Identical official bytes are permitted only after the full new check;
+    // Identical local bytes are permitted only after the full new check;
     // restoring a path or metadata is not implicit activation.
     let revalidated = controller.recheck();
     assert_eq!(revalidated.state, "disabled");

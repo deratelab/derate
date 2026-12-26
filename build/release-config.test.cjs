@@ -46,9 +46,23 @@ test('main-window capability only grants the expected existing operations', () =
   ])
 })
 
+test('pnpm tauri builds use the desktop profiles and preserve the Cargo separator', () => {
+  const { desktopReleaseArgs } = require('./release-config.cjs')
+  assert.equal(require('../package.json').scripts.tauri, 'node build/release.cjs tauri')
+  assert.deepEqual(desktopReleaseArgs(['build']), ['build', '--'])
+  assert.deepEqual(desktopReleaseArgs(['dev']), ['dev', '--'])
+  assert.deepEqual(desktopReleaseArgs(['-v', 'build', '--no-bundle', '--', '--locked']),
+    ['build', '--', '-v', '--no-bundle', '--', '--locked'])
+  for (const args of [['info'], ['--version'], ['dev', '--help'], ['build', '-h']]) {
+    assert.equal(desktopReleaseArgs(args), null)
+  }
+})
+
 test('release wrapper rejects user-supplied config and feature flags before launching Tauri', () => {
   for (const flags of [
     ['inspect', '--config', 'external.json'],
+    ['tauri', 'build', '--config=external.json'],
+    ['tauri', 'dev', '--features=workbench-validation'],
     ['build', '--', '--config=external.json'],
     ['build', '--validation', '--', '-c', 'external.json'],
     ['dev', '--', '--features=workbench-validation'],
@@ -181,4 +195,16 @@ test('managed MCP script and manifest are identical across clean in-memory build
     }
   })
   assert.deepEqual(JSON.parse(first.manifestBytes.toString('utf8')), first.manifest)
+})
+
+test('desktop development prepares the Windows launcher, never the validation or browser host', () => {
+  const { managedBuildMode } = require('./release-config.cjs')
+  assert.equal(managedBuildMode('dev', false, 'win32'), 'dev')
+  for (const os of ['win32', 'linux', 'darwin']) {
+    assert.equal(managedBuildMode('build', false, os), '1')
+    assert.equal(managedBuildMode('dev', true, os), null)
+    assert.equal(managedBuildMode('build', true, os), null)
+    assert.equal(managedBuildMode('web', false, os), null)
+    if (os !== 'win32') assert.equal(managedBuildMode('dev', false, os), null)
+  }
 })

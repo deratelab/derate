@@ -470,7 +470,7 @@ pub(super) fn known_home() -> Result<PathBuf> {
     }
     Ok(PathBuf::from(result?))
 }
-pub(super) fn known_state_root() -> Result<PathBuf> {
+pub(super) fn known_state_root(install_id: &str) -> Result<PathBuf> {
     let id = Guid {
         a: 0x3eb685db,
         b: 0x65f9,
@@ -485,9 +485,34 @@ pub(super) fn known_state_root() -> Result<PathBuf> {
     unsafe {
         CoTaskMemFree(path.cast());
     };
-    Ok(PathBuf::from(result?)
-        .join("io.github.deratelab.derate")
-        .join("managed-mcp"))
+    let base = PathBuf::from(result?).join("io.github.deratelab.derate");
+    Ok(base.join(authority_directory(install_id, cfg!(derate_mcp_dev))))
+}
+fn authority_directory(install_id: &str, development: bool) -> String {
+    if development {
+        use sha2::{Digest, Sha256};
+        // The development launcher is rebuilt in place. Never inherit a
+        // different executable's authorization or touch the release state.
+        format!(
+            "managed-mcp-dev-{:x}",
+            Sha256::digest(install_id.as_bytes())
+        )
+    } else {
+        "managed-mcp".into()
+    }
+}
+
+#[test]
+fn development_authority_is_scoped_to_the_launcher() {
+    assert_eq!(authority_directory("a", false), "managed-mcp");
+    assert_ne!(
+        authority_directory("a", true),
+        authority_directory("a", false)
+    );
+    assert_ne!(
+        authority_directory("a", true),
+        authority_directory("b", true)
+    );
 }
 /// Cheap identity observation, never a substitute for full runtime trust.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -727,7 +752,7 @@ impl SessionLease {
 }
 impl StateStore {
     pub(super) fn open_default(install_id: &str) -> Result<Self> {
-        Self::open(&known_state_root()?, install_id)
+        Self::open(&known_state_root(install_id)?, install_id)
     }
     fn open(root: &Path, install_id: &str) -> Result<Self> {
         let sid = current_sid()?;

@@ -293,9 +293,6 @@ impl NativeChild {
     pub(super) fn spawn_probe(runtime: &VerifiedRuntime, mode: ProbeMode) -> Result<Self> {
         Self::spawn_inner(runtime, None, mode)
     }
-    pub(super) fn spawn_version_probe(exe: &Path, cwd: &Path, system_root: &Path) -> Result<Self> {
-        Self::spawn_fixed(exe, cwd, system_root, VERSION_PROBE_ARGS.to_owned(), None)
-    }
     fn spawn_inner(
         runtime: &VerifiedRuntime,
         ticket: Option<JobTicket>,

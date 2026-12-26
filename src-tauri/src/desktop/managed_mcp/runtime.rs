@@ -28,148 +28,7 @@ pub(super) const MIN_NODE_MAJOR: u64 = 20;
 const MAX_NODE_BYTES: u64 = 256 * 1024 * 1024;
 const FRAME_BYTES: usize = 256 * 1024;
 const SCRIPT_LIMIT: u64 = 4 * 1024 * 1024;
-// Safe non-child-deleting rights that Windows assigns to Authenticated Users
-// on system (AD=0x4) and secondary (Modify=0x1301bf) NTFS volume roots.
-// FILE_DELETE_CHILD (0x40), WRITE_DAC, WRITE_OWNER, GENERIC_WRITE/ALL remain forbidden.
-const VOLUME_ROOT_ALLOWED_MUTATING: u32 = 0x0001_0116;
-
-const SYSTEM_SID: &str = "S-1-5-18";
-const ADMIN_SID: &str = "S-1-5-32-544";
-const INSTALLER_SID: &str = "S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464";
-const MUTATING_ACCESS: u32 = 0x520d_0156; // write/append/EA/delete-child/attrs, delete/DAC/owner, generic write/all, maximum allowed
-#[repr(C)]
-#[derive(Default)]
-struct AclInfo {
-    count: u32,
-    used: u32,
-    free: u32,
-}
-#[link(name = "advapi32")]
-extern "system" {
-    fn GetSecurityInfo(
-        handle: *mut c_void,
-        object_type: u32,
-        info: u32,
-        owner: *mut *mut c_void,
-        group: *mut *mut c_void,
-        dacl: *mut *mut c_void,
-        sacl: *mut *mut c_void,
-        descriptor: *mut *mut c_void,
-    ) -> u32;
-    fn GetAclInformation(acl: *mut c_void, info: *mut c_void, size: u32, class: u32) -> i32;
-    fn GetAce(acl: *mut c_void, index: u32, ace: *mut *mut c_void) -> i32;
-}
-#[link(name = "kernel32")]
-extern "system" {
-    fn LocalFree(memory: *mut c_void) -> *mut c_void;
-}
-struct LocalDescriptor(*mut c_void);
-impl Drop for LocalDescriptor {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                LocalFree(self.0);
-            }
-        }
-    }
-}
-fn trusted_sid(sid: &str, current: &str, ancestor: bool) -> bool {
-    sid == current || sid == SYSTEM_SID || sid == ADMIN_SID || (ancestor && sid == INSTALLER_SID)
-}
-fn verify_acl(file: &File, current: &str, strict: bool, volume_root: bool) -> RuntimeResult<()> {
-    let (mut owner, mut acl, mut descriptor) = (
-        std::ptr::null_mut(),
-        std::ptr::null_mut(),
-        std::ptr::null_mut(),
-    );
-    // SAFETY: retained handle and initialized pointers. Query only owner/DACL.
-    let status = unsafe {
-        GetSecurityInfo(
-            file.as_raw_handle(),
-            1,
-            5,
-            &mut owner,
-            std::ptr::null_mut(),
-            &mut acl,
-            std::ptr::null_mut(),
-            &mut descriptor,
-        )
-    };
-    let _owned = LocalDescriptor(descriptor);
-    if status != 0 || descriptor.is_null() || acl.is_null() || owner.is_null() {
-        return Err("runtime-acl-untrusted");
-    }
-    let owner = super::state::sid_string(owner).map_err(|_| "runtime-acl-untrusted")?;
-    if !trusted_sid(&owner, current, !strict) {
-        return Err("runtime-acl-untrusted");
-    }
-    let mut info = AclInfo::default();
-    // SAFETY: validated OS DACL pointer and bounded fixed output structure.
-    if unsafe {
-        GetAclInformation(
-            acl,
-            (&mut info as *mut AclInfo).cast(),
-            std::mem::size_of::<AclInfo>() as u32,
-            2,
-        )
-    } == 0
-        || info.count == 0
-        || info.count > 1024
-    {
-        return Err("runtime-acl-untrusted");
-    }
-    for i in 0..info.count {
-        let mut ace = std::ptr::null_mut();
-        if unsafe { GetAce(acl, i, &mut ace) } == 0 || ace.is_null() {
-            return Err("runtime-acl-untrusted");
-        }
-        let p = ace.cast::<u8>();
-        // SAFETY: the kernel supplied an ACE within the DACL.
-        let (kind, flags, bytes) = unsafe {
-            (
-                *p,
-                *p.add(1),
-                p.add(2).cast::<u16>().read_unaligned() as usize,
-            )
-        };
-        if bytes < 8 {
-            return Err("runtime-acl-untrusted");
-        }
-        // Inherit-only entries on ancestors do not apply to the existing,
-        // separately pinned and independently validated child path.
-        if !strict && flags & 8 != 0 {
-            continue;
-        }
-        if kind == 1 {
-            continue;
-        } // a deny ACE grants no authority
-        if kind != 0 || bytes < 16 {
-            return Err("runtime-acl-untrusted");
-        } // unknown/callback/object ACE cannot be proven safe
-        let mask = unsafe { p.add(4).cast::<u32>().read_unaligned() };
-        let count = unsafe { *p.add(9) } as usize;
-        if count > 15 || 8 + 8 + 4 * count > bytes {
-            return Err("runtime-acl-untrusted");
-        }
-        let sid = super::state::sid_string(unsafe { p.add(8).cast() })
-            .map_err(|_| "runtime-acl-untrusted")?;
-        let mutating = mask & MUTATING_ACCESS;
-        if mutating == 0 || trusted_sid(&sid, current, !strict) {
-            continue;
-        }
-        // A conventional Windows NTFS volume root (C:\ or a secondary data drive
-        // such as D:\) may permit adding new entries without FILE_DELETE_CHILD,
-        // WRITE_DAC, WRITE_OWNER, or generic write/all. Existing protected child
-        // directories and every direct parent directory remain strictly checked.
-        if volume_root && !strict && (mutating & !VOLUME_ROOT_ALLOWED_MUTATING) == 0 {
-            continue;
-        }
-        return Err("runtime-acl-untrusted");
-    }
-    Ok(())
-}
-
-fn ntfs_ancestors(path: &Path, current: &str) -> RuntimeResult<Vec<File>> {
+fn local_root(path: &Path) -> RuntimeResult<&Path> {
     let mut components = path.components();
     if !matches!(components.next(), Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::Disk(_)))
         || !path.is_absolute()
@@ -184,38 +43,20 @@ fn ntfs_ancestors(path: &Path, current: &str) -> RuntimeResult<Vec<File>> {
         return Err("runtime-path-invalid");
     }
     let root = path.ancestors().last().ok_or("runtime-path-invalid")?;
-    let root_wide = wide(root);
+    Ok(root)
+}
+
+fn local_drive(root: &Path) -> bool {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetDriveTypeW(root: *const u16) -> u32;
-        fn GetVolumeInformationW(
-            root: *const u16,
-            name: *mut u16,
-            name_len: u32,
-            serial: *mut u32,
-            max_component: *mut u32,
-            flags: *mut u32,
-            fs: *mut u16,
-            fs_len: u32,
-        ) -> i32;
     }
-    let mut filesystem = [0u16; 32];
-    // SAFETY: NUL-terminated root and fixed initialized output buffer.
-    if unsafe { GetDriveTypeW(root_wide.as_ptr()) } != 3
-        || unsafe {
-            GetVolumeInformationW(
-                root_wide.as_ptr(),
-                std::ptr::null_mut(),
-                0,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                filesystem.as_mut_ptr(),
-                filesystem.len() as u32,
-            )
-        } == 0
-        || String::from_utf16_lossy(&filesystem).trim_end_matches('\0') != "NTFS"
-    {
+    // SAFETY: only a lexical drive root with a trailing NUL.
+    matches!(unsafe { GetDriveTypeW(wide(root).as_ptr()) }, 2 | 3 | 6)
+}
+
+fn local_ancestors(path: &Path) -> RuntimeResult<Vec<File>> {
+    if !local_drive(local_root(path)?) {
         return Err("runtime-path-invalid");
     }
     let mut ancestors: Vec<_> = path
@@ -225,8 +66,7 @@ fn ntfs_ancestors(path: &Path, current: &str) -> RuntimeResult<Vec<File>> {
         .collect();
     ancestors.reverse();
     let mut guards = Vec::with_capacity(ancestors.len());
-    let count = ancestors.len();
-    for (index, ancestor) in ancestors.into_iter().enumerate() {
+    for ancestor in ancestors {
         let handle = OpenOptions::new()
             .read(true)
             .share_mode(3)
@@ -237,7 +77,6 @@ fn ntfs_ancestors(path: &Path, current: &str) -> RuntimeResult<Vec<File>> {
         if !metadata.is_dir() || metadata.file_attributes() & 0x400 != 0 {
             return Err("runtime-path-invalid");
         }
-        verify_acl(&handle, current, index + 1 == count, index == 0)?;
         guards.push(handle);
     }
     Ok(guards)
@@ -259,7 +98,7 @@ struct FileInfo {
     links: u32,
     index: [u32; 2],
 }
-fn identity_of(file: &File, directory: bool) -> RuntimeResult<(u32, u64)> {
+fn identity_of(file: &File, directory: bool) -> RuntimeResult<((u32, u64), u32)> {
     #[link(name = "kernel32")]
     extern "system" {
         fn GetFileInformationByHandle(handle: *mut c_void, info: *mut c_void) -> i32;
@@ -271,29 +110,57 @@ fn identity_of(file: &File, directory: bool) -> RuntimeResult<(u32, u64)> {
     } == 0
         || info.attributes & 0x400 != 0
         || (info.attributes & 0x10 != 0) != directory
-        || (!directory && info.links != 1)
     {
         return Err("runtime-path-invalid");
     }
-    Ok((
-        info.volume,
-        (u64::from(info.index[0]) << 32) | u64::from(info.index[1]),
-    ))
+    let index = (u64::from(info.index[0]) << 32) | u64::from(info.index[1]);
+    Ok(((info.volume, index), info.links))
 }
-fn file_identity(file: &File) -> RuntimeResult<(u32, u64)> {
-    identity_of(file, false)
+
+fn file_identity(file: &File, path: &Path) -> RuntimeResult<(u32, u64)> {
+    let (identity, links) = identity_of(file, false)?;
+    if links == 1 {
+        return Ok(identity);
+    }
+    // Cargo links the two built executables to fixed outputs under deps.
+    // Account for that exact second name, including on every recheck.
+    let root = path.parent().ok_or("runtime-path-invalid")?;
+    if links != 2
+        || !matches!(
+            root.file_name().and_then(|n| n.to_str()),
+            Some("debug" | "release")
+        )
+    {
+        return Err("runtime-path-invalid");
+    }
+    let peer = root
+        .join("deps")
+        .join(match path.file_name().and_then(|n| n.to_str()) {
+            Some("derate.exe") => "derate.exe",
+            Some("derate-catalog.exe") => "derate_catalog.exe",
+            _ => return Err("runtime-path-invalid"),
+        });
+    let _guards = local_ancestors(&peer)?;
+    let other = OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .custom_flags(0x0020_0000)
+        .open(peer)
+        .map_err(|_| "runtime-path-invalid")?;
+    if identity_of(&other, false)? != (identity, links) {
+        return Err("runtime-path-invalid");
+    }
+    Ok(identity)
 }
 struct PinnedFile {
     path: PathBuf,
     file: File,
     identity: (u32, u64),
-    current_sid: String,
     _ancestors: Vec<File>,
 }
 impl PinnedFile {
     fn open(path: &Path) -> RuntimeResult<Self> {
-        let current_sid = super::state::current_sid().map_err(|_| "runtime-acl-untrusted")?;
-        let ancestors = ntfs_ancestors(path, &current_sid)?;
+        let ancestors = local_ancestors(path)?;
         // Deny write and delete while used; OPEN_EXISTING and OPEN_REPARSE_POINT.
         let file = OpenOptions::new()
             .read(true)
@@ -301,23 +168,16 @@ impl PinnedFile {
             .custom_flags(0x0020_0000)
             .open(path)
             .map_err(|_| "runtime-file-unavailable")?;
-        let identity = file_identity(&file)?;
-        verify_acl(&file, &current_sid, true, false)?;
+        let identity = file_identity(&file, path)?;
         Ok(Self {
             path: path.to_owned(),
             file,
             identity,
-            current_sid,
             _ancestors: ancestors,
         })
     }
     fn verify(&self) -> RuntimeResult<()> {
-        let count = self._ancestors.len();
-        for (index, parent) in self._ancestors.iter().enumerate() {
-            verify_acl(parent, &self.current_sid, index + 1 == count, index == 0)?;
-        }
-        verify_acl(&self.file, &self.current_sid, true, false)?;
-        if file_identity(&self.file)? != self.identity {
+        if file_identity(&self.file, &self.path)? != self.identity {
             return Err("runtime-path-invalid");
         }
         let check = OpenOptions::new()
@@ -326,7 +186,7 @@ impl PinnedFile {
             .custom_flags(0x0020_0000)
             .open(&self.path)
             .map_err(|_| "runtime-file-unavailable")?;
-        if file_identity(&check)? != self.identity {
+        if file_identity(&check, &self.path)? != self.identity {
             return Err("runtime-path-invalid");
         }
         Ok(())
@@ -397,83 +257,6 @@ fn parse_anchor(bytes: &[u8]) -> RuntimeResult<Manifest> {
     Ok(value)
 }
 
-// The official Windows x64 image is pinned by exact approved digest. WinVerifyTrust
-// independently checks its Authenticode chain with offline cache-only retrieval.
-// No mutable local signature metadata is trusted as authorization.
-fn authentic(file: &PinnedFile) -> RuntimeResult<()> {
-    #[repr(C)]
-    struct Guid {
-        a: u32,
-        b: u16,
-        c: u16,
-        d: [u8; 8],
-    }
-    #[repr(C)]
-    struct TrustFile {
-        size: u32,
-        path: *const u16,
-        handle: *mut c_void,
-        subject: *const Guid,
-    }
-    #[repr(C)]
-    struct TrustData {
-        size: u32,
-        policy: *mut c_void,
-        sip: *mut c_void,
-        ui: u32,
-        revocation: u32,
-        choice: u32,
-        file: *mut TrustFile,
-        action: u32,
-        state: *mut c_void,
-        url: *const u16,
-        flags: u32,
-        context: u32,
-        settings: *mut c_void,
-    }
-    #[link(name = "wintrust")]
-    extern "system" {
-        fn WinVerifyTrust(hwnd: *mut c_void, action: *const Guid, data: *mut TrustData) -> i32;
-    }
-    let path = wide(&file.path);
-    let action = Guid {
-        a: 0xaac56b,
-        b: 0xcd44,
-        c: 0x11d0,
-        d: [0x8c, 0xc2, 0x00, 0xc0, 0x4f, 0xc2, 0x95, 0xee],
-    };
-    let mut info = TrustFile {
-        size: std::mem::size_of::<TrustFile>() as u32,
-        path: path.as_ptr(),
-        handle: file.file.as_raw_handle(),
-        subject: std::ptr::null(),
-    };
-    let mut data = TrustData {
-        size: std::mem::size_of::<TrustData>() as u32,
-        policy: std::ptr::null_mut(),
-        sip: std::ptr::null_mut(),
-        ui: 2,
-        revocation: 0,
-        choice: 1,
-        file: &mut info,
-        action: 1,
-        state: std::ptr::null_mut(),
-        url: std::ptr::null(),
-        flags: 0x1000 | 0x10,
-        context: 0,
-        settings: std::ptr::null_mut(),
-    };
-    // SAFETY: all pointers and the verified file handle remain alive; no UI or network retrieval.
-    let result = unsafe { WinVerifyTrust(std::ptr::null_mut(), &action, &mut data) };
-    data.action = 2;
-    unsafe {
-        WinVerifyTrust(std::ptr::null_mut(), &action, &mut data);
-    }
-    if result != 0 {
-        return Err("runtime-signature-invalid");
-    }
-    file.verify()
-}
 pub(super) fn parse_node_version(raw: &str) -> Option<(u64, u64, u64)> {
     let trimmed = raw.strip_prefix('v')?;
     if trimmed.is_empty() || trimmed.len() > 32 {
@@ -534,7 +317,7 @@ fn verify_node(file: &PinnedFile) -> RuntimeResult<()> {
     if &pe[..6] != b"PE\0\0\x64\x86" || pe[24..26] != [0x0b, 0x02] {
         return Err("runtime-architecture-invalid");
     }
-    authentic(file)
+    file.verify()
 }
 #[derive(Debug, Clone)]
 pub(in crate::desktop) struct DetectedNode {
@@ -544,133 +327,173 @@ pub(in crate::desktop) struct DetectedNode {
     pub(in crate::desktop) eligible: bool,
     pub(in crate::desktop) code: Option<&'static str>,
 }
-fn collect_candidate_paths() -> Vec<PathBuf> {
-    let mut candidates = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut push = |candidate: PathBuf| {
-        if candidates.len() >= 8 || !candidate.is_absolute() {
-            return;
+// Walk links one component at a time. Never canonicalize an unchecked target:
+// a local version manager may redirect to another drive or to a share.
+fn resolve_node(path: &Path) -> RuntimeResult<PathBuf> {
+    let mut path = path.to_owned();
+    'links: for _ in 0..=8 {
+        let root = local_root(&path)?;
+        if !local_drive(root)
+            || !path
+                .file_name()
+                .is_some_and(|n| n.eq_ignore_ascii_case("node.exe"))
+        {
+            return Err("runtime-path-invalid");
         }
-        let Ok(meta) = std::fs::symlink_metadata(&candidate) else {
-            return;
-        };
-        if !meta.is_file() {
-            return;
-        }
-        let key = std::fs::canonicalize(&candidate)
-            .unwrap_or_else(|_| candidate.clone())
-            .to_string_lossy()
-            .to_ascii_lowercase();
-        if seen.insert(key) {
-            candidates.push(candidate);
-        }
-    };
-    for var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
-        if let Some(dir) = std::env::var_os(var) {
-            push(PathBuf::from(dir).join("nodejs").join("node.exe"));
-        }
-    }
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        push(
-            PathBuf::from(local)
-                .join("Programs")
-                .join("nodejs")
-                .join("node.exe"),
-        );
-    }
-    if let Some(path_var) = std::env::var_os("PATH") {
-        for dir in std::env::split_paths(&path_var).take(16) {
-            if dir.is_absolute() {
-                push(dir.join("node.exe"));
+        let mut prefix = root.to_owned();
+        for part in path
+            .strip_prefix(root)
+            .map_err(|_| "runtime-path-invalid")?
+        {
+            prefix.push(part);
+            let meta =
+                std::fs::symlink_metadata(&prefix).map_err(|_| "runtime-file-unavailable")?;
+            if meta.file_attributes() & 0x400 != 0 {
+                let target = std::fs::read_link(&prefix).map_err(|_| "runtime-path-invalid")?;
+                let target = match target.components().next() {
+                    Some(Component::Prefix(p)) if matches!(p.kind(), Prefix::VerbatimDisk(_)) => {
+                        PathBuf::from(
+                            target
+                                .to_str()
+                                .and_then(|v| v.strip_prefix(r"\\?\"))
+                                .ok_or("runtime-path-invalid")?,
+                        )
+                    }
+                    Some(Component::Normal(_)) => {
+                        prefix.parent().ok_or("runtime-path-invalid")?.join(target)
+                    }
+                    _ => target,
+                };
+                let tail = path
+                    .strip_prefix(&prefix)
+                    .map_err(|_| "runtime-path-invalid")?;
+                path = if tail.as_os_str().is_empty() {
+                    target
+                } else {
+                    target.join(tail)
+                };
+                continue 'links;
             }
         }
+        return Ok(path);
     }
-    candidates
+    Err("runtime-path-invalid")
 }
-/// Explicit user-triggered local Node.js discovery. Never runs on app startup,
-/// never invokes a shell, never inspects CWD or `.cmd`/`.bat` shims, and never
-/// mutates managed state.
-pub(in crate::desktop) fn detect_local_nodes(deadline: Instant) -> Vec<DetectedNode> {
-    let Ok(sys_root) = system_root() else {
-        return Vec::new();
-    };
+
+pub(in crate::desktop) fn preview_node(path: PathBuf) -> RuntimeResult<PathBuf> {
+    bounded(Instant::now() + Duration::from_secs(8), move || {
+        let path = resolve_node(&path)?;
+        verify_node(&PinnedFile::open(&path)?)?;
+        Ok(path)
+    })?
+}
+
+fn scan(
+    paths: impl Iterator<Item = PathBuf>,
+    end: Instant,
+    mut inspect: impl FnMut(&Path) -> RuntimeResult<PathBuf>,
+) -> RuntimeResult<Vec<DetectedNode>> {
     let mut results = Vec::new();
-    for candidate in collect_candidate_paths() {
-        if Instant::now() >= deadline {
+    let mut seen = std::collections::HashSet::new();
+    for candidate in paths.take(68) {
+        if Instant::now() >= end {
+            return Err("runtime-self-check-timeout");
+        }
+        if local_root(&candidate).is_err() {
+            continue;
+        }
+        let Ok(path) = inspect(&candidate) else {
+            continue;
+        };
+        if !seen.insert(path.to_string_lossy().to_ascii_lowercase()) {
+            continue;
+        }
+        // Discovery never executes a PATH program before the user selects it.
+        if Instant::now() >= end {
+            return Err("runtime-self-check-timeout");
+        }
+        let code = PinnedFile::open(&path)
+            .and_then(|pin| verify_node(&pin))
+            .err();
+        results.push(DetectedNode {
+            path,
+            version: None,
+            architecture: None,
+            eligible: code.is_none(),
+            code,
+        });
+        if results.len() == 8 {
             break;
         }
-        let pin = match PinnedFile::open(&candidate) {
-            Ok(pin) => pin,
-            Err(code) => {
-                results.push(DetectedNode {
-                    path: candidate,
-                    version: None,
-                    architecture: None,
-                    eligible: false,
-                    code: Some(code),
-                });
-                continue;
-            }
-        };
-        if let Err(code) = verify_node(&pin) {
-            results.push(DetectedNode {
-                path: pin.path,
-                version: None,
-                architecture: None,
-                eligible: false,
-                code: Some(code),
-            });
-            continue;
-        }
-        let Some(parent) = pin.path.parent() else {
-            continue;
-        };
-        let probe_end = std::cmp::min(deadline, Instant::now() + Duration::from_millis(1500));
-        let mut child = match super::native_child::NativeChild::spawn_version_probe(
-            &pin.path, parent, &sys_root,
-        ) {
-            Ok(child) => child,
-            Err(_) => {
-                results.push(DetectedNode {
-                    path: pin.path,
-                    version: None,
-                    architecture: Some("x64"),
-                    eligible: false,
-                    code: Some("runtime-start-failed"),
-                });
-                continue;
-            }
-        };
-        let mut detected_version: Option<String> = None;
-        let check = check_child(&mut child, probe_end, |channel, _| {
-            let value = channel.next(probe_end)?;
-            if let Some(raw) = value["version"].as_str() {
-                if let Some((maj, min, pat)) = parse_node_version(raw) {
-                    detected_version = Some(format!("{maj}.{min}.{pat}"));
-                }
-            }
-            let valid = parse_probe_version(&value)?;
-            detected_version = Some(valid);
-            Ok(())
-        });
-        match check {
-            Ok(()) => results.push(DetectedNode {
-                path: pin.path,
-                version: detected_version,
-                architecture: Some("x64"),
-                eligible: true,
-                code: None,
-            }),
-            Err(code) => results.push(DetectedNode {
-                path: pin.path,
-                version: detected_version,
-                architecture: Some("x64"),
-                eligible: false,
-                code: Some(code),
-            }),
+    }
+    if Instant::now() >= end {
+        return Err("runtime-self-check-timeout");
+    }
+    Ok(results)
+}
+
+// A slow OS call may outlive a request. Bound outstanding workers and never
+// let them publish a selection, token or authorization after the caller leaves.
+pub(in crate::desktop) fn bounded<T: Send + 'static>(
+    end: Instant,
+    work: impl FnOnce() -> T + Send + 'static,
+) -> RuntimeResult<T> {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static ACTIVE: AtomicUsize = AtomicUsize::new(0);
+    const TIMEOUT: &str = "runtime-self-check-timeout";
+    if Instant::now() >= end {
+        return Err(TIMEOUT);
+    }
+    ACTIVE
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+            (n < 4).then_some(n + 1)
+        })
+        .map_err(|_| TIMEOUT)?;
+    struct Slot;
+    impl Drop for Slot {
+        fn drop(&mut self) {
+            ACTIVE.fetch_sub(1, Ordering::AcqRel);
         }
     }
-    results
+    let slot = Slot;
+    let (tx, rx) = mpsc::sync_channel(1);
+    std::thread::Builder::new()
+        .spawn(move || {
+            let _slot = slot;
+            if Instant::now() < end {
+                let _ = tx.send(work());
+            }
+        })
+        .map_err(|_| "runtime-start-failed")?;
+    let result = rx
+        .recv_timeout(end.saturating_duration_since(Instant::now()))
+        .map_err(|_| TIMEOUT)?;
+    if Instant::now() >= end {
+        return Err(TIMEOUT);
+    }
+    Ok(result)
+}
+pub(in crate::desktop) fn detect_local_nodes(
+    deadline: Instant,
+) -> RuntimeResult<Vec<DetectedNode>> {
+    bounded(deadline, move || discover(deadline))?
+}
+fn discover(deadline: Instant) -> RuntimeResult<Vec<DetectedNode>> {
+    let standard = ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"]
+        .into_iter()
+        .filter_map(std::env::var_os)
+        .map(|dir| PathBuf::from(dir).join("nodejs"))
+        .chain(
+            std::env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("Programs/nodejs")),
+        );
+    let paths = std::env::var_os("PATH").unwrap_or_default();
+    scan(
+        standard
+            .chain(std::env::split_paths(&paths).take(64))
+            .map(|dir| dir.join("node.exe")),
+        deadline,
+        resolve_node,
+    )
 }
 pub(super) fn system_root() -> RuntimeResult<PathBuf> {
     #[link(name = "kernel32")]
@@ -706,7 +529,7 @@ fn bound_identity(
     anchor: &[u8],
 ) -> RuntimeResult<String> {
     let parent = entry._ancestors.last().ok_or("runtime-path-invalid")?;
-    let (volume, index) = identity_of(parent, true)?;
+    let ((volume, index), _) = identity_of(parent, true)?;
     let (launcher_volume, launcher_index) = launcher.identity;
     let digest = launcher_digest(launcher)?;
     Ok(format!(
@@ -800,7 +623,7 @@ fn observe_at(entry: &Path, node: &Path, anchor: &[u8]) -> RuntimeResult<super::
     if bytes.len() as u64 != expected.script.bytes || hash(&bytes) != expected.script.sha256 {
         return Err("managed-materials-integrity-invalid");
     }
-    stamp(&PinnedFile::open(node)?)
+    stamp(&PinnedFile::open(&resolve_node(node)?)?)
 }
 pub(super) fn observe_selected(node: &Path) -> RuntimeResult<super::state::NodeStamp> {
     let entry = std::env::current_exe().map_err(|_| "managed-materials-unavailable")?;
@@ -877,7 +700,7 @@ impl VerifiedRuntime {
         if bytes.len() as u64 != expected.script.bytes || hash(&bytes) != expected.script.sha256 {
             return Err("managed-materials-integrity-invalid");
         }
-        let node = PinnedFile::open(node_path)?;
+        let node = PinnedFile::open(&resolve_node(node_path)?)?;
         verify_node(&node)?;
         Ok(Self {
             identity,
@@ -921,6 +744,9 @@ impl VerifiedRuntime {
             Ok(())
         });
         result?;
+        if Instant::now() >= deadline {
+            return Err("runtime-self-check-timeout");
+        }
         let mut child = NativeChild::spawn_probe(self, ProbeMode::Managed)
             .map_err(|_| "runtime-start-failed")?;
         check_child(&mut child, deadline, |channel, input| {
@@ -1225,8 +1051,7 @@ pub(in crate::desktop) fn validate_private_fixture_root(root: &Path) -> RuntimeR
     {
         return Err("runtime-path-invalid");
     }
-    let sid = super::state::current_sid().map_err(|_| "runtime-acl-untrusted")?;
-    ntfs_ancestors(&root.join("fixture-probe"), &sid)?;
+    local_ancestors(&root.join("fixture-probe"))?;
     Ok(())
 }
 #[cfg(test)]
@@ -1241,9 +1066,9 @@ pub(in crate::desktop) fn create_private_fixture_root(prefix: &str) -> RuntimeRe
     }
     let home = super::state::known_home().map_err(|_| "runtime-path-invalid")?;
     let root = home.join(format!("{prefix}-{}", uuid::Uuid::new_v4()));
-    let sid = super::state::current_sid().map_err(|_| "runtime-acl-untrusted")?;
-    let _parents = ntfs_ancestors(&root, &sid)?;
-    super::state::create_private_fixture_dir(&root, &sid).map_err(|_| "runtime-acl-untrusted")?;
+    let sid = super::state::current_sid().map_err(|_| "fixture-unavailable")?;
+    let _parents = local_ancestors(&root)?;
+    super::state::create_private_fixture_dir(&root, &sid).map_err(|_| "fixture-unavailable")?;
     validate_private_fixture_root(&root)?;
     Ok(root)
 }

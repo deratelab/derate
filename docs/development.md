@@ -90,7 +90,7 @@ pnpm test:private
 
 ## 本地只读 MCP 开发与验证
 
-正式原生构建由固定 [release wrapper](../build/release.cjs) 生成两份本地忽略物料：独立 `derate-mcp.cjs` 及确定性 manifest（脚本相对路径、字节数、SHA-256、应用版本）。构建审计要求脚本只由仓内源码与明确的 Node 内建模块组成，不嵌入 npm 运行时依赖。正式构建绑定原生物料指纹；验证、开发和裸 Cargo 无该受管物料资格。运行 `node --test build/release-config.test.cjs` 复核固定映射与确定性，同一版本应对照实际 NSIS 文件表和摘要。当前物料装配不启用受管服务，也不需要桌面启动时安装或探测 Node。
+正式构建与 Windows 桌面开发由固定 [release wrapper](../build/release.cjs) 生成两份本地忽略物料：独立 `derate-mcp.cjs` 及确定性 manifest（脚本相对路径、字节数、SHA-256、应用版本）。构建审计要求脚本只由仓内源码与明确的 Node 内建模块组成，不嵌入 npm 运行时依赖。桌面构建绑定原生物料指纹。验证宿主和裸 Cargo 不携带该指纹。运行 `node --test build/release-config.test.cjs` 复核固定映射与确定性，同一版本应对照实际 NSIS 文件表和摘要。当前物料装配不启用受管服务，也不需要桌面启动时安装或探测 Node。
 
 可从当前检出构建[独立 Stdio 服务](../tools/mcp-server/README.md)，用于电路计算、料号解析、器件库查询和 BOM 预检。默认不连接器件库。即使服务只在本地运行，客户端也可能把结果发送到模型提供方。请先用合成数据验证。
 
@@ -102,22 +102,36 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_readonly
 
 ### Windows managed stdio isolation
 
-The native `derate-catalog managed-mcp` entry accepts no extra arguments and
-remains separate from the standalone bundle. Missing formal build materials
-or disabled protected authority cause refusal. The Managed MCP settings
-section provides a three-card single-page guide wired to fixed no-path
-commands for the formal main window: status, explicit user-triggered local
-Node detection, opaque-token candidate selection, native Node picker,
-recheck, enable, stop/retry, and fixed template. The UI defaults off and
-cannot grant either closed or active Catalog access. Do not edit protected
-state or use an actual user profile to bypass the boundary.
+Use `pnpm tauri build` for the Windows installer or add `--no-bundle` for
+a local build. These scripts run the project release wrapper. Direct CLI
+invocations such as `pnpm exec tauri build` skip MCP packaging. When running
+from Cargo's debug or release directory, keep the two executables, their
+matching outputs in `deps/` and the `mcp/` resources together. Only the two
+fixed Cargo executable pairs may share a file identity. Node and the MCP
+resources still require single links.
+
+Use `pnpm tauri dev` on Windows to build the local stdio launcher,
+prepare the script and manifest, and start the desktop. Restart this command
+after editing the MCP bundle or launcher. The development authority directory
+is keyed by installation identity. A changed launcher or manifest requires
+a fresh selection and manual enable. Release state stays separate.
+
+Open **Settings → MCP Service**. Find or browse for node.exe and confirm a
+trusted candidate. After the handshake, switch on the service, choose JSON
+or TOML and copy the configuration. The desktop never edits client settings.
+No Catalog access is available. Browser-only development has no native IPC.
+Bare Cargo builds without materials allow path preview only.
 
 The Windows isolation tests use private, disposable fixtures, protected
 monotonic authority/session state, and actual Job-owned children. The Node
-self-check accepts only explicitly confirmed, officially signed Windows x64
-Node.js `>= 20.0.0` (PE32+ x64, offline Authenticode signature, guarded local
-NTFS path with trusted ACLs, and real MCP/Worker protocol verification);
-there is no startup probing, shell execution, or automatic installation.
+self-check runs a user-selected local Windows x64 node.exe. Detection checks
+local drive paths and executable headers without running candidates. It
+examines up to four standard locations and 64 PATH entries, returns at most
+eight candidates and has an eight-second deadline. Selection checks the real
+version (`>= 20.0.0`) and MCP/Worker handshake within a ten-second budget.
+Users must choose a trusted executable. Publisher certification and ancestor
+ACLs are not required.
+There is no startup probing, shell execution, or automatic installation.
 Unsupported stdout pipe types fail closed. Native delivery and drain exercise
 the real nonblocking pipe and revoke old sessions without killing an external
 client. Run the ordinary focused native tests with:
@@ -126,7 +140,7 @@ client. Run the ordinary focused native tests with:
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib desktop::managed_mcp
 ```
 
-The settings page displays last-verified official Node version/source and
+The settings page displays last-checked local Node version and
 architecture, not a fresh execution on status refresh. A failed observation
 does not prove a zero session count or drain. Native controls own readiness
 and pending stop; selecting a runtime is explicit and cancelling the picker
@@ -140,14 +154,13 @@ node tools/part-number-routing/verify-browser-managed-mcp.cjs
 ```
 
 The browser probe uses page-local synthetic IPC and clipboard, never the
-actual user's settings. Verification separately checks the same native
-controller on disposable synthetic files, all six command refusals from the
-real isolated validation host, and Windows formal `--no-bundle` main-window
-positive IPC with the real OS file picker. Neither the UI nor these checks
+actual user's settings. Test the native controller with disposable fixtures.
+Check that the isolated validation host rejects all eight commands. In the
+development and packaged Windows main windows, test both token selection and the OS picker. Neither the UI nor these checks
 constitute signed installer acceptance, real-client validation, other
 platform qualification, or a production Catalog grant.
 
-Official Node-backed cases are ignored by default and require separately
+Local Node-backed cases are ignored by default and require separately
 controlled verified test material. The present Windows Debug isolated
 results are not signed installer or real-client acceptance. Enforcement is
 cooperative between same-user components, not a security boundary against a
@@ -216,7 +229,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_
 ```
 
 The real Node/native cases are explicitly ignored by default and require
-authorized official Node bytes, current audited staged materials and
+a user-confirmed local Node executable, current audited staged materials and
 disposable synthetic profiles. They are Windows Debug isolation cases, not
 signed installation, actual user host/client or permission-enablement
 acceptance. Production managed Catalog permissions remain off; do not configure a real

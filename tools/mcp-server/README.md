@@ -17,30 +17,41 @@ or managed startup is authorized by the bundled script.
 ### Managed desktop candidate (off by default)
 
 A separate Windows native `derate-catalog managed-mcp` entry takes no
-additional arguments. It is disabled by default and requires verified formal
-build materials and protected authority. The managed desktop candidate
-includes a Managed MCP settings section for the formal main window, with
+additional arguments. It is disabled by default and requires verified desktop
+build materials and protected authority. The MCP Service section in Settings offers
 explicit native Node selection, recheck, enable, stop/retry, and an inert
 JSON/TOML configuration template. It contains only the fixed launcher and
 `managed-mcp` argument; preview/copy never updates a third-party client
 configuration or contains the chosen Node path, Catalog profile or token.
-Displayed source/version/architecture are last verification results,
+Displayed version and architecture are last verification results,
 not a fresh execution. Recent session observations may expire or be
 unavailable; pending stop must be retried, not inferred from a count.
 
-The same controller has disposable synthetic verification, the validation
-host refuses the six native commands, isolated Chromium exercises the
-settings with synthetic IPC, and the formal `--no-bundle` Windows main
-window has been exercised with the real OS file picker. This candidate is
-still not a signed installer release or real-client-approved setup. Do not
-edit protected state to bypass verification boundaries. Managed Catalog
-access remains off.
+For Windows builds, run `pnpm tauri build` from the repository root.
+Running the raw Tauri CLI bypasses MCP packaging. If the app reports
+missing components, rebuild and launch the new executable with its matching
+resources or install the rebuilt package. Selecting Node again cannot
+supply a missing build fingerprint.
+
+For Windows desktop development, run `pnpm tauri dev` to prepare
+the launcher and matching resources. The development build keeps a separate
+permission store per installation identity. In Settings, select a trusted
+Node executable and wait for the check. Turn on the switch to display the
+configuration automatically. Paste JSON or TOML into the client and reconnect.
+
+The validation host registers none of the eight native commands. Isolated
+Chromium exercises the settings with synthetic IPC. Controller tests use
+disposable fixtures. Check the real file picker and both selection paths
+in the formal Windows main window before installer acceptance. Managed
+Catalog access remains off. Do not edit protected state to bypass checks.
 
 The controlled native implementation validates explicitly confirmed,
-officially signed Windows x64 Node.js `>= 20.0.0` (PE32+ x64, offline
-Authenticode signature, file identity, trusted local NTFS ACLs, and real
-MCP/Worker self-check), with no startup probing, shell execution, or
-automatic download. It uses its own Job, a monotonic authority generation
+local Windows x64 Node.js `>= 20.0.0` using executable and file identity
+checks and a real MCP/Worker handshake. Choose a trusted node.exe yourself.
+Discovery checks local paths without executing candidates. Only selection
+by single-use token or the native file picker permits self-check. A bare
+Cargo build without assets allows path preview only. There is no startup
+probing, shell execution, or automatic download. It uses its own Job, a monotonic authority generation
 and per-session identity. Real stdout delivery requires a supported
 nonblocking pipe; unsupported pipes fail closed. Revocation stops delivery
 and drains only the owned child, never an external client. This cooperative
