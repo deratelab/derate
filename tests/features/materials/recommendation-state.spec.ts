@@ -78,6 +78,29 @@ describe('one recommendation state across selection projections', () => {
     expect(candidateDetailsView(active, excluded)?.recommended).toBe('未推荐')
     expect(isDefaultChecked(row)).toBe(false)
   })
+
+  it.each([
+    ['omitted', undefined, 'recommended', true, 'verified'],
+    ['satisfied', { requestedV: 50, mwvV: 75, status: 'satisfied' as const, reason: '', source: 'table' }, 'recommended', true, 'verified'],
+    ['unsatisfied', { requestedV: 100, mwvV: 75, status: 'unsatisfied' as const, reason: '', source: 'table' }, 'ineligible', false, 'warning'],
+    ['unverified', { requestedV: 50, mwvV: null, status: 'unverified' as const, reason: '非 GR', source: 'table' }, 'ineligible', false, 'warning']
+  ] as const)(
+    'prevents default check and recommendation bypass when MWV voltageReference is %s',
+    (_, voltageReference, expectedState, expectedChecked, expectedTone) => {
+      const decision = {
+        ...active,
+        comparison: {
+          ...active.comparison,
+          ...(voltageReference ? { voltageReference } : {})
+        }
+      }
+      const row = { decision, recommendation: preference, checked: false }
+      expect(recommendationState(decision, true)).toBe(expectedState)
+      expect(isDefaultChecked(row)).toBe(expectedChecked)
+      expect(candidateTone(decision)).toBe(expectedTone)
+      expect(candidateDetailsView(decision, preference)?.isRecommended).toBe(expectedChecked)
+    }
+  )
 })
 
 it('exposes four stable trust tones without upgrading reference or rule candidates', () => {

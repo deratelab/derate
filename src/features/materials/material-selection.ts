@@ -12,7 +12,12 @@ import type { BusinessRow, BusinessSelection, WorkbenchSession } from './workben
 import type { BusinessInput, BusinessRunView } from './engine'
 import type { BusinessComputationPort } from './worker-client'
 import type { CandidatePoolOwnership } from './candidate-pool-ownership'
-import { recommendationForDecision, recommendationState, type BusinessRecommendation } from './candidate-display'
+import {
+  recommendationForDecision,
+  recommendationState,
+  voltageReferenceAllowsAutoProcessing,
+  type BusinessRecommendation
+} from './candidate-display'
 import { snapshot, SELECTION_HISTORY_LIMIT, type BusinessContext } from './application-context'
 import { readCandidatePages } from './candidate-pages'
 
@@ -464,6 +469,10 @@ export class MaterialSelection {
       }
       let checked = 0
       let yieldedAt = Date.now()
+      let firstDraft: {
+        readonly decision: BusinessDecision
+        readonly recommendation: BusinessRecommendation
+      } | null = null
       for await (const decisions of readCandidatePages(this.computation, view, current)) {
         for (const decision of decisions) {
           checked++
@@ -472,14 +481,18 @@ export class MaterialSelection {
             yieldedAt = Date.now()
           }
           current()
+          const verifiedEligible =
+            decision.eligibleForVerifiedSelection && mayAuthorizeLocalCatalog(decision.fact)
           const generatedDraft =
             mode === 'bom-default' &&
             decision.fact.source === 'rule-generated' &&
             decision.fact.parameterSupport === 'supported' &&
-            decision.compatible && decision.comparison.hardMatched
+            decision.compatible &&
+            decision.comparison.hardMatched
           if (
-            ((!decision.eligibleForVerifiedSelection || !mayAuthorizeLocalCatalog(decision.fact)) && !generatedDraft) ||
-            !lifecycleAllowsAutoRecommendation(decision.fact.entry)
+            (!verifiedEligible && !generatedDraft) ||
+            !lifecycleAllowsAutoRecommendation(decision.fact.entry) ||
+            !voltageReferenceAllowsAutoProcessing(decision)
           ) continue
           // 本机偏好：与结果标签/默认勾选共用本次捕获的决定；自定义空系列/空介质不参与自动推荐。
           const recommendation = this.recommendationFor(rowId, decision)
@@ -491,13 +504,12 @@ export class MaterialSelection {
               }).score
             : null
           if (score === null || score < 0.9) continue
-          if (generatedDraft) {
-            if (score !== 1) continue
-            await this.commitSelection(rowId, view, decision,
-              'BOM 匹配后按候选原序自动填入 100% 规则候选；未确认草稿',
-              recommendation, originalSelection, false)
-            return { outcome: 'drafted', checked }
+          if (!verifiedEligible) {
+            // 全池扫描完成前禁止提前写入规则草稿，避免遮蔽跨页或后序合格已核验记录。
+            if (score === 1 && firstDraft === null) firstDraft = { decision, recommendation }
+            continue
           }
+          // 合格仓记录进入原生详情复核；复核失败直接中止，不得降级为规则草稿。
           const verified = await this.verifiedDecision(rowId, view, decision)
           current()
           await this.workspace.applyVerified(
@@ -517,6 +529,19 @@ export class MaterialSelection {
           )
           return { outcome: 'selected', checked }
         }
+      }
+      if (firstDraft !== null) {
+        current()
+        await this.commitSelection(
+          rowId,
+          view,
+          firstDraft.decision,
+          'BOM 匹配后按候选原序自动填入 100% 规则候选；未确认草稿',
+          firstDraft.recommendation,
+          originalSelection,
+          false
+        )
+        return { outcome: 'drafted', checked }
       }
       return { outcome: 'exhausted', checked }
     } finally {

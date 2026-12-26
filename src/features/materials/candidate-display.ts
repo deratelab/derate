@@ -21,9 +21,24 @@ export interface BusinessRecommendation {
   readonly key: string | null
   readonly reason: string
 }
+/**
+ * 电阻 MWV 电压参考门禁：未输入电压或参考满足时放行；超限（unsatisfied）或无法核实（unverified）
+ * 时阻止自动推荐、自动勾选、自动核验与自动填草稿，但保留候选可见、参考提示与人工复核能力。
+ */
+export function voltageReferenceAllowsAutoProcessing(
+  decision: Pick<BusinessDecision, 'comparison'>
+): boolean {
+  const reference = decision.comparison.voltageReference
+  return reference === undefined || reference.status === 'satisfied'
+}
 /** Final read-only recommendation state; selection, list, details and default checks share it. */
 export function recommendationState(decision: BusinessDecision, allowed: boolean): 'recommended' | 'preference-excluded' | 'ineligible' {
-  if (!mayAuthorizeLocalCatalog(decision.fact) || !decision.eligibleForVerifiedSelection || !lifecycleAllowsAutoRecommendation(decision.fact.entry)) return 'ineligible'
+  if (
+    !mayAuthorizeLocalCatalog(decision.fact) ||
+    !decision.eligibleForVerifiedSelection ||
+    !lifecycleAllowsAutoRecommendation(decision.fact.entry) ||
+    !voltageReferenceAllowsAutoProcessing(decision)
+  ) return 'ineligible'
   return allowed ? 'recommended' : 'preference-excluded'
 }
 /** Uses only the immutable submission capture, including when read inside the Worker. */

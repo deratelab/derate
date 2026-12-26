@@ -1,7 +1,7 @@
 import { t, tr } from '@/composables/useLocale'
 import { materialViewLabel } from '../materialViewLabel'
 import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
-import { recommendationState } from '@/features/materials/candidate-display'
+import { recommendationState, voltageReferenceAllowsAutoProcessing } from '@/features/materials/candidate-display'
 /**
  * 物料候选的只读展示投影（正式物料界面）。
  *
@@ -75,7 +75,7 @@ export function candidateTone(decision: BusinessDecision): CandidateTone {
     decision.fact.evidence.ruleConflict ||
     !decision.compatible ||
     !lifecycleAllowsAutoRecommendation(decision.fact.entry) ||
-    decision.comparison.voltageReference?.status === 'unsatisfied'
+    !voltageReferenceAllowsAutoProcessing(decision)
   )
     return 'warning'
   if (mayAuthorizeLocalCatalog(decision.fact)) return 'verified'

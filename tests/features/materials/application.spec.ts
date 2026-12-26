@@ -35,7 +35,7 @@ import {
   type AutoRecommendationNamespace,
   type AutoRecommendationSnapshot
 } from '@/features/materials/part-number/auto-recommendation-preferences'
-import { catalogFactFixture, catalogPairFixture } from '../catalog/record-fixture'
+import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../catalog/record-fixture'
 import { parseImport } from '@/features/materials/files/parser'
 function harness(
   onStart?: (count: number) => void,
@@ -1100,7 +1100,7 @@ describe('BOM automatic draft keeps recommendation and trusted confirmation inde
     const h = preferenceHarness({ decisions, beforeApply: async () => { throw new Error('must-not-confirm-rule') } })
     const id = await bom(h)
     expect(await h.application.autoApply(id)).toEqual({ outcome: 'exhausted', checked: 3 })
-    expect(await h.application.autoApply(id, 'bom-default')).toEqual({ outcome: 'drafted', checked: 2 })
+    expect(await h.application.autoApply(id, 'bom-default')).toEqual({ outcome: 'drafted', checked: 3 })
     expect(h.workspace.current.rows[0].selection).toMatchObject({ manual: false, trust: 'unverified', recommended: false, fact: { identity: decisions[1].fact.identity } })
     expect((await h.application.page(id, 0, 10)).map(d => d.fact.identity)).toEqual(decisions.map((d) => d.fact.identity))
     await expect(h.application.applyStoredVerifiedSelection(id)).rejects.toThrow('candidate-confirmation-ineligible')
@@ -1181,43 +1181,60 @@ describe('BOM score and first-match publication', () => {
     }
   )
 
-  it.each([0, 100])(
-    'stops at a rule draft even with a verified candidate and %i intervening catalog drafts',
+  it.each([0, 100, 1100])(
+    'scans across pages and verifies ZZZ10000 before any rule draft with %i intervening catalog drafts',
     async (count) => {
-      const facts = Array.from(
-        { length: count + 1 },
-        (_, index) =>
-          catalogFactFixture('resistor', 0, {
-            overrides: {
-              mpn: index === count ? 'ZZZ10000' : 'Y' + index.toString().padStart(3, '0'),
-              packageCode: '0402',
-              status: index === count ? 'verified' : 'draft',
-              specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
-            }
-          }).fact
+      const pairs = Array.from({ length: count + 1 }, (_, index) =>
+        catalogPairFixture('resistor', 0, {
+          mpn: index === count ? 'ZZZ10000' : 'Y' + index.toString().padStart(4, '0'),
+          packageCode: '0402',
+          status: index === count ? 'verified' : 'draft',
+          specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+        })
       )
-      const h = harness(undefined, undefined, undefined, facts)
-      const id = (await h.application.submitBomText('10kΩ 0402 ±1% 1/16W', 'resistor'))[0]
-      const rows = await h.application.page(id, 0, 200)
-      expect(rows[0].fact.entry.partNumber).toBe('GR0402F10KTAG00')
-      expect(
-        rows.findIndex((row) => row.fact.entry.partNumber === 'ZZZ10000')
-      ).toBeGreaterThanOrEqual(count + 1)
-      expect(rows.find((row) => row.fact.entry.partNumber === 'ZZZ10000')).toMatchObject({
-        eligibleForVerifiedSelection: true,
-        comparison: { specMatch: { score: 1 } }
-      })
-      expect(await h.application.autoApply(id, 'bom-default')).toEqual({
-        outcome: 'drafted',
-        checked: 1
-      })
-      expect(h.workspace.current.rows[0].selection).toMatchObject({
-        trust: 'unverified',
-        recommended: false,
-        fact: { identity: rows[0].fact.identity }
-      })
+      const verifiedPair = pairs[count]
+      const detailKey = `${verifiedPair.item.partKey}:${verifiedPair.item.packageId}:${verifiedPair.item.version}:${verifiedPair.item.archiveSha256}`
+      nativeDetails.set(detailKey, verifiedPair.detail)
+      try {
+        const { facts } = catalogFactsFromPairs(pairs)
+        const h = harness(undefined, undefined, undefined, facts)
+        const id = (await h.application.submitBomText('10kΩ 0402 ±1% 1/16W', 'resistor'))[0]
+        const firstPage = await h.application.page(id, 0, 20)
+        expect(firstPage[0].fact.entry.partNumber).toBe('GR0402F10KTAG00')
+        const result = await h.application.autoApply(id, 'bom-default')
+        expect(result.outcome).toBe('selected')
+        expect(result.checked).toBeGreaterThanOrEqual(count + 2)
+        expect(h.workspace.current.rows[0].selection).toMatchObject({
+          trust: 'catalog-verified',
+          manual: false,
+          recommended: true,
+          fact: { entry: { partNumber: 'ZZZ10000' } }
+        })
+      } finally {
+        nativeDetails.delete(detailKey)
+      }
     }
   )
+
+  it('does not downgrade to an earlier rule draft when native detail verification fails across pages', async () => {
+    const pairs = Array.from({ length: 101 }, (_, index) =>
+      catalogPairFixture('resistor', 0, {
+        mpn: index === 100 ? 'ZZZ10000' : 'Y' + index.toString().padStart(3, '0'),
+        packageCode: '0402',
+        status: index === 100 ? 'verified' : 'draft',
+        specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+      })
+    )
+    const { facts } = catalogFactsFromPairs(pairs)
+    const h = harness(undefined, undefined, undefined, facts)
+    const id = (await h.application.submitBomText('10kΩ 0402 ±1% 1/16W', 'resistor'))[0]
+    const firstPage = await h.application.page(id, 0, 10)
+    expect(firstPage[0].fact.entry.partNumber).toBe('GR0402F10KTAG00')
+    await expect(h.application.autoApply(id, 'bom-default')).rejects.toThrow(
+      'catalog-part-not-found'
+    )
+    expect(h.workspace.current.rows[0].selection).toBeNull()
+  })
 
   it('exhausts an incomplete resistor specification without a source', async () => {
     const h = harness()
@@ -1261,13 +1278,13 @@ describe('BOM score and first-match publication', () => {
   })
 
   it.each([
-    ['', undefined],
-    [' 49V', 'satisfied'],
-    [' 50V', 'satisfied'],
-    [' 60V', 'unsatisfied']
+    ['', undefined, 'drafted'],
+    [' 49V', 'satisfied', 'drafted'],
+    [' 50V', 'satisfied', 'drafted'],
+    [' 60V', 'unsatisfied', 'exhausted']
   ] as const)(
-    'records the actual draft outcome with working voltage "%s"',
-    async (suffix, status) => {
+    'gates automatic BOM draft against resistor MWV reference for working voltage "%s"',
+    async (suffix, status, expectedOutcome) => {
       const h = harness()
       const id = (await h.application.submitBomText('10kΩ 0402 ±1% 1/16W' + suffix, 'resistor'))[0]
       const [gr, ag] = await h.application.page(id, 0, 10)
@@ -1276,14 +1293,88 @@ describe('BOM score and first-match publication', () => {
       expect(gr.comparison.voltageReference?.status).toBe(status)
       expect(ag.comparison.voltageReference?.status).toBe(status ? 'unverified' : undefined)
       expect(await h.application.autoApply(id, 'bom-default')).toEqual({
-        outcome: 'drafted',
-        checked: 1
+        outcome: expectedOutcome,
+        checked: 2
       })
-      expect(h.workspace.current.rows[0].selection).toMatchObject({
-        trust: 'unverified',
-        recommended: false,
-        fact: { identity: gr.fact.identity }
-      })
+      if (expectedOutcome === 'drafted') {
+        expect(h.workspace.current.rows[0].selection).toMatchObject({
+          trust: 'unverified',
+          recommended: false,
+          fact: { identity: gr.fact.identity }
+        })
+      } else {
+        expect(h.workspace.current.rows[0].selection).toBeNull()
+        // Manual draft remains possible without upgrading trust or recommendation
+        await h.application.saveDraft(id, gr, '人工复核后暂存草稿')
+        expect(h.workspace.current.rows[0].selection).toMatchObject({
+          trust: 'unverified',
+          manual: true,
+          recommended: false,
+          fact: { identity: gr.fact.identity }
+        })
+      }
     }
   )
+
+  it('blocks automatic verified confirmation when MWV is exceeded or unverified while allowing satisfied MWV', async () => {
+    const grPair = catalogPairFixture('resistor', 0, {
+      mpn: 'GR0402F10KTAG00',
+      packageCode: '0402',
+      status: 'verified',
+      specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+    })
+    const unverifiedPair = catalogPairFixture('resistor', 0, {
+      mpn: 'ZZZ10000',
+      packageCode: '0402',
+      status: 'verified',
+      specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+    })
+    const grKey = `${grPair.item.partKey}:${grPair.item.packageId}:${grPair.item.version}:${grPair.item.archiveSha256}`
+    const unverifiedKey = `${unverifiedPair.item.partKey}:${unverifiedPair.item.packageId}:${unverifiedPair.item.version}:${unverifiedPair.item.archiveSha256}`
+    nativeDetails.set(grKey, grPair.detail)
+    nativeDetails.set(unverifiedKey, unverifiedPair.detail)
+    try {
+      const grVerified = catalogFactsFromPairs([grPair]).facts[0]
+      const unverifiedMwvCatalog = catalogFactsFromPairs([unverifiedPair]).facts[0]
+
+      // 50V satisfies GR 0402 MWV (50V) -> auto-selects verified GR record
+      const okHarness = harness(undefined, undefined, undefined, [grVerified])
+      const okId = (await okHarness.application.submitBomText('10kΩ 0402 ±1% 1/16W 50V', 'resistor'))[0]
+      expect(await okHarness.application.autoApply(okId, 'bom-default')).toMatchObject({
+        outcome: 'selected'
+      })
+      expect(okHarness.workspace.current.rows[0].selection).toMatchObject({
+        trust: 'catalog-verified',
+        recommended: true,
+        fact: { entry: { partNumber: 'GR0402F10KTAG00' } }
+      })
+
+      // 60V exceeds GR 0402 MWV -> neither verified GR nor unverified AG/ZZZ is auto-selected or drafted
+      const overHarness = harness(undefined, undefined, undefined, [grVerified, unverifiedMwvCatalog])
+      const overId = (await overHarness.application.submitBomText('10kΩ 0402 ±1% 1/16W 60V', 'resistor'))[0]
+      const overRows = await overHarness.application.page(overId, 0, 10)
+      expect(overRows.find((r) => r.fact.entry.partNumber === 'GR0402F10KTAG00')?.comparison.voltageReference?.status).toBe('unsatisfied')
+      expect(overRows.find((r) => r.fact.entry.partNumber === 'ZZZ10000')?.comparison.voltageReference?.status).toBe('unverified')
+      expect(await overHarness.application.autoApply(overId, 'catalog-verified')).toMatchObject({
+        outcome: 'exhausted'
+      })
+      expect(await overHarness.application.autoApply(overId, 'bom-default')).toMatchObject({
+        outcome: 'exhausted'
+      })
+      expect(overHarness.workspace.current.rows[0].selection).toBeNull()
+
+      // 50V with only unverified-MWV catalog record (ZZZ10000) -> does not auto-confirm ZZZ10000
+      const unverifiedOnly = harness(undefined, undefined, undefined, [unverifiedMwvCatalog])
+      const unverifiedId = (
+        await unverifiedOnly.application.submitBomText('10kΩ 0402 ±1% 1/16W 50V', 'resistor')
+      )[0]
+      expect(await unverifiedOnly.application.autoApply(unverifiedId, 'catalog-verified')).toMatchObject({
+        outcome: 'exhausted'
+      })
+      expect(unverifiedOnly.workspace.current.rows[0].selection).toBeNull()
+    } finally {
+      nativeDetails.delete(grKey)
+      nativeDetails.delete(unverifiedKey)
+    }
+  })
 })
