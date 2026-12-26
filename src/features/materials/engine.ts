@@ -202,13 +202,20 @@ export class BusinessEngine {
       inputEvidence,
       prepared
     } = routed
-    const { mode, explicitlySubmittedFields } = routed
+    const { mode, identityPartNumber, explicitlySubmittedFields } = routed
     let supplementAttempted = false
     let supplementation: Readonly<Record<string, unknown>> = { stage: 'initial', requestVersion: 1 }
 
     const folding = createRuleFoldingSession(run, index)
     parsedFacts = parsedFacts.filter(folding.ruleAvailable)
-    const tombstones = collectCatalogTombstoneDiagnostics(request, run.catalogRules)
+    const tombstones = collectCatalogTombstoneDiagnostics({
+      input: run.input,
+      identityPartNumber,
+      request,
+      ruleEvidence,
+      catalogRules: run.catalogRules,
+      factIndex: index
+    })
     if (tombstones.length) diagnostics = [...diagnostics, ...tombstones]
 
     const baseFactCount = run.facts.length + parsedFacts.length

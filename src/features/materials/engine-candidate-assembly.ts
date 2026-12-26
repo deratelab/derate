@@ -11,6 +11,8 @@ import {
 import type { BusinessParseMatch, BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
 import type { CandidateRequest } from '@/domain/part-number/request'
+import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import { localCatalogPartKey } from '@/features/catalog-records/local-catalog'
 import {
   localCatalogRuleConflict,
   ruleCatalogKey,
@@ -48,16 +50,131 @@ export function isRuleAvailableAgainstCatalog(
   return ownedSet ? !ownedSet.has(key) : !catalogRules.ownedKeys.includes(key)
 }
 
-export function collectCatalogTombstoneDiagnostics(
-  request: CandidateRequest | null,
-  catalogRules: LocalCatalogRules | undefined
+export interface CatalogTombstoneMatch {
+  readonly record: LocalCatalogRules['tombstones'][number]
+  readonly manufacturerSlug: string
+}
+
+export interface CatalogTombstoneDiagnosticContext {
+  readonly input: BusinessRun['input']
+  readonly identityPartNumber?: string
+  readonly request: CandidateRequest | null
+  readonly ruleEvidence: readonly BusinessParseResult[]
+  readonly catalogRules: LocalCatalogRules | undefined
+  readonly factIndex: CatalogFactIndex
+}
+
+function splitCatalogPartKey(partKey: string): { manufacturerSlug: string; mpn: string } | null {
+  const colon = partKey.indexOf(':')
+  if (colon <= 0) return null
+  return {
+    manufacturerSlug: partKey.slice(0, colon),
+    mpn: partKey.slice(colon + 1)
+  }
+}
+
+export function normalizeCatalogLookupMpn(partNumber: string | null | undefined): string | null {
+  if (!partNumber) return null
+  const normalized = partNumber.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+  return normalized || null
+}
+
+/** Exact case- and suffix-sensitive tombstone lookup by bare MPN spelling. */
+export function findCatalogTombstonesForMpn(
+  catalogRules: LocalCatalogRules | undefined,
+  partNumber: string | null | undefined
+): readonly CatalogTombstoneMatch[] {
+  const exact = normalizeCatalogLookupMpn(partNumber)
+  if (!exact || !catalogRules || !catalogRules.tombstones.length) return []
+  const matches: CatalogTombstoneMatch[] = []
+  for (const record of catalogRules.tombstones) {
+    const split = splitCatalogPartKey(record.partKey)
+    if (split && split.mpn === exact) {
+      matches.push({ record, manufacturerSlug: split.manufacturerSlug })
+    }
+  }
+  return matches
+}
+
+function exactKeyTombstoneDiagnostics(
+  catalogRules: LocalCatalogRules,
+  manufacturerSlug: string,
+  exactMpn: string
 ): readonly unknown[] {
-  const exact = request?.exactPartNumber?.trim()
-  if (!exact || !catalogRules) return []
-  const blocks = catalogRules.tombstones.filter(
-    ({ partKey }) => partKey.slice(partKey.indexOf(':') + 1) === exact
-  )
-  return blocks.map((record) => ({ kind: 'CATALOG_TOMBSTONE', ...record }))
+  let expectedKey: string
+  try {
+    expectedKey = localCatalogPartKey(manufacturerSlug, exactMpn)
+  } catch {
+    return []
+  }
+  return catalogRules.tombstones
+    .filter((record) => record.partKey === expectedKey)
+    .map((record) => ({
+      kind: 'CATALOG_TOMBSTONE',
+      ...record,
+      manufacturerSlug
+    }))
+}
+
+export function collectCatalogTombstoneDiagnostics(
+  context: CatalogTombstoneDiagnosticContext
+): readonly unknown[] {
+  const { input, identityPartNumber, request, ruleEvidence, catalogRules, factIndex } = context
+  if (!catalogRules || !catalogRules.tombstones.length) return []
+
+  const rawExact = request?.exactPartNumber ?? identityPartNumber
+  const exact = normalizeCatalogLookupMpn(rawExact)
+  if (!exact) return []
+
+  if (input.kind === 'manual') {
+    const manufacturerId = resolveManufacturerId(input.manufacturer, input.category)
+    if (!manufacturerId) return []
+    return exactKeyTombstoneDiagnostics(catalogRules, manufacturerId, exact)
+  }
+
+  if (ruleEvidence.length === 1) {
+    const parsed = ruleEvidence[0]
+    if (parsed.matches.length > 0) {
+      const resolvedIds = parsed.matches.map((match) =>
+        resolveManufacturerId(match.manufacturer, match.category)
+      )
+      if (resolvedIds.some((id) => id === null)) return []
+      const uniqueIds = [...new Set(resolvedIds as string[])]
+      if (uniqueIds.length !== 1) return []
+      return exactKeyTombstoneDiagnostics(catalogRules, uniqueIds[0], exact)
+    }
+    if (parsed.status === 'rejected') return []
+  }
+
+  const matchingTombstones = findCatalogTombstonesForMpn(catalogRules, exact)
+  if (!matchingTombstones.length) return []
+
+  const activeFacts = (factIndex.catalogParts.get(exact) ?? []).map(({ fact }) => fact)
+  const manufacturerSlugs = new Set<string>()
+  for (const fact of activeFacts) {
+    const slug = fact.entry.localCatalog?.manufacturerSlug
+    if (slug) manufacturerSlugs.add(slug)
+  }
+  for (const match of matchingTombstones) {
+    manufacturerSlugs.add(match.manufacturerSlug)
+  }
+
+  const diagnostics: unknown[] = []
+  if (manufacturerSlugs.size > 1) {
+    diagnostics.push({
+      kind: 'CATALOG_MANUFACTURER_AMBIGUOUS',
+      partNumber: exact,
+      manufacturers: [...manufacturerSlugs].sort()
+    })
+  }
+  for (const { record, manufacturerSlug } of matchingTombstones) {
+    diagnostics.push({
+      kind: 'CATALOG_TOMBSTONE',
+      ...record,
+      manufacturerSlug
+    })
+  }
+  return diagnostics
 }
 
 export interface RuleFoldingSession {
@@ -295,6 +412,13 @@ export function verifyExplicitTarget(
     .filter((fact) => fact.entry.category === context.request.category)
   if (signed.length > 1) throw new Error('target-identity-ambiguous')
   const parsed = decode(target)
+  if (signed.length === 1 && parsed?.status !== 'matched') {
+    const signedSlug = signed[0].entry.localCatalog?.manufacturerSlug
+    const conflictingTombstones = findCatalogTombstonesForMpn(context.run.catalogRules, target).filter(
+      (match) => !signedSlug || match.manufacturerSlug !== signedSlug
+    )
+    if (conflictingTombstones.length > 0) throw new Error('target-identity-ambiguous')
+  }
   if (parsed?.status === 'matched' && new Set(parsed.matches.map((match) => match.category)).size > 1)
     throw new Error('target-identity-ambiguous')
   if (parsed?.status === 'matched' && parsed.matches[0]?.category !== context.request.category)

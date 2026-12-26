@@ -768,7 +768,7 @@ it('keeps ambiguous inductor identities out of BOM confirmation and manual verif
   expect(() => engine.verifyTarget('manual', partNumber)).toThrow('target-identity-ambiguous')
 })
 
-it('reports a same-spelling tombstone from another manufacturer on a bare rule lookup', async () => {
+it('isolates a same-spelling tombstone from another manufacturer on a resolved rule lookup', async () => {
   const mpn = 'GR0402F10KTAG00'
   const { projection, facts } = catalogFactsFromPairs([
     catalogPairFixture('resistor', 0, {
@@ -789,10 +789,304 @@ it('reports a same-spelling tombstone from another manufacturer on a bare rule l
     },
     { aborted: false }
   )
-  expect(view.diagnostics).toContainEqual(
-    expect.objectContaining({ kind: 'CATALOG_TOMBSTONE', partKey: 'vishay:' + mpn })
-  )
+  expect(
+    view.diagnostics.some(
+      (entry) =>
+        typeof entry === 'object' && entry !== null && (entry as { kind?: unknown }).kind === 'CATALOG_TOMBSTONE'
+    )
+  ).toBe(false)
   expect(engine.page(view.id, 0, 10).map((row) => row.fact.source)).toEqual(['rule-parsed'])
+  expect(engine.verifyTarget(view.id, mpn).fact.source).toBe('rule-parsed')
+})
+
+describe('catalog tombstone manufacturer isolation', () => {
+  it('still blocks the rule and reports CATALOG_TOMBSTONE for a true same-key tombstone', async () => {
+    const mpn = 'GR0402F10KTAG00'
+    const { projection, facts } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, {
+        mpn,
+        mfr: 'giantohm',
+        manufacturerName: 'GiantOhm',
+        status: 'tombstone'
+      })
+    ])
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run(
+      {
+        ...defaults,
+        id: 'same-maker-tombstone',
+        facts,
+        catalogRules: projection.rules,
+        input: { kind: 'parse', partNumber: mpn }
+      },
+      { aborted: false }
+    )
+    expect(view.availableCount).toBe(0)
+    expect(view.diagnostics).toContainEqual(
+      expect.objectContaining({
+        kind: 'CATALOG_TOMBSTONE',
+        partKey: 'giantohm:' + mpn,
+        manufacturerSlug: 'giantohm'
+      })
+    )
+    expect(() => engine.verifyTarget(view.id, mpn)).toThrow('target-rule-unsupported')
+  })
+
+  it('keeps case and packaging-suffix variants isolated from exact-key tombstones', async () => {
+    const mpn = 'GR0402F10KTAG00'
+    const { projection, facts } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, {
+        mpn: mpn.toLowerCase(),
+        mfr: 'giantohm',
+        manufacturerName: 'GiantOhm',
+        status: 'tombstone'
+      }),
+      catalogPairFixture('resistor', 1, {
+        mpn: 'GR0402F10KTBG00',
+        mfr: 'giantohm',
+        manufacturerName: 'GiantOhm',
+        status: 'tombstone'
+      })
+    ])
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run(
+      {
+        ...defaults,
+        id: 'case-and-packaging-isolated',
+        facts,
+        catalogRules: projection.rules,
+        input: { kind: 'parse', partNumber: mpn }
+      },
+      { aborted: false }
+    )
+    expect(
+      view.diagnostics.some(
+        (entry) =>
+          typeof entry === 'object' && entry !== null && (entry as { kind?: unknown }).kind === 'CATALOG_TOMBSTONE'
+      )
+    ).toBe(false)
+    expect(engine.page(view.id, 0, 10).map((row) => row.fact.source)).toEqual(['rule-parsed'])
+  })
+
+  it('preserves ambiguity and distinguishes manufacturers for bare MPNs with multi-manufacturer tombstones', async () => {
+    const mpn = 'BARE-MULTI-TOMB-001'
+    const { projection, facts } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, {
+        mpn,
+        mfr: 'vishay',
+        manufacturerName: 'Vishay',
+        status: 'tombstone'
+      }),
+      catalogPairFixture('resistor', 1, {
+        mpn,
+        mfr: 'yageo',
+        manufacturerName: 'Yageo',
+        status: 'tombstone'
+      })
+    ])
+    const engine = new BusinessEngine(registry)
+    for (const [id, input] of [
+      ['bare-parse', { kind: 'parse' as const, partNumber: mpn }],
+      ['bare-parse-cat', { kind: 'parse' as const, partNumber: mpn, category: 'resistor' as const }],
+      ['bare-smart', { kind: 'smart' as const, text: mpn }]
+    ] as const) {
+      const view = await engine.run(
+        { ...defaults, id, facts, catalogRules: projection.rules, input },
+        { aborted: false }
+      )
+      expect(view.blocked).toBe(true)
+      expect(view.request).toBeNull()
+      expect(view.availableCount).toBe(0)
+      expect(view.diagnostics).toContainEqual(
+        expect.objectContaining({
+          kind: 'CATALOG_MANUFACTURER_AMBIGUOUS',
+          partNumber: mpn,
+          manufacturers: ['vishay', 'yageo']
+        })
+      )
+      expect(view.diagnostics).toContainEqual(
+        expect.objectContaining({
+          kind: 'CATALOG_TOMBSTONE',
+          partKey: 'vishay:' + mpn,
+          manufacturerSlug: 'vishay'
+        })
+      )
+      expect(view.diagnostics).toContainEqual(
+        expect.objectContaining({
+          kind: 'CATALOG_TOMBSTONE',
+          partKey: 'yageo:' + mpn,
+          manufacturerSlug: 'yageo'
+        })
+      )
+    }
+  })
+
+  it('preserves bare-MPN ambiguity when one manufacturer is active and another is tombstoned', async () => {
+    const mpn = 'BARE-MIXED-TOMB-001'
+    const { projection, facts } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, {
+        mpn,
+        mfr: 'vishay',
+        manufacturerName: 'Vishay',
+        status: 'verified'
+      }),
+      catalogPairFixture('resistor', 1, {
+        mpn,
+        mfr: 'yageo',
+        manufacturerName: 'Yageo',
+        status: 'tombstone'
+      })
+    ])
+    const engine = new BusinessEngine(registry)
+    const parseView = await engine.run(
+      {
+        ...defaults,
+        id: 'bare-mixed-parse',
+        facts,
+        catalogRules: projection.rules,
+        input: { kind: 'parse', partNumber: mpn, category: 'resistor' }
+      },
+      { aborted: false }
+    )
+    expect(parseView.blocked).toBe(true)
+    expect(parseView.request).toBeNull()
+    expect(parseView.diagnostics).toContainEqual(
+      expect.objectContaining({
+        kind: 'CATALOG_MANUFACTURER_AMBIGUOUS',
+        partNumber: mpn,
+        manufacturers: ['vishay', 'yageo']
+      })
+    )
+    expect(parseView.diagnostics).toContainEqual(
+      expect.objectContaining({
+        kind: 'CATALOG_TOMBSTONE',
+        partKey: 'yageo:' + mpn,
+        manufacturerSlug: 'yageo'
+      })
+    )
+
+    const specView = await engine.run(
+      {
+        ...defaults,
+        id: 'bare-mixed-spec',
+        facts,
+        catalogRules: projection.rules,
+        input: { kind: 'text', category: 'resistor', text: '10k 0402' }
+      },
+      { aborted: false }
+    )
+    expect(() => engine.verifyTarget(specView.id, mpn)).toThrow('target-identity-ambiguous')
+  })
+
+  it('does not attribute tombstones when a manufacturer cannot be mapped to a canonical identity', async () => {
+    const mpn = 'UNMAPPED-MFR-TOMB-001'
+    const { projection, facts } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, {
+        mpn,
+        mfr: 'vishay',
+        manufacturerName: 'Vishay',
+        status: 'tombstone'
+      }),
+      catalogPairFixture('resistor', 1, {
+        mpn,
+        mfr: 'giantohm',
+        manufacturerName: 'GiantOhm',
+        status: 'tombstone'
+      })
+    ])
+    const engine = new BusinessEngine(registry)
+    const unmappedManual = await engine.run(
+      {
+        ...defaults,
+        id: 'unmapped-manual',
+        facts,
+        catalogRules: projection.rules,
+        input: {
+          kind: 'manual',
+          category: 'resistor',
+          manufacturer: 'Unknown Custom Fab',
+          partNumber: mpn
+        }
+      },
+      { aborted: false }
+    )
+    expect(
+      unmappedManual.diagnostics.some(
+        (entry) =>
+          typeof entry === 'object' && entry !== null && (entry as { kind?: unknown }).kind === 'CATALOG_TOMBSTONE'
+      )
+    ).toBe(false)
+
+    const mappedManual = await engine.run(
+      {
+        ...defaults,
+        id: 'mapped-manual',
+        facts,
+        catalogRules: projection.rules,
+        input: {
+          kind: 'manual',
+          category: 'resistor',
+          manufacturer: 'GiantOhm',
+          partNumber: mpn
+        }
+      },
+      { aborted: false }
+    )
+    const mappedTombstones = mappedManual.diagnostics.filter(
+      (entry) =>
+        typeof entry === 'object' && entry !== null && (entry as { kind?: unknown }).kind === 'CATALOG_TOMBSTONE'
+    )
+    expect(mappedTombstones).toEqual([
+      expect.objectContaining({
+        kind: 'CATALOG_TOMBSTONE',
+        partKey: 'giantohm:' + mpn,
+        manufacturerSlug: 'giantohm'
+      })
+    ])
+
+    const templateMatch = registry.parse!({
+      kind: 'parse',
+      partNumber: 'GR0402F10KTAG00'
+    }).matches[0]
+    const customRegistry: import('@/domain/part-number/rule-core/types').RuleRegistry = {
+      ...registry,
+      parse(input) {
+        if (input.partNumber !== mpn) return registry.parse!(input)
+        return {
+          status: 'matched',
+          complete: true,
+          conflictingCategories: [],
+          matches: [
+            {
+              ...templateMatch,
+              ruleId: 'custom-unmapped-rule',
+              manufacturer: 'Unknown Custom Fab',
+              series: 'CUST',
+              partNumber: mpn
+            }
+          ],
+          diagnostics: []
+        }
+      }
+    }
+    const customEngine = new BusinessEngine(customRegistry)
+    const unmappedRuleView = await customEngine.run(
+      {
+        ...defaults,
+        id: 'unmapped-rule',
+        facts,
+        catalogRules: projection.rules,
+        input: { kind: 'parse', partNumber: mpn }
+      },
+      { aborted: false }
+    )
+    expect(
+      unmappedRuleView.diagnostics.some(
+        (entry) =>
+          typeof entry === 'object' && entry !== null && (entry as { kind?: unknown }).kind === 'CATALOG_TOMBSTONE'
+      )
+    ).toBe(false)
+  })
 })
 
 describe('decomposed pool retention, reuse isolation, and ownership consistency', () => {

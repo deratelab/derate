@@ -22,6 +22,8 @@ import { readBomDecisionScore } from './part-number/bom-decision'
 import type { SpecUnderstanding } from './part-number/spec-understanding-core'
 import type { BusinessRun } from './engine'
 import type { CatalogFactIndex, EvaluatedPool } from './engine-pool-store'
+import { findCatalogTombstonesForMpn } from './engine-candidate-assembly'
+import type { LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
 
 export const understandingEvidence = (value: SpecUnderstanding) => ({
   intent: value.intent,
@@ -90,6 +92,7 @@ export interface RoutedBusinessInput {
   request: CandidateRequest | null
   blocked: boolean
   mode: 'identity' | 'spec' | 'text'
+  identityPartNumber?: string
   ruleEvidence: BusinessParseResult[]
   diagnostics: readonly unknown[]
   parsedFacts: BusinessFact[]
@@ -104,6 +107,7 @@ function resolveIdentityLookup(
   options: {
     partNumber: string
     category?: PartCategory
+    catalogRules?: LocalCatalogRules
     includeAmbiguousMatches: boolean
     fallbackRequestWhenBlocked: boolean
   }
@@ -133,8 +137,22 @@ function resolveIdentityLookup(
     parsedFacts = parsed.matches.map((item) => parsedFactWithSeries(registry, item))
   } else {
     const signed = (factIndex.catalogParts.get(options.partNumber) ?? []).map(({ fact }) => fact)
+    const matchingTombstones =
+      parsed.status === 'unknown'
+        ? findCatalogTombstonesForMpn(options.catalogRules, options.partNumber)
+        : []
+    const catalogManufacturers = new Set<string>()
+    for (const fact of signed) {
+      const slug = fact.entry.localCatalog?.manufacturerSlug
+      if (slug) catalogManufacturers.add(slug)
+    }
+    for (const match of matchingTombstones) {
+      catalogManufacturers.add(match.manufacturerSlug)
+    }
+    const hasCatalogManufacturerAmbiguity = catalogManufacturers.size > 1
     if (
       parsed.status === 'unknown' &&
+      !hasCatalogManufacturerAmbiguity &&
       signed.length === 1 &&
       (!options.category || signed[0].entry.category === options.category)
     ) {
@@ -145,7 +163,11 @@ function resolveIdentityLookup(
         capability: {}
       }
       blocked = false
-    } else if (options.fallbackRequestWhenBlocked && options.category) {
+    } else if (
+      options.fallbackRequestWhenBlocked &&
+      options.category &&
+      !hasCatalogManufacturerAmbiguity
+    ) {
       request = {
         category: options.category,
         exactPartNumber: options.partNumber,
@@ -173,6 +195,7 @@ export function routeBusinessInput(
   let request: CandidateRequest | null = null
   let blocked = false
   let mode: 'identity' | 'spec' | 'text' = 'spec'
+  let identityPartNumber: string | undefined
   let ruleEvidence: BusinessParseResult[] = []
   let diagnostics: readonly unknown[] = []
   let parsedFacts: BusinessFact[] = []
@@ -197,6 +220,7 @@ export function routeBusinessInput(
       capability: {}
     }
     mode = 'identity'
+    identityPartNumber = input.partNumber
     parsedFacts = [
       {
         identity: `manual:${run.id}`,
@@ -220,9 +244,11 @@ export function routeBusinessInput(
   } else if (input.kind === 'parse') {
     if (!hasBaseParser) throw new Error('parse-unsupported')
     mode = 'identity'
+    identityPartNumber = input.partNumber
     const resolved = resolveIdentityLookup(registry, factIndex, {
       partNumber: input.partNumber,
       category: input.category,
+      catalogRules: run.catalogRules,
       includeAmbiguousMatches: true,
       fallbackRequestWhenBlocked: true
     })
@@ -259,9 +285,11 @@ export function routeBusinessInput(
     if (prepared.intent.kind === 'IdentityLookupIntent') {
       mode = 'identity'
       const target = prepared.intent.targetPartNumber!
+      identityPartNumber = target
       const resolved = resolveIdentityLookup(registry, factIndex, {
         partNumber: target,
         category: input.category,
+        catalogRules: run.catalogRules,
         includeAmbiguousMatches: false,
         fallbackRequestWhenBlocked: false
       })
@@ -307,6 +335,7 @@ export function routeBusinessInput(
     request,
     blocked,
     mode,
+    identityPartNumber,
     ruleEvidence,
     diagnostics,
     parsedFacts,
