@@ -24,6 +24,7 @@ import {
   type ManufacturerId
 } from '@/domain/part-number/manufacturer-policy'
 import { normalizeSize } from '@/shared/units/component-units'
+import { resolveGiantohmResistorSeries } from '@/domain/part-number/rule-core/capabilities'
 
 const semantics: Readonly<Partial<Record<PartCategory, CategoryEvaluation>>> = Object.freeze({
   resistor: resistorSemantics,
@@ -77,14 +78,22 @@ function decisionKey(
     ? fact.entry.catalogPreferenceId ?? null
     : fact.entry.catalogPreferenceId ?? resolveManufacturerId(fact.entry.manufacturer, fact.entry.category)
   return {
-    rank, textScore: decision.textScore, preferred: id !== null && preferred.has(id) ? 0 : 1,
-    ag: Number(/^AG/i.test(fact.entry.partNumber)), upperPn, identity: fact.identity
+    rank,
+    textScore: decision.textScore,
+    preferred: id !== null && preferred.has(id) ? 0 : 1,
+    upperPn,
+    identity: fact.identity
   }
 }
 
 function compareKeys(a: ReturnType<typeof decisionKey>, b: ReturnType<typeof decisionKey>): number {
-  return a.rank - b.rank || b.textScore - a.textScore || a.preferred - b.preferred ||
-    a.ag - b.ag || a.upperPn.localeCompare(b.upperPn) || a.identity.localeCompare(b.identity)
+  return (
+    a.rank - b.rank ||
+    b.textScore - a.textScore ||
+    a.preferred - b.preferred ||
+    a.upperPn.localeCompare(b.upperPn) ||
+    a.identity.localeCompare(b.identity)
+  )
 }
 
 export function businessDecisionComparator(
@@ -96,16 +105,54 @@ export function businessDecisionComparator(
   return (a, b) => compareKeys(decisionKey(a, preferred, exact), decisionKey(b, preferred, exact))
 }
 
+function reorderGiantohmGrAgSlots(
+  ordered: Array<{ decision: BusinessDecision; key: ReturnType<typeof decisionKey> }>
+): void {
+  let start = 0
+  while (start < ordered.length) {
+    const tier = ordered[start].key
+    let end = start + 1
+    while (
+      end < ordered.length &&
+      ordered[end].key.rank === tier.rank &&
+      ordered[end].key.textScore === tier.textScore &&
+      ordered[end].key.preferred === tier.preferred
+    ) {
+      end++
+    }
+    const slots: number[] = []
+    const grItems: (typeof ordered)[number][] = []
+    const agItems: (typeof ordered)[number][] = []
+    for (let i = start; i < end; i++) {
+      const series = resolveGiantohmResistorSeries(ordered[i].decision.fact.entry)
+      if (series === 'GR') {
+        slots.push(i)
+        grItems.push(ordered[i])
+      } else if (series === 'AG') {
+        slots.push(i)
+        agItems.push(ordered[i])
+      }
+    }
+    if (grItems.length > 0 && agItems.length > 0) {
+      const reordered = [...grItems, ...agItems]
+      for (let i = 0; i < slots.length; i++) ordered[slots[i]] = reordered[i]
+    }
+    start = end
+  }
+}
+
 function sortDecisions(
   decisions: BusinessDecision[],
   preferredManufacturers: readonly ManufacturerId[],
-  partNumberTokens: readonly string[] = []
+  partNumberTokens: readonly string[] = [],
+  explicitSeries = false
 ): void {
   if (decisions.length < 2) return
   const preferred = new Set(preferredManufacturers)
   const exact = new Set(partNumberTokens.map((part) => part.toUpperCase()))
   const ordered = decisions.map((decision) => ({ decision, key: decisionKey(decision, preferred, exact) }))
   ordered.sort((a, b) => compareKeys(a.key, b.key))
+  if (!explicitSeries) reorderGiantohmGrAgSlots(ordered)
   for (let i = 0; i < ordered.length; i++) decisions[i] = ordered[i].decision
 }
 
@@ -332,7 +379,13 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
       for (let i = 0; i < decisions.length; i++)
         if (decisions[i].eligibleForVerifiedSelection)
           decisions[i] = Object.freeze({ ...decisions[i], eligibleForVerifiedSelection: false })
-    if (sort) sortDecisions(decisions, input.preferredManufacturers, request.partNumberTokens)
+    if (sort)
+      sortDecisions(
+        decisions,
+        input.preferredManufacturers,
+        request.partNumberTokens,
+        Boolean(request.series)
+      )
     return Object.freeze({
       complete: complete && !errors.length && !missingCore,
       totalCount: complete && !errors.length && !missingCore ? decisions.length : null,

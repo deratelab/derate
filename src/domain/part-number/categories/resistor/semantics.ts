@@ -16,6 +16,7 @@ import { compareDecimal, decimalFromNumber } from '../mlcc/catalog-facts'
 import { extractResistorSpec } from './spec'
 import { GR_MWV_SOURCE, resolveEntryVoltageScope } from './voltage-reference'
 import type { ResistorSpec } from './spec'
+import { resolveGiantohmResistorSeries } from '../../rule-core/capabilities'
 
 export function resistorSpecFromRequest(request: CandidateRequest, raw: string): ResistorSpec {
   const unitless = request.coreValueBranches !== undefined && request.coreValue === undefined
@@ -44,11 +45,22 @@ export const resistorSemantics: CategoryEvaluation = {
     seriesMatches(request, entry) {
         if (!request.series)
             return true;
-        // 权威系列来自本地 Catalog 投影；未分系列（空）不等于系列通配。
-        if (entry.localCatalog || entry.catalogResistorFacts)
-            return entry.series.trim().toUpperCase() === request.series;
-        const isAg = /^AG/i.test(entry.partNumber) || /AG/.test(entry.series);
-        return (request.series === 'AG') === isAg;
+        const requested = request.series.trim().toUpperCase();
+        // 权威系列来自本地 Catalog 投影的规范 series 字段（禁用 seriesName 展示名子串猜测）；未分系列不等于通配。
+        if (entry.localCatalog) {
+            const canonical = entry.localCatalog.series?.trim().toUpperCase() ?? '';
+            return canonical !== '' && canonical === requested;
+        }
+        if (entry.catalogResistorFacts) {
+            const canonical = entry.series.trim().toUpperCase();
+            return canonical !== '' && canonical === requested;
+        }
+        // 非仓路径：仅依据明确系列证据判定，未知不推为 GR，不按 PN 前缀或子串猜测。
+        if (requested === 'GR' || requested === 'AG') {
+            return resolveGiantohmResistorSeries(entry) === requested;
+        }
+        const canonical = entry.series.trim().toUpperCase();
+        return canonical !== '' && canonical === requested;
     },
     matchesExtraHard(request, entry) {
         const facts = entry.catalogResistorFacts;

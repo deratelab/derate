@@ -322,6 +322,75 @@ describe('匹配条目料号描述 buildEntrySummary', () => {
     }
     expect(buildEntrySummary(legacy)).toBe('GR描述: 0402 200kΩ ±5% 1/16W')
   })
+
+  it('非鼎声 AG 前缀、含 AG 子串的非 AG 系列、未知厂商与仅展示名含 AG 的仓记录均不追加车规级', () => {
+    const otherMfrAg: PartDatabaseEntry = {
+      ...baseEntry,
+      partNumber: 'AG0402J200K',
+      manufacturer: 'Vishay',
+      series: 'AG'
+    }
+    const magSeries: PartDatabaseEntry = {
+      ...baseEntry,
+      partNumber: 'AG0402J200K',
+      manufacturer: 'GaintOhm (鼎声)',
+      series: 'MAG'
+    }
+    const unknownMfr: PartDatabaseEntry = {
+      ...baseEntry,
+      partNumber: 'AG0402J200K',
+      manufacturer: 'UnknownMaker',
+      series: 'AG'
+    }
+    const catalogDisplayOnly: PartDatabaseEntry = {
+      ...baseEntry,
+      partNumber: 'AG0402J200K',
+      manufacturer: 'GaintOhm (鼎声)',
+      series: 'AG 车规级展示名',
+      localCatalog: {
+        partKey: 'giantohm:AG0402J200K',
+        manufacturerSlug: 'giantohm',
+        sourceId: 'src-1',
+        series: 'gr',
+        seriesName: 'AG 车规级展示名',
+        manufacturerConflict: false
+      }
+    }
+    const catalogCanonicalAg: PartDatabaseEntry = {
+      ...baseEntry,
+      partNumber: 'CUSTOM-AUTO-1',
+      manufacturer: 'GaintOhm (鼎声)',
+      series: 'Automotive',
+      localCatalog: {
+        partKey: 'giantohm:CUSTOM-AUTO-1',
+        manufacturerSlug: 'giantohm',
+        sourceId: 'src-1',
+        series: 'ag',
+        seriesName: 'Automotive',
+        manufacturerConflict: false
+      }
+    }
+    expect(buildEntrySummary(otherMfrAg)).toBe('0402 200kΩ ±5% 1/16W')
+    expect(buildEntrySummary(magSeries)).toBe('0402 200kΩ ±5% 1/16W')
+    expect(buildEntrySummary(unknownMfr)).toBe('0402 200kΩ ±5% 1/16W')
+    expect(buildEntrySummary(catalogDisplayOnly)).toBe('0402 200kΩ ±5% 1/16W')
+    expect(buildEntrySummary(catalogCanonicalAg)).toBe('0402 200kΩ ±5% 1/16W 车规级')
+
+    expect(
+      buildPartSummary({
+        partNumber: 'AG0402J200K',
+        manufacturer: 'Vishay',
+        category: 'resistor',
+        series: 'MAG',
+        params: [
+          { name: '封装', value: '0402', description: '' },
+          { name: '阻值', value: '200kΩ', description: '' },
+          { name: '精度', value: '±5%', description: '' },
+          { name: '功率', value: '1/16W', description: '' }
+        ]
+      })
+    ).toBe('0402 200kΩ ±5% 1/16W')
+  })
 })
 
 

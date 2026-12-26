@@ -1,5 +1,5 @@
 import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
-import type { PartCategory } from '@/domain/part-number/types'
+import type { PartCategory, PartDatabaseEntry, ParsedPart } from '@/domain/part-number/types'
 import type { RuleCapability, RuleModule } from '@/domain/part-number/rule-core/types'
 
 // Static metadata for consumers that do not execute rule code. A contract test
@@ -78,4 +78,52 @@ export function capabilitiesForRules(rules: readonly RuleModule[]): readonly Rul
     const encoder = rules.find((rule) => rule.decoderRuleId === id)
     return encoder ? { series: encoder.identity.seriesCode, dielectrics: encoder.preferenceDielectrics ?? noDielectrics } : undefined
   })
+}
+
+export type GiantohmResistorSeries = 'GR' | 'AG'
+
+const GIANTOHM_RESISTOR_SERIES_BY_CODE = new Map<string, GiantohmResistorSeries>([
+  ['GR', 'GR'],
+  ['AG', 'AG']
+])
+
+const GIANTOHM_RULE_SERIES_LABELS = new Map<string, GiantohmResistorSeries>(
+  ruleInventory
+    .filter((asset) => asset.ruleId === 'dingsheng-gr' || asset.ruleId === 'dingsheng-ag')
+    .map((asset) => [asset.series.trim().toUpperCase(), asset.ruleId === 'dingsheng-ag' ? 'AG' : 'GR'])
+)
+
+function parseGiantohmSeriesText(seriesText: string): GiantohmResistorSeries | null {
+  const normalized = seriesText.trim().toUpperCase()
+  if (!normalized) return null
+  const exact = GIANTOHM_RESISTOR_SERIES_BY_CODE.get(normalized) ?? GIANTOHM_RULE_SERIES_LABELS.get(normalized)
+  if (exact) return exact
+  if (normalized.startsWith('GR ')) return 'GR'
+  if (normalized.startsWith('AG ')) return 'AG'
+  return null
+}
+
+/**
+ * Confirm GiantOhm resistor GR/AG series strictly from explicit manufacturer and series evidence.
+ * Never guesses from part-number prefixes, display-name substrings, or non-GiantOhm records.
+ */
+export function resolveGiantohmResistorSeries(entry: PartDatabaseEntry): GiantohmResistorSeries | null {
+  if (entry.category !== 'resistor') return null
+  if (entry.localCatalog) {
+    if (entry.localCatalog.manufacturerConflict) return null
+    if (entry.localCatalog.manufacturerSlug !== 'giantohm') return null
+    const canonical = entry.localCatalog.series?.trim().toUpperCase() ?? ''
+    return GIANTOHM_RESISTOR_SERIES_BY_CODE.get(canonical) ?? null
+  }
+  const manufacturerId =
+    entry.catalogPreferenceId ?? resolveManufacturerId(entry.manufacturer, 'resistor')
+  if (manufacturerId !== 'giantohm') return null
+  return parseGiantohmSeriesText(entry.series)
+}
+
+/** Confirm GiantOhm AG series for a parsed part without inferring certification from substrings. */
+export function isGiantohmAgParsedPart(parsed: ParsedPart): boolean {
+  if (parsed.category !== 'resistor') return false
+  if (resolveManufacturerId(parsed.manufacturer, 'resistor') !== 'giantohm') return false
+  return parseGiantohmSeriesText(parsed.series) === 'AG'
 }

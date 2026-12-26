@@ -105,4 +105,18 @@ describe('MCP business tools', () => {
     expect(s.incompleteReasons).toContain('exclusion-details-truncated')
     expect((result.content as Array<{text:string}>)[0].text).toMatch(/^Results are incomplete:/)
   })
+  it('orders GiantOhm GR before AG while preserving third-party slot order in MCP match output', async () => {
+    const s = structured(await run('parse_part_number', {
+      category: 'resistor',
+      coreValue: 100,
+      package: '0603',
+      partNumbers: ['CRCW0603100RFKEA', 'AG0603F1000T5G00', 'RC0603FR-07100RL', 'GR0603F1000T5G00']
+    }))
+    expect(s.candidates.map((c: { partNumber: string }) => c.partNumber)).toEqual([
+      'GR0603F1000T5G00',
+      'CRCW0603100RFKEA',
+      'AG0603F1000T5G00',
+      'RC0603FR-07100RL'
+    ])
+  })
 })

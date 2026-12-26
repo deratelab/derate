@@ -221,3 +221,100 @@ describe('complete candidate facts and explicit trust',()=>{
   expect(evaluate([paired],true,{...query,capability:{current:{rated:1}}}).page(0,1)[0].comparison.capabilityReasons).toEqual(expect.arrayContaining([expect.objectContaining({field:'ratedCurrent',actual:'unknown'})]))
  })
 })
+
+describe('scoped GiantOhm GR/AG sorting and series filtering', () => {
+  const customFact = (
+    partNumber: string,
+    overrides: Partial<BusinessFact['entry']> & { identity?: string } = {}
+  ): BusinessFact => ({
+    identity: overrides.identity ?? partNumber,
+    source: 'bundled-unverified',
+    parameterSupport: 'supported',
+    evidence: { original: 'r3-fixture' },
+    entry: {
+      partNumber,
+      manufacturer: overrides.manufacturer ?? 'GaintOhm (鼎声)',
+      category: overrides.category ?? 'resistor',
+      series: overrides.series ?? '',
+      description: overrides.description ?? '1000Ω 0603 ±1% sharedkw',
+      keywords: [],
+      specs: overrides.specs ?? { resistance: '1000 Ω', size: '0603', tolerance: '±1%', power: '1/10W' },
+      ...(overrides.localCatalog ? { localCatalog: overrides.localCatalog } : {}),
+      ...(overrides.catalogPreferenceId ? { catalogPreferenceId: overrides.catalogPreferenceId } : {})
+    }
+  })
+
+  it('reorders only GiantOhm GR/AG slots within the same tier while keeping third-party and AG-prefix slots fixed across permutations, paging, and keywords', async () => {
+    const giantohmAg = customFact('AG0603F1KT5G00', { manufacturer: 'GaintOhm (鼎声)', series: 'AG 车规级厚膜电阻' })
+    const vishayAg = customFact('AG0603V1K', { manufacturer: 'Vishay', series: 'CRCW' })
+    const yageoMid = customFact('BR0603F1K', { manufacturer: 'Yageo (国巨)', series: 'RC' })
+    const giantohmGr = customFact('GR0603F1KT5G00', { manufacturer: 'GaintOhm (鼎声)', series: 'GR 厚膜电阻' })
+    const samsungTail = customFact('ZR0603F1K', { manufacturer: 'Samsung (三星)', series: 'RC' })
+
+    const expected = ['GR0603F1KT5G00', 'AG0603V1K', 'BR0603F1K', 'AG0603F1KT5G00', 'ZR0603F1K']
+    const permutations = [
+      [giantohmAg, vishayAg, yageoMid, giantohmGr, samsungTail],
+      [samsungTail, giantohmGr, yageoMid, vishayAg, giantohmAg],
+      [yageoMid, giantohmAg, samsungTail, giantohmGr, vishayAg]
+    ]
+    for (const rows of permutations) {
+      const syncPool = evaluate(rows)
+      const asyncPool = await evaluateBusinessPoolAsync(
+        { request, mode: 'spec', facts: rows, policy: createAllEnabledPolicySnapshot(), preferredManufacturers: [], enumerationComplete: true },
+        { signal: { aborted: false }, deadline: Date.now() + 30_000 }
+      )
+      const kwPool = await evaluateBusinessKeywords(
+        { facts: rows, policy: createAllEnabledPolicySnapshot(), preferredManufacturers: [], enumerationComplete: true, textTokens: ['sharedkw'] },
+        { signal: { aborted: false }, deadline: Date.now() + 30_000 }
+      )
+      for (const pool of [syncPool, asyncPool, kwPool]) {
+        const paged = [...pool.page(0, 2), ...pool.page(2, 2), ...pool.page(4, 2)].map((d) => d.fact.entry.partNumber)
+        expect(paged).toEqual(expected)
+      }
+    }
+  })
+
+  it('does not demote AG-prefixed MLCC/inductor parts or non-AG series containing AG substring', () => {
+    const mlccRequest: CandidateRequest = { category: 'mlcc', coreValue: 1e-7, package: '0603', textTokens: [], capability: {} }
+    const mlccA = customFact('AG0603X7R104K', {
+      category: 'mlcc', manufacturer: 'Murata (村田)', series: 'AG',
+      specs: { capacitance: '100nF', size: '0603', dielectric: 'X7R', voltage: '50V', tolerance: '±10%' }
+    })
+    const mlccB = customFact('GRM188R71H104K', {
+      category: 'mlcc', manufacturer: 'Murata (村田)', series: 'GRM',
+      specs: { capacitance: '100nF', size: '0603', dielectric: 'X7R', voltage: '50V', tolerance: '±10%' }
+    })
+    expect(evaluate([mlccB, mlccA], true, mlccRequest).page(0, 10).map((d) => d.fact.entry.partNumber))
+      .toEqual(['AG0603X7R104K', 'GRM188R71H104K'])
+
+    const magSeries = customFact('AG0603MAG1K', { manufacturer: 'GaintOhm (鼎声)', series: 'MAG' })
+    const grPart = customFact('GR0603F1KT5G00', { manufacturer: 'GaintOhm (鼎声)', series: 'GR' })
+    expect(evaluate([grPart, magSeries]).page(0, 10).map((d) => d.fact.entry.partNumber))
+      .toEqual(['AG0603MAG1K', 'GR0603F1KT5G00'])
+  })
+
+  it('requires explicit series evidence in resistor seriesMatches and uses canonical Catalog series over seriesName', () => {
+    const baseSpecs = { resistanceOhm: 1000, tolerancePercent: 1, ratedPowerW: 0.1 }
+    const catGrRenamed = catalogFactFixture('resistor', 0, {
+      overrides: { mpn: 'CAT-GR-RENAMED', series: 'gr', seriesName: 'AG-display-label', specs: baseSpecs }
+    }).fact
+    const catAgRenamed = catalogFactFixture('resistor', 0, {
+      overrides: { mpn: 'CAT-AG-RENAMED', series: 'ag', seriesName: 'GR-display-label', specs: baseSpecs }
+    }).fact
+    const catNullSeries = catalogFactFixture('resistor', 0, {
+      overrides: { mpn: 'CAT-NULL-SERIES', series: '', seriesName: 'GR', specs: baseSpecs }
+    }).fact
+    expect(catNullSeries.entry.localCatalog?.series).toBeNull()
+    const nonCatUnknown = customFact('UNK0603F1K', { manufacturer: 'Yageo (国巨)', series: '' })
+    const nonCatOtherAg = customFact('AG0603OTHER', { manufacturer: 'Vishay', series: 'AG' })
+    const nonCatMag = customFact('GR0603MAG', { manufacturer: 'GaintOhm (鼎声)', series: 'MAG' })
+    const nonCatGr = customFact('GR0603F1KT5G00', { manufacturer: 'GaintOhm (鼎声)', series: 'GR' })
+    const nonCatAg = customFact('AG0603F1KT5G00', { manufacturer: 'GaintOhm (鼎声)', series: 'AG 车规级厚膜电阻' })
+
+    const pool = [catGrRenamed, catAgRenamed, catNullSeries, nonCatUnknown, nonCatOtherAg, nonCatMag, nonCatGr, nonCatAg]
+    expect(evaluate(pool, true, { ...request, series: 'GR' }).page(0, 20).map((d) => d.fact.entry.partNumber))
+      .toEqual(['CAT-GR-RENAMED', 'GR0603F1KT5G00'])
+    expect(evaluate(pool, true, { ...request, series: 'AG' }).page(0, 20).map((d) => d.fact.entry.partNumber))
+      .toEqual(['AG0603F1KT5G00', 'CAT-AG-RENAMED'])
+  })
+})
