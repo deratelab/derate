@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -54,11 +54,7 @@ beforeAll(() => {
 
 afterAll(() => {
   if (!root) return
-  for (const file of [entry, binary, join(root, 'batch')]) {
-    if (file && basename(file)) rmSync(file, { force: true, maxRetries: 5, retryDelay: 50 })
-  }
-  for (const dir of [...profiles, 'bin']) rmdirSync(join(root, dir))
-  rmdirSync(root)
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 async function host(modern: boolean, profile?: Profile) {
