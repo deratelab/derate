@@ -105,19 +105,22 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_readonly
 The native `derate-catalog managed-mcp` entry accepts no extra arguments and
 remains separate from the standalone bundle. Missing formal build materials
 or disabled protected authority cause refusal. The Managed MCP settings
-section wires six fixed no-path commands for the formal main window: status,
-native Node picker, recheck, enable, stop/retry, and fixed template. The UI
-defaults off and cannot grant either closed or active Catalog access. Do not
-edit protected state or use an actual user profile to bypass the boundary.
+section provides a three-card single-page guide wired to fixed no-path
+commands for the formal main window: status, explicit user-triggered local
+Node detection, opaque-token candidate selection, native Node picker,
+recheck, enable, stop/retry, and fixed template. The UI defaults off and
+cannot grant either closed or active Catalog access. Do not edit protected
+state or use an actual user profile to bypass the boundary.
 
 The Windows isolation tests use private, disposable fixtures, protected
 monotonic authority/session state, and actual Job-owned children. The Node
-self-check accepts only explicitly selected, exact official Windows x64
-24.24.0 bytes and signature on a guarded local NTFS path with trusted ACLs;
-there is no PATH search or automatic installation. Unsupported stdout pipe
-types fail closed. Native delivery and drain exercise the real nonblocking
-pipe and revoke old sessions without killing an external client. Run the
-ordinary focused native tests with:
+self-check accepts only explicitly confirmed, officially signed Windows x64
+Node.js `>= 20.0.0` (PE32+ x64, offline Authenticode signature, guarded local
+NTFS path with trusted ACLs, and real MCP/Worker protocol verification);
+there is no startup probing, shell execution, or automatic installation.
+Unsupported stdout pipe types fail closed. Native delivery and drain exercise
+the real nonblocking pipe and revoke old sessions without killing an external
+client. Run the ordinary focused native tests with:
 
 ```sh
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib desktop::managed_mcp

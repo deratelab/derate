@@ -36,13 +36,15 @@ still not a signed installer release or real-client-approved setup. Do not
 edit protected state to bypass verification boundaries. Managed Catalog
 access remains off.
 
-The controlled native implementation validates the explicitly selected
-official Windows x64 Node 24.24.0 digest, signature, file identity and trusted
-local NTFS ACLs, with no PATH lookup or download. It uses its own Job, a
-monotonic authority generation and per-session identity. Real stdout delivery
-requires a supported nonblocking pipe; unsupported pipes fail closed.
-Revocation stops delivery and drains only the owned child, never an external
-client. This cooperative same-user boundary is not protection against a
+The controlled native implementation validates explicitly confirmed,
+officially signed Windows x64 Node.js `>= 20.0.0` (PE32+ x64, offline
+Authenticode signature, file identity, trusted local NTFS ACLs, and real
+MCP/Worker self-check), with no startup probing, shell execution, or
+automatic download. It uses its own Job, a monotonic authority generation
+and per-session identity. Real stdout delivery requires a supported
+nonblocking pipe; unsupported pipes fail closed. Revocation stops delivery
+and drains only the owned child, never an external client. This cooperative
+same-user boundary is not protection against a
 malicious account owner, administrator or OS. Tests so far use Windows
 Debug native synthetic fixtures, not a signed installation or a real client.
 See [development verification](../../docs/development.md#windows-managed-stdio-isolation).

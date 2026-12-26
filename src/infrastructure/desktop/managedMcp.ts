@@ -6,13 +6,23 @@ export interface ManagedMcpStatus {
   state: ManagedMcpState
   nodeSelected: boolean
   canEnable: boolean
+  nodePath?: string
   version?: string
   architecture?: string
   source?: 'official-node'
+  minNodeMajor: number
   observedSessions: number
   code?: string
   cancelled?: boolean
   catalogAvailable: false
+}
+export interface DetectedManagedNode {
+  token?: string
+  path: string
+  version?: string
+  architecture?: string
+  eligible: boolean
+  code?: string
 }
 export interface ManagedMcpTemplate {
   command: string
@@ -36,12 +46,24 @@ const object = (value: unknown): value is Record<string, unknown> =>
 function stableCode(value: unknown): string | undefined {
   return typeof value === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(value) ? value : undefined
 }
+function safeLocalPath(value: unknown): string | undefined {
+  return typeof value === 'string' &&
+    value.length > 0 &&
+    value.length <= 32767 &&
+    !/[\x00-\x1f\x7f]/.test(value)
+    ? value
+    : undefined
+}
+function safeToken(value: unknown): string | undefined {
+  return typeof value === 'string' && /^[a-zA-Z0-9-]{8,64}$/.test(value) ? value : undefined
+}
 export function unavailableManagedMcp(code = 'managed-unavailable'): ManagedMcpStatus {
   return {
     supported: false,
     state: 'unavailable',
     nodeSelected: false,
     canEnable: false,
+    minNodeMajor: 20,
     observedSessions: 0,
     code,
     catalogAvailable: false
@@ -58,6 +80,10 @@ function decodeStatus(value: unknown): ManagedMcpStatus {
     !Number.isSafeInteger(value.observedSessions) ||
     value.observedSessions < 0 ||
     value.catalogAvailable !== false ||
+    (value.minNodeMajor !== undefined &&
+      (typeof value.minNodeMajor !== 'number' ||
+        !Number.isSafeInteger(value.minNodeMajor) ||
+        value.minNodeMajor < 1)) ||
     (value.cancelled !== undefined && typeof value.cancelled !== 'boolean') ||
     (!value.supported && value.state !== 'unavailable') ||
     (value.state === 'enabled' && !value.nodeSelected) ||
@@ -66,13 +92,16 @@ function decodeStatus(value: unknown): ManagedMcpStatus {
   ) {
     return unavailableManagedMcp()
   }
+  const nodePath = safeLocalPath(value.nodePath)
   return {
     supported: value.supported,
     state: value.state as ManagedMcpState,
     nodeSelected: value.nodeSelected,
     canEnable: value.canEnable,
+    minNodeMajor: typeof value.minNodeMajor === 'number' ? value.minNodeMajor : 20,
     observedSessions: value.observedSessions,
     catalogAvailable: false,
+    ...(nodePath ? { nodePath } : {}),
     ...(typeof value.version === 'string' && /^v?\d+\.\d+\.\d+$/.test(value.version)
       ? { version: value.version }
       : {}),
@@ -94,6 +123,43 @@ export const chooseManagedNode = () => status('managed_mcp_choose_node')
 export const recheckManagedNode = () => status('managed_mcp_recheck')
 export const enableManagedMcp = () => status('managed_mcp_enable')
 export const disableManagedMcp = () => status('managed_mcp_disable')
+
+export async function detectManagedNodes(): Promise<DetectedManagedNode[] | null> {
+  try {
+    const raw = await invoke<unknown>('managed_mcp_detect_nodes')
+    if (!Array.isArray(raw)) return null
+    const items: DetectedManagedNode[] = []
+    for (const entry of raw.slice(0, 8)) {
+      if (!object(entry) || typeof entry.eligible !== 'boolean') continue
+      const path = safeLocalPath(entry.path)
+      if (!path) continue
+      const token = entry.eligible ? safeToken(entry.token) : undefined
+      items.push({
+        path,
+        eligible: entry.eligible && Boolean(token),
+        ...(token ? { token } : {}),
+        ...(typeof entry.version === 'string' && /^v?\d+\.\d+\.\d+$/.test(entry.version)
+          ? { version: entry.version }
+          : {}),
+        ...(entry.architecture === 'x64' ? { architecture: entry.architecture } : {}),
+        ...(stableCode(entry.code) ? { code: stableCode(entry.code) } : {})
+      })
+    }
+    return items
+  } catch {
+    return null
+  }
+}
+
+export async function selectDetectedManagedNode(token: string): Promise<ManagedMcpStatus> {
+  const checked = safeToken(token)
+  if (!checked) return unavailableManagedMcp('runtime-node-not-selected')
+  try {
+    return decodeStatus(await invoke<unknown>('managed_mcp_select_detected', { token: checked }))
+  } catch (error) {
+    return unavailableManagedMcp(stableCode(error) ?? 'managed-unavailable')
+  }
+}
 
 export async function managedMcpTemplate(): Promise<ManagedMcpTemplate | null> {
   try {

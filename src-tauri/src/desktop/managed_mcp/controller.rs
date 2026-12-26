@@ -20,11 +20,14 @@ pub(in crate::desktop) struct ManagedStatus {
     pub(super) node_selected: bool,
     pub(super) can_enable: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub(super) version: Option<&'static str>,
+    pub(super) node_path: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) version: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) architecture: Option<&'static str>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(super) source: Option<&'static str>,
+    pub(super) min_node_major: u64,
     pub(super) observed_sessions: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub(in crate::desktop) code: Option<String>,
@@ -39,9 +42,11 @@ impl ManagedStatus {
             state: value,
             node_selected: false,
             can_enable: false,
+            node_path: None,
             version: None,
             architecture: None,
             source: None,
+            min_node_major: runtime::MIN_NODE_MAJOR,
             observed_sessions: 0,
             code: None,
             cancelled: None,
@@ -53,6 +58,20 @@ impl ManagedStatus {
         status.code = Some(code);
         status
     }
+}
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(in crate::desktop) struct DetectedNodeItem {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::desktop) token: Option<String>,
+    pub(in crate::desktop) path: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::desktop) version: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::desktop) architecture: Option<&'static str>,
+    pub(in crate::desktop) eligible: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(in crate::desktop) code: Option<&'static str>,
 }
 #[derive(Debug, Serialize)]
 pub(in crate::desktop) struct ManagedTemplate {
@@ -133,11 +152,11 @@ impl Controller {
         &self,
         node: &Path,
         end: Instant,
-    ) -> Result<(state::NodeStamp, VerifiedRuntime)> {
+    ) -> Result<(state::NodeStamp, String, VerifiedRuntime)> {
         let runtime = self.resolve(node)?;
-        runtime.self_check(end).map_err(runtime_error)?;
+        let version = runtime.self_check(end).map_err(runtime_error)?;
         let stamp = runtime.node_stamp().map_err(runtime_error)?;
-        Ok((stamp, runtime))
+        Ok((stamp, version, runtime))
     }
     pub(in crate::desktop) fn status(&self) -> ManagedStatus {
         self.read_status()
@@ -181,9 +200,14 @@ impl Controller {
             "disabled"
         });
         status.node_selected = current.node.is_some();
+        status.node_path = current
+            .node
+            .as_ref()
+            .and_then(|path| path.to_str())
+            .map(str::to_owned);
         status.can_enable = status.state == "disabled" && current.node_verified;
         if current.node_verified {
-            status.version = Some("24.24.0");
+            status.version = current.node_version.clone();
             status.architecture = Some("x64");
             status.source = Some("official-node");
         }
@@ -226,10 +250,15 @@ impl Controller {
             // No authority directory or selected node is persisted until the
             // actual selected runtime has completed its bounded managed probe.
             let verified = self.resolve(&node)?;
-            verified.self_check(deadline()).map_err(runtime_error)?;
+            let version = verified.self_check(deadline()).map_err(runtime_error)?;
             let stamp = verified.node_stamp().map_err(runtime_error)?;
             let store = StateStore::initialize_at(&self.root, &self.install_id)?;
-            store.select_verified(&node, stamp, Instant::now() + Duration::from_secs(3))
+            store.select_verified(
+                &node,
+                stamp,
+                version,
+                Instant::now() + Duration::from_secs(3),
+            )
         })())
     }
     pub(in crate::desktop) fn recheck(&self) -> ManagedStatus {

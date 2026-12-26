@@ -189,16 +189,18 @@ fn actual_native_controller_choose_enable_recheck_fail_closed_and_retry_stop() {
     assert!(selected.can_enable);
     assert!(!selected.catalog_available);
     let selected_json = serde_json::to_value(&selected).unwrap();
-    assert!(
-        selected_json["version"]
-            .as_str()
-            .unwrap()
-            .contains("24.24.0"),
-        "{selected_json}"
-    );
+    let version = selected_json["version"].as_str().unwrap();
+    let major = version
+        .split('.')
+        .next()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap();
+    assert!(major >= runtime::MIN_NODE_MAJOR, "{selected_json}");
     assert_eq!(selected_json["architecture"], "x64");
-    // Status is safe to expose: no native path or configuration leaks.
-    assert!(!selected_json.to_string().contains("node.exe"));
+    assert_eq!(selected_json["minNodeMajor"], runtime::MIN_NODE_MAJOR);
+    // Local settings UI may display the selected path on demand; client
+    // templates below still never expose node.exe or any local runtime path.
+    assert_eq!(selected_json["nodePath"].as_str(), f.node().to_str());
     let before_cancel = f.state_bytes();
     let canceled = controller.choose(None);
     assert_eq!(canceled.cancelled, Some(true));

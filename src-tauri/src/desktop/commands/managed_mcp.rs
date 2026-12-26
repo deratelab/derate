@@ -25,8 +25,16 @@ fn response(status: super::super::managed_mcp::controller::ManagedStatus) -> Res
 #[cfg(not(windows))]
 fn unavailable() -> Result<Value, String> {
     Ok(
-        serde_json::json!({"supported":false,"state":"unavailable","nodeSelected":false,"canEnable":false,"observedSessions":0,"code":"managed-platform-unavailable","catalogAvailable":false}),
+        serde_json::json!({"supported":false,"state":"unavailable","nodeSelected":false,"canEnable":false,"minNodeMajor":20,"observedSessions":0,"code":"managed-platform-unavailable","catalogAvailable":false}),
     )
+}
+#[cfg(windows)]
+fn detected_store(
+) -> &'static std::sync::Mutex<std::collections::HashMap<String, std::path::PathBuf>> {
+    static DETECTED: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, std::path::PathBuf>>,
+    > = std::sync::OnceLock::new();
+    DETECTED.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
 #[cfg(windows)]
@@ -96,6 +104,84 @@ pub async fn managed_mcp_choose_node(window: tauri::WebviewWindow) -> Result<Val
     }
     #[cfg(not(windows))]
     {
+        unavailable()
+    }
+}
+#[tauri::command]
+pub async fn managed_mcp_detect_nodes(window: tauri::WebviewWindow) -> Result<Value, String> {
+    allowed(&window)?;
+    #[cfg(windows)]
+    {
+        use super::super::managed_mcp::{controller::DetectedNodeItem, runtime};
+        use std::time::{Duration, Instant};
+        tauri::async_runtime::spawn_blocking(move || {
+            let detected = runtime::detect_local_nodes(Instant::now() + Duration::from_secs(8));
+            let mut items = Vec::with_capacity(detected.len());
+            let mut tokens = std::collections::HashMap::new();
+            for entry in detected {
+                let Some(path_str) = entry.path.to_str().map(str::to_owned) else {
+                    continue;
+                };
+                let token = if entry.eligible {
+                    let id = uuid::Uuid::new_v4().to_string();
+                    tokens.insert(id.clone(), entry.path);
+                    Some(id)
+                } else {
+                    None
+                };
+                items.push(DetectedNodeItem {
+                    token,
+                    path: path_str,
+                    version: entry.version,
+                    architecture: entry.architecture,
+                    eligible: entry.eligible,
+                    code: entry.code,
+                });
+            }
+            if let Ok(mut guard) = detected_store().lock() {
+                *guard = tokens;
+            }
+            serde_json::to_value(items).map_err(|_| "managed-unavailable".to_owned())
+        })
+        .await
+        .map_err(|_| "managed-unavailable".to_owned())?
+    }
+    #[cfg(not(windows))]
+    {
+        Ok(serde_json::json!([]))
+    }
+}
+#[tauri::command]
+pub async fn managed_mcp_select_detected(
+    window: tauri::WebviewWindow,
+    token: String,
+) -> Result<Value, String> {
+    allowed(&window)?;
+    #[cfg(windows)]
+    {
+        status_action(move |controller| {
+            let selected = if token.len() <= 64 && uuid::Uuid::parse_str(&token).is_ok() {
+                detected_store()
+                    .lock()
+                    .ok()
+                    .and_then(|mut guard| guard.remove(&token))
+            } else {
+                None
+            };
+            match selected {
+                Some(path) => controller.choose(Some(path)),
+                None => {
+                    let mut status = controller.status();
+                    status.code = Some("runtime-node-not-selected".into());
+                    status
+                }
+            }
+        })
+        .await
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = token;
         unavailable()
     }
 }

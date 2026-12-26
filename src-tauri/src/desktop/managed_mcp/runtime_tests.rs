@@ -67,6 +67,59 @@ fn error<T>(value: RuntimeResult<T>) -> &'static str {
 }
 
 #[test]
+fn version_floor_and_volume_root_acl_rules_enforce_bounds() {
+    assert_eq!(parse_node_version("v20.0.0"), Some((20, 0, 0)));
+    assert_eq!(parse_node_version("v20.19.4"), Some((20, 19, 4)));
+    assert_eq!(parse_node_version("v24.24.0"), Some((24, 24, 0)));
+    for rejected in ["", "20.0.0", "v20.0", "v20.0.0.1", "v20.0.0-rc1", "vabc"] {
+        assert_eq!(parse_node_version(rejected), None, "{rejected}");
+    }
+    assert_eq!(
+        parse_probe_version(&json!({"version":"v20.19.4","platform":"win32","arch":"x64"})),
+        Ok("20.19.4".to_owned())
+    );
+    assert_eq!(
+        parse_probe_version(&json!({"version":"v24.24.0","platform":"win32","arch":"x64"})),
+        Ok("24.24.0".to_owned())
+    );
+    assert_eq!(
+        parse_probe_version(&json!({"version":"v18.20.4","platform":"win32","arch":"x64"})),
+        Err("runtime-version-invalid")
+    );
+    assert_eq!(
+        parse_probe_version(&json!({"version":"v19.9.0","platform":"win32","arch":"x64"})),
+        Err("runtime-version-invalid")
+    );
+    assert_eq!(
+        parse_probe_version(&json!({"version":"v20.19.4","platform":"linux","arch":"x64"})),
+        Err("runtime-architecture-invalid")
+    );
+    assert_eq!(
+        parse_probe_version(&json!({"version":"v20.19.4","platform":"win32","arch":"arm64"})),
+        Err("runtime-architecture-invalid")
+    );
+    // Standard Windows secondary NTFS volume root Modify mask (0x001301BF)
+    // contains only non-child-deleting bits when intersected with MUTATING_ACCESS.
+    let secondary_root_modify = 0x0013_01bf_u32 & MUTATING_ACCESS;
+    assert_eq!(secondary_root_modify & !VOLUME_ROOT_ALLOWED_MUTATING, 0);
+    // FILE_DELETE_CHILD (0x40), WRITE_DAC (0x40000), WRITE_OWNER (0x80000),
+    // and generic write/all remain rejected even on volume roots.
+    for dangerous in [
+        0x0000_0040_u32,
+        0x0004_0000,
+        0x0008_0000,
+        0x1000_0000,
+        0x4000_0000,
+    ] {
+        assert_ne!(
+            (dangerous & MUTATING_ACCESS) & !VOLUME_ROOT_ALLOWED_MUTATING,
+            0,
+            "{dangerous:#x}"
+        );
+    }
+}
+
+#[test]
 fn sentinel_and_changed_manifest_never_establish_trust() {
     let (fixture, anchor) = Scratch::new(b"synthetic script");
     let node = fixture.fake_node();
@@ -203,8 +256,14 @@ fn exact_official_node_runs_bounded_real_protocol_without_grant() {
         runtime.self_check(Instant::now()),
         Err("runtime-self-check-timeout")
     );
-    runtime
+    let verified_version = runtime
         .self_check(Instant::now() + Duration::from_secs(8))
         .unwrap();
+    let major = verified_version
+        .split('.')
+        .next()
+        .and_then(|v| v.parse::<u64>().ok())
+        .unwrap();
+    assert!(major >= MIN_NODE_MAJOR, "{verified_version}");
     assert_eq!(fs::read(fixture.script()).unwrap(), script);
 }

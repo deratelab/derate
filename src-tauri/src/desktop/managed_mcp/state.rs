@@ -511,6 +511,8 @@ pub(in crate::desktop) struct Snapshot {
     pub(super) node_verified: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(super) node_stamp: Option<NodeStamp>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(super) node_version: Option<String>,
     catalog_mode: CatalogMode,
 }
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -788,6 +790,9 @@ impl StateStore {
             || state.install_id != self.install_id
             || state.catalog_epoch < state.service_epoch
             || state.node.as_ref().is_some_and(|p| !p.is_absolute())
+            || state.node_version.as_ref().is_some_and(|v| {
+                v.is_empty() || v.len() > 32 || !v.bytes().all(|b| b.is_ascii_digit() || b == b'.')
+            })
             || (state.node_verified && state.node.is_none())
             || (state.enabled
                 && (state.node.as_ref().is_none_or(|n| !n.is_absolute())
@@ -895,6 +900,7 @@ impl StateStore {
                 node: None,
                 node_verified: false,
                 node_stamp: None,
+                node_version: None,
                 catalog_mode: CatalogMode::Off,
             };
             write_atomic(&stage, STATE, &state, &sid, MAX_STATE)?;
@@ -951,19 +957,19 @@ impl StateStore {
         deadline: Instant,
         check: impl FnOnce() -> Result<()>,
     ) -> Result<Authorization> {
-        self.enable_inner(node, false, deadline, || check().map(|_| (None, ())))
+        self.enable_inner(node, false, deadline, || check().map(|_| (None, None, ())))
     }
     pub(super) fn enable_selected<T>(
         &self,
         deadline: Instant,
-        check: impl FnOnce(&Path) -> Result<(NodeStamp, T)>,
+        check: impl FnOnce(&Path) -> Result<(NodeStamp, String, T)>,
     ) -> Result<Authorization> {
         let node = self
             .snapshot(deadline)?
             .node
             .ok_or_else(|| error("runtime-node-not-selected"))?;
         self.enable_inner(&node, true, deadline, || {
-            check(&node).map(|(stamp, pin)| (Some(stamp), pin))
+            check(&node).map(|(stamp, version, pin)| (Some(stamp), Some(version), pin))
         })
     }
     fn enable_inner<T>(
@@ -971,7 +977,7 @@ impl StateStore {
         node: &Path,
         require_selected: bool,
         deadline: Instant,
-        check: impl FnOnce() -> Result<(Option<NodeStamp>, T)>,
+        check: impl FnOnce() -> Result<(Option<NodeStamp>, Option<String>, T)>,
     ) -> Result<Authorization> {
         let _control = self.lock(&self._control, true, deadline)?;
         let before = self.snapshot(deadline)?;
@@ -985,7 +991,7 @@ impl StateStore {
         if !self.jobs_drained(deadline)? {
             return Err(error("managed-child-stop-incomplete"));
         }
-        let (stamp, _verified_pin) = match check() {
+        let (stamp, version, _verified_pin) = match check() {
             Ok(value) => value,
             Err(cause) => {
                 if require_selected {
@@ -997,6 +1003,7 @@ impl StateStore {
                     let mut state = self.read()?;
                     state.node_verified = false;
                     state.node_stamp = None;
+                    state.node_version = None;
                     write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
                 }
                 return Err(cause);
@@ -1013,6 +1020,7 @@ impl StateStore {
         if require_selected && (stamp.is_none() || stamp != before.node_stamp) {
             state.node_verified = false;
             state.node_stamp = None;
+            state.node_version = None;
             write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
             return Err(error("runtime-recheck-required"));
         }
@@ -1028,6 +1036,7 @@ impl StateStore {
         state.node = Some(node.to_owned());
         state.node_verified = true;
         state.node_stamp = stamp;
+        state.node_version = version;
         state.catalog_mode = CatalogMode::Off;
         write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
         state.authorization()
@@ -1036,6 +1045,7 @@ impl StateStore {
         &self,
         node: &Path,
         stamp: NodeStamp,
+        version: String,
         deadline: Instant,
     ) -> Result<()> {
         let _control = self.lock(&self._control, true, deadline)?;
@@ -1055,13 +1065,14 @@ impl StateStore {
         state.node = Some(node.to_owned());
         state.node_verified = true;
         state.node_stamp = Some(stamp);
+        state.node_version = Some(version);
         state.catalog_mode = CatalogMode::Off;
         write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)
     }
     pub(super) fn recheck_selected<T>(
         &self,
         deadline: Instant,
-        check: impl FnOnce(&Path) -> Result<(NodeStamp, T)>,
+        check: impl FnOnce(&Path) -> Result<(NodeStamp, String, T)>,
     ) -> Result<()> {
         let _control = self.lock(&self._control, true, deadline)?;
         let before = self.snapshot(deadline)?;
@@ -1077,10 +1088,12 @@ impl StateStore {
             if state != before {
                 return Err(error("managed-stale"));
             }
-            let stamp = result.as_ref().ok().map(|(stamp, _pin)| stamp.clone());
+            let stamp = result.as_ref().ok().map(|(stamp, _, _)| stamp.clone());
+            let version = result.as_ref().ok().map(|(_, version, _)| version.clone());
             let changed = stamp != before.node_stamp;
             state.node_verified = result.is_ok();
             state.node_stamp = stamp;
+            state.node_version = version;
             if (result.is_err() || changed) && state.enabled {
                 state.enabled = false;
                 state.catalog_mode = CatalogMode::Off;
@@ -1096,7 +1109,7 @@ impl StateStore {
             write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
         }
         if result.is_err()
-            || result.as_ref().ok().map(|(stamp, _pin)| stamp) != before.node_stamp.as_ref()
+            || result.as_ref().ok().map(|(stamp, _, _)| stamp) != before.node_stamp.as_ref()
         {
             if let Ok(_sessions) = self.lock(&self.sessions, true, retire_end) {
                 let _ = self.jobs_drained(retire_end);
@@ -1119,6 +1132,7 @@ impl StateStore {
         }
         state.node_verified = false;
         state.node_stamp = None;
+        state.node_version = None;
         if state.enabled {
             state.enabled = false;
             state.catalog_mode = CatalogMode::Off;

@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { setLocale } from '@/composables/useLocale'
+import { setLocale, t } from '@/composables/useLocale'
 import type { ManagedMcpStatus } from '@/infrastructure/desktop/managedMcp'
+import { managedMcpGuideCopy, managedMcpSteps } from '@/features/settings/managedMcpGuide'
 
 const native = vi.hoisted(() => ({ invoke: vi.fn(), clipboard: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: (...args: unknown[]) => native.invoke(...args) }))
@@ -16,6 +17,7 @@ const defaults: ManagedMcpStatus = {
   state: 'unconfigured',
   nodeSelected: false,
   canEnable: false,
+  minNodeMajor: 20,
   observedSessions: 0,
   catalogAvailable: false
 }
@@ -24,7 +26,8 @@ const ready: ManagedMcpStatus = {
   state: 'disabled',
   nodeSelected: true,
   canEnable: true,
-  version: '24.24.0',
+  nodePath: 'D:\\Program Files\\nodejs\\node.exe',
+  version: '20.19.4',
   architecture: 'x64',
   source: 'official-node'
 }
@@ -97,10 +100,99 @@ describe('managed MCP settings native authority', () => {
       settle(ready)
       await flushPromises()
       expect(wrapper.get(by('enable')).attributes('disabled')).toBeUndefined()
-      expect(wrapper.text()).toContain('24.24.0')
+      expect(wrapper.text()).toContain('20.19.4')
       expect(wrapper.text()).toContain('Last verified version')
       expect(wrapper.text()).toContain('Refreshing status does not execute Node')
-      expect(wrapper.text()).not.toContain('node.exe')
+      expect(wrapper.get(by('node-path')).text()).toBe('D:\\Program Files\\nodejs\\node.exe')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('detects local Node candidates on click and selects by opaque token only without exposing paths in templates', async () => {
+    const token = '11111111-2222-4333-8444-555555555555'
+    native.invoke.mockImplementation((cmd: string) => {
+      if (cmd === 'managed_mcp_status') return Promise.resolve(defaults)
+      if (cmd === 'managed_mcp_detect_nodes') {
+        return Promise.resolve([
+          {
+            token,
+            path: 'D:\\Program Files\\nodejs\\node.exe',
+            version: '20.19.4',
+            architecture: 'x64',
+            eligible: true
+          },
+          {
+            path: 'C:\\Legacy\\node.exe',
+            version: '18.20.4',
+            architecture: 'x64',
+            eligible: false,
+            code: 'runtime-version-invalid'
+          }
+        ])
+      }
+      if (cmd === 'managed_mcp_select_detected') return Promise.resolve(ready)
+      return Promise.resolve(defaults)
+    })
+    const wrapper = mount(ManagedMcpSettings)
+    try {
+      await flushPromises()
+      await wrapper.get(by('detect')).trigger('click')
+      await flushPromises()
+      const detectedList = wrapper.get(by('detected-list'))
+      expect(detectedList.text()).toContain('D:\\Program Files\\nodejs\\node.exe')
+      expect(detectedList.text()).toContain('v20.19.4')
+      expect(detectedList.text()).toContain('C:\\Legacy\\node.exe')
+      const buttons = wrapper.findAll(by('use-detected'))
+      expect(buttons).toHaveLength(2)
+      expect(buttons[0].attributes('disabled')).toBeUndefined()
+      expect(buttons[1].attributes()).toHaveProperty('disabled')
+      await buttons[0].trigger('click')
+      await flushPromises()
+      expect(native.invoke.mock.calls).toEqual([
+        ['managed_mcp_status'],
+        ['managed_mcp_detect_nodes'],
+        ['managed_mcp_select_detected', { token }]
+      ])
+      expect(wrapper.get(by('node-path')).text()).toBe('D:\\Program Files\\nodejs\\node.exe')
+      expect(wrapper.get(by('enable')).attributes('disabled')).toBeUndefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('still allows local Node detection in dev/missing-materials state while keeping selection and enable disabled', async () => {
+    const devMissing: ManagedMcpStatus = {
+      ...defaults,
+      supported: true,
+      state: 'unavailable',
+      code: 'managed-materials-unavailable'
+    }
+    native.invoke.mockImplementation((cmd: string) =>
+      cmd === 'managed_mcp_detect_nodes'
+        ? Promise.resolve([
+            {
+              token: 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee',
+              path: 'D:\\Program Files\\nodejs\\node.exe',
+              version: '20.19.4',
+              architecture: 'x64',
+              eligible: true
+            }
+          ])
+        : Promise.resolve(devMissing)
+    )
+    const wrapper = mount(ManagedMcpSettings)
+    try {
+      await flushPromises()
+      expect(wrapper.get(by('detect')).attributes('disabled')).toBeUndefined()
+      expect(wrapper.get(by('choose')).attributes()).toHaveProperty('disabled')
+      expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
+      await wrapper.get(by('detect')).trigger('click')
+      await flushPromises()
+      expect(wrapper.get(by('detected-list')).text()).toContain(
+        'D:\\Program Files\\nodejs\\node.exe'
+      )
+      expect(wrapper.get(by('use-detected')).attributes()).toHaveProperty('disabled')
     } finally {
       wrapper.unmount()
     }
@@ -189,7 +281,11 @@ describe('managed MCP settings native authority', () => {
       expect(JSON.parse(json)).toEqual({
         mcpServers: { derate: { command, args: ['managed-mcp'] } }
       })
-      await wrapper.get('#mcp-template-format').setValue('toml')
+      expect(wrapper.get(by('format-json')).attributes('aria-checked')).toBe('true')
+      expect(wrapper.get(by('format-toml')).attributes('aria-checked')).toBe('false')
+      await wrapper.get(by('format-toml')).trigger('click')
+      expect(wrapper.get(by('format-json')).attributes('aria-checked')).toBe('false')
+      expect(wrapper.get(by('format-toml')).attributes('aria-checked')).toBe('true')
       const toml = (wrapper.get(by('template')).element as HTMLTextAreaElement).value
       expect(toml).toBe(
         '[mcp_servers.derate]\ncommand = ' + JSON.stringify(command) + '\nargs = ["managed-mcp"]\n'
@@ -285,6 +381,97 @@ describe('managed MCP settings native authority', () => {
       expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
       expect(wrapper.get(by('reason')).text()).toContain('Managed materials')
       expect(wrapper.find(by('template')).exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('dynamically maps offline-only vs catalog-enabled guide copy without relaxing fail-closed DTO validation', () => {
+    const offline = managedMcpGuideCopy(false)
+    const withCatalog = managedMcpGuideCopy(true)
+    expect(offline).not.toEqual(withCatalog)
+
+    setLocale('zh-CN')
+    expect(t(offline.valuePropositionKey)).toContain('离线电路计算')
+    expect(t(offline.valuePropositionKey)).not.toContain('本地器件库')
+    expect(t(offline.tryPromptKey)).toContain('Buck')
+    expect(t(offline.tryNoteKey)).toContain('不访问本地器件库')
+    expect(t(withCatalog.valuePropositionKey)).toContain('只读本地器件库查询')
+    expect(t(withCatalog.valuePropositionKey)).toContain('不授予本地信任')
+    expect(t(withCatalog.tryPromptKey)).toContain('不替代原厂规格书核验')
+
+    setLocale('en-US')
+    expect(t(offline.valuePropositionKey)).toContain('offline circuit calculators')
+    expect(t(offline.valuePropositionKey)).not.toContain('Catalog')
+    expect(t(offline.tryPromptKey)).toContain('Buck')
+    expect(t(withCatalog.valuePropositionKey)).toContain('read-only local Catalog')
+    expect(t(withCatalog.valuePropositionKey)).toContain('no local trust')
+    expect(t(withCatalog.tryPromptKey)).toContain('datasheet verification')
+  })
+
+  it('tracks three setup steps, supports keyboard dual-card switching, and copies plain-text try prompt without fake chat inputs', async () => {
+    expect(
+      managedMcpSteps({
+        supported: true,
+        state: 'unconfigured',
+        nodeSelected: false,
+        canEnable: false,
+        templateLoaded: false
+      }).map((s) => s.state)
+    ).toEqual(['current', 'upcoming', 'upcoming'])
+    expect(
+      managedMcpSteps({
+        supported: true,
+        state: 'disabled',
+        nodeSelected: true,
+        canEnable: true,
+        templateLoaded: false
+      }).map((s) => s.state)
+    ).toEqual(['done', 'current', 'upcoming'])
+    expect(
+      managedMcpSteps({
+        supported: true,
+        state: 'enabled',
+        nodeSelected: true,
+        canEnable: false,
+        templateLoaded: true
+      }).map((s) => s.state)
+    ).toEqual(['done', 'done', 'done'])
+    expect(
+      managedMcpSteps({
+        supported: true,
+        state: 'stopping',
+        nodeSelected: true,
+        canEnable: false,
+        templateLoaded: false
+      }).map((s) => s.state)
+    ).toEqual(['done', 'blocked', 'upcoming'])
+
+    native.invoke.mockResolvedValue(enabled)
+    native.clipboard.mockResolvedValue({ ok: true, channel: 'async-api' })
+    const wrapper = mount(ManagedMcpSettings)
+    try {
+      await flushPromises()
+      expect(wrapper.get(by('step-runtime')).attributes('data-step-state')).toBe('done')
+      expect(wrapper.get(by('step-service')).attributes('data-step-state')).toBe('done')
+      expect(wrapper.get(by('step-client')).attributes('data-step-state')).toBe('current')
+      expect(wrapper.get(by('value')).text()).toContain('offline circuit calculators')
+      expect(wrapper.get(by('format-cards')).findAll('img')).toHaveLength(0)
+
+      await wrapper.get(by('format-cards')).trigger('keydown', { key: 'ArrowRight' })
+      expect(wrapper.get(by('format-toml')).attributes('aria-checked')).toBe('true')
+      await wrapper.get(by('format-cards')).trigger('keydown', { key: 'ArrowLeft' })
+      expect(wrapper.get(by('format-json')).attributes('aria-checked')).toBe('true')
+
+      const trySection = wrapper.get(by('try-section'))
+      expect(trySection.findAll('input, textarea')).toHaveLength(0)
+      const promptText = wrapper.get(by('try-prompt')).text()
+      expect(promptText).toContain('Buck')
+      await wrapper.get(by('copy-try')).trigger('click')
+      await flushPromises()
+      expect(native.clipboard).toHaveBeenCalledWith(promptText)
+      expect(wrapper.get(by('notice')).text()).toContain('Prompt copied')
+      expect(native.invoke.mock.calls).toEqual([['managed_mcp_status']])
     } finally {
       wrapper.unmount()
     }

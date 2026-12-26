@@ -431,7 +431,7 @@ fn setup(f: &Fixture) -> StateStore {
     let store = StateStore::test_initialize(&f.0, rt.identity()).unwrap();
     store
         .enable_checked(&f.node(), deadline(), || {
-            rt.self_check(deadline()).map_err(|code| {
+            rt.self_check(deadline()).map(|_| ()).map_err(|code| {
                 crate::catalog_format::CatalogError::new(code, "synthetic runtime failed")
             })
         })
@@ -1191,7 +1191,7 @@ fn managed_master_disable_during_active_snapshot_drains_native_reader_and_old_re
     let rt = runtime::VerifiedRuntime::test_resolve(&f.install(), &f.node(), &anchor).unwrap();
     store
         .enable_checked(&f.node(), deadline(), || {
-            rt.self_check(deadline()).map_err(|code| {
+            rt.self_check(deadline()).map(|_| ()).map_err(|code| {
                 crate::catalog_format::CatalogError::new(code, "synthetic runtime failed")
             })
         })

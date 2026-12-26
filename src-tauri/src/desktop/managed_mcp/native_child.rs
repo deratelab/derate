@@ -280,6 +280,7 @@ pub(super) struct NativeChild {
     pub(super) stderr: Option<File>,
     reaped: bool,
 }
+const VERSION_PROBE_ARGS: &str = r#"-e "process.stdout.write(JSON.stringify({version:process.version,platform:process.platform,arch:process.arch})+'\n')""#;
 /// Fixed pre-enable self-check entry points; neither accepts arbitrary arguments.
 pub(super) enum ProbeMode {
     Version,
@@ -291,6 +292,9 @@ impl NativeChild {
     }
     pub(super) fn spawn_probe(runtime: &VerifiedRuntime, mode: ProbeMode) -> Result<Self> {
         Self::spawn_inner(runtime, None, mode)
+    }
+    pub(super) fn spawn_version_probe(exe: &Path, cwd: &Path, system_root: &Path) -> Result<Self> {
+        Self::spawn_fixed(exe, cwd, system_root, VERSION_PROBE_ARGS.to_owned(), None)
     }
     fn spawn_inner(
         runtime: &VerifiedRuntime,
@@ -306,7 +310,7 @@ impl NativeChild {
         }
         let args = match mode {
             ProbeMode::Managed => format!(r#""{script_text}" --managed-native-transport"#),
-            ProbeMode::Version => r#"-e "process.stdout.write(JSON.stringify({version:process.version,platform:process.platform,arch:process.arch})+'\n')""#.to_owned(),
+            ProbeMode::Version => VERSION_PROBE_ARGS.to_owned(),
         };
         Self::spawn_fixed(exe, cwd, system_root, args, ticket)
     }

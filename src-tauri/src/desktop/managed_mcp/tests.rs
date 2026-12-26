@@ -284,7 +284,10 @@ fn two_real_managed_sessions_disable_idle_and_inflight_then_reenable() {
     assert_eq!(off.wait().code(), Some(1));
     let auth = store
         .enable_checked(&node, deadline(), || {
-            runtime.self_check(deadline()).map_err(super::runtime_error)
+            runtime
+                .self_check(deadline())
+                .map(|_| ())
+                .map_err(super::runtime_error)
         })
         .unwrap();
     let mut a = Client::new(&f, &node);
@@ -307,7 +310,10 @@ fn two_real_managed_sessions_disable_idle_and_inflight_then_reenable() {
     assert_eq!(denied.wait().code(), Some(1));
     let new = store
         .enable_checked(&node, deadline(), || {
-            runtime.self_check(deadline()).map_err(super::runtime_error)
+            runtime
+                .self_check(deadline())
+                .map(|_| ())
+                .map_err(super::runtime_error)
         })
         .unwrap();
     assert!(new.service_epoch > auth.service_epoch);
@@ -323,7 +329,10 @@ fn two_real_managed_sessions_disable_idle_and_inflight_then_reenable() {
     assert_eq!(c.wait().code(), Some(1));
     store
         .enable_checked(&node, deadline(), || {
-            runtime.self_check(deadline()).map_err(super::runtime_error)
+            runtime
+                .self_check(deadline())
+                .map(|_| ())
+                .map_err(super::runtime_error)
         })
         .unwrap();
     let mut crashed = Client::new(&f, &node);

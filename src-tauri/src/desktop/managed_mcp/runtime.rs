@@ -24,10 +24,14 @@ use std::{
 
 pub(super) type RuntimeResult<T> = std::result::Result<T, &'static str>;
 const ANCHOR: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/derate-managed-mcp-anchor.json"));
-const NODE_BYTES: u64 = 91_081_032;
-const NODE_SHA: &str = "48d1892809ac34d21aed7b21b3fbf6d6a4273b34a6637215e02f2d8fcefcb38e";
+pub(super) const MIN_NODE_MAJOR: u64 = 20;
+const MAX_NODE_BYTES: u64 = 256 * 1024 * 1024;
 const FRAME_BYTES: usize = 256 * 1024;
 const SCRIPT_LIMIT: u64 = 4 * 1024 * 1024;
+// Safe non-child-deleting rights that Windows assigns to Authenticated Users
+// on system (AD=0x4) and secondary (Modify=0x1301bf) NTFS volume roots.
+// FILE_DELETE_CHILD (0x40), WRITE_DAC, WRITE_OWNER, GENERIC_WRITE/ALL remain forbidden.
+const VOLUME_ROOT_ALLOWED_MUTATING: u32 = 0x0001_0116;
 
 const SYSTEM_SID: &str = "S-1-5-18";
 const ADMIN_SID: &str = "S-1-5-32-544";
@@ -153,10 +157,11 @@ fn verify_acl(file: &File, current: &str, strict: bool, volume_root: bool) -> Ru
         if mutating == 0 || trusted_sid(&sid, current, !strict) {
             continue;
         }
-        // A conventional volume root may permit creating a new directory.
-        // It may not replace/delete/write ACLs on existing pinned ancestors,
-        // and never grants such an exception in a direct DLL/script directory.
-        if volume_root && !strict && mutating == 4 {
+        // A conventional Windows NTFS volume root (C:\ or a secondary data drive
+        // such as D:\) may permit adding new entries without FILE_DELETE_CHILD,
+        // WRITE_DAC, WRITE_OWNER, or generic write/all. Existing protected child
+        // directories and every direct parent directory remain strictly checked.
+        if volume_root && !strict && (mutating & !VOLUME_ROOT_ALLOWED_MUTATING) == 0 {
             continue;
         }
         return Err("runtime-acl-untrusted");
@@ -469,39 +474,44 @@ fn authentic(file: &PinnedFile) -> RuntimeResult<()> {
     }
     file.verify()
 }
+pub(super) fn parse_node_version(raw: &str) -> Option<(u64, u64, u64)> {
+    let trimmed = raw.strip_prefix('v')?;
+    if trimmed.is_empty() || trimmed.len() > 32 {
+        return None;
+    }
+    let mut parts = trimmed.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some((major, minor, patch))
+}
+fn parse_probe_version(value: &Value) -> RuntimeResult<String> {
+    if value.as_object().is_none_or(|v| v.len() != 3) {
+        return Err("runtime-version-invalid");
+    }
+    if value["platform"].as_str() != Some("win32") || value["arch"].as_str() != Some("x64") {
+        return Err("runtime-architecture-invalid");
+    }
+    let raw = value["version"].as_str().ok_or("runtime-version-invalid")?;
+    let (major, minor, patch) = parse_node_version(raw).ok_or("runtime-version-invalid")?;
+    if major < MIN_NODE_MAJOR {
+        return Err("runtime-version-invalid");
+    }
+    Ok(format!("{major}.{minor}.{patch}"))
+}
 fn verify_node(file: &PinnedFile) -> RuntimeResult<()> {
     use std::io::{Seek, SeekFrom};
-    if file.length()? != NODE_BYTES {
+    let length = file.length()?;
+    if !(64..=MAX_NODE_BYTES).contains(&length) {
         return Err("runtime-integrity-invalid");
     }
     let mut reader = file
         .file
         .try_clone()
         .map_err(|_| "runtime-file-unavailable")?;
-    reader
-        .seek(SeekFrom::Start(0))
-        .map_err(|_| "runtime-file-unavailable")?;
-    let mut digest = Sha256::new();
-    let mut buffer = vec![0u8; 128 * 1024];
-    let mut total = 0u64;
-    loop {
-        let n = reader
-            .read(&mut buffer)
-            .map_err(|_| "runtime-file-unavailable")?;
-        if n == 0 {
-            break;
-        }
-        total = total
-            .checked_add(n as u64)
-            .ok_or("runtime-integrity-invalid")?;
-        if total > NODE_BYTES {
-            return Err("runtime-integrity-invalid");
-        }
-        digest.update(&buffer[..n]);
-    }
-    if total != NODE_BYTES || format!("{:x}", digest.finalize()) != NODE_SHA {
-        return Err("runtime-integrity-invalid");
-    }
     // Independently check the PE32+ AMD64 machine type from the pinned file.
     reader
         .seek(SeekFrom::Start(0))
@@ -511,7 +521,7 @@ fn verify_node(file: &PinnedFile) -> RuntimeResult<()> {
         .read_exact(&mut dos)
         .map_err(|_| "runtime-architecture-invalid")?;
     let offset = u32::from_le_bytes([dos[60], dos[61], dos[62], dos[63]]) as u64;
-    if &dos[..2] != b"MZ" || offset.checked_add(26).is_none_or(|n| n > NODE_BYTES) {
+    if &dos[..2] != b"MZ" || offset.checked_add(26).is_none_or(|n| n > length) {
         return Err("runtime-architecture-invalid");
     }
     reader
@@ -525,6 +535,142 @@ fn verify_node(file: &PinnedFile) -> RuntimeResult<()> {
         return Err("runtime-architecture-invalid");
     }
     authentic(file)
+}
+#[derive(Debug, Clone)]
+pub(in crate::desktop) struct DetectedNode {
+    pub(in crate::desktop) path: PathBuf,
+    pub(in crate::desktop) version: Option<String>,
+    pub(in crate::desktop) architecture: Option<&'static str>,
+    pub(in crate::desktop) eligible: bool,
+    pub(in crate::desktop) code: Option<&'static str>,
+}
+fn collect_candidate_paths() -> Vec<PathBuf> {
+    let mut candidates = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push = |candidate: PathBuf| {
+        if candidates.len() >= 8 || !candidate.is_absolute() {
+            return;
+        }
+        let Ok(meta) = std::fs::symlink_metadata(&candidate) else {
+            return;
+        };
+        if !meta.is_file() {
+            return;
+        }
+        let key = std::fs::canonicalize(&candidate)
+            .unwrap_or_else(|_| candidate.clone())
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if seen.insert(key) {
+            candidates.push(candidate);
+        }
+    };
+    for var in ["ProgramFiles", "ProgramW6432", "ProgramFiles(x86)"] {
+        if let Some(dir) = std::env::var_os(var) {
+            push(PathBuf::from(dir).join("nodejs").join("node.exe"));
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+        push(
+            PathBuf::from(local)
+                .join("Programs")
+                .join("nodejs")
+                .join("node.exe"),
+        );
+    }
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var).take(16) {
+            if dir.is_absolute() {
+                push(dir.join("node.exe"));
+            }
+        }
+    }
+    candidates
+}
+/// Explicit user-triggered local Node.js discovery. Never runs on app startup,
+/// never invokes a shell, never inspects CWD or `.cmd`/`.bat` shims, and never
+/// mutates managed state.
+pub(in crate::desktop) fn detect_local_nodes(deadline: Instant) -> Vec<DetectedNode> {
+    let Ok(sys_root) = system_root() else {
+        return Vec::new();
+    };
+    let mut results = Vec::new();
+    for candidate in collect_candidate_paths() {
+        if Instant::now() >= deadline {
+            break;
+        }
+        let pin = match PinnedFile::open(&candidate) {
+            Ok(pin) => pin,
+            Err(code) => {
+                results.push(DetectedNode {
+                    path: candidate,
+                    version: None,
+                    architecture: None,
+                    eligible: false,
+                    code: Some(code),
+                });
+                continue;
+            }
+        };
+        if let Err(code) = verify_node(&pin) {
+            results.push(DetectedNode {
+                path: pin.path,
+                version: None,
+                architecture: None,
+                eligible: false,
+                code: Some(code),
+            });
+            continue;
+        }
+        let Some(parent) = pin.path.parent() else {
+            continue;
+        };
+        let probe_end = std::cmp::min(deadline, Instant::now() + Duration::from_millis(1500));
+        let mut child = match super::native_child::NativeChild::spawn_version_probe(
+            &pin.path, parent, &sys_root,
+        ) {
+            Ok(child) => child,
+            Err(_) => {
+                results.push(DetectedNode {
+                    path: pin.path,
+                    version: None,
+                    architecture: Some("x64"),
+                    eligible: false,
+                    code: Some("runtime-start-failed"),
+                });
+                continue;
+            }
+        };
+        let mut detected_version: Option<String> = None;
+        let check = check_child(&mut child, probe_end, |channel, _| {
+            let value = channel.next(probe_end)?;
+            if let Some(raw) = value["version"].as_str() {
+                if let Some((maj, min, pat)) = parse_node_version(raw) {
+                    detected_version = Some(format!("{maj}.{min}.{pat}"));
+                }
+            }
+            let valid = parse_probe_version(&value)?;
+            detected_version = Some(valid);
+            Ok(())
+        });
+        match check {
+            Ok(()) => results.push(DetectedNode {
+                path: pin.path,
+                version: detected_version,
+                architecture: Some("x64"),
+                eligible: true,
+                code: None,
+            }),
+            Err(code) => results.push(DetectedNode {
+                path: pin.path,
+                version: detected_version,
+                architecture: Some("x64"),
+                eligible: false,
+                code: Some(code),
+            }),
+        }
+    }
+    results
 }
 pub(super) fn system_root() -> RuntimeResult<PathBuf> {
     #[link(name = "kernel32")]
@@ -761,18 +907,17 @@ impl VerifiedRuntime {
             &self.system_root,
         ))
     }
-    pub(in crate::desktop) fn self_check(&self, deadline: Instant) -> RuntimeResult<()> {
+    pub(in crate::desktop) fn self_check(&self, deadline: Instant) -> RuntimeResult<String> {
         if Instant::now() >= deadline {
             return Err("runtime-self-check-timeout");
         }
         use super::native_child::{NativeChild, ProbeMode};
         let mut probe = NativeChild::spawn_probe(self, ProbeMode::Version)
             .map_err(|_| "runtime-start-failed")?;
+        let mut verified_version = String::new();
         let result = check_child(&mut probe, deadline, |channel, _| {
             let value = channel.next(deadline)?;
-            if value != json!({"version":"v24.24.0","platform":"win32","arch":"x64"}) {
-                return Err("runtime-version-invalid");
-            }
+            verified_version = parse_probe_version(&value)?;
             Ok(())
         });
         result?;
@@ -936,7 +1081,8 @@ impl VerifiedRuntime {
                 return Err("runtime-self-check-failed");
             }
             Ok(())
-        })
+        })?;
+        Ok(verified_version)
     }
 }
 
@@ -1111,12 +1257,11 @@ pub(in crate::desktop) fn test_copy_verified_node(
         return Err("runtime-path-invalid");
     }
     let mut input = File::open(source).map_err(|_| "runtime-file-unavailable")?;
-    if input
+    let expected_len = input
         .metadata()
         .map_err(|_| "runtime-file-unavailable")?
-        .len()
-        != NODE_BYTES
-    {
+        .len();
+    if !(64..=MAX_NODE_BYTES).contains(&expected_len) {
         return Err("runtime-integrity-invalid");
     }
     let mut output = OpenOptions::new()
@@ -1125,7 +1270,6 @@ pub(in crate::desktop) fn test_copy_verified_node(
         .open(destination)
         .map_err(|_| "runtime-file-unavailable")?;
     let result = (|| {
-        let mut digest = Sha256::new();
         let mut buffer = vec![0u8; 128 * 1024];
         let mut total = 0u64;
         loop {
@@ -1135,16 +1279,17 @@ pub(in crate::desktop) fn test_copy_verified_node(
             if n == 0 {
                 break;
             }
-            total += n as u64;
-            if total > NODE_BYTES {
+            total = total
+                .checked_add(n as u64)
+                .ok_or("runtime-integrity-invalid")?;
+            if total > expected_len {
                 return Err("runtime-integrity-invalid");
             }
-            digest.update(&buffer[..n]);
             output
                 .write_all(&buffer[..n])
                 .map_err(|_| "runtime-file-unavailable")?;
         }
-        if total != NODE_BYTES || format!("{:x}", digest.finalize()) != NODE_SHA {
+        if total != expected_len {
             return Err("runtime-integrity-invalid");
         }
         output.sync_all().map_err(|_| "runtime-file-unavailable")

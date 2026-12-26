@@ -48,6 +48,7 @@ async function main() {
         state: 'unconfigured',
         nodeSelected: false,
         canEnable: false,
+        minNodeMajor: 20,
         observedSessions: 0,
         catalogAvailable: false
       }
@@ -56,10 +57,12 @@ async function main() {
         state: 'disabled',
         nodeSelected: true,
         canEnable: true,
+        nodePath: 'D:\\Program Files\\nodejs\\node.exe',
         source: 'official-node',
-        version: '24.24.0',
+        version: '20.19.4',
         architecture: 'x64'
       }
+      const detectedToken = '11111111-2222-4333-8444-555555555555'
       let status = initial,
         chooseCount = 0,
         stopCount = 0
@@ -82,6 +85,29 @@ async function main() {
           if (cmd.startsWith('managed_mcp_')) {
             window.__mcpCalls.push([cmd, args ?? {}])
             if (cmd === 'managed_mcp_status') return status
+            if (cmd === 'managed_mcp_detect_nodes') {
+              return [
+                {
+                  token: detectedToken,
+                  path: 'D:\\Program Files\\nodejs\\node.exe',
+                  version: '20.19.4',
+                  architecture: 'x64',
+                  eligible: true
+                },
+                {
+                  path: 'C:\\Legacy\\node.exe',
+                  version: '18.20.4',
+                  architecture: 'x64',
+                  eligible: false,
+                  code: 'runtime-version-invalid'
+                }
+              ]
+            }
+            if (cmd === 'managed_mcp_select_detected') {
+              if (args?.token !== detectedToken) throw Error('Unexpected token')
+              status = ready
+              return status
+            }
             if (cmd === 'managed_mcp_choose_node') {
               if (++chooseCount === 1) return { ...status, cancelled: true }
               status = ready
@@ -154,25 +180,42 @@ async function main() {
     )
     assert.equal(await by('enable').isDisabled(), true)
     assert.equal(await settings.locator('input[type=checkbox]:disabled:not(:checked)').count(), 2)
+    assert.match(await by('value').innerText(), /offline circuit calculators/i)
+    assert.doesNotMatch(await by('value').innerText(), /Catalog/i)
+    assert.equal(await by('step-runtime').getAttribute('data-step-state'), 'current')
+    assert.equal(await by('step-service').getAttribute('data-step-state'), 'upcoming')
+    assert.equal(await by('step-client').getAttribute('data-step-state'), 'upcoming')
+    assert.equal(await by('format-cards').locator('img').count(), 0)
+    assert.equal(await by('try-section').locator('input, textarea').count(), 0)
     await by('choose').focus()
     await page.keyboard.press('Enter')
     await by('notice').getByText('Selection cancelled. Configuration unchanged.').waitFor()
-    await by('choose').click()
+    await by('detect').click()
+    await by('detected-list').waitFor()
+    assert.match(await by('detected-list').innerText(), /D:\\Program Files\\nodejs\\node\.exe/)
+    assert.equal(await by('use-detected').nth(1).isDisabled(), true)
+    await by('use-detected').first().click()
     await page.waitForFunction(
       () => !document.querySelector('[data-testid="managed-mcp-enable"]')?.disabled
     )
+    assert.equal((await by('node-path').innerText()).trim(), 'D:\\Program Files\\nodejs\\node.exe')
+    assert.equal(await by('step-runtime').getAttribute('data-step-state'), 'done')
+    assert.equal(await by('step-service').getAttribute('data-step-state'), 'current')
     await by('enable').click()
     await page.waitForFunction(
       () =>
         document.querySelector('[data-testid="managed-mcp-status"]')?.textContent?.trim() ===
         'Enabled'
     )
+    assert.equal(await by('step-service').getAttribute('data-step-state'), 'done')
+    assert.equal(await by('step-client').getAttribute('data-step-state'), 'current')
     await by('disable').click()
     await page.waitForFunction(
       () =>
         document.querySelector('[data-testid="managed-mcp-disable"]')?.textContent?.trim() ===
         'Retry stop'
     )
+    assert.equal(await by('step-service').getAttribute('data-step-state'), 'blocked')
     await by('disable').click()
     await page.waitForFunction(
       () =>
@@ -185,7 +228,11 @@ async function main() {
     const parsed = JSON.parse(await preview.inputValue())
     assert.deepEqual(parsed.mcpServers.derate.args, ['managed-mcp'])
     assert.equal(parsed.mcpServers.derate.command, 'D:\\Synthetic folder\\合成\\derate-catalog.exe')
-    await page.locator('#mcp-template-format').selectOption('toml')
+    assert.equal(await by('format-json').getAttribute('aria-checked'), 'true')
+    assert.equal(await by('format-toml').getAttribute('aria-checked'), 'false')
+    await by('format-toml').click()
+    assert.equal(await by('format-json').getAttribute('aria-checked'), 'false')
+    assert.equal(await by('format-toml').getAttribute('aria-checked'), 'true')
     const toml = await preview.inputValue()
     assert.equal(
       toml,
@@ -195,7 +242,13 @@ async function main() {
     )
     await by('copy').click()
     await by('notice').getByText('Template copied. Client configuration unchanged.').waitFor()
-    assert.deepEqual(await page.evaluate(() => window.__mcpClipboard), [toml])
+    const tryPrompt = (await by('try-prompt').innerText()).trim()
+    assert.match(tryPrompt, /Buck/i)
+    await by('copy-try').click()
+    await by('notice')
+      .getByText('Prompt copied. Paste it into your external AI client to try.')
+      .waitFor()
+    assert.deepEqual(await page.evaluate(() => window.__mcpClipboard), [toml, tryPrompt])
     assert.equal(
       await page
         .locator('.desktop-settings')
@@ -207,18 +260,34 @@ async function main() {
       .getByText('The selected program failed signature or integrity verification.')
       .waitFor()
     assert.equal(await by('enable').isDisabled(), true)
+    assert.equal(await by('step-runtime').getAttribute('data-step-state'), 'blocked')
     assert.equal(await preview.count(), 0)
     await locale.selectOption('zh-CN')
     await settings.getByRole('heading', { name: '受管 MCP', exact: true }).waitFor()
+    assert.match(await by('value').innerText(), /离线电路计算/)
+    assert.match(await by('try-prompt').innerText(), /Buck/)
+    assert.equal(
+      await page
+        .locator('.desktop-settings')
+        .evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+      true
+    )
     assert.equal(await settings.locator('input[type=checkbox]:disabled:not(:checked)').count(), 2)
     const calls = await page.evaluate(() => window.__mcpCalls)
-    assert.ok(calls.every(([, args]) => Object.keys(args).length === 0))
+    assert.ok(
+      calls.every(([cmd, args]) =>
+        cmd === 'managed_mcp_select_detected'
+          ? Object.keys(args).length === 1 && typeof args.token === 'string'
+          : Object.keys(args).length === 0
+      )
+    )
     assert.deepEqual(
       calls.map(([cmd]) => cmd),
       [
         'managed_mcp_status',
         'managed_mcp_choose_node',
-        'managed_mcp_choose_node',
+        'managed_mcp_detect_nodes',
+        'managed_mcp_select_detected',
         'managed_mcp_enable',
         'managed_mcp_disable',
         'managed_mcp_disable',

@@ -27,6 +27,8 @@ pub(super) fn run() {
             commands::diagnostics::feedback_export,
             commands::managed_mcp::managed_mcp_status,
             commands::managed_mcp::managed_mcp_choose_node,
+            commands::managed_mcp::managed_mcp_detect_nodes,
+            commands::managed_mcp::managed_mcp_select_detected,
             commands::managed_mcp::managed_mcp_recheck,
             commands::managed_mcp::managed_mcp_enable,
             commands::managed_mcp::managed_mcp_disable,
