@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { BusinessEngine, type BusinessRun } from '@/features/materials/engine'
+import { BusinessEngine, BUSINESS_POOL_BUDGET, type BusinessRun } from '@/features/materials/engine'
 import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
 import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
 import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
@@ -793,4 +793,98 @@ it('reports a same-spelling tombstone from another manufacturer on a bare rule l
     expect.objectContaining({ kind: 'CATALOG_TOMBSTONE', partKey: 'vishay:' + mpn })
   )
   expect(engine.page(view.id, 0, 10).map((row) => row.fact.source)).toEqual(['rule-parsed'])
+})
+
+describe('decomposed pool retention, reuse isolation, and ownership consistency', () => {
+  it('isolates shared BOM pools across reuse scopes and fact-snapshot generations, zeroing usage on final release', async () => {
+    const engine = new BusinessEngine(registry)
+    const factsA = [catalogFactFixture('resistor', 0, { overrides: { mpn: 'GEN-A-10K' } }).fact]
+    const factsB = [...factsA]
+    const bomInput: BusinessRun['input'] = {
+      kind: 'bom',
+      input: { context: 'FULL_BOM_ROW', text: '电阻 10kΩ 0402 ±1% 1/16W' }
+    }
+
+    const r1 = await engine.run({ ...defaults, id: 'dup-1', facts: factsA, reuseScope: 'job-1', input: bomInput }, { aborted: false })
+    const afterFirst = engine.poolUsage
+    const r2 = await engine.run({ ...defaults, id: 'dup-2', facts: factsA, reuseScope: 'job-1', input: bomInput }, { aborted: false })
+    const afterReuse = engine.poolUsage
+    // Shared BOM reuse does not duplicate candidate counts
+    expect(afterReuse.candidates).toBe(afterFirst.candidates)
+    expect(engine.page(r2.id, 0, 20)).toEqual(engine.page(r1.id, 0, 20))
+
+    // Distinct reuseScope and distinct fact snapshot array each retain independently
+    const r3 = await engine.run({ ...defaults, id: 'scope-2', facts: factsA, reuseScope: 'job-2', input: bomInput }, { aborted: false })
+    const r4 = await engine.run({ ...defaults, id: 'gen-2', facts: factsB, reuseScope: 'job-1', input: bomInput }, { aborted: false })
+    expect(engine.poolUsage.candidates).toBe(afterFirst.candidates * 3)
+
+    engine.release(r1.id)
+    // Shared pool stays alive until r2 also releases
+    expect(engine.page(r2.id, 0, 1)).toHaveLength(1)
+    engine.release(r2.id)
+    engine.release(r3.id)
+    engine.release(r4.id)
+    expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+  })
+
+  it('recovers pool and decode charges cleanly after budget exhaustion or cancellation', async () => {
+    const tightEngine = new BusinessEngine(registry, { ...BUSINESS_POOL_BUDGET, bytes: 256 })
+    await expect(
+      tightEngine.run(
+        { ...defaults, id: 'over-budget', input: { kind: 'text', text: '1kΩ 0603 ±1%' } },
+        { aborted: false }
+      )
+    ).rejects.toThrow('business-pool-budget-exceeded')
+    expect(tightEngine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+
+    const normalEngine = new BusinessEngine(registry)
+    const signal = { aborted: false }
+    const pending = normalEngine.run(
+      { ...defaults, id: 'cancel-mid', input: { kind: 'text', text: '10kΩ' } },
+      signal
+    )
+    signal.aborted = true
+    await expect(pending).rejects.toThrow('cancelled')
+    expect(normalEngine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+
+    // Reusing the same id after failure/cancellation succeeds cleanly
+    const recovered = await normalEngine.run(
+      { ...defaults, id: 'cancel-mid', input: { kind: 'text', text: '10kΩ 0402 ±1%' } },
+      { aborted: false }
+    )
+    expect(recovered.complete).toBe(true)
+    normalEngine.release(recovered.id)
+    expect(normalEngine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+  })
+
+  it('applies identical Catalog ownership rules in candidate assembly and verifyTarget while allowing valid packaging variants', async () => {
+    const { projection, facts } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, {
+        mpn: 'GR0402F10KTAG00',
+        mfr: 'giantohm',
+        manufacturerName: 'GaintOhm (鼎声)',
+        status: 'tombstone'
+      })
+    ])
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run(
+      {
+        ...defaults,
+        id: 'own-check',
+        facts,
+        catalogRules: projection.rules,
+        input: { kind: 'text', text: '10kΩ 0402 ±1%' }
+      },
+      { aborted: false }
+    )
+    expect(engine.page(view.id, 0, 20).map((d) => d.fact.entry.partNumber)).not.toContain(
+      'GR0402F10KTAG00'
+    )
+    expect(() => engine.verifyTarget(view.id, 'GR0402F10KTAG00')).toThrow('target-rule-unsupported')
+    // Non-owned valid packaging variant outside the default generation pool remains verifiable
+    const variant = engine.verifyTarget(view.id, 'GR0402F10KTBG00')
+    expect(variant.fact.entry.partNumber).toBe('GR0402F10KTBG00')
+    expect(variant.compatible).toBe(true)
+    engine.release(view.id)
+  })
 })
