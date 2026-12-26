@@ -186,7 +186,37 @@ impl Controller {
         let Some(store) = self.store()? else {
             return Ok(ManagedStatus::new("unconfigured"));
         };
-        let mut current = store.snapshot(Instant::now() + Duration::from_secs(1))?;
+        let mut current = match store.desktop_snapshot(Instant::now() + Duration::from_secs(1))? {
+            state::DesktopSnapshot::Current(snapshot) => snapshot,
+            state::DesktopSnapshot::RebindRequired(previous) => {
+                if !store.drained_status(Instant::now() + Duration::from_millis(50))? {
+                    let mut status = ManagedStatus::new("stopping");
+                    status.node_selected = previous.node.is_some();
+                    status.node_path = previous
+                        .node
+                        .as_ref()
+                        .and_then(|path| path.to_str())
+                        .map(str::to_owned);
+                    status.code = Some("managed-child-stop-incomplete".into());
+                    return Ok(status);
+                }
+                let mut status = ManagedStatus::new(if previous.node.is_some() {
+                    "disabled"
+                } else {
+                    "unconfigured"
+                });
+                status.node_selected = previous.node.is_some();
+                status.node_path = previous
+                    .node
+                    .as_ref()
+                    .and_then(|path| path.to_str())
+                    .map(str::to_owned);
+                if status.node_selected {
+                    status.code = Some("runtime-recheck-required".into());
+                }
+                return Ok(status);
+            }
+        };
         let mut drift_code = None;
         if current.node_verified {
             // No default/unconfigured probe; configured status observes only

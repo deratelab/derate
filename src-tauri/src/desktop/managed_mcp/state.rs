@@ -750,6 +750,11 @@ impl SessionLease {
         })
     }
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum DesktopSnapshot {
+    Current(Snapshot),
+    RebindRequired(Snapshot),
+}
 impl StateStore {
     pub(super) fn open_default(install_id: &str) -> Result<Self> {
         Self::open(&known_state_root(install_id)?, install_id)
@@ -809,10 +814,11 @@ impl StateStore {
             }
         }
     }
-    fn read(&self) -> Result<Snapshot> {
+    fn read_raw(&self) -> Result<Snapshot> {
         let state: Snapshot = read_json(&self.root.join(STATE), &self.sid, MAX_STATE)?;
         if state.schema != "derate.mcp.state/1.0"
-            || state.install_id != self.install_id
+            || state.install_id.is_empty()
+            || state.install_id.len() > 256
             || state.catalog_epoch < state.service_epoch
             || state.node.as_ref().is_some_and(|p| !p.is_absolute())
             || state.node_version.as_ref().is_some_and(|v| {
@@ -827,6 +833,22 @@ impl StateStore {
             return Err(error("managed-unavailable"));
         }
         Ok(state)
+    }
+    fn read(&self) -> Result<Snapshot> {
+        let state = self.read_raw()?;
+        if state.install_id != self.install_id {
+            return Err(error("managed-unavailable"));
+        }
+        Ok(state)
+    }
+    pub(super) fn desktop_snapshot(&self, deadline: Instant) -> Result<DesktopSnapshot> {
+        let _lock = self.lock(&self.authority, false, deadline)?;
+        let state = self.read_raw()?;
+        if state.install_id == self.install_id {
+            Ok(DesktopSnapshot::Current(state))
+        } else {
+            Ok(DesktopSnapshot::RebindRequired(state))
+        }
     }
     pub(in crate::desktop) fn snapshot(&self, deadline: Instant) -> Result<Snapshot> {
         let _lock = self.lock(&self.authority, false, deadline)?;
@@ -899,7 +921,7 @@ impl StateStore {
     }
     pub(super) fn initialize_at(root: &Path, install_id: &str) -> Result<Self> {
         if let Some(existing) = Self::find_at(root, install_id)? {
-            existing.snapshot(Instant::now() + Duration::from_secs(1))?;
+            existing.desktop_snapshot(Instant::now() + Duration::from_secs(1))?;
             return Ok(existing);
         }
         let sid = current_sid()?;
@@ -937,7 +959,7 @@ impl StateStore {
             let dst = wide(root.as_os_str());
             if unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), 8) } == 0 {
                 if let Some(existing) = Self::find_at(root, install_id)? {
-                    existing.snapshot(Instant::now() + Duration::from_secs(1))?;
+                    existing.desktop_snapshot(Instant::now() + Duration::from_secs(1))?;
                     return Ok(existing);
                 }
                 return Err(error("managed-unavailable"));
@@ -989,10 +1011,14 @@ impl StateStore {
         deadline: Instant,
         check: impl FnOnce(&Path) -> Result<(NodeStamp, String, T)>,
     ) -> Result<Authorization> {
-        let node = self
-            .snapshot(deadline)?
-            .node
-            .ok_or_else(|| error("runtime-node-not-selected"))?;
+        let node = match self.desktop_snapshot(deadline)? {
+            DesktopSnapshot::Current(snapshot) => snapshot
+                .node
+                .ok_or_else(|| error("runtime-node-not-selected"))?,
+            DesktopSnapshot::RebindRequired(_) => {
+                return Err(error("runtime-recheck-required"));
+            }
+        };
         self.enable_inner(&node, true, deadline, || {
             check(&node).map(|(stamp, version, pin)| (Some(stamp), Some(version), pin))
         })
@@ -1074,18 +1100,50 @@ impl StateStore {
         deadline: Instant,
     ) -> Result<()> {
         let _control = self.lock(&self._control, true, deadline)?;
-        let before = self.snapshot(deadline)?;
-        if before.enabled || !node.is_absolute() {
+        let before = match self.desktop_snapshot(deadline)? {
+            DesktopSnapshot::Current(state) => {
+                if state.enabled {
+                    return Err(error("managed-unavailable"));
+                }
+                state
+            }
+            DesktopSnapshot::RebindRequired(state) => state,
+        };
+        if !node.is_absolute() {
             return Err(error("managed-unavailable"));
         }
-        let _sessions = self.lock(&self.sessions, true, deadline)?;
-        if !self.jobs_drained(deadline)? {
+        let rebinding = before.install_id != self.install_id;
+        let drain_end = if rebinding {
+            deadline.min(Instant::now() + Duration::from_millis(100))
+        } else {
+            deadline
+        };
+        let _sessions = self.lock(&self.sessions, true, drain_end).map_err(|e| {
+            if e.code == "timeout" {
+                error("managed-child-stop-incomplete")
+            } else {
+                e
+            }
+        })?;
+        if !self.jobs_drained_for(&before.install_id, drain_end)? {
             return Err(error("managed-child-stop-incomplete"));
         }
         let _authority = self.lock(&self.authority, true, deadline)?;
-        let mut state = self.read()?;
+        let mut state = self.read_raw()?;
         if state != before {
             return Err(error("managed-stale"));
+        }
+        if rebinding {
+            state.install_id = self.install_id.clone();
+            state.enabled = false;
+            state.service_epoch = state
+                .service_epoch
+                .checked_add(1)
+                .ok_or_else(|| error("managed-unavailable"))?;
+            state.catalog_epoch = state
+                .catalog_epoch
+                .checked_add(1)
+                .ok_or_else(|| error("managed-unavailable"))?;
         }
         state.node = Some(node.to_owned());
         state.node_verified = true;
@@ -1100,41 +1158,90 @@ impl StateStore {
         check: impl FnOnce(&Path) -> Result<(NodeStamp, String, T)>,
     ) -> Result<()> {
         let _control = self.lock(&self._control, true, deadline)?;
-        let before = self.snapshot(deadline)?;
+        let before = match self.desktop_snapshot(deadline)? {
+            DesktopSnapshot::Current(state) | DesktopSnapshot::RebindRequired(state) => state,
+        };
+        let rebinding = before.install_id != self.install_id;
         let node = before
             .node
             .as_deref()
             .ok_or_else(|| error("runtime-node-not-selected"))?;
+        if rebinding {
+            let drain_end = deadline.min(Instant::now() + Duration::from_millis(100));
+            let _sessions = self.lock(&self.sessions, true, drain_end).map_err(|e| {
+                if e.code == "timeout" {
+                    error("managed-child-stop-incomplete")
+                } else {
+                    e
+                }
+            })?;
+            if !self.jobs_drained_for(&before.install_id, drain_end)? {
+                return Err(error("managed-child-stop-incomplete"));
+            }
+        }
         let result = check(node);
         let retire_end = Instant::now() + Duration::from_secs(3);
         {
             let _authority = self.lock(&self.authority, true, retire_end)?;
-            let mut state = self.read()?;
+            let mut state = self.read_raw()?;
             if state != before {
                 return Err(error("managed-stale"));
             }
-            let stamp = result.as_ref().ok().map(|(stamp, _, _)| stamp.clone());
-            let version = result.as_ref().ok().map(|(_, version, _)| version.clone());
-            let changed = stamp != before.node_stamp;
-            state.node_verified = result.is_ok();
-            state.node_stamp = stamp;
-            state.node_version = version;
-            if (result.is_err() || changed) && state.enabled {
-                state.enabled = false;
-                state.catalog_mode = CatalogMode::Off;
-                state.service_epoch = state
-                    .service_epoch
-                    .checked_add(1)
-                    .ok_or_else(|| error("managed-unavailable"))?;
-                state.catalog_epoch = state
-                    .catalog_epoch
-                    .checked_add(1)
-                    .ok_or_else(|| error("managed-unavailable"))?;
+            if rebinding {
+                if let Ok((stamp, version, _)) = &result {
+                    state.install_id = self.install_id.clone();
+                    state.enabled = false;
+                    state.catalog_mode = CatalogMode::Off;
+                    state.service_epoch = state
+                        .service_epoch
+                        .checked_add(1)
+                        .ok_or_else(|| error("managed-unavailable"))?;
+                    state.catalog_epoch = state
+                        .catalog_epoch
+                        .checked_add(1)
+                        .ok_or_else(|| error("managed-unavailable"))?;
+                    state.node_verified = true;
+                    state.node_stamp = Some(stamp.clone());
+                    state.node_version = Some(version.clone());
+                    write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
+                } else if state.enabled {
+                    state.enabled = false;
+                    state.catalog_mode = CatalogMode::Off;
+                    state.service_epoch = state
+                        .service_epoch
+                        .checked_add(1)
+                        .ok_or_else(|| error("managed-unavailable"))?;
+                    state.catalog_epoch = state
+                        .catalog_epoch
+                        .checked_add(1)
+                        .ok_or_else(|| error("managed-unavailable"))?;
+                    write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
+                }
+            } else {
+                let stamp = result.as_ref().ok().map(|(stamp, _, _)| stamp.clone());
+                let version = result.as_ref().ok().map(|(_, version, _)| version.clone());
+                let changed = stamp != before.node_stamp;
+                state.node_verified = result.is_ok();
+                state.node_stamp = stamp;
+                state.node_version = version;
+                if (result.is_err() || changed) && state.enabled {
+                    state.enabled = false;
+                    state.catalog_mode = CatalogMode::Off;
+                    state.service_epoch = state
+                        .service_epoch
+                        .checked_add(1)
+                        .ok_or_else(|| error("managed-unavailable"))?;
+                    state.catalog_epoch = state
+                        .catalog_epoch
+                        .checked_add(1)
+                        .ok_or_else(|| error("managed-unavailable"))?;
+                }
+                write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
             }
-            write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
         }
-        if result.is_err()
-            || result.as_ref().ok().map(|(stamp, _, _)| stamp) != before.node_stamp.as_ref()
+        if !rebinding
+            && (result.is_err()
+                || result.as_ref().ok().map(|(stamp, _, _)| stamp) != before.node_stamp.as_ref())
         {
             if let Ok(_sessions) = self.lock(&self.sessions, true, retire_end) {
                 let _ = self.jobs_drained(retire_end);
@@ -1270,9 +1377,10 @@ impl StateStore {
     }
     pub(in crate::desktop) fn disable(&self, deadline: Instant) -> Result<bool> {
         let _control = self.lock(&self._control, true, deadline)?;
-        {
+        let expected_install_id = {
             let _authority = self.lock(&self.authority, true, deadline)?;
-            let mut state = self.read()?;
+            let mut state = self.read_raw()?;
+            let owner_id = state.install_id.clone();
             if state.enabled {
                 state.enabled = false;
                 state.catalog_mode = CatalogMode::Off;
@@ -1286,14 +1394,18 @@ impl StateStore {
                     .ok_or_else(|| error("managed-unavailable"))?;
                 write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)?;
             }
-        }
+            owner_id
+        };
         match self.lock(&self.sessions, true, deadline) {
-            Ok(_sessions) => self.jobs_drained(deadline),
+            Ok(_sessions) => self.jobs_drained_for(&expected_install_id, deadline),
             Err(e) if e.code == "timeout" => Ok(false),
             Err(e) => Err(e),
         }
     }
     fn jobs_drained(&self, deadline: Instant) -> Result<bool> {
+        self.jobs_drained_for(&self.install_id, deadline)
+    }
+    fn jobs_drained_for(&self, allowed_install_id: &str, deadline: Instant) -> Result<bool> {
         #[repr(C)]
         #[derive(Default)]
         struct Accounting {
@@ -1347,7 +1459,8 @@ impl StateStore {
                 let record: JobRecord = read_json(&path, &self.sid, MAX_OBSERVATION)?;
                 if record.schema != "derate.mcp.job/1.0"
                     || record.id != id.to_string()
-                    || record.install_id != self.install_id
+                    || (record.install_id != self.install_id
+                        && record.install_id != allowed_install_id)
                     || record.session_id != session
                 {
                     return Ok(false);

@@ -499,3 +499,129 @@ fn stale_stamp_native_launcher_child() {
     eprintln!("managed stamp gate runtime-recheck-required");
     std::process::exit(23);
 }
+
+#[test]
+fn overwrite_upgrade_rebinds_install_id_safely_without_inheriting_enable() {
+    let f = Fixture::new(false);
+    let controller = f.controller();
+    let old_install_id = "previous-install-identity-before-nsis-upgrade";
+    assert_ne!(old_install_id, controller.install_id());
+
+    // Simulate a previously enabled installation in the shared production
+    // authority directory before an NSIS overwrite-upgrade replaces binaries.
+    let old_node = f.node();
+    fs::write(&old_node, b"placeholder-old-node").unwrap();
+    let old_store = StateStore::test_initialize(&f.root, old_install_id).unwrap();
+    let old_auth = old_store.test_enable(&old_node, deadline()).unwrap();
+    assert_eq!(old_auth.service_epoch, 1);
+
+    // 1. Strict launcher / direct store read must still fail closed on mismatch.
+    let new_store = StateStore::test_open(&f.root, controller.install_id()).unwrap();
+    assert_eq!(
+        new_store.snapshot(deadline()).unwrap_err().code,
+        "managed-unavailable"
+    );
+
+    // 2. Desktop status surfaces a recoverable recheck state without inheriting
+    //    the old enabled grant, and refuses direct enable / template.
+    let status = controller.status();
+    assert_eq!(status.state, "disabled");
+    assert!(status.node_selected);
+    assert_eq!(status.node_path.as_deref(), old_node.to_str());
+    assert!(!status.can_enable);
+    assert_eq!(status.code.as_deref(), Some("runtime-recheck-required"));
+
+    let direct_enable = controller.enable();
+    assert_eq!(direct_enable.state, "disabled");
+    assert!(!direct_enable.can_enable);
+    assert_eq!(
+        direct_enable.code.as_deref(),
+        Some("runtime-recheck-required")
+    );
+    assert!(controller.template().is_err());
+
+    // 3. Active old session holding the shared lifecycle lock blocks rebind and
+    //    surfaces stopping until revoked and drained.
+    let held = old_store.admit(&old_auth, deadline()).unwrap();
+    let busy_status = controller.status();
+    assert_eq!(busy_status.state, "stopping");
+    assert!(!busy_status.can_enable);
+    assert_eq!(
+        busy_status.code.as_deref(),
+        Some("managed-child-stop-incomplete")
+    );
+    let stamp = super::state::NodeStamp {
+        volume: 1,
+        file_index: 2,
+        bytes: 20,
+        write_time: 3,
+    };
+    assert_eq!(
+        new_store
+            .select_verified(&old_node, stamp.clone(), "20.19.4".into(), deadline())
+            .unwrap_err()
+            .code,
+        "managed-child-stop-incomplete"
+    );
+    let stopping = controller.disable();
+    assert_eq!(stopping.state, "stopping");
+    assert!(old_store.delivery_snapshot(&old_auth, deadline()).is_err());
+    drop(held);
+    let drained = controller.disable();
+    assert_eq!(drained.state, "disabled");
+    assert!(!drained.can_enable);
+    assert_eq!(drained.code.as_deref(), Some("runtime-recheck-required"));
+
+    // 4. Failed recheck during upgrade rebind must NOT claim the new install_id.
+    assert_eq!(
+        new_store
+            .recheck_selected::<()>(deadline(), |_| {
+                Err(super::state::error("runtime-file-unavailable"))
+            })
+            .unwrap_err()
+            .code,
+        "runtime-file-unavailable"
+    );
+    assert_eq!(
+        new_store.snapshot(deadline()).unwrap_err().code,
+        "managed-unavailable"
+    );
+
+    // 5. Verified recheck atomically rebinds install_id, increments epochs,
+    //    keeps enabled=false and catalog off.
+    new_store
+        .recheck_selected(deadline(), |path| {
+            assert_eq!(path, old_node.as_path());
+            Ok((stamp.clone(), "20.19.4".into(), ()))
+        })
+        .unwrap();
+    let rebound = new_store.snapshot(deadline()).unwrap();
+    assert!(!rebound.enabled);
+    assert!(rebound.node_verified);
+    assert_eq!(rebound.service_epoch, 3);
+    assert_eq!(rebound.catalog_epoch, 3);
+    assert_eq!(rebound.node.as_deref(), Some(old_node.as_path()));
+
+    // 6. Explicit selection on a mismatched install_id also rebinds cleanly.
+    let v2_store = StateStore::test_open(&f.root, "second-upgrade-id").unwrap();
+    let v2_stamp = super::state::NodeStamp {
+        volume: 4,
+        file_index: 5,
+        bytes: 6,
+        write_time: 7,
+    };
+    v2_store
+        .select_verified(&old_node, v2_stamp, "22.0.0".into(), deadline())
+        .unwrap();
+    let v2_state = v2_store.snapshot(deadline()).unwrap();
+    assert!(!v2_state.enabled);
+    assert!(v2_state.node_verified);
+    assert_eq!(v2_state.service_epoch, 4);
+    assert_eq!(v2_state.catalog_epoch, 4);
+
+    // 7. Corrupt state.json still fails closed as unavailable (never rebound).
+    fs::write(f.authority().join("state.json"), b"{corrupt").unwrap();
+    let corrupt = controller.status();
+    assert_eq!(corrupt.state, "unavailable");
+    assert_eq!(corrupt.code.as_deref(), Some("managed-unavailable"));
+}
