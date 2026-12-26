@@ -72,6 +72,8 @@ node tools/part-number-routing/verify-browser-workbench-capacity.cjs
 
 需要换端口时设置 `DERATE_CAPACITY_PORT`。使用独立工作区，避免同一 Node/Vite 构建缓存并行运行。
 
+设置 `DERATE_CAPACITY_PROFILE=1` 可单独测量单行、1,000 行和 5,000 行合成 BOM，批量分别使用重复和唯一输入。每次使用新的回执路径。脚本统计从提交到批处理结束的 Worker 请求和回复，按完整消息的 UTF-8 JSON 字节数估算，排除清空操作。计时包含采样开销。清空后另用同一组请求在页面内重放引擎，核对逐行候选数和完成、阻断状态，记录全池、仅剩一个句柄及全部释放时的记账量。重放耗时受页面定时器影响，不与 Worker 耗时直接比较。池记账不能代表进程内存。比较前先核对输入指纹、受阻行、空结果、浏览器及预热条件。
+
 <a id="private-evidence-replay"></a>
 
 ### 私有来源回放
