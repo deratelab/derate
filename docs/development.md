@@ -202,7 +202,7 @@ The tests use the bundled SQLite 3.53.2 Windows DMS layout, retained file identi
 ### Windows managed Catalog isolation
 
 The isolated managed broker connects a controlled active reader through a
-private typed sideband, not the public C4 CLI. Native code assigns each
+private typed sideband, not the standalone MCP CLI. Native code assigns each
 client frame an operation token and retains the original RPC ID, deadline,
 protected authority epoch, session and host liveness identity. The Worker
 cannot specify the Catalog path, profile, SQL, executable or client
@@ -233,7 +233,7 @@ a user-confirmed local Node executable, current audited staged materials and
 disposable synthetic profiles. They are Windows Debug isolation cases, not
 signed installation, actual user host/client or permission-enablement
 acceptance. Production managed Catalog permissions remain off; do not configure a real
-profile or edit protected state to bypass that boundary. C4 standalone behavior is
+profile or edit protected state to bypass that boundary. Standalone MCP CLI behavior is
 unchanged.
 
 ## Workbench and Catalog capacity baseline

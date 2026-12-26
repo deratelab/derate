@@ -125,7 +125,7 @@ fn native_control_surface_is_only_normal_main_window() {
         ("secondary", "io.github.deratelab.derate"),
         ("Main", "io.github.deratelab.derate"),
         ("main", "io.github.deratelab.derate.validation"),
-        ("main", "net.microwell.partbench"),
+        ("main", "com.example.other"),
         ("main", ""),
         ("", "io.github.deratelab.derate"),
     ] {

@@ -282,7 +282,7 @@ pub(super) struct VerifiedImage {
 }
 impl VerifiedImage {
     pub(super) fn pin(path: &Path) -> Result<Self> {
-        // Reuse C6's fixed NTFS / ancestor identity and no-reparse guard.
+        // Reuse the fixed NTFS / ancestor identity and no-reparse guard.
         let guards = super::catalog_readonly::guard_windows_parent(path).map_err(|_| denied())?;
         let file = OpenOptions::new()
             .read(true)

@@ -632,11 +632,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn native_wal_forced_process_exit_requires_legal_reopen_before_closed_read() {
-        const CHILD: &str = "DERATE_C6_CRASH_FIXTURE_UUID";
+        const CHILD: &str = "DERATE_CATALOG_CRASH_FIXTURE_UUID";
         let now = std::time::Duration::from_secs(1_800_000_000);
         if let Some(id) = std::env::var_os(CHILD) {
             let id = uuid::Uuid::parse_str(id.to_str().unwrap()).unwrap();
-            let dir = std::env::temp_dir().join(format!("derate-c6-crash-{id}"));
+            let dir = std::env::temp_dir().join(format!("derate-catalog-crash-{id}"));
             let (root, _profile_lock, local) = open_profile(&dir, now).unwrap();
             local.database.enable_validation_wal().unwrap();
             let generation = local
@@ -656,7 +656,7 @@ mod tests {
             }
         }
         let id = uuid::Uuid::new_v4();
-        let dir = std::env::temp_dir().join(format!("derate-c6-crash-{id}"));
+        let dir = std::env::temp_dir().join(format!("derate-catalog-crash-{id}"));
         // Child is an exact test executable and exact scoped UUID, never an app
         // process selected by name. Forced exit is limited to this owned fixture.
         let mut child=std::process::Command::new(std::env::current_exe().unwrap())

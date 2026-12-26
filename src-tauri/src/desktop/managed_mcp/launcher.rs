@@ -30,8 +30,8 @@ const POLL: Duration = Duration::from_millis(5);
 fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(2)
 }
-/// Preserve the C4 wire limit (JSON bytes excluding LF and optional CR).
-/// Inbound malformed UTF-8/oversize is left to the C4 parser; a huge line is
+/// Preserve the MCP stdio wire limit (JSON bytes excluding LF and optional CR).
+/// Inbound malformed UTF-8/oversize is left to the MCP stdio parser; a huge line is
 /// drained into a bounded oversize sentinel. Child output is always strict,
 /// since no incomplete or invalid frame may reach the real stdout fence.
 fn read_frames<R: Read + Send + 'static>(
@@ -66,7 +66,7 @@ fn read_frames<R: Read + Send + 'static>(
                 Ok(_) if inbound => {
                     // Overlong line: discard remaining bytes until actual LF
                     // using BufRead's small internal buffer only. EOF without
-                    // delimiter follows the C4 shutdown rule (no response).
+                    // delimiter follows the MCP stdio shutdown rule (no response).
                     let mut complete = false;
                     loop {
                         match reader.fill_buf() {

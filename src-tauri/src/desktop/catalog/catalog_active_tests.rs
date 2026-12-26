@@ -1,4 +1,4 @@
-//! C6-3 isolated native-process tests. No public active CLI, no genuine profile.
+//! Isolated native-process active reader tests. No public active CLI, no genuine profile.
 use super::{
     catalog_active_read::{
         active_batch, active_batch_close_fault, active_batch_with_hook, ActiveReadGuard,
@@ -31,7 +31,7 @@ const WAL_LIMIT: u64 = 64 * 1024 * 1024;
 const SHM_LIMIT: u64 = 4 * 1024 * 1024;
 
 fn fixture_path(id: uuid::Uuid) -> PathBuf {
-    std::env::temp_dir().join(format!("derate-c6-active-test-{id}"))
+    std::env::temp_dir().join(format!("derate-active-read-test-{id}"))
 }
 fn deadline() -> Instant {
     Instant::now() + Duration::from_secs(10)

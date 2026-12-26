@@ -1,5 +1,5 @@
 //! Test-only managed active reader supervision; the actual read happens in a
-//! dedicated owned Job child and uses the same native C6 lease/transaction.
+//! dedicated owned Job child and uses the same native active lease/transaction.
 use super::{
     native_child::NativeChild,
     runtime::VerifiedRuntime,

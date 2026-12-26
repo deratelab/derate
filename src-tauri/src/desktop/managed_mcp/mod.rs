@@ -1,4 +1,4 @@
-//! Windows managed console authority, deliberately separate from C4 self-managed
+//! Windows managed console authority, deliberately separate from standalone self-managed
 //! CLI and the desktop UI. No caller-selected profile, command, Node or script.
 mod egress;
 pub(in crate::desktop) mod launcher;

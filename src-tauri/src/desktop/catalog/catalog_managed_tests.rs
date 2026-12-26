@@ -104,7 +104,7 @@ impl Fixture {
         let install = self.install();
         fs::create_dir(&install).unwrap();
         fs::create_dir(install.join("mcp")).unwrap();
-        // As in C5, only the test installation uses the test executable's
+        // Only the test installation uses the test executable's
         // identity; the actual Node bundle and manifest are the staged ones.
         fs::copy(
             std::env::current_exe().unwrap(),
