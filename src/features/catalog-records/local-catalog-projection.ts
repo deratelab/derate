@@ -112,7 +112,9 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
   }
   if (p.schemaKey === 'inductor') {
     const dcr = raw.dcrOhm
-    entry.dcrOhm = typeof dcr === 'number' && Number.isFinite(dcr) && dcr >= 0 ? dcr : null
+    entry.catalogInductorFacts = {
+      dcrOhm: typeof dcr === 'number' && Number.isFinite(dcr) && dcr >= 0 ? dcr : null
+    }
   }
   if (p.schemaKey === 'resistor') entry.catalogResistorFacts = {
     resistanceOhm: scalar(raw.resistanceOhm), tolerancePercent: scalar(raw.tolerancePercent),

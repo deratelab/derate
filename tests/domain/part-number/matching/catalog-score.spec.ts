@@ -373,8 +373,65 @@ it('preserves decoded DCR below the decimal display range without granting rule 
       { name: 'DCR', value: '0.00000001Ω', description: '' }
     ]
   })
-  expect(candidate.entry.dcrOhm).toBe(1e-8)
+  expect(candidate.entry.catalogInductorFacts).toBeUndefined()
+  expect(candidate.entry.specs.dcr).toBe('0.00000001Ω')
   const [row] = pool(coilRequest, [candidate], ['value', 'dcr']).page(0, 1)
   expect(row.comparison.specMatch?.score).toBe(1)
   expect(row.eligibleForVerifiedSelection).toBe(false)
+})
+
+it('separates catalogInductorFacts from rule and text sources and preserves legacy snapshots', () => {
+  const catalogFact = catalogFactFixture('inductor', 0, {
+    overrides: { mpn: 'COIL-SAME-KEY', specs: { inductanceH: 1e-6, dcrOhm: 0.1 } }
+  }).fact
+  const ruleFact = parsedBusinessFact({
+    category: 'inductor',
+    manufacturer: 'Scientic',
+    series: 'SKFB',
+    partNumber: 'COIL-RULE-ONLY',
+    ruleId: 'scientic-skfb',
+    ruleVersion: '1',
+    contentHash: '0'.repeat(64),
+    sourceModule: 'test-coil',
+    patternIndex: 0,
+    provenance: 'rule-parsed',
+    skuVerified: false,
+    parameters: [
+      { name: '感值', value: '1μH', description: '' },
+      { name: 'DCR', value: '100mΩ', description: '' }
+    ]
+  })
+  const legacyTextFact = withDcr('100mΩ')
+
+  expect(catalogFact.entry.catalogInductorFacts).toEqual({ dcrOhm: 0.1 })
+  expect(ruleFact.entry.catalogInductorFacts).toBeUndefined()
+  expect(ruleFact.entry.specs.dcr).toBe('0.1Ω')
+  expect(legacyTextFact.entry.catalogInductorFacts).toBeUndefined()
+
+  const [catRow] = pool(coilRequest, [catalogFact], ['value', 'dcr']).page(0, 1)
+  const [ruleRow] = pool(coilRequest, [ruleFact], ['value', 'dcr']).page(0, 1)
+  const [legacyRow] = pool(coilRequest, [legacyTextFact], ['value', 'dcr']).page(0, 1)
+  expect(catRow.comparison.specMatch?.score).toBe(1)
+  expect(ruleRow.comparison.specMatch?.score).toBe(1)
+  expect(legacyRow.comparison.specMatch?.score).toBe(1)
+  expect(catRow.eligibleForVerifiedSelection).toBe(true)
+  expect(ruleRow.eligibleForVerifiedSelection).toBe(false)
+  expect(legacyRow.eligibleForVerifiedSelection).toBe(false)
+
+  // Same-key catalog missing DCR stays unknown even when a rule with DCR exists for the same key
+  const missingCatalog = catalogFactFixture('inductor', 0, {
+    overrides: { mpn: 'COIL-SAME-KEY', specs: { inductanceH: 1e-6 } }
+  }).fact
+  missingCatalog.entry.specs.dcr = '1mΩ'
+  const sameKeyRule = {
+    ...ruleFact,
+    identity: 'rule:same-key',
+    entry: { ...ruleFact.entry, partNumber: 'COIL-SAME-KEY' }
+  }
+  expect(missingCatalog.entry.catalogInductorFacts).toEqual({ dcrOhm: null })
+  const [ownedRow] = pool(coilRequest, [missingCatalog, sameKeyRule], ['value', 'dcr']).page(0, 10)
+  expect(ownedRow.fact.source).toBe('catalog-local')
+  expect(ownedRow.comparison.specMatch?.score).toBe(60 / 70)
+  expect(ownedRow.comparison.capabilityReasons).toMatchObject([{ field: 'dcr', actual: 'unknown' }])
+  expect(ownedRow.eligibleForVerifiedSelection).toBe(false)
 })

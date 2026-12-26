@@ -67,6 +67,11 @@ import type { MlccCatalogFacts } from './categories/mlcc/catalog-facts'
 import type { CatalogLifecycleStatus, ResistorCatalogFacts } from '.'
 import type { ManufacturerId } from './manufacturer-policy'
 
+/** 权威电感 typed facts（仅由 Catalog 投影建立，表达来源，不赋予资格）。 */
+export interface InductorCatalogFacts {
+  readonly dcrOhm: number | null
+}
+
 /** 型号数据库条目 (用于搜索匹配) */
 export interface PartDatabaseEntry {
   /** 料号 */
@@ -98,8 +103,8 @@ export interface PartDatabaseEntry {
   catalogPreferenceId?: ManufacturerId
   /** 权威电阻 typed facts（Decimal 原值）；缺省 = 非权威/非电阻条目。 */
   catalogResistorFacts?: ResistorCatalogFacts
-  /** SI value from an inductor record or decoded field. Null means unavailable, undefined allows text-only entries. */
-  dcrOhm?: number | null
+  /** 权威电感 typed facts（仅由 Catalog 投影建立，表达来源，不赋予资格）；缺省 = 非仓/非电感条目。 */
+  catalogInductorFacts?: InductorCatalogFacts
   /** 权威生命周期（仅新 Catalog 条目携带）。 */
   catalogLifecycle?: { readonly status: CatalogLifecycleStatus; readonly sourceText: string | null }
   /** 有界生成候选的逐料号证据；来源/评分/recommended 不得替代此字段 */

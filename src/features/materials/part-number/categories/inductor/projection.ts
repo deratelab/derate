@@ -85,9 +85,11 @@ export function parseDcrField(text: string): number | null {
 }
 
 export function readInductorDcr(entry: PartDatabaseEntry): number | null {
-  const value = entry.dcrOhm
-  if (value === undefined) return parseDcrField(entry.specs.dcr ?? '')
-  return value !== null && Number.isFinite(value) && value >= 0 ? value : null
+  if (entry.catalogInductorFacts !== undefined) {
+    const value = entry.catalogInductorFacts.dcrOhm
+    return value !== null && Number.isFinite(value) && value >= 0 ? value : null
+  }
+  return parseDcrField(entry.specs.dcr ?? '')
 }
 
 /** Package is a two-dimensional footprint. A three-axis L×W×T rule fact must not become a hard package constraint. */

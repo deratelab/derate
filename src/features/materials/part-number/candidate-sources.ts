@@ -15,7 +15,6 @@ import { readInductorParams } from './categories/inductor/projection'
 import { shiftDecimal } from '@/domain/part-number/rule-core/semantics'
 export function parsedBusinessFact(match: BusinessParseMatch): BusinessFact {
   const params = match.parameters
-  let dcrOhm: number | undefined
   const specs: Record<string, string> = {}
   if (match.category === 'resistor') {
     const fields = readResistorParams(params)
@@ -35,8 +34,13 @@ export function parsedBusinessFact(match: BusinessParseMatch): BusinessFact {
     if (fields.value) specs.inductance = fields.value.display
     if (fields.package) specs.size = fields.package
     if (fields.tolerance) specs.tolerance = fields.tolerance
-    dcrOhm = fields.dcr
-    if (dcrOhm !== undefined) specs.dcr = dcrOhm + 'Ω'
+    if (fields.dcr !== undefined) {
+      const key = decimalKey(String(fields.dcr))
+      if (key !== null) {
+        const [digits, exponent] = key.split('e')
+        specs.dcr = shiftDecimal(digits, Number(exponent ?? 0)) + 'Ω'
+      }
+    }
     if (fields.current?.rated !== undefined) specs.ratedCurrent = fields.current.rated + 'A'
     if (fields.current?.saturation !== undefined)
       specs.saturationCurrent = fields.current.saturation + 'A'
@@ -53,7 +57,6 @@ export function parsedBusinessFact(match: BusinessParseMatch): BusinessFact {
       series: match.series,
       description: params.map((param) => param.name + '=' + param.value).join(';'),
       keywords: [],
-      ...(dcrOhm !== undefined ? { dcrOhm } : {}),
       specs
     },
     evidence: { kind: 'rule-parsed', match }

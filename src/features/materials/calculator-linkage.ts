@@ -469,7 +469,7 @@ export function extractReversePassiveData(
 
     if (typeof rawSpecs.dcrOhm === 'number' && Number.isFinite(rawSpecs.dcrOhm) && rawSpecs.dcrOhm >= 0) {
       patch.dcrOhm = rawSpecs.dcrOhm
-    } else if (specs.dcr || fact.entry.dcrOhm != null) {
+    } else if (fact.entry.catalogInductorFacts?.dcrOhm != null || (!fact.entry.catalogInductorFacts && specs.dcr)) {
       const dcr = readInductorDcr(fact.entry)
       if (dcr !== null) patch.dcrOhm = dcr
     } else {
