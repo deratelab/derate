@@ -18,7 +18,7 @@ use std::{
 
 fn local(window: &tauri::WebviewWindow, host: &Host) -> Result<Arc<LocalPipeline>> {
     allow_label(window.label())?;
-    Ok(host.local.clone())
+    host.admit_local()
 }
 
 // Renderer errors expose a fixed reason, never raw IO/driver details.

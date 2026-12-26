@@ -541,3 +541,256 @@ describe('equivalent BOM pool ownership', () => {
     expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
   })
 })
+
+describe('catalog ownership during specification matching', () => {
+  const mpn = 'GR0402F10KTAG00'
+  const specs = { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+  const request = '10kΩ 0402 ±1% 1/16W'
+  async function match(overrides: Parameters<typeof catalogPairFixture>[2], text = request) {
+    const { facts, projection } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, { mpn, packageCode: '0402', specs, ...overrides })
+    ])
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run(
+      {
+        ...defaults,
+        id: 'owned',
+        facts,
+        catalogRules: projection.rules,
+        input: { kind: 'text', text }
+      },
+      { aborted: false }
+    )
+    expect(view.complete).toBe(true)
+    const rows = engine.page(view.id, 0, 10).filter((row) => row.fact.entry.partNumber === mpn)
+    return { engine, view, rows }
+  }
+
+  it('folds a matching GR rule into the catalog detail without a second score', async () => {
+    const { engine, view, rows } = await match({})
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({
+      fact: { source: 'catalog-local' },
+      comparison: { specMatch: { score: 1 } },
+      eligibleForVerifiedSelection: true
+    })
+    expect(engine.catalogDetails(view.id, rows[0].fact.identity)).toMatchObject({
+      catalogIdentityCount: 1,
+      totalCount: 1,
+      items: [{ state: 'matched', rule: { source: 'rule-generated' } }]
+    })
+    expect(engine.verifyTarget(view.id, mpn).fact.identity).toBe(rows[0].fact.identity)
+  })
+
+  it.each([
+    { status: 'draft' },
+    { usage: 'reference' },
+    { origin: 'embedded', usage: 'reference' },
+    { manufacturerName: 'Vishay' }
+  ] as const)(
+    'respects the effective winner %j even when the same rule could generate a draft',
+    async (overrides) => {
+      const { engine, view, rows } = await match(overrides)
+      expect(rows).toHaveLength(1)
+      expect(rows[0]).toMatchObject({
+        fact: { source: 'catalog-local' },
+        eligibleForVerifiedSelection: false
+      })
+      expect(engine.verifyTarget(view.id, mpn).eligibleForVerifiedSelection).toBe(false)
+    }
+  )
+
+  it('keeps a different unmapped manufacturer separate without borrowing its evidence', async () => {
+    const { engine, view, rows } = await match({ mfr: 'unmapped', manufacturerName: 'Unmapped' })
+    expect(rows.map((row) => row.fact.source).sort()).toEqual(['catalog-local', 'rule-generated'])
+    expect(rows.map((row) => row.eligibleForVerifiedSelection)).toEqual([false, false])
+    const rule = rows.find((row) => row.fact.source === 'rule-generated')!
+    expect(engine.catalogDetails(view.id, rule.fact.identity).totalCount).toBe(0)
+    expect(engine.verifyTarget(view.id, mpn)).toMatchObject({
+      fact: { source: 'catalog-local' },
+      eligibleForVerifiedSelection: false
+    })
+  })
+
+  it('retains exact case and suffix variants as separate catalog candidates', async () => {
+    const variants = [mpn, mpn.toLowerCase(), mpn + 'T']
+    const { facts, projection } = catalogFactsFromPairs(
+      variants.map((value) =>
+        catalogPairFixture('resistor', 0, { mpn: value, packageCode: '0402', specs })
+      )
+    )
+    const engine = new BusinessEngine(registry)
+    const view = await engine.run(
+      {
+        ...defaults,
+        id: 'variants',
+        facts,
+        catalogRules: projection.rules,
+        input: { kind: 'text', text: request }
+      },
+      { aborted: false }
+    )
+    const rows = engine.page(view.id, 0, 10).filter((row) => row.fact.source === 'catalog-local')
+    expect(rows.map((row) => row.fact.entry.partNumber).sort()).toEqual([...variants].sort())
+    for (const value of variants) {
+      expect(engine.verifyTarget(view.id, value).fact.entry.localCatalog?.partKey).toBe(
+        'giantohm:' + value
+      )
+    }
+  })
+
+  it('does not restore a rule after the owned resistance fails the hard filter', async () => {
+    const { engine, view, rows } = await match({ specs: { ...specs, resistanceOhm: 11000 } })
+    expect(rows).toHaveLength(0)
+    expect(view.diagnostics).toContainEqual(
+      expect.objectContaining({ kind: 'RULE_CATALOG_CONFLICT' })
+    )
+    expect(() => engine.verifyTarget(view.id, mpn)).toThrow('target-request-mismatch')
+  })
+
+  it('distinguishes missing tolerance from insufficient power even on the same row', async () => {
+    const { engine, view, rows } = await match({
+      specs: { resistanceOhm: 10000, ratedPowerW: 0.05 }
+    })
+    expect(rows).toHaveLength(1)
+    expect(rows[0].comparison.specMatch?.breakdown.map((item) => item.status)).toEqual([
+      'met',
+      'met',
+      'unknown',
+      'unmet'
+    ])
+    expect(rows[0].eligibleForVerifiedSelection).toBe(false)
+    expect(engine.catalogDetails(view.id, rows[0].fact.identity).items[0].state).toBe('conflict')
+    expect(engine.verifyTarget(view.id, mpn).eligibleForVerifiedSelection).toBe(false)
+  })
+
+  it('leaves omitted power out of the capability errors', async () => {
+    const { rows } = await match(
+      { specs: { resistanceOhm: 10000, tolerancePercent: 1 } },
+      '10kΩ 0402 ±1%'
+    )
+    expect(rows[0].comparison.capabilityReasons).toEqual([])
+    expect(
+      rows[0].comparison.specMatch?.breakdown.find((item) => item.field === 'power')
+    ).toMatchObject({ requested: false, status: 'unknown' })
+  })
+
+  it.each(['unique', 'equivalent', 'different', 'unknown', 'last page'])(
+    'keeps power evidence across order and paging: %s',
+    async (scenario) => {
+      const count = scenario === 'unique' ? 1 : scenario === 'last page' ? 101 : 2
+      const pairs = Array.from({ length: count }, (_, index) => {
+        const last = index === count - 1
+        const power =
+          last && scenario === 'unknown'
+            ? {}
+            : { ratedPowerW: last && ['different', 'last page'].includes(scenario) ? 0.125 : 0.1 }
+        return catalogPairFixture('resistor', 0, {
+          mpn: 'R' + String(index).padStart(3, '0'),
+          ...(scenario === 'equivalent' && last
+            ? { mfr: 'vishay', manufacturerName: 'Vishay', mpn: 'R000' }
+            : {}),
+          specs: { resistanceOhm: 10000, tolerancePercent: 1, ...power }
+        })
+      })
+      const engine = new BusinessEngine(createRuleRegistry([]))
+      const snapshots = []
+      for (const [id, ordered, size] of [
+        ['forward', pairs, 100],
+        ['reverse', [...pairs].reverse(), 7]
+      ] as const) {
+        const { facts, projection } = catalogFactsFromPairs(ordered)
+        const view = await engine.run(
+          {
+            ...defaults,
+            id,
+            facts,
+            catalogRules: projection.rules,
+            input: { kind: 'text', text: '10kΩ 0603 ±1%' }
+          },
+          { aborted: false }
+        )
+        expect(view.totalCount).toBe(count)
+        const rows = Array.from({ length: Math.ceil(count / size) }, (_, i) =>
+          engine.page(id, i * size, size)
+        ).flat()
+        expect(rows).toHaveLength(count)
+        for (const row of rows)
+          expect(row).toMatchObject({
+            compatible: true,
+            eligibleForVerifiedSelection: true,
+            comparison: { specMatch: { score: 80 / 90, submittedScore: 1, coverage: 80 / 90 } }
+          })
+        expect(new Set(rows.map((row) => row.fact.entry.localCatalog?.partKey)).size).toBe(count)
+        const powers = rows.map((row) => row.fact.entry.catalogResistorFacts?.ratedPowerW)
+        expect(powers.slice(0, -1)).toEqual(Array(count - 1).fill('0.1'))
+        expect(powers.at(-1)).toBe(
+          scenario === 'unknown'
+            ? null
+            : ['different', 'last page'].includes(scenario)
+              ? '0.125'
+              : '0.1'
+        )
+        snapshots.push(
+          rows.map((row) => [row.fact.entry.localCatalog?.partKey, row.fact.entry.specs.power])
+        )
+        engine.release(id)
+      }
+      expect(snapshots[0]).toEqual(snapshots[1])
+    }
+  )
+})
+
+it('keeps ambiguous inductor identities out of BOM confirmation and manual verification', async () => {
+  const engine = new BusinessEngine(registry)
+  const partNumber = 'LQH32PN4R7MGR0'
+  const view = await engine.run(
+    {
+      ...defaults,
+      id: 'ambiguous-source',
+      input: {
+        kind: 'bom',
+        input: {
+          context: 'STRUCTURED_BOM_FIELDS',
+          category: 'inductor',
+          fields: [{ name: 'MPN', value: partNumber }]
+        }
+      }
+    },
+    { aborted: false }
+  )
+  expect(view.blocked).toBe(true)
+  expect(view.request?.coreValue).toBeUndefined()
+  await engine.run(
+    { ...defaults, id: 'manual', input: { kind: 'text', category: 'inductor', text: '4.7uH' } },
+    { aborted: false }
+  )
+  expect(() => engine.verifyTarget('manual', partNumber)).toThrow('target-identity-ambiguous')
+})
+
+it('reports a same-spelling tombstone from another manufacturer on a bare rule lookup', async () => {
+  const mpn = 'GR0402F10KTAG00'
+  const { projection, facts } = catalogFactsFromPairs([
+    catalogPairFixture('resistor', 0, {
+      mpn,
+      mfr: 'vishay',
+      manufacturerName: 'Vishay',
+      status: 'tombstone'
+    })
+  ])
+  const engine = new BusinessEngine(registry)
+  const view = await engine.run(
+    {
+      ...defaults,
+      id: 'other-maker',
+      facts,
+      catalogRules: projection.rules,
+      input: { kind: 'parse', partNumber: mpn }
+    },
+    { aborted: false }
+  )
+  expect(view.diagnostics).toContainEqual(
+    expect.objectContaining({ kind: 'CATALOG_TOMBSTONE', partKey: 'vishay:' + mpn })
+  )
+  expect(engine.page(view.id, 0, 10).map((row) => row.fact.source)).toEqual(['rule-parsed'])
+})

@@ -19,7 +19,8 @@ it('无浏览器环境可读取导航声明，工具顺序、深链和公开设�
   expect(toolRegistry.every((tool) => typeof tool.component === 'function')).toBe(true)
   expect(SETTINGS_ENTRY).toMatchObject({ route: '/tools/settings', defaultModule: 'manufacturers' })
   expect(SETTINGS_SECTIONS.map(({ id }) => id)).toEqual([
-    'manufacturers', 'manufacturer-preferences', 'catalog-maintenance', 'diagnostics', 'shortcuts'
+    'manufacturers', 'manufacturer-preferences', 'catalog-maintenance', 'managed-mcp', 'diagnostics', 'shortcuts'
   ])
+  expect(SETTINGS_SECTIONS.find(({ id }) => id === 'managed-mcp')?.label).toBe('MCP 服务')
   expect(SETTINGS_SECTIONS.find(({ id }) => id === 'catalog-maintenance')?.label).toBe('本地器件库')
 })

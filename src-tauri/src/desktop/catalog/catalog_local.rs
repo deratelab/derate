@@ -255,6 +255,23 @@ impl LocalPipeline {
         lock(&self.pending)?.remove(token);
         Ok(())
     }
+    pub(super) fn clear_for_close(&self) -> Result<()> {
+        self.pending
+            .try_lock()
+            .map_err(|_| {
+                error(
+                    "database-unavailable",
+                    "Catalog pending imports have not drained",
+                )
+            })?
+            .clear();
+        self.snapshots
+            .try_lock()
+            .map_err(|_| error("database-unavailable", "Catalog snapshots have not drained"))?
+            .clear();
+        Ok(())
+    }
+
     pub(super) fn expire(&self, now: Instant) {
         if let Ok(mut pending) = self.pending.lock() {
             pending.retain(|_, (issued, _)| now.saturating_duration_since(*issued) < IMPORT_TTL);

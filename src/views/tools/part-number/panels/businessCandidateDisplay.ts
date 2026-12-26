@@ -15,6 +15,7 @@ import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business
 import type { SpecScoreItem } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
+import { isDiscontinuedLifecycleStatus } from '@/features/catalog-records/record-facts'
 import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
 import { buildEntrySummary, buildResistorParseDescription, missingResistorParseFields } from '@/features/materials/part-number/part-summary'
 export type { CandidateGroupKey } from '@/features/materials/candidate-display'
@@ -254,8 +255,8 @@ export function candidateEvidenceOf(decision: BusinessDecision): CandidateEviden
   }
   const lifecycleText = lifecycle
     ? tr(
-        `生命周期 ${lifecycle.sourceText || lifecycleMap[lifecycle.status] || '未知'}${['nrnd', 'eol', 'obsolete'].includes(lifecycle.status) ? '：人工选用请注意供货/替代风险；不参与自动应用' : ''}`,
-        `Lifecycle: ${lifecycle.sourceText || lifecycleMap[lifecycle.status] || 'Unknown'}${['nrnd', 'eol', 'obsolete'].includes(lifecycle.status) ? ' — check supply/replacement risk for manual selection; excluded from automatic application' : ''}`
+        `生命周期 ${lifecycle.sourceText || lifecycleMap[lifecycle.status] || '未知'}${isDiscontinuedLifecycleStatus(lifecycle.status) ? '：人工选用请注意供货/替代风险；不参与自动应用' : ''}`,
+        `Lifecycle: ${lifecycle.sourceText || lifecycleMap[lifecycle.status] || 'Unknown'}${isDiscontinuedLifecycleStatus(lifecycle.status) ? ' — check supply/replacement risk for manual selection; excluded from automatic application' : ''}`
       )
     : ''
   if (fact.source === 'catalog-local') {

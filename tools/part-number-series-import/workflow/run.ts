@@ -151,6 +151,7 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   'src/features/catalog-records/events.ts',
   'src/features/catalog-records/local-catalog-projection.ts',
   'src/features/catalog-records/local-catalog.ts',
+  'src/features/catalog-records/record-facts.ts',
   'src/domain/part-number/request.ts',
   'src/domain/part-number/manufacturer-policy.ts',
   'src/features/materials/part-number/catalog-authority.ts',

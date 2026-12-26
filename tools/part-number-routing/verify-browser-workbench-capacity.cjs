@@ -33,9 +33,79 @@ const port = Number(process.env.DERATE_CAPACITY_PORT || 52337)
 const base = 'http://127.0.0.1:' + port
 const output = process.env.DERATE_CAPACITY_RECEIPT
 const budget = 25_000
+const profile = process.env.DERATE_CAPACITY_PROFILE === '1'
 const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8', windowsHide: true }).trim()
 assert.ok(Number.isInteger(port) && port > 1024 && port < 65536)
 assert.ok(output, 'DERATE_CAPACITY_RECEIPT must name a local report file')
+
+// Capture only the synthetic cold batch. Replay its requests after clearing the
+// application so inspecting engine accounting never changes the timed Worker run.
+function captureBatch() {
+  const batch = { runs: [], views: new Map(), replyBytes: 0, replies: 0 }
+  window.__capacityBatch = batch
+  const send = Worker.prototype.postMessage
+  const observed = new WeakSet()
+  Worker.prototype.postMessage = function (message, ...args) {
+    if (window.__capacityWorker.sample && message.protocol === 1) {
+      if (!observed.has(this)) {
+        observed.add(this)
+        this.addEventListener('message', ({ data }) => {
+          if (!window.__capacityWorker.sample || data.protocol !== 1) return
+          batch.replies++
+          batch.replyBytes += new TextEncoder().encode(JSON.stringify(data)).length
+          const view = data.result
+          if (view?.availableCount !== undefined)
+            batch.views.set(view.id, [view.availableCount, view.complete, view.blocked])
+        })
+      }
+      if (message.operation === 'facts') batch.facts = message.facts
+      if (message.operation === 'context') batch.context = message
+      if (message.operation === 'run') batch.runs.push(message.run)
+    }
+    return send.call(this, message, ...args)
+  }
+}
+
+async function replayBatch(size) {
+  const { BusinessEngine } = await import('/src/features/materials/engine.ts')
+  const { materialRules } = await import('/src/domain/part-number/rule-core/defaults.ts')
+  const { facts, context, runs, views, replyBytes, replies } = window.__capacityBatch
+  if (facts?.length !== 0 || !context || runs.length !== size || views.size !== size)
+    throw new Error('Expected one complete rules-only Worker batch')
+  const { policy, preferredManufacturers, catalogRules } = context
+  const engine = new BusinessEngine(materialRules)
+  const blocked = []
+  let candidates = 0
+  let empty = 0
+  const started = performance.now()
+  for (const run of runs) {
+    const view = await engine.run(
+      { ...run, facts, policy, preferredManufacturers, catalogRules },
+      { aborted: false }
+    )
+    const [count, complete, rejected] = views.get(run.id)
+    if (count !== view.availableCount || complete !== view.complete || rejected !== view.blocked)
+      throw new Error('Worker and pool replay disagree for ' + run.input.input.text)
+    if (rejected) {
+      blocked.push({
+        text: run.input.input.text,
+        reasons: view.diagnostics.map(({ kind, field }) => ({ kind, field }))
+      })
+    } else if (!complete || view.totalCount !== count) {
+      throw new Error('Incomplete candidate enumeration')
+    } else if (!count) empty++
+    candidates += count
+  }
+  const replayMs = performance.now() - started
+  const retained = engine.poolUsage
+  for (const run of runs.slice(0, -1)) engine.release(run.id)
+  const lastHandle = engine.poolUsage
+  engine.release(runs.at(-1).id)
+  return {
+    replies, replyBytes, replayMs, candidates, empty, blocked, retained, lastHandle,
+    released: engine.poolUsage
+  }
+}
 
 async function main() {
   // Refuse to reuse any existing server on the measurement port.
@@ -96,7 +166,9 @@ async function main() {
       split: {
         component: 'actual Vue BOM view',
         service: 'real MaterialApplication and module Worker without BOM table',
-        workerBytes: 'JSON encoding of Worker requests only, not native IPC; sampled separately',
+        workerBytes: profile
+          ? 'UTF-8 JSON estimate of Worker requests and replies through batch completion, excluding clear'
+          : 'JSON encoding of Worker requests only, not native IPC; sampled separately',
         memory: 'main-renderer JS heap sampled; not whole-process or Worker RSS'
       }
     }
@@ -122,6 +194,7 @@ async function main() {
       const text = makeBom(size, unique, highRepeat)
       const fingerprint = createHash('sha256').update(text).digest('hex')
       try {
+        if (profile) await page.addInitScript(captureBatch)
         await page.addInitScript(() => {
           window.__capacityWorker = { count: 0, jsonBytes: 0, sample: false }
           const send = Worker.prototype.postMessage
@@ -193,6 +266,7 @@ async function main() {
             window.__capacityWorker.jsonBytes = 0
             window.__capacityWorker.sample = sampleTraffic
             window.__capacityEnd = () => {
+              window.__capacityWorker.sample = false
               active = false
               unsubscribe()
               clearInterval(mem)
@@ -408,6 +482,22 @@ async function main() {
             'missing outcome and no explicit admission failure: ' + JSON.stringify(stats)
           )
         }
+        if (profile) {
+          const pool = await page.evaluate(replayBatch, size)
+          assert.equal(pool.replies, stats.workerMessages)
+          assert.ok(pool.replyBytes > 0 && stats.workerRequestJsonBytes > 0)
+          assert.equal(pool.blocked.length, stats.summary.blocked)
+          assert.ok(pool.candidates > 0 && pool.retained.bytes > 0)
+          assert.equal(pool.empty, 0)
+          assert.ok(pool.lastHandle.bytes > 0)
+          if (highRepeat) {
+            assert.equal(pool.blocked.length, 0)
+            assert.equal(pool.retained.candidates, pool.lastHandle.candidates)
+            assert.equal(pool.candidates, size * pool.lastHandle.candidates)
+          }
+          assert.deepEqual(pool.released, { bytes: 0, candidates: 0 })
+          stats.pool = pool
+        }
         assert.deepEqual(errors, [])
         if (mixed) assert.equal(stats.importedRows, Math.floor(size / 2))
         const { observed, meetsExpectation } = classifyCapacity(stats, expected)
@@ -454,8 +544,25 @@ async function main() {
     const primer = await browser.newPage()
     await primer.goto(base + '/tools/part-number-routing/workbench.html')
     await primer.waitForFunction(() => window.__wbReady === true)
+    // Warm the module transform in a separate context, never the measured engine.
+    if (profile) {
+      await primer.evaluate(async () => {
+        const { getMaterialService } = await import('/src/features/materials/application-service.ts')
+        const { application } = getMaterialService()
+        const run = await application.runBomBatch('电阻 560Ω 0603 ±1% 0.1W', null, [])
+        if (run.summary.completed !== 1) throw new Error('Worker warmup failed')
+        await application.clear()
+      })
+    }
     await primer.close()
-    if (process.env.DERATE_CAPACITY_EXTENDED === '1') {
+    if (profile) {
+      const options = { layer: 'service', sampleTraffic: true }
+      await browserCase({ ...options, size: 1, highRepeat: true })
+      for (const size of [1000, 5000]) {
+        await browserCase({ ...options, size, highRepeat: true })
+        await browserCase({ ...options, size, unique: true })
+      }
+    } else if (process.env.DERATE_CAPACITY_EXTENDED === '1') {
       for (const size of [1000, 5000]) {
         await browserCase({ size, layer: 'service', highRepeat: true })
         await browserCase({ size, layer: 'service', unique: true })

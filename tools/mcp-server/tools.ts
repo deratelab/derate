@@ -42,7 +42,7 @@ const powerFields = closed(Object.fromEntries([
 export const toolDefinitions: readonly ToolDefinition[] = [
   {
     name: 'calculate_circuit',
-    description: 'Calculate a Buck, Boost or RC snubber circuit from explicit numeric inputs. Read-only engineering estimate.',
+    description: 'Calculate a Buck, Boost or RC snubber circuit from explicit SI numeric inputs. Read-only engineering estimate only; do not claim component selection, catalog verification, or procurement approval.',
     inputSchema: choice(
       calculator('buck', ['vin','vout','iout','fsw','deltaIl','deltaVout','deltaVin','vref']),
       calculator('boost', ['vinMin','vinMax','vout','iout','fsw','deltaIl','deltaVout','vref']),
@@ -51,7 +51,7 @@ export const toolDefinitions: readonly ToolDefinition[] = [
   },
   {
     name: 'parse_part_number',
-    description: 'Supply partNumber and optional category to parse, or partNumbers, category, coreValue and optional package to match. Rules are unverified.',
+    description: 'Parse one partNumber (with optional category) or match candidate partNumbers against category, coreValue and optional package. Rule output always has skuVerified: false and never checks the local Catalog. Do not claim a part exists, is verified, or is purchasable from rule results alone.',
     inputSchema: choice(
       closed({ partNumber: text, category: categories }, ['partNumber']),
       closed({ category: categories, coreValue: { type: 'number' }, package: { type: 'string', maxLength: 32 },
@@ -61,12 +61,12 @@ export const toolDefinitions: readonly ToolDefinition[] = [
   },
   {
     name: 'catalog_overview',
-    description: 'Show the generation, mounted package summaries and effective counts of the explicitly configured read-only local Catalog.',
+    description: 'Read the current generation, mounted package summaries and effective counts from the configured read-only local Catalog. Records with origin "embedded" are built-in virtual references and are not purchasable. Verified counts and desktopMountUsage are observations only, not procurement or selection authority.',
     inputSchema: closed({})
   },
   {
     name: 'catalog_query',
-    description: 'Use generation from catalog_overview. lookup takes partKeys (mfr:mpn), page takes offset and limit, power_filter takes category and fields. Coverage is bounded; records never grant MCP trust.',
+    description: 'Query the configured read-only local Catalog using generation from catalog_overview (lookup by partKeys, page by offset/limit, or power_filter for dcdc/ldo). Exclude recordStatus "tombstone", treat origin "embedded" as non-purchasable, and never imply ordering or automatic selection when canAutoSelectViaMcp is false. When complete is false or uncheckedCount > 0 do not claim absence or catalog-wide safety, and when evidenceIncluded is false do not claim original datasheets were verified.',
     inputSchema: choice(
       closed({ generation, mode: { const: 'lookup' }, partKeys: { type: 'array', minItems: 1, maxItems: 50,
         items: { type: 'string', minLength: 3, maxLength: 1085 } } }, ['generation','mode','partKeys']),
@@ -78,7 +78,7 @@ export const toolDefinitions: readonly ToolDefinition[] = [
   },
   {
     name: 'bom_precheck',
-    description: 'Supply lines or structured rows, up to 100. For local risk checks set includeLocalCatalogRisks to true. Use manufacturer and manufacturerPartNumber fields for known identities. No purchasing decisions or edits.',
+    description: 'Precheck up to 100 BOM lines or structured rows; set includeLocalCatalogRisks to true to check local Catalog risks using manufacturer and manufacturerPartNumber identities. Read-only precheck with no file edits or purchasing decisions. When complete is false or catalogStatus is not "checked", do not claim the full BOM is risk-free.',
     inputSchema: choice(
       closed({ lines: { type: 'array', minItems: 1, maxItems: 100, items: { type: 'string', minLength: 1 } },
         includeLocalCatalogRisks: { type: 'boolean' }, generation }, ['lines']),

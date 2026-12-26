@@ -18,7 +18,16 @@
 
 独立的 Tauri 2 + Vue 3 + Rust 应用；`@/` 只指本仓库 `src/`，依赖由两份 lockfile 固定。业务流为 UI → 应用服务 → Worker → 纯规则与统一评价；Rust 独立拥有原生文件授权、Catalog 导入及 SQLite。跨仓后端只作协议生产者参考，不是运行或测试依赖。
 
-原生开发与构建统一使用 `node build/release.cjs dev`、`node build/release.cjs build -- --no-bundle`，隔离验证使用 `node build/release.cjs build --validation -- --no-bundle`。发行构建不含在线更新插件或启动检查，设置页引导手动前往 GitHub Releases；反馈只支持本机预览、复制或导出，不联网。构建不应继承私有环境配置、签名材料或构建令牌。具体见[发布与在线更新](发布与在线更新.md)。
+原生开发与构建使用 `pnpm tauri dev`、`pnpm tauri build`，两者通过同一个 [release.cjs](../build/release.cjs) 入口准备物料，隔离验证使用 `node build/release.cjs build --validation -- --no-bundle`。发行构建不含在线更新插件或启动检查，设置页引导手动前往 GitHub Releases；反馈只支持本机预览、复制或导出，不联网。构建不应继承私有环境配置、签名材料或构建令牌。正式原生构建额外生成并固定打包 `mcp/derate-mcp.cjs` 与确定性 `mcp/manifest.json`，使用同一独立 Stdio 入口和锁定源码，并绑定正式构建的原生物料指纹；Windows 桌面开发入口准备同样的物料，隔离验证和裸 Cargo 构建不依赖这些物料。桌面不携带 Node/npm/node_modules，不自动探测运行时、连接客户端或授权本地库。具体见[发布与在线更新](发布与在线更新.md)。
+
+Windows 桌面开发与正式构建复用受管 Stdio 入口 `derate-catalog managed-mcp`（不接受额外参数）。开发入口 `node build/release.cjs dev` 在启动桌面前生成确定性脚本与清单、构建同批启动器。开发授权按安装身份独立存储，启动器身份或物料变化后重新确认，不读取正式版授权。裸 Cargo 构建缺物料时只能预览路径。验证宿主不注册 MCP 命令。
+
+「MCP 服务」位于 `/tools/settings?section=managed-mcp`。八个原生操作仅对主窗口开放，涵盖状态、检测、一次性令牌选用、原生文件选择、重检、启用、停用或重试、读取配置模板。调用方不能指定任意程序路径。默认关闭，不随桌面启动探测或下载 Node。检测只列出候选，用户确认后运行本机 Windows x64 node.exe，校验真实版本（`≥ 20.0.0`）与 MCP/Worker 握手。用户负责选择可信程序，准入不依赖发行商签名或目录 ACL。包内物料指纹、文件身份及原生授权仍须校验。
+
+开关以原生返回为准。零会话时隐藏计数，观测失败不能推定已排空。启用后自动展示 JSON/TOML 模板，复制内容仅含固定启动器与 `managed-mcp` 参数，不修改客户端配置。已选 Node 路径仅在本机显示。页面不展示未开放的器件库权限，受管模式始终拒绝活动与关闭态库。
+
+受管原生[启动器](../src-tauri/src/desktop/managed_mcp/launcher.rs)使用受保护的单一状态源、单调权限代次及独立会话身份；只启动自己拥有的 Job，停止时先拒绝新请求和迟到结果、停止交付，再等待自己的 Job 排空。真实 stdout 须通过非阻塞管道资格检查，交付在权限复核边界内完成，不支持的管道失败关闭；不得强杀外部客户端。此机制防范相互协作的同用户进程中的过期代次、撤销与竞争，不声称抵御控制同一账户、管理员或操作系统的恶意方。当前只在 Windows Debug 原生隔离合成夹具中验证双协议、实际 Node 自检、撤销及交付；未验证正式签名安装、真实客户端/用户会话和其他平台。
+
 
 | 边界 | 当前职责 |
 | --- | --- |
@@ -137,6 +146,22 @@ Worker 每个驻留快照只收一次 facts，策略上下文通过 factsId 引�
 ## SQLite v6、预检与 Catalog IPC
 
 数据库模式定义于 [catalog_schema.sql](../src-tauri/src/desktop/catalog/catalog_schema.sql)。[只读预检](../src-tauri/src/desktop/catalog/catalog_schema.rs) 核对文件组、版本、DDL 和包元数据。新建时临时库全检后无覆盖发布。正常重开无有效 WAL 时用 `immutable=1`，有 WAL 和共享内存时用 `mode=ro&readonly_shm=1` 读取已提交内容，避免改写 `-shm`。WAL 缺少共享内存时仅在 128 MiB 预算内隔离复制并全检。非空回滚日志、硬链接、版本或结构不匹配均停止打开并提示保全原件。轻量预检不遍历全部器件，原生摘要在统计挂载时核对有效投影和遮蔽关系。
+
+正式桌面不主动将现有库切换到 WAL，新建库默认保持 rollback journal；活动库仍不向独立 CLI/MCP 开放。Windows 的隔离验证宿主可在明确选用全新的临时 profile 时设置 `DERATE_CATALOG_VALIDATION_WAL=1`，用合法桌面写者切换 WAL，并核对日志模式与耐久性设置；此开关不属于正式运行配置。关闭态外部读取仍须持有共享 `catalog-host.lock`。无旁文件且健康的静止 1/1 库走原有只读事务；Windows 本地 NTFS 的静止 2/2 库仅在保留文件与祖先目录句柄、拒绝链接/重解析和写者、复核文件组一致后使用 `mode=ro&immutable=1`。两种模式均每事务完整校验，主文件与事务逻辑大小各受 128 MiB 上限约束，不创建或修复伴随文件。其他平台的关闭态 2/2 未验证并拒绝读取。未知活动宿主、任何伴随文件或恢复标记一律拒绝。见 [Catalog 只读入口](../src-tauri/src/desktop/catalog/catalog_readonly.rs)。这不是活动 WAL 共享许可。
+
+Windows 的[生命周期屏障](../src-tauri/src/desktop/catalog/catalog_lifecycle.rs)保留原 `catalog-host.lock` 跨版本互斥，并识别可选的 `catalog-lifecycle.lock` 及四个固定读者槽锁。协调文件由隔离宿主初始化，是稳定的空锁对象，不承载许可或就绪状态。若文件组不完整或身份异常，打开前即拒绝。存在协调资产时，新宿主在数据库预检前持原宿主独占锁及生命周期独占屏障；关闭态查询也必须先持原宿主共享锁及生命周期屏障。此前未脱离的读者会阻止新宿主、关闭态查询和维护进入数据库。不存在协调资产时保留既有关闭态策略，不由读取器创建资产。
+
+隔离测试中的 [Windows 本地许可通道](../src-tauri/src/desktop/catalog/catalog_permit_transport.rs)实测真实进程的对端身份与新鲜会话握手、进程持有读者槽和生命周期共享锁、失联后撤销及排空。复制端点、陈旧许可、只有锁文件的旧宿主或未知宿主均不能据此获得活动读取权限。宿主撤销时先拒绝新接入，再关闭已建立的许可通道并等待真实读者锁释放；超时保留屏障和原宿主锁，不报告已排空。这些机制仅供隔离测试，尚无公开活读入口、受管安装签名验证、实际 Tauri 许可或外部客户端授信。旧客户端在新宿主崩溃后不会识别新增屏障，因此不允许在生产开放协作读取，直至受管控制与并发读取的联合兼容与撤销验收完成；不自动迁移或更改 v6 DDL/协议。
+
+隔离 Windows 读取原型使用[活动读取守卫](../src-tauri/src/desktop/catalog/catalog_active_read.rs)与[专用只读 VFS](../src-tauri/src/desktop/catalog/catalog_active_vfs.rs)。它保留真实读者进程许可、主库/WAL/SHM 既有文件身份及禁止替换的句柄；按锁定 SQLite 3.53.2 的 Windows VFS 定义确认并持有 SHM DMS 共享锁，避免缺失宿主后由读取者初始化或截断 SHM。仅允许已存在区域的原生 `readonly_shm=1` 映射与合法共享锁，不能创建读槽、重建索引或降级到内存恢复。读标记不可用或文件状态不确定时明确拒绝。VFS 强制主库/WAL 只读，拒绝创建、写入、截断、删除、恢复和 checkpoint；关闭亦不得删除旁文件。该 DMS 布局与 VFS 约束绑定到锁定版本，不可直接移植其他 SQLite 或平台。
+
+每次读取在单一已提交快照内校验代数和逻辑大小并执行一次完整校验；主文件、逻辑库各 ≤128 MiB，WAL ≤64 MiB，SHM ≤4 MiB，最多四个读者。事务期限受同一请求剩余预算及两秒上限约束，SQLite 忙等待至多 500 ms；撤销、超时和取消后的结果一律不交付。内部批量有界收集，必须在事务和连接正常关闭、许可再次复核后才返回，不能在持锁时等待外部 stdout；连接不可关闭时仅由本隔离读者进程 fail-stop 让 OS 回收该进程持有的资源，不强杀桌面或客户端。该隔离读者本身不授予正式活动授权，也不代表签名安装验证；目前仅验证 Windows，Linux/macOS 未验。
+
+活动读者可在受控 Windows 合成验证中连接受管 [原生经纪](../src-tauri/src/desktop/managed_mcp/active.rs)。公开客户端原始帧与内部消息由私有定型通道隔离，原生为每个输入帧分配操作令牌；内部读请求还关联原始 RPC ID、受保护权限代次与会话、保留的宿主存活身份及原始期限。Node Worker 仅提交有界读请求，不提供库路径、配置或 SQL；关闭读事务和连接后才经内部逐页校验返回，原始 Rust 数据帧不直接交付客户端。普通数据 generation 换代与权限撤销不同，前者允许已完成的一致旧快照，后者取消相关作业并拒绝旧结果。
+
+撤销检查设计覆盖快照内、读关闭、经纪排队、读完成后 Worker 计算中及响应已序列化五处窗口；最后一处以及实际非阻塞 stdout 的分段写入仍独立复核权限。关联 Worker 在读完成后也可接收私有撤销控制并终止，不影响纯计算或同 RPC ID 的后续操作。仅排空自己的 Job，不强杀外部客户端。合作式权限撤销与写入共用同步边界；异常宿主崩溃依下一次存活检查拒绝后续交付，不承诺对非合作崩溃瞬间已发出的字节原子撤回。上述为 Windows 隔离验证链，不启用正式授权或库共享；五窗口原生联合验收与签名安装、真实宿主/客户端、其他平台验证应单独取证。
+
+正常退出由原生请求统一进入 [宿主排空](../src-tauri/src/desktop/catalog/host.rs)：先关闭新作业入口，撤销本地文件授权并等待在途作业释放，再收回数据库连接；WAL 库由写者检查有界 checkpoint 的 busy 和剩余帧并显式关闭。确认文件组干净后才释放原宿主锁。三秒反馈窗口不足、checkpoint 忙或关闭失败时保持拒接与宿主锁，提示重试；不得手动删除旁文件掩盖失败。异常强退保留完整文件组，下一次仍走既有预检/恢复，不由只读客户端修复。这一路径未授权活动共享或旧版本降级，也不代表已验证 Linux/macOS 或安装包。
 
 原生权威边界见 [Catalog IPC](../src-tauri/src/desktop/catalog/catalog_local_host.rs)，仅限 main 视窗、使用阻塞线程池；选包由原生文件选择器授权，包解析无远端访问。
 

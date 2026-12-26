@@ -17,9 +17,19 @@ use std::{
 };
 use tauri::{Emitter, Manager};
 
+struct ProfileLock {
+    #[cfg(windows)]
+    lifecycle: Option<super::catalog_lifecycle::Lifecycle>,
+    _original: File,
+    #[cfg(windows)]
+    _path_guards: Option<Vec<File>>,
+}
 pub(crate) struct Host {
     root: PathBuf,
-    _profile_lock: Option<File>,
+    profile_lock: Mutex<Option<ProfileLock>>,
+    closing: AtomicBool,
+    closed: AtomicBool,
+    draining: AtomicBool,
     local: Arc<LocalPipeline>,
     files: Mutex<FileGrants>,
     jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
@@ -32,7 +42,14 @@ impl Drop for DialogGuard {
     }
 }
 fn window_allowed(window: &tauri::WebviewWindow) -> Result<(), String> {
-    allow_label(window.label()).map_err(|e| e.code)
+    allow_label(window.label()).map_err(|e| e.code)?;
+    if window
+        .try_state::<Arc<Host>>()
+        .is_some_and(|host| host.closing.load(Ordering::Acquire))
+    {
+        return Err("database-unavailable".into());
+    }
+    Ok(())
 }
 fn allow_label(label: &str) -> CatalogResult<()> {
     if label == "main" {
@@ -44,14 +61,153 @@ fn allow_label(label: &str) -> CatalogResult<()> {
         ))
     }
 }
+fn drain_lock<T>(
+    mutex: &Mutex<T>,
+    deadline: std::time::Instant,
+) -> CatalogResult<std::sync::MutexGuard<'_, T>> {
+    loop {
+        if std::time::Instant::now() >= deadline {
+            return Err(CatalogError::new(
+                "database-unavailable",
+                "Catalog drain timed out",
+            ));
+        }
+        match mutex.try_lock() {
+            Ok(guard) => return Ok(guard),
+            Err(std::sync::TryLockError::WouldBlock) => {
+                std::thread::sleep(std::time::Duration::from_millis(10))
+            }
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(CatalogError::new(
+                    "database-unavailable",
+                    "Catalog drain lock poisoned",
+                ))
+            }
+        }
+    }
+}
+impl Host {
+    pub(super) fn admit_local(&self) -> CatalogResult<Arc<LocalPipeline>> {
+        if self.closing.load(Ordering::Acquire) {
+            return Err(CatalogError::new(
+                "database-unavailable",
+                "Catalog is draining",
+            ));
+        }
+        let local = self.local.clone();
+        if self.closing.load(Ordering::Acquire) {
+            return Err(CatalogError::new(
+                "database-unavailable",
+                "Catalog is draining",
+            ));
+        }
+        Ok(local)
+    }
+    fn drain(&self, deadline: std::time::Instant) -> CatalogResult<()> {
+        self.closing.store(true, Ordering::Release);
+        self.local.database.begin_close();
+        drain_lock(&self.files, deadline)?.revoke_window("main");
+        for cancel in drain_lock(&self.jobs, deadline)?.values() {
+            cancel.store(true, Ordering::Release);
+        }
+        #[cfg(windows)]
+        if let Some(lifecycle) = drain_lock(&self.profile_lock, deadline)?
+            .as_mut()
+            .and_then(|lock| lock.lifecycle.as_mut())
+        {
+            lifecycle.drain(deadline)?;
+        }
+        // Enqueued local commands own an Arc until their worker returns. Reject
+        // new commands first, then wait for these owners; the weak maintenance
+        // task stops once its database observes closure admission.
+        while Arc::strong_count(&self.local) > 1
+            || self.dialog.load(Ordering::Acquire)
+            || !drain_lock(&self.jobs, deadline)?.is_empty()
+        {
+            if std::time::Instant::now() >= deadline {
+                return Err(CatalogError::new(
+                    "database-unavailable",
+                    "Catalog work is still draining",
+                ));
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        drain_lock(&self.files, deadline)?.revoke_window("main");
+        self.local.clear_for_close()?;
+        self.local.database.close_until(deadline)?;
+        let mut lock = drain_lock(&self.profile_lock, deadline)?;
+        lock.take();
+        self.closed.store(true, Ordering::Release);
+        Ok(())
+    }
+}
+
+pub(crate) fn exit_ready(app: &tauri::AppHandle) -> bool {
+    app.try_state::<Arc<Host>>()
+        .is_none_or(|host| host.closed.load(Ordering::Acquire))
+}
+
+/// All normal native exits enter the same off-thread, idempotent drain.
+pub(crate) fn request_exit(app: &tauri::AppHandle, code: i32) {
+    let Some(state) = app.try_state::<Arc<Host>>() else {
+        return;
+    };
+    let host = state.inner().clone();
+    if host.closed.load(Ordering::Acquire) {
+        app.exit(code);
+        return;
+    }
+    if host
+        .draining
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    host.closing.store(true, Ordering::Release);
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let result = host.drain(deadline);
+        host.draining.store(false, Ordering::Release);
+        match result {
+            Ok(()) => {
+                #[cfg(not(feature = "workbench-validation"))]
+                if let Some(serial) = app.try_state::<super::super::commands::serial::SerialState>()
+                {
+                    serial.on_window_destroyed("main");
+                }
+                app.exit(code);
+            }
+            Err(_) => {
+                let _=rfd::MessageDialog::new().set_level(rfd::MessageLevel::Warning)
+                    .set_title("Derate").set_description("Catalog is still draining or requires recovery. Retry closing. / 器件库仍在排空或需要恢复，请重试关闭。").show();
+            }
+        }
+    });
+}
+
 impl Host {
     fn dialog(self: &Arc<Self>) -> CatalogResult<DialogGuard> {
+        if self.closing.load(Ordering::Acquire) {
+            return Err(CatalogError::new(
+                "database-unavailable",
+                "Catalog is draining",
+            ));
+        }
         self.dialog
             .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
             .map_err(|_| {
                 CatalogError::new("file-dialog-active", "A native dialog is already open")
             })?;
-        Ok(DialogGuard(self.clone()))
+        let guard = DialogGuard(self.clone());
+        if self.closing.load(Ordering::Acquire) {
+            return Err(CatalogError::new(
+                "database-unavailable",
+                "Catalog is draining",
+            ));
+        }
+        Ok(guard)
     }
 }
 
@@ -66,7 +222,15 @@ async fn blocking<T: Send + 'static>(
 fn open_profile(
     app_root: &std::path::Path,
     now: std::time::Duration,
-) -> Result<(PathBuf, File, Arc<LocalPipeline>), String> {
+) -> Result<(PathBuf, ProfileLock, Arc<LocalPipeline>), String> {
+    open_profile_inner(app_root, now, false)
+}
+
+fn open_profile_inner(
+    app_root: &std::path::Path,
+    now: std::time::Duration,
+    initialize_coordination: bool,
+) -> Result<(PathBuf, ProfileLock, Arc<LocalPipeline>), String> {
     let root = app_root.join("catalog");
     for folder in [app_root, root.as_path()] {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
@@ -76,20 +240,61 @@ fn open_profile(
         }
     }
     let lock_path = root.join("catalog-host.lock");
+    #[cfg(windows)]
+    let path_guards = if initialize_coordination
+        || super::catalog_lifecycle::Lifecycle::has_assets(&root).map_err(|e| e.to_string())?
+    {
+        Some(super::catalog_readonly::guard_windows_parent(&lock_path).map_err(|e| e.to_string())?)
+    } else {
+        None
+    };
     super::catalog_schema::plain_file_exists(&lock_path).map_err(|e| e.to_string())?;
-    let file = OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(lock_path)
-        .map_err(|e| e.to_string())?;
+    let mut options = OpenOptions::new();
+    options.create(true).truncate(false).read(true).write(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        options.share_mode(3).custom_flags(0x00200000);
+    }
+    let file = options.open(&lock_path).map_err(|e| e.to_string())?;
+    let meta = file.metadata().map_err(|e| e.to_string())?;
+    if !meta.is_file() || super::catalog_schema::reparse(&meta) {
+        return Err("database-recovery-required: Catalog lock is not a plain file".into());
+    }
+    #[cfg(windows)]
+    super::catalog_schema::windows_file_id(&lock_path).map_err(|e| e.to_string())?;
     file.try_lock_exclusive()
         .map_err(|_| "catalog-profile-in-use: Another process owns this Catalog profile")?;
+    #[cfg(windows)]
+    let lifecycle = {
+        #[cfg(test)]
+        if initialize_coordination {
+            Some(
+                super::catalog_lifecycle::Lifecycle::initialize(&root)
+                    .map_err(|e| e.to_string())?,
+            )
+        } else {
+            super::catalog_lifecycle::Lifecycle::existing(&root).map_err(|e| e.to_string())?
+        }
+        #[cfg(not(test))]
+        {
+            let _ = initialize_coordination;
+            super::catalog_lifecycle::Lifecycle::existing(&root).map_err(|e| e.to_string())?
+        }
+    };
+    #[cfg(not(windows))]
+    let _ = initialize_coordination;
+    let profile_lock = ProfileLock {
+        _original: file,
+        #[cfg(windows)]
+        lifecycle,
+        #[cfg(windows)]
+        _path_guards: path_guards,
+    };
     let local = Arc::new(LocalPipeline::open_profile(app_root, now).map_err(|e| e.to_string())?);
     // Clean up only owned input snapshots after profile validation succeeds.
     local_commands::cleanup_input_snapshots(&root).map_err(|e| e.to_string())?;
-    Ok((root, file, local))
+    Ok((root, profile_lock, local))
 }
 
 fn startup_message(reason: &str) -> &'static str {
@@ -114,6 +319,13 @@ pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
             .set_description(startup_message(reason))
             .show();
     })?;
+    #[cfg(all(windows, feature = "workbench-validation"))]
+    if std::env::var("DERATE_CATALOG_VALIDATION_WAL").as_deref() == Ok("1") {
+        local
+            .database
+            .enable_validation_wal()
+            .map_err(|e| e.to_string())?;
+    }
     let weak = Arc::downgrade(&local);
     tauri::async_runtime::spawn(async move {
         loop {
@@ -121,12 +333,18 @@ pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
             let Some(pipeline) = weak.upgrade() else {
                 break;
             };
+            if pipeline.database.is_closing() {
+                break;
+            }
             pipeline.expire(std::time::Instant::now());
         }
     });
     let host = Arc::new(Host {
         root,
-        _profile_lock: Some(file),
+        profile_lock: Mutex::new(Some(file)),
+        closing: AtomicBool::new(false),
+        closed: AtomicBool::new(false),
+        draining: AtomicBool::new(false),
         local,
         files: Mutex::new(FileGrants::default()),
         jobs: Mutex::new(HashMap::new()),
@@ -135,8 +353,18 @@ pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
     if let Some(window) = app.get_webview_window("main") {
         let emitter = window.clone();
         let files_host = host.clone();
+        let exit_app = app.clone();
         window.on_window_event(move |event| match event {
+            tauri::WindowEvent::CloseRequested { api, .. }
+                if !files_host.closed.load(Ordering::Acquire) =>
+            {
+                api.prevent_close();
+                request_exit(&exit_app, 0);
+            }
             tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) => {
+                if files_host.closing.load(Ordering::Acquire) {
+                    return;
+                }
                 if paths.len() > 32 {
                     let _ = emitter.emit("material-file-drop", json!({"error":"file-drop-limit"}));
                     return;
@@ -240,6 +468,239 @@ mod tests {
         drop(lock);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
+    #[cfg(windows)]
+    #[test]
+    fn native_wal_drain_without_new_frames() {
+        let dir = std::env::temp_dir().join(format!("derate-wal-idle-{}", uuid::Uuid::new_v4()));
+        let now = std::time::Duration::from_secs(1_800_000_000);
+        let (root, profile_lock, local) = open_profile(&dir, now).unwrap();
+        local.database.enable_validation_wal().unwrap();
+        let host = Host {
+            root,
+            profile_lock: Mutex::new(Some(profile_lock)),
+            closing: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            draining: AtomicBool::new(false),
+            local,
+            files: Mutex::new(FileGrants::default()),
+            jobs: Mutex::new(HashMap::new()),
+            dialog: AtomicBool::new(false),
+        };
+        host.drain(std::time::Instant::now() + std::time::Duration::from_secs(3))
+            .unwrap();
+        assert_eq!(
+            super::super::catalog_readonly::summary_profile(&dir).unwrap()["generation"],
+            1
+        );
+        drop(host);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn native_wal_drain_rejects_busy_then_retries_with_profile_lock_held() {
+        use super::super::catalog_store::Mutation;
+        let dir = std::env::temp_dir().join(format!("derate-wal-host-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let now = std::time::Duration::from_secs(1_800_000_000);
+        let (root, profile_lock, local) = open_profile(&dir, now).unwrap();
+        local.database.enable_validation_wal().unwrap();
+        let db = root.join("catalog.sqlite3");
+        // An intentionally uncooperative reader in an owned test directory pins a
+        // committed old WAL snapshot while the real domain write advances generation.
+        let reader =
+            rusqlite::Connection::open_with_flags(&db, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
+                .unwrap();
+        reader.execute_batch("BEGIN").unwrap();
+        let old: i64 = reader
+            .query_row(
+                "SELECT generation FROM catalog_state WHERE singleton=1",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(old, 1);
+        let generation = local
+            .change(
+                1,
+                Mutation::Enabled {
+                    package_id: "deratereference-seed".into(),
+                    enabled: false,
+                },
+            )
+            .unwrap();
+        assert_eq!(generation, 2);
+        assert!(root.join("catalog.sqlite3-wal").exists());
+        let host = Host {
+            root: root.clone(),
+            profile_lock: Mutex::new(Some(profile_lock)),
+            closing: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            draining: AtomicBool::new(false),
+            local,
+            files: Mutex::new(FileGrants::default()),
+            jobs: Mutex::new(HashMap::new()),
+            dialog: AtomicBool::new(false),
+        };
+        let started = std::time::Instant::now();
+        assert!(host
+            .drain(started + std::time::Duration::from_millis(800))
+            .is_err());
+        assert!(started.elapsed() < std::time::Duration::from_secs(3));
+        assert!(host.admit_local().is_err());
+        let probe = File::open(root.join("catalog-host.lock")).unwrap();
+        assert!(fs2::FileExt::try_lock_shared(&probe).is_err());
+        drop(probe);
+        assert!(root.join("catalog.sqlite3-wal").exists());
+        assert_eq!(
+            reader
+                .query_row(
+                    "SELECT generation FROM catalog_state WHERE singleton=1",
+                    [],
+                    |r| r.get::<_, i64>(0)
+                )
+                .unwrap(),
+            1
+        );
+        reader.execute_batch("ROLLBACK").unwrap();
+        reader.close().unwrap();
+        host.drain(std::time::Instant::now() + std::time::Duration::from_secs(3))
+            .unwrap();
+        assert!(host.closed.load(Ordering::Acquire));
+        let bytes = std::fs::read(&db).unwrap();
+        assert_eq!(&bytes[18..20], &[2, 2]);
+        for suffix in ["-wal", "-shm", "-journal"] {
+            assert!(!super::super::catalog_schema::sidecar(&db, suffix).exists());
+        }
+        let summary = super::super::catalog_readonly::summary_profile(&dir).unwrap();
+        assert_eq!(summary["generation"], 2);
+        drop(host);
+        let (_, lock, reopened) = open_profile(&dir, now).unwrap();
+        assert_eq!(reopened.database.native_summary().unwrap().generation, 2);
+        reopened
+            .database
+            .close_until(std::time::Instant::now() + std::time::Duration::from_secs(3))
+            .unwrap();
+        drop(reopened);
+        drop(lock);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn native_drain_admission_times_out_without_releasing_busy_rollback_profile() {
+        let dir = std::env::temp_dir().join(format!("derate-close-host-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&dir).unwrap();
+        let now = std::time::Duration::from_secs(1_800_000_000);
+        let (root, profile_lock, local) = open_profile(&dir, now).unwrap();
+        let host = Host {
+            root: root.clone(),
+            profile_lock: Mutex::new(Some(profile_lock)),
+            closing: AtomicBool::new(false),
+            closed: AtomicBool::new(false),
+            draining: AtomicBool::new(false),
+            local,
+            files: Mutex::new(FileGrants::default()),
+            jobs: Mutex::new(HashMap::new()),
+            dialog: AtomicBool::new(false),
+        };
+        let files = host.files.lock().unwrap();
+        let start = std::time::Instant::now();
+        assert!(host
+            .drain(start + std::time::Duration::from_millis(60))
+            .is_err());
+        assert!(start.elapsed() < std::time::Duration::from_secs(1));
+        assert!(!host.closed.load(Ordering::Acquire));
+        assert!(host.admit_local().is_err());
+        let probe = File::open(root.join("catalog-host.lock")).unwrap();
+        assert!(fs2::FileExt::try_lock_shared(&probe).is_err());
+        drop(probe);
+        drop(files);
+        host.drain(std::time::Instant::now() + std::time::Duration::from_secs(3))
+            .unwrap();
+        assert!(host.closed.load(Ordering::Acquire));
+        let db = std::fs::read(root.join("catalog.sqlite3")).unwrap();
+        assert_eq!(&db[18..20], &[1, 1]);
+        assert_eq!(
+            super::super::catalog_readonly::summary_profile(&dir).unwrap()["generation"],
+            1
+        );
+        drop(host);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn native_wal_forced_process_exit_requires_legal_reopen_before_closed_read() {
+        const CHILD: &str = "DERATE_CATALOG_CRASH_FIXTURE_UUID";
+        let now = std::time::Duration::from_secs(1_800_000_000);
+        if let Some(id) = std::env::var_os(CHILD) {
+            let id = uuid::Uuid::parse_str(id.to_str().unwrap()).unwrap();
+            let dir = std::env::temp_dir().join(format!("derate-catalog-crash-{id}"));
+            let (root, _profile_lock, local) = open_profile(&dir, now).unwrap();
+            local.database.enable_validation_wal().unwrap();
+            let generation = local
+                .change(
+                    1,
+                    super::super::catalog_store::Mutation::Enabled {
+                        package_id: "deratereference-seed".into(),
+                        enabled: false,
+                    },
+                )
+                .unwrap();
+            assert_eq!(generation, 2);
+            assert!(root.join("catalog.sqlite3-wal").metadata().unwrap().len() > 0);
+            std::fs::write(dir.join("writer-ready"), b"committed").unwrap();
+            loop {
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+        }
+        let id = uuid::Uuid::new_v4();
+        let dir = std::env::temp_dir().join(format!("derate-catalog-crash-{id}"));
+        // Child is an exact test executable and exact scoped UUID, never an app
+        // process selected by name. Forced exit is limited to this owned fixture.
+        let mut child=std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact","desktop::catalog::host::tests::native_wal_forced_process_exit_requires_legal_reopen_before_closed_read","--nocapture"])
+            .env(CHILD,id.to_string()).spawn().unwrap();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
+        while !dir.join("writer-ready").exists() {
+            if child.try_wait().unwrap().is_some() || std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("synthetic native writer did not reach committed ready state");
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        child.kill().unwrap();
+        child.wait().unwrap();
+        let db = dir.join("catalog/catalog.sqlite3");
+        assert!(
+            super::super::catalog_schema::sidecar(&db, "-wal")
+                .metadata()
+                .unwrap()
+                .len()
+                > 0
+        );
+        assert_eq!(
+            super::super::catalog_readonly::summary_profile(&dir)
+                .unwrap_err()
+                .code,
+            "database-recovery-required"
+        );
+        let (_, lock, local) = open_profile(&dir, now).unwrap();
+        assert_eq!(local.database.native_summary().unwrap().generation, 2);
+        local
+            .database
+            .close_until(std::time::Instant::now() + std::time::Duration::from_secs(3))
+            .unwrap();
+        drop(local);
+        drop(lock);
+        assert_eq!(
+            super::super::catalog_readonly::summary_profile(&dir).unwrap()["generation"],
+            2
+        );
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn only_main_window_has_local_authority() {
         assert!(allow_label("main").is_ok());
@@ -257,14 +718,7 @@ pub(crate) async fn material_file_choose(
 ) -> Result<Option<String>, String> {
     window_allowed(&window)?;
     let host = host.inner().clone();
-    if host
-        .dialog
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return Err("file-dialog-active".into());
-    }
-    let guard = DialogGuard(host.clone());
+    let guard = host.dialog().map_err(|e| e.code)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
         let Some(path) = rfd::FileDialog::new()
@@ -312,6 +766,9 @@ pub(crate) async fn material_file_consume(
     let cancel = Arc::new(AtomicBool::new(false));
     {
         let mut jobs = host.jobs.lock().map_err(|_| "job-lock-failed")?;
+        if host.closing.load(Ordering::Acquire) {
+            return Err("database-unavailable".into());
+        }
         if jobs.len() >= 8 || jobs.contains_key(&job_id) {
             return Err("job-limit".into());
         }
@@ -320,8 +777,9 @@ pub(crate) async fn material_file_consume(
     tauri::async_runtime::spawn_blocking(move||{
         let granted=host.files.lock().map_err(|_|"file-lock-failed".to_string()).and_then(|mut files|files.take(&token,"main"));
         let result=granted.and_then(|(file,name)|super::file_budget::read_import(file,name,&cancel));
+        let response=result.and_then(|artifact| super::file_frame::encode(&json!({"name":artifact.name,"format":artifact.format,"sha256":artifact.sha256,"preflight":artifact.preflight}),artifact.bytes).map(tauri::ipc::Response::new));
         if let Ok(mut jobs)=host.jobs.lock(){jobs.remove(&job_id);}
-        let artifact=result?;super::file_frame::encode(&json!({"name":artifact.name,"format":artifact.format,"sha256":artifact.sha256,"preflight":artifact.preflight}),artifact.bytes).map(tauri::ipc::Response::new)
+        response
     }).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
@@ -366,14 +824,7 @@ pub(crate) async fn material_file_export(
     }
     let format = super::file_budget::extension(&name)?;
     let dialog_host = host.inner().clone();
-    if dialog_host
-        .dialog
-        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
-        .is_err()
-    {
-        return Err("file-dialog-active".into());
-    }
-    let guard = DialogGuard(dialog_host);
+    let guard = dialog_host.dialog().map_err(|e| e.code)?;
     tauri::async_runtime::spawn_blocking(move || {
         let _guard = guard;
         let Some(path) = rfd::FileDialog::new()
@@ -415,3 +866,7 @@ pub(crate) async fn material_file_export(
     .await
     .map_err(|e| e.to_string())?
 }
+
+#[cfg(all(windows, test))]
+#[path = "catalog_lifecycle_tests.rs"]
+mod lifecycle_tests;

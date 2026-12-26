@@ -25,6 +25,14 @@ pub(super) fn run() {
             commands::diagnostics::diagnostics_export,
             commands::diagnostics::diagnostics_snapshot,
             commands::diagnostics::feedback_export,
+            commands::managed_mcp::managed_mcp_status,
+            commands::managed_mcp::managed_mcp_choose_node,
+            commands::managed_mcp::managed_mcp_detect_nodes,
+            commands::managed_mcp::managed_mcp_select_detected,
+            commands::managed_mcp::managed_mcp_recheck,
+            commands::managed_mcp::managed_mcp_enable,
+            commands::managed_mcp::managed_mcp_disable,
+            commands::managed_mcp::managed_mcp_template,
             catalog::host::material_file_choose,
             catalog::host::material_file_consume,
             catalog::host::material_file_cancel,
@@ -62,6 +70,14 @@ pub(super) fn run() {
             app.manage(host);
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app, event| {
+            if let tauri::RunEvent::ExitRequested { api, code, .. } = event {
+                if !catalog::host::exit_ready(app) {
+                    api.prevent_exit();
+                    catalog::host::request_exit(app, code.unwrap_or(0));
+                }
+            }
+        });
 }

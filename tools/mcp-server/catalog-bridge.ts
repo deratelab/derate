@@ -144,7 +144,7 @@ function summaryFrame(v: unknown): JsonRecord {
   }
   return s
 }
-function decoder(request: CatalogBatchRequest) {
+export function catalogBatchDecoder(request: CatalogBatchRequest) {
   let generation = 'generation' in request ? request.generation : undefined
   let summary: JsonRecord | undefined
   const pages: CatalogPage[] = []
@@ -240,7 +240,7 @@ export function makeCatalogBridge(options: CatalogBridgeOptions): CatalogBridge 
     const executable=plainLocal(path.join(bin,process.platform==='win32'?'derate-catalog.exe':'derate-catalog'),'file','query-unavailable')
     const input=Buffer.from(JSON.stringify(request),'utf8')
     if (input.length>MAX_INPUT) fail('query-invalid')
-    const state=decoder(request)
+    const state=catalogBatchDecoder(request)
     return await new Promise<CatalogBatchResult>((resolve,reject)=>{
       const child=spawn(executable,['batch',profile,'--guarded'],{
         cwd:root,env:nativeEnvironment(),shell:false,windowsHide:true,stdio:['pipe','pipe','pipe']

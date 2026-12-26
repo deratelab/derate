@@ -1,5 +1,7 @@
 import { performance } from 'node:perf_hooks'
 import { parsePowerFilter, evaluatePowerFilter, type PowerFilterFields } from '@/features/materials/part-number/power-filter'
+import type { LocalCatalogStatus } from '@/features/catalog-records/local-catalog'
+import { classifyCatalogRecordFacts } from '@/features/catalog-records/record-facts'
 import { catalogBridgeErrorCode, type CatalogBatchRequest, type CatalogBatchResult, type CatalogRecord } from './catalog-bridge'
 import { boundedToolError, frameFits, type ToolContext } from './protocol'
 
@@ -47,13 +49,12 @@ export function catalogRecordView(row: CatalogRecord, generation: number): Dict 
   const category = source.schemaKey
   if (!keyValid(row.partKey) || !sha.test(row.archiveSha256) || !['verified','draft','tombstone'].includes(String(status)) ||
     typeof category !== 'string' || !Object.prototype.hasOwnProperty.call(schemaFields,category)) throw new Error('query-unavailable')
-  const lifecycle = ['active','nrnd','eol','obsolete'].includes(String(source.lifecycleStatus)) ? source.lifecycleStatus : 'unknown'
-  const warnings: string[] = []
-  if (status === 'tombstone') warnings.push('tombstone')
-  if (status === 'draft') warnings.push('draft-only')
-  if (row.origin === 'embedded') warnings.push('virtual-reference-only')
-  if (['nrnd','eol','obsolete'].includes(String(lifecycle))) warnings.push('lifecycle-' + lifecycle)
-  if (row.evidenceNeedsRecheck) warnings.push('evidence-needs-recheck')
+  const facts = classifyCatalogRecordFacts({
+    origin: row.origin,
+    status: status as LocalCatalogStatus,
+    lifecycleStatus: source.lifecycleStatus,
+    evidenceNeedsRecheck: row.evidenceNeedsRecheck
+  })
   const record: Dict = { mfr: source.mfr, mpn: source.mpn, schemaKey: category }
   if (status !== 'tombstone') {
     const packageCode = safeToken(source.packageCode)
@@ -67,9 +68,9 @@ export function catalogRecordView(row: CatalogRecord, generation: number): Dict 
     record.specs = specs
   }
   return { generation, partKey: row.partKey, packageId: row.packageId, version: row.version, archiveSha256: row.archiveSha256,
-    origin: row.origin, recordStatus: status, lifecycleStatus: lifecycle, isVirtualReference: row.origin === 'embedded',
+    origin: row.origin, recordStatus: status, lifecycleStatus: facts.lifecycleStatus, isVirtualReference: facts.isVirtualReference,
     desktopMountUsage: row.usage, canAutoSelectViaMcp: false, evidenceIncluded: false, evidenceNeedsRecheck: row.evidenceNeedsRecheck,
-    record, warnings }
+    record, warnings: [...facts.riskCodes] }
 }
 
 function result(tool: string, payload: Dict, text: string): Dict {

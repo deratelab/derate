@@ -1,7 +1,7 @@
 import { spawn, spawnSync } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
-import { basename, join } from 'node:path'
+import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 
@@ -54,11 +54,7 @@ beforeAll(() => {
 
 afterAll(() => {
   if (!root) return
-  for (const file of [entry, binary, join(root, 'batch')]) {
-    if (file && basename(file)) rmSync(file, { force: true, maxRetries: 5, retryDelay: 50 })
-  }
-  for (const dir of [...profiles, 'bin']) rmdirSync(join(root, dir))
-  rmdirSync(root)
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 async function host(modern: boolean, profile?: Profile) {
@@ -129,9 +125,38 @@ describe.each([false, true])('MCP business transport modern=%s', modern => {
   it('discovers exactly five read-only tools and keeps pure operations usable with no profile', async () => {
     const session = await host(modern)
     try {
-      const result = (await session.request('tools/list')).result as unknown as { tools: { name: string; annotations: Record<string, boolean> }[] }
+      const listResponse = await session.request('tools/list')
+      const result = listResponse.result as unknown as {
+        tools: { name: string; description: string; annotations: Record<string, boolean> }[]
+      }
       expect(result.tools.map(x=>x.name).sort()).toEqual(['bom_precheck','calculate_circuit','catalog_overview','catalog_query','parse_part_number'])
       expect(result.tools.every(t => t.annotations.readOnlyHint && !t.annotations.destructiveHint && t.annotations.idempotentHint && !t.annotations.openWorldHint)).toBe(true)
+      expect(Buffer.byteLength(JSON.stringify(listResponse), 'utf8')).toBeLessThan(16 * 1024)
+      const desc = (name: string) => result.tools.find(tool => tool.name === name)?.description ?? ''
+      for (const toolDef of result.tools) {
+        const sentences = toolDef.description.split(/\.\s+/).filter(Boolean)
+        expect(sentences.length).toBeGreaterThanOrEqual(2)
+        expect(sentences.length).toBeLessThanOrEqual(3)
+        expect(Buffer.byteLength(toolDef.description, 'utf8')).toBeLessThan(512)
+      }
+      expect(desc('calculate_circuit')).toMatch(/read-only engineering estimate/i)
+      expect(desc('calculate_circuit')).toMatch(/do not claim component selection, catalog verification, or procurement approval/i)
+      expect(desc('parse_part_number')).toContain('skuVerified: false')
+      expect(desc('parse_part_number')).toMatch(/never checks the local Catalog/i)
+      expect(desc('parse_part_number')).toMatch(/do not claim a part exists, is verified, or is purchasable/i)
+      expect(desc('catalog_overview')).toContain('origin "embedded"')
+      expect(desc('catalog_overview')).toContain('desktopMountUsage')
+      expect(desc('catalog_overview')).toMatch(/not purchasable/i)
+      expect(desc('catalog_query')).toContain('recordStatus "tombstone"')
+      expect(desc('catalog_query')).toContain('origin "embedded"')
+      expect(desc('catalog_query')).toContain('canAutoSelectViaMcp')
+      expect(desc('catalog_query')).toContain('complete is false')
+      expect(desc('catalog_query')).toContain('uncheckedCount > 0')
+      expect(desc('catalog_query')).toContain('evidenceIncluded is false')
+      expect(desc('catalog_query')).not.toMatch(/\bscore\b|match(?:ing)?\s*(?:rate|percent|degree)|%/i)
+      expect(desc('bom_precheck')).toContain('complete is false')
+      expect(desc('bom_precheck')).toContain('catalogStatus is not "checked"')
+      expect(desc('bom_precheck')).toMatch(/do not claim the full BOM is risk-free/i)
       // Clients that only project top-level properties still need every mode.
       const schema = (name: string) => result.tools.find(tool => tool.name === name)
       expect(schema('catalog_query')).toMatchObject({ inputSchema: { required: ['generation', 'mode'],

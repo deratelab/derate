@@ -1,3 +1,4 @@
+import * as bomScoring from '@/features/materials/part-number/bom-decision'
 import { describe, expect, it, vi } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
@@ -679,3 +680,113 @@ describe('shared spec understanding core source-PN boundaries', () => {
     )
   })
 })
+
+describe('BOM source supplementation threshold', () => {
+  it.each([0.899999, 0.9, 0.900001, 1])('uses a strict comparison at %s', async (score) => {
+    const { registry, parse } = observed()
+    const engine = new BusinessEngine(registry)
+    const metric = vi
+      .spyOn(bomScoring, 'readBomDecisionScore')
+      .mockReturnValue({ score, label: 'controlled score' })
+    try {
+      const view = await engine.run(
+        {
+          ...base,
+          id: 'threshold',
+          input: {
+            kind: 'bom',
+            input: {
+              context: 'STRUCTURED_BOM_FIELDS',
+              category: 'resistor',
+              fields: [
+                { name: 'value', value: '10kΩ' },
+                { name: 'package', value: '0402' },
+                { name: 'tolerance', value: '±1%' },
+                { name: 'MPN', value: 'GR0402F10KTAG00' }
+              ]
+            }
+          }
+        },
+        { aborted: false }
+      )
+      expect(metric).toHaveBeenCalledWith(
+        expect.objectContaining({ category: 'resistor', score: 80 / 90 })
+      )
+      expect(parse).toHaveBeenCalledTimes(score < 0.9 ? 1 : 0)
+      expect(view.inputEvidence.supplementation).toMatchObject({
+        stage: score < 0.9 ? 'supplemented' : 'initial'
+      })
+    } finally {
+      metric.mockRestore()
+      engine.release('threshold')
+    }
+  })
+})
+
+it.each(['no source', 'rule only', 'owned without power'] as const)(
+  'tracks explicit fields and source power: %s',
+  async (state) => {
+    const mpn = 'GR0402F10KTAG00'
+    const { registry, parse } = observed()
+    const engine = new BusinessEngine(registry)
+    const { facts, projection } = catalogFactsFromPairs(
+      state === 'owned without power'
+        ? [
+            catalogPairFixture('resistor', 0, {
+              mpn,
+              packageCode: '0402',
+              specs: { resistanceOhm: 10000, tolerancePercent: 1 }
+            })
+          ]
+        : []
+    )
+    const fields = [
+      { name: '料号', value: 'GR0603F1KT5G00' },
+      { name: 'value', value: '10kΩ' },
+      { name: 'package', value: '0402' },
+      { name: 'tolerance', value: '±1%' }
+    ]
+    if (state !== 'no source')
+      fields.push({ name: 'MPN', value: mpn }, { name: '厂商料号', value: mpn })
+    const view = await engine.run(
+      {
+        ...base,
+        id: state,
+        facts,
+        catalogRules: projection.rules,
+        input: {
+          kind: 'bom',
+          input: {
+            context: 'STRUCTURED_BOM_FIELDS',
+            category: 'resistor',
+            fields
+          }
+        }
+      },
+      { aborted: false }
+    )
+    expect(view.request?.coreValue).toBe(10000)
+    expect(parse).toHaveBeenCalledTimes(state === 'no source' ? 0 : 1)
+    const [first] = engine.page(view.id, 0, 1)
+    if (state === 'no source') {
+      expect(view.inputEvidence.supplementation).toMatchObject({ stage: 'initial' })
+      expect(first.comparison.specMatch?.score).toBe(80 / 90)
+      expect(view.request?.capability.power).toBeUndefined()
+    } else {
+      expect(view.inputEvidence.supplementation).toMatchObject({
+        stage: 'supplemented',
+        trigger: 'first-score-below-0.9',
+        requestVersion: 2
+      })
+      expect(view.inputEvidence.fieldOrigins).toContainEqual(
+        expect.objectContaining({ field: 'power', source: 'pn-fallback', partNumber: mpn })
+      )
+      expect(view.request?.capability.power).toBe(0.0625)
+      expect(first.comparison.specMatch?.score).toBe(1)
+      expect(
+        first.comparison.specMatch?.breakdown.find((item) => item.field === 'power')
+          ?.explicitlySubmitted
+      ).toBeUndefined()
+    }
+  }
+)

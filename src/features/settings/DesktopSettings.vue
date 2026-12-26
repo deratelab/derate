@@ -29,6 +29,7 @@ import ShortcutSettings from './ShortcutSettings.vue'
 
 import { themes, themeMode, setTheme } from '@/composables/useDesktopTheme'
 import CatalogMaintenance from './CatalogMaintenance.vue'
+import ManagedMcpSettings from './ManagedMcpSettings.vue'
 
 defineOptions({ name: 'DesktopSettings' })
 type SettingsSection = typeof SETTINGS_SECTIONS[number]['id']
@@ -51,6 +52,7 @@ const sectionEnglish: Record<SettingsSection, string> = {
   manufacturers: 'Manufacturers',
   'manufacturer-preferences': 'Manufacturer preferences',
   'catalog-maintenance': 'Local Catalog',
+  'managed-mcp': 'MCP Service',
   diagnostics: 'Diagnostics',
   shortcuts: 'Shortcuts'
 }
@@ -265,6 +267,9 @@ function retryPersist(): void {
         <ManufacturerPreferences v-if="preferencesVisited" ref="manufacturerPreferences" />
       </section>
 
+      <section v-if="activeSection === 'managed-mcp'" class="ds-section ds-mcp" :aria-label="t('settings.mcp-title')">
+        <ManagedMcpSettings />
+      </section>
       <section v-if="activeSection === 'diagnostics'" class="ds-section" :aria-label="t('settings.diagnostics')">
         <DiagnosticSettings />
       </section>
@@ -460,6 +465,10 @@ function retryPersist(): void {
 @media (max-width: $bp-compact) {
   .ds-layout {
     flex-direction: column;
+  }
+
+  .ds-mcp {
+    align-self: stretch;
   }
 
   .ds-nav {

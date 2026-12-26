@@ -21,7 +21,7 @@ const FRAME_BYTES: usize = 4 * 1024 * 1024;
     rename_all_fields = "camelCase",
     deny_unknown_fields
 )]
-enum Request {
+pub(super) enum Request {
     Lookup {
         generation: Option<u64>,
         part_keys: Vec<String>,
@@ -74,7 +74,7 @@ fn summary(
         json!({"type":"summary","summary":read_public_summary(tx,catalog_schema::detect_legacy_databases(profile)?)?}),
     )
 }
-pub fn batch_profile(profile: &Path, input: &[u8], mut out: impl Write) -> Result<()> {
+pub(super) fn parse_request(input: &[u8]) -> Result<Request> {
     if input.len() > 512 * 1024 {
         return Err(error("query-invalid"));
     }
@@ -124,55 +124,119 @@ pub fn batch_profile(profile: &Path, input: &[u8], mut out: impl Write) -> Resul
             }
         }
     };
+    Ok(request)
+}
+pub fn batch_profile(profile: &Path, input: &[u8], mut out: impl Write) -> Result<()> {
+    let request = parse_request(input)?;
     let mut cumulative = 0;
     // Provisional frames are internal only and MUST be discarded if postflight fails.
-    let complete=read_profile(profile,|tx|{
-        match request {
-            Request::Summary{}=>{
-                let generation=current_generation(tx)?;
-                summary(tx,profile,&mut out,&mut cumulative)?;
-                Ok(json!({"type":"complete","generation":generation,"checkedCount":0,"returnedCount":0}))
-            }
-            Request::Lookup{generation,part_keys,include_summary}=>{
-                let generation=match generation {Some(expected)=>{check_generation(tx,expected)?;expected},None=>current_generation(tx)?};
-                if include_summary {summary(tx,profile,&mut out,&mut cumulative)?;}
-                let mut returned=0;
-                for keys in part_keys.chunks(50) {
-                    let mut page=read_public_lookup(tx,generation,keys)?;
-                    returned+=count_array(&page,"parts")?;
-                    page["type"]=json!("lookup");
-                    write_frame(&mut out,&mut cumulative,page)?;
-                }
-                Ok(json!({"type":"complete","generation":generation,"checkedCount":part_keys.len(),"returnedCount":returned}))
-            }
-            Request::Scan{generation,offset,limit,include_summary}=>{
-                check_generation(tx,generation)?;
-                if include_summary {summary(tx,profile,&mut out,&mut cumulative)?;}
-                let mut checked=0u32;
-                let mut next=offset;
-                let mut total=0u64;
-                for _ in 0..10 {
-                    if checked>=limit {break;}
-                    let mut page=read_public_page(tx,generation,next,(limit-checked).min(200))?;
-                    total=page["total"].as_u64().ok_or_else(||error("database-unavailable"))?;
-                    let rows=u32::try_from(count_array(&page,"parts")?).map_err(|_|error("database-unavailable"))?;
-                    if rows==0 && u64::from(next)<total {return Err(error("database-unavailable"));}
-                    page["type"]=json!("page");
-                    if cumulative + serde_json::to_vec(&page)?.len() + 1024 > OUTPUT_BYTES {
-                        if checked == 0 {return Err(error("package-limit"));}
-                        break;
-                    }
-                    write_frame(&mut out,&mut cumulative,page)?;
-                    checked+=rows;
-                    next=next.checked_add(rows).ok_or_else(||error("query-invalid"))?;
-                    if u64::from(next)>=total {break;}
-                }
-                Ok(json!({"type":"complete","generation":generation,"checkedCount":checked,"returnedCount":checked,"total":total,"nextOffset":next}))
-            }
-        }
-    }).map_err(|e|error(&e.code))?;
+    let complete = read_profile(profile, |tx| {
+        execute_request(tx, profile, request, &mut out, &mut cumulative)
+    })
+    .map_err(|e| error(&e.code))?;
     // No success marker is sent before the transaction and both file-group fences finish.
     write_frame(&mut out, &mut cumulative, complete).map_err(|e| error(&e.code))
+}
+fn execute_request(
+    tx: &rusqlite::Connection,
+    profile: &Path,
+    request: Request,
+    out: &mut impl Write,
+    cumulative: &mut usize,
+) -> Result<Value> {
+    match request {
+        Request::Summary {} => {
+            let generation = current_generation(tx)?;
+            summary(tx, profile, out, cumulative)?;
+            Ok(
+                json!({"type":"complete","generation":generation,"checkedCount":0,"returnedCount":0}),
+            )
+        }
+        Request::Lookup {
+            generation,
+            part_keys,
+            include_summary,
+        } => {
+            let generation = match generation {
+                Some(expected) => {
+                    check_generation(tx, expected)?;
+                    expected
+                }
+                None => current_generation(tx)?,
+            };
+            if include_summary {
+                summary(tx, profile, out, cumulative)?;
+            }
+            let mut returned = 0;
+            for keys in part_keys.chunks(50) {
+                let mut page = read_public_lookup(tx, generation, keys)?;
+                returned += count_array(&page, "parts")?;
+                page["type"] = json!("lookup");
+                write_frame(out, cumulative, page)?;
+            }
+            Ok(
+                json!({"type":"complete","generation":generation,"checkedCount":part_keys.len(),"returnedCount":returned}),
+            )
+        }
+        Request::Scan {
+            generation,
+            offset,
+            limit,
+            include_summary,
+        } => {
+            check_generation(tx, generation)?;
+            if include_summary {
+                summary(tx, profile, out, cumulative)?;
+            }
+            let mut checked = 0u32;
+            let mut next = offset;
+            let mut total = 0u64;
+            for _ in 0..10 {
+                if checked >= limit {
+                    break;
+                }
+                let mut page = read_public_page(tx, generation, next, (limit - checked).min(200))?;
+                total = page["total"]
+                    .as_u64()
+                    .ok_or_else(|| error("database-unavailable"))?;
+                let rows = u32::try_from(count_array(&page, "parts")?)
+                    .map_err(|_| error("database-unavailable"))?;
+                if rows == 0 && u64::from(next) < total {
+                    return Err(error("database-unavailable"));
+                }
+                page["type"] = json!("page");
+                if *cumulative + serde_json::to_vec(&page)?.len() + 1024 > OUTPUT_BYTES {
+                    if checked == 0 {
+                        return Err(error("package-limit"));
+                    }
+                    break;
+                }
+                write_frame(out, cumulative, page)?;
+                checked += rows;
+                next = next
+                    .checked_add(rows)
+                    .ok_or_else(|| error("query-invalid"))?;
+                if u64::from(next) >= total {
+                    break;
+                }
+            }
+            Ok(
+                json!({"type":"complete","generation":generation,"checkedCount":checked,"returnedCount":checked,"total":total,"nextOffset":next}),
+            )
+        }
+    }
+}
+#[cfg(all(windows, test))]
+pub(super) fn collect_request(
+    tx: &rusqlite::Connection,
+    profile: &Path,
+    request: Request,
+) -> Result<Vec<u8>> {
+    let mut output = Vec::new();
+    let mut cumulative = 0;
+    let complete = execute_request(tx, profile, request, &mut output, &mut cumulative)?;
+    write_frame(&mut output, &mut cumulative, complete)?;
+    Ok(output)
 }
 #[cfg(test)]
 mod tests {
