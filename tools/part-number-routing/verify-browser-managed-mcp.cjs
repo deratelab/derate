@@ -50,7 +50,9 @@ async function main() {
         canEnable: false,
         minNodeMajor: 20,
         observedSessions: 0,
-        catalogAvailable: false
+        catalogAvailable: true,
+        catalogMode: 'off',
+        canEnableCatalog: false
       }
       const ready = {
         ...initial,
@@ -61,6 +63,19 @@ async function main() {
         source: 'user-selected',
         version: '20.19.4',
         architecture: 'x64'
+      }
+      const enabledOff = {
+        ...ready,
+        state: 'enabled',
+        canEnable: false,
+        catalogAvailable: true,
+        catalogMode: 'off',
+        canEnableCatalog: true
+      }
+      const enabledActive = {
+        ...enabledOff,
+        catalogMode: 'active',
+        canEnableCatalog: false
       }
       const detectedToken = '11111111-2222-4333-8444-555555555555'
       let status = initial,
@@ -110,7 +125,15 @@ async function main() {
               return status
             }
             if (cmd === 'managed_mcp_enable') {
-              status = { ...ready, state: 'enabled', canEnable: false }
+              status = enabledOff
+              return status
+            }
+            if (cmd === 'managed_mcp_enable_catalog') {
+              status = enabledActive
+              return status
+            }
+            if (cmd === 'managed_mcp_disable_catalog') {
+              status = enabledOff
               return status
             }
             if (cmd === 'managed_mcp_disable') {
@@ -207,15 +230,44 @@ async function main() {
       () => !document.querySelector('[data-testid="managed-mcp-enable"]')?.disabled
     )
     assert.equal((await by('node-path').innerText()).trim(), 'D:\\Program Files\\nodejs\\node.exe')
-    assert.equal(await settings.getByRole('switch').getAttribute('aria-checked'), 'false')
-    await settings.getByRole('switch').press('Space')
+    assert.equal(await by('enable').getAttribute('aria-checked'), 'false')
+    assert.equal(await by('catalog-toggle').isDisabled(), true)
+    await by('enable').press('Space')
     await page.waitForFunction(
       () =>
         document.querySelector('[data-testid="managed-mcp-status"]')?.textContent?.trim() ===
         'Enabled'
     )
     await by('template').waitFor()
-    assert.equal(await settings.getByRole('switch').getAttribute('aria-checked'), 'true')
+    assert.equal(await by('disable').getAttribute('aria-checked'), 'true')
+    assert.equal(await by('catalog-toggle').isEnabled(), true)
+    assert.equal(await by('catalog-toggle').getAttribute('aria-checked'), 'false')
+    assert.match(await by('value').innerText(), /offline circuit calculators/i)
+    assert.doesNotMatch(await by('value').innerText(), /Catalog/i)
+    await by('catalog-toggle').click()
+    await by('catalog-confirm').waitFor()
+    await by('catalog-confirm-cancel').click()
+    assert.equal(await by('catalog-confirm').count(), 0)
+    await by('catalog-toggle').click()
+    await by('catalog-confirm-enable').click()
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="managed-mcp-catalog-status"]')
+          ?.textContent?.trim() === 'Shared (read-only)'
+    )
+    assert.equal(await by('catalog-toggle').getAttribute('aria-checked'), 'true')
+    assert.match(await by('value').innerText(), /read-only local Catalog/i)
+    assert.match(await by('try-prompt').innerText(), /datasheet verification/i)
+    await by('catalog-toggle').click()
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector('[data-testid="managed-mcp-catalog-status"]')
+          ?.textContent?.trim() === 'Off'
+    )
+    assert.match(await by('value').innerText(), /offline circuit calculators/i)
+    assert.doesNotMatch(await by('value').innerText(), /Catalog/i)
     assert.equal(await by('copy').isEnabled(), true)
     await by('disable').click()
     await page.waitForFunction(
@@ -295,6 +347,10 @@ async function main() {
         'managed_mcp_select_detected',
         'managed_mcp_enable',
         'managed_mcp_template',
+        'managed_mcp_enable_catalog',
+        'managed_mcp_template',
+        'managed_mcp_disable_catalog',
+        'managed_mcp_template',
         'managed_mcp_disable',
         'managed_mcp_disable',
         'managed_mcp_template',
@@ -303,7 +359,7 @@ async function main() {
     )
     assert.deepEqual(errors, [])
     console.log(
-      'PASS isolated Chromium managed MCP: search route, default off, keyboard picker cancellation, native-only readiness, enable/stop retry, JSON/TOML, page-local copy, failed recheck, bilingual, Catalog off, eight commands with token-only selection'
+      'PASS isolated Chromium managed MCP: search route, default off, keyboard picker cancellation, native-only readiness, enable/stop retry, independent Catalog sharing confirm/revoke, dynamic guide copy, JSON/TOML, page-local copy, failed recheck, bilingual, ten commands with token-only selection'
     )
   } finally {
     await browser?.close()

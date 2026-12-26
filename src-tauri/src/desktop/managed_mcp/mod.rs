@@ -16,7 +16,6 @@ fn runtime_error(code: &'static str) -> CatalogError {
 
 mod native_child;
 
-#[cfg(test)]
 mod active;
 
 pub(in crate::desktop) mod controller;

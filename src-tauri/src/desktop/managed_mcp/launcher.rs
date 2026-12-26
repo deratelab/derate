@@ -178,18 +178,14 @@ struct Pending {
     catalog_allowed: bool,
     // Native alone records which public request consumed Catalog data.
     // Pure requests retain service epoch only.
-    #[cfg(test)]
     produced: Option<(
         Authorization,
         super::active::Host,
         Instant,
         std::path::PathBuf,
     )>,
-    #[cfg(test)]
     active_started: bool,
-    #[cfg(test)]
     post_done: bool,
-    #[cfg(test)]
     revoke_sent: bool,
 }
 fn safe_error(record: &Pending, original: &Value, code: &str) -> Result<Vec<u8>> {
@@ -212,7 +208,6 @@ fn safe_error(record: &Pending, original: &Value, code: &str) -> Result<Vec<u8>>
     bytes.push(b'\n');
     Ok(bytes)
 }
-#[cfg(test)]
 struct Job {
     id: u64,
     token: u64,
@@ -223,7 +218,6 @@ struct Job {
     cancel: Arc<AtomicBool>,
     rx: Receiver<Result<(super::active::Host, Vec<Value>)>>,
 }
-#[cfg(test)]
 impl Drop for Job {
     fn drop(&mut self) {
         self.cancel.store(true, Ordering::Release);
@@ -312,7 +306,6 @@ impl OwnedChild {
             Err(TrySendError::Disconnected(_)) => Err(state::error("managed-unavailable")),
         }
     }
-    #[cfg(test)]
     fn send_bounded(&self, frame: Vec<u8>, deadline: Instant, cancel: &AtomicBool) -> Result<()> {
         let tx = self
             .input
@@ -341,7 +334,6 @@ impl OwnedChild {
             }
         }
     }
-    #[cfg(test)]
     fn send_revoke(&self, token: u64, cancel: &AtomicBool) -> Result<()> {
         let (ack, receipt) = mpsc::sync_channel(1);
         let mut frame = ChildInput {
@@ -553,16 +545,13 @@ fn serve_inner(
         let mut pending: Vec<Pending> = Vec::new();
         let mut last_read = 0u64;
         let mut next_token = 0u64;
-        #[cfg(test)]
         let mut active_job: Option<Job> = None;
-        #[cfg(test)]
         let mut host: Option<(Authorization, super::active::Host)> = None;
         loop {
             if cancel.load(Ordering::Acquire) {
                 return Err(state::error("managed-stale"));
             }
             same(store, &expected)?;
-            #[cfg(test)]
             if let Some(job) = active_job.as_ref() {
                 match job.rx.try_recv() {
                     Ok(result) => {
@@ -574,6 +563,7 @@ fn serve_inner(
                         match result {
                             Ok((authenticated, frames)) => {
                                 host = Some((job.auth.clone(), authenticated.clone()));
+                                #[cfg(test)]
                                 let _ = crate::desktop::catalog::managed_active::pause(
                                     &job.profile,
                                     "broker-queued",
@@ -619,6 +609,7 @@ fn serve_inner(
                                         } else {
                                             child.send_bounded(encoded(json!({"kind":"catalog-done","operationToken":token,"requestId":id,"rpcId":rpc}))?,job.end,&cancel)?;
                                             record.post_done = true;
+                                            #[cfg(test)]
                                             let _ = crate::desktop::catalog::managed_active::pause(
                                                 &job.profile,
                                                 "post-read-done",
@@ -646,20 +637,20 @@ fn serve_inner(
             // lifetime. Proactively abort the exact still-pending Worker token
             // if its captured catalog grant becomes stale after catalog-done.
             // Already serialized output still meets the final write fence.
-            #[cfg(test)]
             for record in &mut pending {
                 if !record.post_done || record.revoke_sent {
                     continue;
                 }
-                if let Some((auth, live, end, profile)) = record.produced.as_ref() {
+                if let Some((auth, live, end, _profile)) = record.produced.as_ref() {
                     let check_end = (*end).min(Instant::now() + Duration::from_millis(100));
                     if store.delivery_snapshot(auth, check_end).is_err()
                         || !super::active::live(live)
                     {
                         child.send_revoke(record.token, &cancel)?;
                         record.revoke_sent = true;
+                        #[cfg(test)]
                         let _ = crate::desktop::catalog::managed_active::revoke_sent(
-                            profile,
+                            _profile,
                             record.token,
                         );
                     }
@@ -706,13 +697,9 @@ fn serve_inner(
                         end: received + Duration::from_secs(10),
                         tool,
                         catalog_allowed,
-                        #[cfg(test)]
                         produced: None,
-                        #[cfg(test)]
                         active_started: false,
-                        #[cfg(test)]
                         post_done: false,
-                        #[cfg(test)]
                         revoke_sent: false,
                     });
                     child.send(wrapped(&frame, next_token)?)?;
@@ -753,10 +740,10 @@ fn serve_inner(
                             if response_id.is_null() && value.get("error").is_none() {
                                 return Err(state::error("managed-frame-invalid"));
                             }
-                            #[cfg(test)]
-                            if let Some((auth, origin, end, profile)) = record.produced.as_ref() {
+                            if let Some((auth, origin, end, _profile)) = record.produced.as_ref() {
+                                #[cfg(test)]
                                 let _ = crate::desktop::catalog::managed_active::pause(
-                                    profile,
+                                    _profile,
                                     "rpc-serialized",
                                     *end,
                                 );
@@ -815,7 +802,6 @@ fn serve_inner(
                                 return Err(state::error("managed-frame-invalid"));
                             }
                             pending.swap_remove(pos);
-                            #[cfg(test)]
                             if let Some(job) = active_job.as_ref().filter(|job| job.token == token)
                             {
                                 job.cancel.store(true, Ordering::Release);
@@ -849,7 +835,6 @@ fn serve_inner(
                                 child.send(encoded(json!({"kind":"catalog-error","operationToken":token,"requestId":request_id,"rpcId":rpc,"code":"timeout"}))?)?;
                                 continue;
                             }
-                            #[cfg(test)]
                             {
                                 let record = pending.iter_mut().find(|p| p.token == token).unwrap();
                                 if record.active_started || active_job.is_some() {
@@ -903,8 +888,6 @@ fn serve_inner(
                                     }
                                 }
                             }
-                            #[cfg(not(test))]
-                            child.send(encoded(json!({"kind":"catalog-error","operationToken":token,"requestId":request_id,"rpcId":rpc,"code":"catalog-not-configured"}))?)?;
                         }
                         ChildEnvelope::CatalogCancel {
                             operation_token: token,
@@ -919,7 +902,6 @@ fn serve_inner(
                             {
                                 return Err(state::error("managed-frame-invalid"));
                             }
-                            #[cfg(test)]
                             if let Some(job) = active_job.as_ref().filter(|j| {
                                 j.id == request_id
                                     && j.token == token

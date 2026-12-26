@@ -1,4 +1,4 @@
-//! Test-only managed active reader supervision; the actual read happens in a
+//! Managed active reader supervision; the actual read happens in a
 //! dedicated owned Job child and uses the same native active lease/transaction.
 use super::{
     native_child::NativeChild,
@@ -138,6 +138,7 @@ pub(super) fn read(
     };
     // Do not wait indefinitely for pipe tasks on unverified terminal status.
     // NativeChild's owned Job closes with durable receipt retained on failure.
+    #[cfg(test)]
     eprintln!(
         "active reader terminal {}",
         result
@@ -176,17 +177,22 @@ pub(super) fn read(
     if !live(&host) {
         return Err(state::error("query-unavailable"));
     }
-    // Strip only the exact libtest prelude. This entry is absent from release.
-    eprintln!(
-        "active reader bytes={} lf-prefix={} crlf-prefix={}",
-        output.len(),
-        output.starts_with(b"\nrunning 1 test\n"),
-        output.starts_with(b"\r\nrunning 1 test\r\n")
-    );
-    let data = output
-        .strip_prefix(b"\nrunning 1 test\n")
-        .or_else(|| output.strip_prefix(b"\r\nrunning 1 test\r\n"))
-        .ok_or_else(|| state::error("query-unavailable"))?;
+    #[cfg(test)]
+    let data = {
+        // Strip only the exact libtest prelude in test builds.
+        eprintln!(
+            "active reader bytes={} lf-prefix={} crlf-prefix={}",
+            output.len(),
+            output.starts_with(b"\nrunning 1 test\n"),
+            output.starts_with(b"\r\nrunning 1 test\r\n")
+        );
+        output
+            .strip_prefix(b"\nrunning 1 test\n")
+            .or_else(|| output.strip_prefix(b"\r\nrunning 1 test\r\n"))
+            .ok_or_else(|| state::error("query-unavailable"))?
+    };
+    #[cfg(not(test))]
+    let data = output.as_slice();
     if data.len() > MAX_OUTPUT || data.last() != Some(&b'\n') {
         return Err(state::error("query-unavailable"));
     }
@@ -217,6 +223,7 @@ pub(super) fn read(
         }
         frames.push(value);
     }
+    #[cfg(test)]
     eprintln!(
         "active reader frames={} last-type={:?}",
         frames.len(),

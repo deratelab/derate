@@ -60,11 +60,11 @@ pub(super) struct Lifecycle {
     // Keep all fixed slot identities present and non-replaceable.
     _slots: Vec<File>,
     exclusive: bool,
-    #[cfg(test)]
+    #[cfg(any(test, not(feature = "workbench-validation")))]
     session: Option<String>,
-    #[cfg(test)]
+    #[cfg(any(test, not(feature = "workbench-validation")))]
     profile_id: (u32, u64),
-    #[cfg(test)]
+    #[cfg(any(test, not(feature = "workbench-validation")))]
     peers: Vec<(usize, super::catalog_permit_transport::Channel)>,
 }
 impl Lifecycle {
@@ -97,23 +97,23 @@ impl Lifecycle {
             .iter()
             .map(|name| lock_file(&root.join(name), create))
             .collect::<Result<Vec<_>>>()?;
-        #[cfg(test)]
+        #[cfg(any(test, not(feature = "workbench-validation")))]
         let profile_id = catalog_schema::windows_file_id(&root.join(MAINTENANCE))?;
         Ok(Self {
             file,
             _guards,
             _slots,
             exclusive: true,
-            #[cfg(test)]
+            #[cfg(any(test, not(feature = "workbench-validation")))]
             session: None,
-            #[cfg(test)]
+            #[cfg(any(test, not(feature = "workbench-validation")))]
             profile_id,
-            #[cfg(test)]
+            #[cfg(any(test, not(feature = "workbench-validation")))]
             peers: Vec::new(),
         })
     }
     pub(super) fn drain(&mut self, deadline: Instant) -> Result<()> {
-        #[cfg(test)]
+        #[cfg(any(test, not(feature = "workbench-validation")))]
         {
             self.session = None;
             self.peers.clear();
@@ -136,11 +136,11 @@ impl Lifecycle {
         }
     }
 }
-#[cfg(test)]
-pub(super) use validation::ReadLease;
+#[cfg(any(test, not(feature = "workbench-validation")))]
+pub(super) use active_lease::ReadLease;
 
-#[cfg(test)]
-mod validation {
+#[cfg(any(test, not(feature = "workbench-validation")))]
+mod active_lease {
     use super::super::catalog_permit_transport::Channel;
     use super::*;
     use serde::{Deserialize, Serialize};
