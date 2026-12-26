@@ -134,7 +134,10 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
     source: 'catalog-local',
     parameterSupport: SUPPORTED.has(p.schemaKey) ? 'supported' : 'opaque',
     entry,
-    evidence: { localCatalogItem: item, generation: snapshot.summary.generation }
+    evidence: {
+      localCatalogItem: item, generation: snapshot.summary.generation,
+      ...(entry.catalogInductorFacts?.dcrOhm === null && raw.dcrOhm !== undefined ? { invalidDcr: true } : {})
+    }
   }
 }
 

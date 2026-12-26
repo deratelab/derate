@@ -4,6 +4,7 @@ import { candidateCurrents, resolveEffectiveCurrentLimit } from '@/domain/part-n
 import { resolveManufacturerId, type ManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import { normalizeSize, parsePower, parseVoltage, tolerancePercentOf } from '@/shared/units/component-units'
 import type { BusinessDecision } from './candidate-evaluation'
+import { lifecycleAllowsAutoRecommendation } from './catalog-authority'
 import { readInductorDcr } from './categories/inductor/projection'
 
 const resistorPreset = { sizes: ['0402', '0201', '0603'], tolerance: [5, 1] }
@@ -67,6 +68,27 @@ export function explicitFit(row: BusinessDecision, request: CandidateRequest) {
   }
 }
 
+/** Individual qualification only. A complete, permitted pool is required before any write. */
+export function automaticAssessment(row: BusinessDecision, request: CandidateRequest) {
+  const { fact, comparison } = row
+  const source = row.eligibleForVerifiedSelection ? 'verified' : fact.source === 'rule-generated' ? 'draft' : 'reference'
+  const dcr = fact.entry.catalogInductorFacts?.dcrOhm
+  const warning = fact.evidence.invalidDcr ? 'invalid-dcr' : dcr === 0 ? 'zero-dcr' : null
+  const mwv = comparison.voltageReference?.status
+  const unmet = comparison.capabilityReasons.find((item) => item.actual !== 'unknown')
+  const missing = comparison.capabilityReasons.find((item) => item.actual === 'unknown')
+  const reason = unmet ? 'unmet' : mwv === 'unsatisfied' ? 'voltage-exceeded' :
+    warning === 'invalid-dcr' ? warning :
+    warning && request.capability.dcrLimit !== undefined ? warning :
+    missing ? 'missing-evidence' : mwv === 'unverified' ? 'voltage-unverified' :
+    request.category === 'mlcc' && !request.capability.voltage ? 'voltage-required' :
+    request.coreValue === undefined && !request.coreValueBranches?.length ? 'core-required' :
+    source === 'reference' || !row.compatible || !comparison.hardMatched || fact.parameterSupport !== 'supported' ||
+    fact.evidence.ruleConflict || !lifecycleAllowsAutoRecommendation(fact.entry) ? 'reference' : null
+  const group = !reason ? 0 : reason === 'reference' ? 1 : unmet || mwv === 'unsatisfied' ? 3 : 2
+  return { source, group, reason, field: unmet?.field ?? missing?.field, warning, allowed: reason === null } as const
+}
+
 export function specificationKey(row: BusinessDecision, request: CandidateRequest, preferred: ReadonlySet<ManufacturerId>) {
   const entry = row.fact.entry
   const maker = entry.catalogPreferenceId ?? (entry.localCatalog ? null : resolveManufacturerId(entry.manufacturer, entry.category))
@@ -83,9 +105,9 @@ export function specificationKey(row: BusinessDecision, request: CandidateReques
           minimum ? 0 : position(capacitorPreset.voltage, volts || null)]
       : []
   const fit = explicitFit(row, request)
-  const source = row.eligibleForVerifiedSelection ? 0 : row.fact.source === 'rule-generated' ? 1 : 2
-  const reasons = row.comparison.capabilityReasons
-  const group = reasons.some((reason) => reason.actual !== 'unknown') ? 3 : reasons.length ? 2 : source === 2 ? 1 : 0
+  const assessment = automaticAssessment(row, request)
+  const source = assessment.source === 'verified' ? 0 : assessment.source === 'draft' ? 1 : 2
+  const group = assessment.group
   const priority = [group, source, Number(!fit.required || fit.equal !== fit.required), -fit.equal,
     Number(!maker || !preferred.has(maker)), minimum && volts >= minimum ? volts - minimum : 0, ...preset]
   const core = row.comparison.specMatch?.breakdown.find((item) => item.field === 'value')?.actual

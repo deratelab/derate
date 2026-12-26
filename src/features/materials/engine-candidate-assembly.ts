@@ -160,7 +160,6 @@ export function collectCatalogTombstoneDiagnostics(
 export interface RuleFoldingSession {
   ruleAvailable(fact: BusinessFact): boolean
   readonly foldedRules: ReadonlyMap<string, BusinessFact>
-  resetDerived(): void
   projectFacts(
     generated: readonly BusinessFact[],
     parsedFacts: readonly BusinessFact[],
@@ -203,10 +202,6 @@ export function createRuleFoldingSession(
   return {
     ruleAvailable,
     foldedRules,
-    resetDerived() {
-      localConflicts.clear()
-      foldedRules.clear()
-    },
     projectFacts(generated, parsedFacts, conflicts) {
       const byIdentity = new Map<string, BusinessFact[]>()
       for (const other of [...generated, ...parsedFacts]) {

@@ -8,7 +8,7 @@ import {
   submittedSpecFields,
   type PreparedBusinessInput
 } from './part-number/input-understanding'
-import { parsedBusinessFact } from './part-number/candidate-sources'
+import { parsedBusinessCandidate, parsedBusinessFact } from './part-number/candidate-sources'
 import type { BusinessFact } from './part-number/candidate-evaluation'
 import type { BusinessParseMatch, BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
@@ -18,13 +18,13 @@ import { projectResistorParams } from './part-number/categories/resistor/project
 import { projectMlccParams } from './part-number/categories/mlcc/projection'
 import { projectInductorParams } from './part-number/categories/inductor/projection'
 import { buildCandidateRequest } from './part-number/field-semantics'
-import { readBomDecisionScore } from './part-number/bom-decision'
+import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import type { SpecUnderstanding } from './part-number/spec-understanding-core'
 import type { BusinessRun } from './engine'
-import type { CatalogFactIndex, EvaluatedPool } from './engine-pool-store'
+import type { CatalogFactIndex } from './engine-pool-store'
 import { findCatalogTombstonesForMpn } from './engine-candidate-assembly'
-import { trimCatalogMpn } from '@/features/catalog-records/local-catalog'
-import type { LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
+import { localCatalogPartKey, trimCatalogMpn } from '@/features/catalog-records/local-catalog'
+import { localCatalogRuleConflict, mayAuthorizeLocalCatalog, type LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
 
 export const understandingEvidence = (value: SpecUnderstanding) => ({
   intent: value.intent,
@@ -198,11 +198,47 @@ function resolveIdentityLookup(
   }
 }
 
+function bomSource(index: CatalogFactIndex, rules: LocalCatalogRules | undefined,
+  explicit: SpecUnderstanding['sourceManufacturer'], pn: string, result: BusinessParseResult) {
+  if (explicit && !explicit.id) return null
+  if (result.status !== 'matched' && result.status !== 'unknown') return null
+  const match = result.matches[0]
+  const decoded = match && resolveManufacturerId(match.manufacturer, match.category)
+  if (match && (!decoded || (explicit && decoded !== explicit.id))) return null
+  const maker = explicit?.id ?? decoded
+  const exact = trimCatalogMpn(pn)
+  const rows = (index.catalogParts.get(exact) ?? []).filter(({ fact }) =>
+    !maker || fact.entry.localCatalog?.manufacturerSlug === maker)
+  if (findCatalogTombstonesForMpn(rules, exact).some((item) => !maker || item.manufacturerSlug === maker)) return null
+  if (!rows.length) {
+    if (!maker || !match || rules?.ownedKeys.includes(localCatalogPartKey(maker, exact))) return null
+    return undefined
+  }
+  const { fact } = rows[0]
+  if (rows.length !== 1 || fact.parameterSupport !== 'supported' || !mayAuthorizeLocalCatalog(fact) ||
+      (match && (match.category !== fact.entry.category || localCatalogRuleConflict(fact, parsedBusinessCandidate(match))))) return null
+  const { category, specs, localCatalog } = fact.entry
+  const positive = (key: string) => Number(specs[key]) > 0 && Number.isFinite(Number(specs[key])) ? Number(specs[key]) : undefined
+  const request: CandidateRequest = {
+    category, textTokens: [], package: specs.size,
+    coreValue: category === 'resistor' && specs.resistanceOhm === '0' ? 0 :
+      positive(category === 'resistor' ? 'resistanceOhm' : category === 'mlcc' ? 'capacitanceF' : 'inductanceH'),
+    dielectric: category === 'mlcc' ? specs.dielectric : undefined,
+    capability: {
+      tolerance: specs.tolerance,
+      power: category === 'resistor' ? positive('ratedPowerW') : undefined,
+      voltage: category === 'mlcc' ? positive('ratedVoltageV') : undefined
+    }
+  }
+  return { request, catalogKey: localCatalog!.partKey }
+}
+
 export function routeBusinessInput(
   run: BusinessRun,
   registry: RuleRegistry,
   hasBaseParser: boolean,
-  factIndex: CatalogFactIndex
+  factIndex: CatalogFactIndex,
+  withinBudget: () => boolean = () => true
 ): RoutedBusinessInput {
   let request: CandidateRequest | null = null
   let blocked = false
@@ -285,6 +321,18 @@ export function routeBusinessInput(
     // prepareBusinessBom 始终传入 bomContext，因此 BOM 不进入 IdentityLookupIntent；
     // 仅含 MPN 的 BOM 走后续有界来源补充，手填目标由 verifyTarget 独立核对。
     prepared = prepareBusinessBom(input.input, { facts: run.facts })
+    const initial = prepared
+    if (hasBaseParser && hasSupplementOpportunity(initial))
+      prepared = supplementBusinessInput(initial, registry, (pn, result) =>
+        bomSource(factIndex, run.catalogRules, initial.understanding.sourceManufacturer, pn, result), withinBudget)
+    const supplementation = prepared === initial ? { stage: 'initial', requestVersion: 1 } : {
+      stage: 'supplemented',
+      trigger: initial.understanding.diagnostics.some((item) => item.kind === 'MISSING_CORE_PARAMETER')
+        ? 'missing-core' : 'missing-fields',
+      beforeRequest: initial.request,
+      changed: prepared.requestVersion === 2,
+      requestVersion: prepared.requestVersion
+    }
     request = prepared.request
     explicitlySubmittedFields = submittedSpecFields(prepared.understanding.fieldOrigins)
     blocked = prepared.blocked
@@ -292,6 +340,7 @@ export function routeBusinessInput(
     ruleEvidence = [...prepared.ruleEvidence]
     inputEvidence = {
       ...understandingEvidence(prepared.understanding),
+      supplementation,
       inputIntent: prepared.intent,
       classification: prepared.classification,
       symbolRoles: prepared.symbolRoles,
@@ -360,49 +409,3 @@ export function routeBusinessInput(
     prepared
   }
 }
-
-export function canSupplementMissingCoreBom(prepared: PreparedBusinessInput | undefined): boolean {
-  return Boolean(
-    prepared &&
-      prepared.understanding.diagnostics.some((d) => d.kind === 'MISSING_CORE_PARAMETER') &&
-      hasSupplementOpportunity(prepared)
-  )
-}
-
-export function needsBomSecondPassSupplement(
-  pool: EvaluatedPool,
-  blocked: boolean,
-  diagnostics: readonly unknown[]
-): boolean {
-  const first = pool.page(0, 1)[0]
-  const score = first?.comparison.specMatch
-  const decisionScore = score
-    ? readBomDecisionScore({ category: first.fact.entry.category, ...score })
-    : null
-  return (
-    (blocked &&
-      diagnostics.some(
-        (d) =>
-          typeof d === 'object' &&
-          d !== null &&
-          'kind' in d &&
-          d.kind === 'MISSING_CORE_PARAMETER'
-      )) ||
-    Boolean(
-      pool.complete &&
-        !blocked &&
-        decisionScore?.score !== null &&
-        decisionScore?.score !== undefined &&
-        decisionScore.score < 0.9
-    )
-  )
-}
-
-export function supplementBomInputOnce(
-  prepared: PreparedBusinessInput,
-  registry: RuleRegistry
-): PreparedBusinessInput {
-  return supplementBusinessInput(prepared, registry)
-}
-
-export { hasSupplementOpportunity }

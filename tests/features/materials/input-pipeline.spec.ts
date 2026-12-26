@@ -1,3 +1,4 @@
+import * as evaluation from '@/features/materials/part-number/candidate-evaluation'
 import { readInductorParams } from '@/features/materials/part-number/categories/inductor/projection'
 import * as bomScoring from '@/features/materials/part-number/bom-decision'
 import { describe, expect, it, vi } from 'vitest'
@@ -433,7 +434,7 @@ describe('Intent and staged source supplementation', () => {
     engine.verifyTarget(view.id, 'RC0603FR-0710KL')
     expect(parse).toHaveBeenCalledTimes(1)
   })
-  it('BOM low-score supplement retains explicit core and captured Intent', async () => {
+  it('BOM pre-generation supplement retains explicit core and captured Intent', async () => {
     const { registry, parse } = observed()
     const reference = parsedBusinessFact(
       materialRules.parse!({ kind: 'parse', partNumber: 'GR0603F2KT5G00' }).matches[0]
@@ -461,14 +462,14 @@ describe('Intent and staged source supplementation', () => {
     expect(view.request).toMatchObject({ coreValue: 2000, package: '0603' })
     expect(view.inputEvidence.supplementation).toMatchObject({
       stage: 'supplemented',
-      trigger: 'first-score-below-0.9'
+      trigger: 'missing-fields'
     })
     expect(view.diagnostics).toContainEqual(
       expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' })
     )
     expect(parse).toHaveBeenCalledTimes(1)
   })
-  it('BOM no first candidate cannot trigger source decoding', async () => {
+  it('BOM source decoding is independent of an empty pool', async () => {
     const { registry, parse } = observed()
     const engine = new BusinessEngine(registry)
     const view = await engine.run(
@@ -490,7 +491,7 @@ describe('Intent and staged source supplementation', () => {
     )
     expect(view.blocked).toBe(false)
     expect(view.availableCount).toBe(0)
-    expect(parse).not.toHaveBeenCalled()
+    expect(parse).toHaveBeenCalledTimes(1)
   })
   it('pure PN is decoded once after an IdentityLookupIntent', async () => {
     const { registry, parse } = observed()
@@ -686,8 +687,8 @@ describe('shared spec understanding core source-PN boundaries', () => {
   })
 })
 
-describe('BOM source supplementation threshold', () => {
-  it.each([0.899999, 0.9, 0.900001, 1])('uses a strict comparison at %s', async (score) => {
+describe('BOM source supplementation before scoring', () => {
+  it.each([0.899999, 0.9, 0.900001, 1])('does not read candidate scores at %s', async (score) => {
     const { registry, parse } = observed()
     const engine = new BusinessEngine(registry)
     const metric = vi
@@ -714,12 +715,11 @@ describe('BOM source supplementation threshold', () => {
         },
         { aborted: false }
       )
-      expect(metric).toHaveBeenCalledWith(
-        expect.objectContaining({ category: 'resistor', score: 80 / 90 })
-      )
-      expect(parse).toHaveBeenCalledTimes(score < 0.9 ? 1 : 0)
+      expect(metric).not.toHaveBeenCalled()
+      expect(parse).toHaveBeenCalledTimes(1)
+      expect(view.request?.capability.power).toBe(0.0625)
       expect(view.inputEvidence.supplementation).toMatchObject({
-        stage: score < 0.9 ? 'supplemented' : 'initial'
+        stage: 'supplemented'
       })
     } finally {
       metric.mockRestore()
@@ -773,14 +773,15 @@ it.each(['no source', 'rule only', 'owned without power'] as const)(
     expect(view.request?.coreValue).toBe(10000)
     expect(parse).toHaveBeenCalledTimes(state === 'no source' ? 0 : 1)
     const [first] = engine.page(view.id, 0, 1)
-    if (state === 'no source') {
-      expect(view.inputEvidence.supplementation).toMatchObject({ stage: 'initial' })
+    if (state !== 'rule only') {
+      expect(view.inputEvidence.supplementation).toMatchObject(state === 'no source'
+        ? { stage: 'initial' } : { stage: 'supplemented', changed: false, requestVersion: 1 })
       expect(first.comparison.specMatch?.score).toBe(80 / 90)
       expect(view.request?.capability.power).toBeUndefined()
     } else {
       expect(view.inputEvidence.supplementation).toMatchObject({
         stage: 'supplemented',
-        trigger: 'first-score-below-0.9',
+        trigger: 'missing-fields',
         requestVersion: 2
       })
       expect(view.inputEvidence.fieldOrigins).toContainEqual(
@@ -1026,4 +1027,59 @@ describe('lexical core isolation and BOM MPN-only supplementation', () => {
       engine.release(view.id)
     }
   })
+})
+
+it.each(['verified', 'tombstone', 'ambiguous', 'complete', 'blocked'] as const)(
+  'builds a single final pool and preserves source ownership for %s', async (state) => {
+    const mpn = 'ZZZ10000'
+    const pair = catalogPairFixture('resistor', 0, { mpn, status: state === 'tombstone' ? 'tombstone' : 'verified',
+      specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 } })
+    const { facts, projection } = catalogFactsFromPairs(state === 'ambiguous'
+      ? [pair, catalogPairFixture('resistor', 2, { mpn, mfr: 'yageo', manufacturerName: 'Yageo' })] : [pair])
+    const fields = [{ name: 'MPN', value: mpn }, { name: 'value', value: '10kΩ' },
+      { name: 'package', value: '0603' }, { name: 'tolerance', value: '±1%' }]
+    if (state === 'complete') fields.push({ name: 'power', value: '0.1W' })
+    if (state === 'blocked') fields.push({ name: 'power', value: '-1W' })
+    const { registry, parse } = observed()
+    const evaluate = vi.spyOn(evaluation, 'evaluateBusinessPoolAsync')
+    const plan = vi.fn(registry.rules.find((rule) => rule.plan)!.plan!)
+    const engine = new BusinessEngine({ ...registry, rules: registry.rules.map((rule) =>
+      rule === registry.rules.find((item) => item.plan) ? { ...rule, plan } : rule) })
+    try {
+      const run = { ...base, facts, catalogRules: projection.rules, id: state,
+        input: { kind: 'bom', input: { context: 'STRUCTURED_BOM_FIELDS', category: 'resistor', fields } } } as const
+      const view = await engine.run(run, { aborted: false })
+      expect(view.blocked).toBe(state === 'blocked')
+      expect(view.request?.capability.power).toBe(state === 'verified' ? 0.25 : state === 'complete' ? 0.1 : undefined)
+      if (state === 'verified') {
+        expect(view.inputEvidence.fieldOrigins).toContainEqual(expect.objectContaining({
+          field: 'power', catalogKey: pair.item.partKey, source: 'pn-fallback' }))
+        expect(plan.mock.calls[0][0].capability.power).toBe(0.25)
+        expect(view.complete).toBe(true)
+      }
+      expect(parse).toHaveBeenCalledTimes(state === 'complete' || state === 'blocked' ? 0 : 1)
+      expect(plan).toHaveBeenCalledTimes(state === 'blocked' ? 0 : 1)
+      expect(evaluate).toHaveBeenCalledTimes(state === 'blocked' ? 0 : 1)
+    } finally {
+      evaluate.mockRestore()
+    }
+  }
+)
+
+it('does not parse, supplement or evaluate again on an exact full-row cache hit', async () => {
+  const { registry, parse } = observed()
+  const engine = new BusinessEngine(registry)
+  const evaluate = vi.spyOn(evaluation, 'evaluateBusinessPoolAsync')
+  const run = { ...base, reuseScope: 'same-job', input: { kind: 'bom',
+    input: { context: 'FULL_BOM_ROW', text: 'RC0603FR-0710KL' } } } as const
+  try {
+    const first = await engine.run({ ...run, id: 'first' }, { aborted: false })
+    const next = await engine.run({ ...run, id: 'next' }, { aborted: false })
+    expect(next.inputEvidence.supplementation).toMatchObject({ stage: 'supplemented', changed: true })
+    expect(next.request).toEqual(first.request)
+    expect(evaluate).toHaveBeenCalledTimes(1)
+    expect(parse).toHaveBeenCalledTimes(1)
+  } finally {
+    evaluate.mockRestore()
+  }
 })

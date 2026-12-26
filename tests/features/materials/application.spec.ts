@@ -1329,7 +1329,9 @@ describe('BOM score and first-match publication', () => {
     async (suffix, status, expectedOutcome) => {
       const h = harness()
       const id = (await h.application.submitBomText('10kΩ 0402 ±1% 1/16W' + suffix, 'resistor'))[0]
-      const [gr, ag] = await h.application.page(id, 0, 10)
+      const page = await h.application.page(id, 0, 10)
+      const [gr, ag] = status === 'unsatisfied' ? [...page].reverse() : page
+      expect(ag.fact.entry.partNumber).toBe('AG0402F10KTAG00')
       expect(gr.fact.entry.partNumber).toBe('GR0402F10KTAG00')
       expect(gr.comparison.specMatch?.score).toBe(1)
       expect(gr.comparison.voltageReference?.status).toBe(status)

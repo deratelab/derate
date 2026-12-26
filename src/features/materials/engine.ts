@@ -19,14 +19,9 @@ import { ruleCatalogKey, type LocalCatalogRules } from '@/features/catalog-recor
 import type { CatalogDetailPage } from '@/features/catalog-records/association'
 import { BUSINESS_POOL_BUDGET, EnginePoolStore } from './engine-pool-store'
 import {
-  canSupplementMissingCoreBom,
   filterDecodeByCategory,
-  hasSupplementOpportunity,
-  needsBomSecondPassSupplement,
   parsedFactWithSeries,
-  routeBusinessInput,
-  supplementBomInputOnce,
-  understandingEvidence
+  routeBusinessInput
 } from './engine-input-routing'
 import {
   MAX_ENGINE_FACTS,
@@ -192,19 +187,13 @@ export class BusinessEngine {
       ...this.registry,
       parse: (parseInput) => this.decode(parses, parseInput.partNumber, parseInput.category)!
     }
-    const routed = routeBusinessInput(run, runRegistry, Boolean(this.registry.parse), index)
-    let {
-      request,
-      blocked,
-      ruleEvidence,
-      diagnostics,
-      parsedFacts,
-      inputEvidence,
-      prepared
-    } = routed
-    const { mode, identityPartNumber, explicitlySubmittedFields } = routed
-    let supplementAttempted = false
-    let supplementation: Readonly<Record<string, unknown>> = { stage: 'initial', requestVersion: 1 }
+    const routed = routeBusinessInput(run, runRegistry, Boolean(this.registry.parse), index, () => {
+      cancelled()
+      return Date.now() < deadline
+    })
+    cancelled()
+    const { request, blocked, ruleEvidence, inputEvidence, mode, identityPartNumber, explicitlySubmittedFields } = routed
+    let { diagnostics, parsedFacts } = routed
 
     const folding = createRuleFoldingSession(run, index)
     const identityKey = mode === 'identity' && parsedFacts.length ? ruleCatalogKey(parsedFacts[0]) : undefined
@@ -275,32 +264,10 @@ export class BusinessEngine {
       }
     }
 
-    if (
-      !request &&
-      input.kind === 'bom' &&
-      canSupplementMissingCoreBom(prepared) &&
-      !signal.aborted &&
-      Date.now() < deadline
-    ) {
-      supplementAttempted = true
-      prepared = supplementBomInputOnce(prepared!, runRegistry)
-      request = prepared.request
-      blocked = prepared.blocked
-      diagnostics = prepared.understanding.diagnostics
-      ruleEvidence = [...prepared.ruleEvidence]
-      supplementation = {
-        stage: 'supplemented',
-        trigger: 'missing-core',
-        requestVersion: prepared.requestVersion
-      }
-      inputEvidence = { ...inputEvidence, ...understandingEvidence(prepared.understanding), supplementation }
-      if (request && !blocked) await derive(request)
-    }
-
-    if (!request)
+    if (!request || (blocked && input.kind === 'bom'))
       return {
         id: run.id,
-        request: null,
+        request,
         blocked: true,
         complete: false,
         totalCount: null,
@@ -312,7 +279,7 @@ export class BusinessEngine {
         ruleEvidence
       }
 
-    let pool = await evaluateBusinessPoolAsync(
+    const pool = await evaluateBusinessPoolAsync(
       {
         request,
         mode,
@@ -330,68 +297,6 @@ export class BusinessEngine {
         project: folding.projectFacts(generated, parsedFacts, conflicts)
       }
     )
-
-    // BOM fallback is a single bounded second phase and uses the full first-stage judgment.
-    if (input.kind === 'bom') {
-      const needsFallback = needsBomSecondPassSupplement(pool, blocked, diagnostics)
-      if (
-        !supplementAttempted &&
-        needsFallback &&
-        prepared &&
-        hasSupplementOpportunity(prepared) &&
-        !signal.aborted &&
-        Date.now() < deadline &&
-        complete
-      ) {
-        supplementAttempted = true
-        const before = request
-        const supplemented = supplementBomInputOnce(prepared, runRegistry)
-        ruleEvidence = [...supplemented.ruleEvidence]
-        const conflict = supplemented.understanding.diagnostics.filter(
-          (d) => d.kind === 'PN_FALLBACK_CONFLICT'
-        )
-        supplementation = {
-          stage: 'supplemented',
-          trigger: blocked ? 'missing-core' : 'first-score-below-0.9',
-          beforeRequest: before,
-          requestVersion: supplemented.requestVersion,
-          changed: supplemented.requestVersion === 2
-        }
-        if (conflict.length && !blocked) diagnostics = [...diagnostics, ...conflict]
-        else if (
-          supplemented.request &&
-          JSON.stringify(supplemented.request) !== JSON.stringify(request)
-        ) {
-          request = supplemented.request
-          blocked = supplemented.blocked
-          diagnostics = supplemented.understanding.diagnostics
-          inputEvidence = { ...inputEvidence, ...understandingEvidence(supplemented.understanding) }
-          generated.length = 0
-          generatedIds.clear()
-          folding.resetDerived()
-          if (!blocked) await derive(request)
-          conflicts.clear()
-          pool = await evaluateBusinessPoolAsync(
-            {
-              request,
-              mode,
-              facts: run.facts,
-              policy: run.policy,
-              preferredManufacturers: run.preferredManufacturers,
-              enumerationComplete: complete && !blocked,
-              explicitlySubmittedFields
-            },
-            { signal, deadline },
-            {
-              index,
-              extras: [...parsedFacts, ...generated],
-              project: folding.projectFacts(generated, parsedFacts, conflicts)
-            }
-          )
-        }
-      }
-      inputEvidence = { ...inputEvidence, supplementation }
-    }
 
     cancelled()
     // Another caller may have completed the key while this run was evaluating.

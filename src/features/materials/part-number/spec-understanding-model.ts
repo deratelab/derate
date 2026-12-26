@@ -35,6 +35,7 @@ export interface FieldOrigin {
   /** PN 回退时的来源 PN */
   partNumber?: string
   ruleVersion?: string
+  catalogKey?: string
   reason?: 'missing-allowed-field'
   requestVersion?: 2
 }

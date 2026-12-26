@@ -359,7 +359,9 @@ it('rejects distinct BOM source identities even when their nominal fields agree'
     { aborted: false }
   )
   expect(view.blocked).toBe(true)
-  expect(() => engine.verifyTarget(view.id, 'RC0603FR-0710KL')).toThrow('target-context-blocked')
+  expect(view.evaluatedCount).toBe(0)
+  expect(view.availableCount).toBe(0)
+  expect(() => engine.verifyTarget(view.id, 'RC0603FR-0710KL')).toThrow('target-context-unavailable')
 })
 
 it('allows an independent equivalent target without binding it to the source PN', async () => {
