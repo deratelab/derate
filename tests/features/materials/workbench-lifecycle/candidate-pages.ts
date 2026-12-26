@@ -18,12 +18,9 @@ export function installPagedCandidates(defaultChecked = false) {
         manufacturerName: index === 24 ? 'Samsung' : 'CCTC'
       }
     })
-    const entry = fact.entry
     return {
       fact,
       comparison: {
-        entry,
-        grPn: partNumber,
         hardMatched: true,
         capabilityReasons: [],
         specMatch: null,

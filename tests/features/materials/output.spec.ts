@@ -245,4 +245,75 @@ describe('V2 workspace export projection', () => {
     expect(output.rows[0][output.headers.indexOf('原始描述')]).toBe('  10kΩ 0603 ±1%  ')
     expect(output.rows[0][output.headers.indexOf('来源行号')]).toBe('3')
   })
+
+  it('replays missing comparison, explicit null specMatch, and valid zero score/resistance distinctly', () => {
+    const base = emptyWorkbenchSnapshot()
+    const makeRow = (
+      id: string,
+      resistance: string,
+      selection: Parameters<typeof validateSessionSnapshot>[0] extends never ? never : Record<string, unknown>
+    ) => ({
+      id,
+      entry: 'text' as const,
+      source: { originalRaw: resistance },
+      request: null,
+      ruleEvidence: [],
+      selection: {
+        userSelection: 'selected' as const,
+        trust: 'unverified' as const,
+        manual: true,
+        fact: {
+          identity: `fact:${id}`,
+          source: 'rule-generated' as const,
+          parameterSupport: 'supported' as const,
+          entry: {
+            partNumber: `PN-${id}`,
+            manufacturer: 'GaintOhm (鼎声)',
+            category: 'resistor' as const,
+            series: 'GR',
+            description: '',
+            keywords: [],
+            specs: { resistance, size: '0603' }
+          },
+          evidence: {}
+        },
+        reason: 'replay check',
+        ...selection
+      }
+    })
+
+    const document = validateSessionSnapshot({
+      ...base,
+      settings: {
+        ...base.settings,
+        columns: ['partNumber', 'spec', 'score', 'recommended', 'source']
+      },
+      rows: [
+        // Missing comparison & missing recommended
+        makeRow('missing', '100 Ω', {}),
+        // Explicit null specMatch & reference comparison (hardMatched: false)
+        makeRow('null-score', '100 Ω', {
+          comparison: { hardMatched: false, capabilityReasons: [], specMatch: null },
+          recommended: false
+        }),
+        // Valid zero score & valid 0Ω resistance & compatible comparison
+        makeRow('zero-valid', '0 Ω', {
+          comparison: {
+            hardMatched: true,
+            capabilityReasons: [],
+            specMatch: { score: 0, breakdown: [] }
+          },
+          recommended: false
+        })
+      ]
+    })
+
+    const output = businessSelectionOutput(document)
+    expect(output.headers).toEqual(['行号', '料号', '匹配度', '结构规格', '推荐', '来源'])
+    expect(output.rows).toEqual([
+      ['1', 'PN-missing', '', 'resistance=100 Ω;size=0603', '否', '规则生成 · 未评估 · 已选用 · 未核验（入口：描述）'],
+      ['2', 'PN-null-score', '', 'resistance=100 Ω;size=0603', '否', '规则生成 · 参考 · 已选用 · 未核验（入口：描述）'],
+      ['3', 'PN-zero-valid', '0.00', 'resistance=0 Ω;size=0603', '否', '规则生成 · 兼容 · 已选用 · 未核验（入口：描述）']
+    ])
+  })
 })

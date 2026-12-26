@@ -176,12 +176,18 @@ describe('MR-01..MR-03：候选资格（filtered / 缺少核心参数）', () =>
     expect(pick(die.candidates, 'CAP-C0G-50V')).toBeUndefined()
     expect(pick(die.candidates, 'CAP-16V')).toBeDefined()
     // 显式系列冲突：显式请求 AG，GR 条目不得出现
-    const agEntry = entry('AG0603F10KT5G00', 'GaintOhm (鼎声)', 'resistor', {
-      resistance: '10kΩ',
-      tolerance: '±1%',
-      size: '0603',
-      power: '1/10W'
-    })
+    const agEntry = entry(
+      'AG0603F10KT5G00',
+      'GaintOhm (鼎声)',
+      'resistor',
+      {
+        resistance: '10kΩ',
+        tolerance: '±1%',
+        size: '0603',
+        power: '1/10W'
+      },
+      { series: 'AG' }
+    )
     const ag = seriesPool('AG', [...library, agEntry])
     expect(ag.some((c) => c.entry.partNumber === 'AG0603F10KT5G00')).toBe(true)
     expect(ag.every((c) => !c.entry.partNumber.startsWith('GR'))).toBe(true)
@@ -441,12 +447,18 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
     // 显式系列（AG）为 hard structural constraint：只返回指定系列
     const ag = seriesPool('AG', [
       ...library,
-      entry('AG0603F10KT5G00', 'GaintOhm (鼎声)', 'resistor', {
-        resistance: '10kΩ',
-        tolerance: '±1%',
-        size: '0603',
-        power: '1/10W'
-      })
+      entry(
+        'AG0603F10KT5G00',
+        'GaintOhm (鼎声)',
+        'resistor',
+        {
+          resistance: '10kΩ',
+          tolerance: '±1%',
+          size: '0603',
+          power: '1/10W'
+        },
+        { series: 'AG' }
+      )
     ])
     expect(ag.some((c) => c.entry.partNumber.startsWith('AG'))).toBe(true)
     expect(ag.every((c) => !c.entry.partNumber.startsWith('GR'))).toBe(true)

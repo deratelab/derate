@@ -5,6 +5,7 @@ import type { PartDatabaseEntry, PartCategory, SpecScoreField } from '@/domain/p
 import type { CandidateRequest } from '@/domain/part-number/request'
 import {
   computeCandidateFacts,
+  isComparisonCompatible,
   prepareCandidateValues,
   type PreparedCandidateValues,
   hasCategoryCore,
@@ -338,7 +339,6 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
         ? { ...request, exactPartNumber: entry.partNumber }
         : request,
       entry,
-      entry.partNumber,
       input.explicitlySubmittedFields,
       prepared
     )
@@ -356,7 +356,7 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
       }
     }
     const relevance = hitCount === tokens.length ? 'strong' : 'partial'
-    const compatible = comparison.capabilityReasons.length === 0
+    const compatible = isComparisonCompatible(comparison)
     const decision = Object.freeze({
         fact,
         comparison,

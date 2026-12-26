@@ -42,20 +42,33 @@ export interface SpecMatchFacts {
   breakdown: SpecScoreItem[]
 }
 
-/** 单候选比较事实 */
+/** 单候选比较事实（候选条目由外层 BusinessFact 唯一持有，不在此重复挂载） */
 export interface CandidateFacts {
-  entry: PartDatabaseEntry
-  grPn: string
   /** hard structural 是否通过（false 时该候选不返回） */
   hardMatched: boolean
   /** capability 不足／数据缺失原因（空 = compatible；非空 = reference） */
   capabilityReasons: ReferenceReason[]
   /** 基础规格计分（无有效请求时为 null，不补分） */
   specMatch: SpecMatchFacts | null
-  /** 展示命中的匹配项（阻值/封装/精度/功率…，与既有顺序一致） */
+  /** 展示命中的匹配项（阻值/封装/精度/功率…，与既有顺序一致；hard 失败为空） */
   matchedItems: string[]
   /** 电阻封装 MWV 只读参考（仅电阻且请求含明确电压时存在） */
   voltageReference?: VoltageReference
+}
+
+/** 唯一兼容判定派生：由同一次比较的 hardMatched 与 capabilityReasons 得出。 */
+export function isComparisonCompatible(
+  comparison: Pick<CandidateFacts, 'hardMatched' | 'capabilityReasons'>
+): boolean {
+  return comparison.hardMatched && comparison.capabilityReasons.length === 0
+}
+
+/** 唯一展示/导出匹配态派生：避免 UI 与导出各自二次推断。 */
+export function comparisonMatchState(
+  comparison: Pick<CandidateFacts, 'hardMatched' | 'capabilityReasons'> | undefined
+): 'not-evaluated' | 'compatible' | 'reference' {
+  if (!comparison) return 'not-evaluated'
+  return isComparisonCompatible(comparison) ? 'compatible' : 'reference'
 }
 
 // ═══════════════════════════════════════════
@@ -298,11 +311,10 @@ export function computeCandidateFacts(
   def: CategoryEvaluation,
   request: CandidateRequest,
   entry: PartDatabaseEntry,
-  grPn: string,
   explicitlySubmittedFields?: ReadonlySet<SpecScoreField>,
   prepared?: PreparedCandidateValues
 ): CandidateFacts {
-  // 异类别不解析规格；未通过 hard 的候选也不计算能力和评分。
+  // 异类别不解析规格；未通过 hard 的候选也不计算能力、评分和展示命中项。
   const comparison =
     entry.category === request.category ? createCandidateComparison(def, request, entry, prepared) : null
   const hardMatched =
@@ -321,12 +333,10 @@ export function computeCandidateFacts(
       ? def.voltageReference(entry, requestedV)
       : undefined
   return {
-    entry,
-    grPn,
     hardMatched,
     capabilityReasons,
     specMatch: hardMatched ? scoreComparison(def, request, comparison!, explicitlySubmittedFields) : null,
-    matchedItems: def.matchedItems(entry),
+    matchedItems: hardMatched ? def.matchedItems(entry) : [],
     ...(voltageReference ? { voltageReference } : {})
   }
 }

@@ -15,6 +15,7 @@ import { ArrowDown, CopyDocument } from '@element-plus/icons-vue'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
 import { selectionTone } from './businessCandidateDisplay'
+import { comparisonMatchState } from '@/domain/part-number/candidate-facts'
 import type { WorkbenchSnapshot } from '@/features/materials/workbench-session'
 import { businessSelectionOutput } from '@/features/materials/selection-output'
 import {
@@ -158,11 +159,11 @@ function selectionSourceDisplay(index: number): string {
     'history-only': tr('文件导入', 'File import'),
     'bundled-unverified': tr('离线参考', 'Offline reference')
   }[selection.fact.source]
-  const match = !selection.comparison
-    ? t('materials.not-evaluated')
-    : selection.comparison.hardMatched && selection.comparison.capabilityReasons.length === 0
-      ? tr('兼容', 'Compatible')
-      : tr('参考', 'Reference')
+  const match = {
+    'not-evaluated': t('materials.not-evaluated'),
+    compatible: tr('兼容', 'Compatible'),
+    reference: tr('参考', 'Reference')
+  }[comparisonMatchState(selection.comparison)]
   const trust =
     selection.trust === 'catalog-verified'
       ? t('materials.selection-trust-verified')

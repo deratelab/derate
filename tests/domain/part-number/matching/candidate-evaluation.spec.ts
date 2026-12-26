@@ -1,5 +1,7 @@
 import {describe,it,expect} from 'vitest'
 import {BusinessFactIndex,evaluateBusinessKeywords,evaluateBusinessPool,evaluateBusinessPoolAsync,type BusinessFact} from '@/features/materials/part-number/candidate-evaluation'
+import { computeCandidateFacts, comparisonMatchState } from '@/domain/part-number/candidate-facts'
+import { resistorSemantics } from '@/domain/part-number/categories/resistor/semantics'
 import {createAllEnabledPolicySnapshot} from '@/domain/part-number/manufacturer-policy'
 import type {CandidateRequest} from '@/domain/part-number/request'
 import { catalogFactFixture, catalogPairFixture } from '../../../features/catalog/record-fixture'
@@ -316,5 +318,27 @@ describe('scoped GiantOhm GR/AG sorting and series filtering', () => {
       .toEqual(['CAT-GR-RENAMED', 'GR0603F1KT5G00'])
     expect(evaluate(pool, true, { ...request, series: 'AG' }).page(0, 20).map((d) => d.fact.entry.partNumber))
       .toEqual(['AG0603F1KT5G00', 'CAT-AG-RENAMED'])
+  })
+
+  it('omits duplicate entry and grPn from CandidateFacts and skips matchedItems on hard rejection', () => {
+    const passing = fact('GR0603F1KT5G00')
+    const decision = evaluate([passing]).page(0, 1)[0]
+    expect(decision.comparison).not.toHaveProperty('entry')
+    expect(decision.comparison).not.toHaveProperty('grPn')
+    expect(decision.comparison.hardMatched).toBe(true)
+    expect(decision.comparison.matchedItems.length).toBeGreaterThan(0)
+    expect(decision.automaticApplication).toBe(false)
+    expect(comparisonMatchState(decision.comparison)).toBe('compatible')
+
+    const rejectedEntry = {
+      ...passing.entry,
+      specs: { ...passing.entry.specs, resistance: '2000 Ω' }
+    }
+    const rejected = computeCandidateFacts(resistorSemantics, request, rejectedEntry)
+    expect(rejected.hardMatched).toBe(false)
+    expect(rejected.specMatch).toBeNull()
+    expect(rejected.matchedItems).toEqual([])
+    expect(comparisonMatchState(rejected)).toBe('reference')
+    expect(comparisonMatchState(undefined)).toBe('not-evaluated')
   })
 })

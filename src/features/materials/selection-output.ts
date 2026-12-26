@@ -1,3 +1,4 @@
+import { comparisonMatchState } from '@/domain/part-number/candidate-facts'
 import { partToRow } from './part-number/selection-row'
 import { resolveBomFieldRole } from './part-number/bom-field-roles'
 import {
@@ -119,11 +120,11 @@ export function selectionLabels(selection: BusinessSelection, entry: BusinessEnt
       : selection.trust === 'history-only'
         ? '历史记录，未核验'
         : '未核验'
-  const match = !selection.comparison
-    ? '未评估'
-    : selection.comparison.hardMatched && selection.comparison.capabilityReasons.length === 0
-      ? '兼容'
-      : '参考'
+  const match = {
+    'not-evaluated': '未评估',
+    compatible: '兼容',
+    reference: '参考'
+  }[comparisonMatchState(selection.comparison)]
   const input = {
     parse: '解析',
     form: '规格',
