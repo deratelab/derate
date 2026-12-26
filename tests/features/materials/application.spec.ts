@@ -1095,6 +1095,31 @@ describe('BOM automatic draft keeps recommendation and trusted confirmation inde
       comparison: { ...decision.comparison, specMatch: { ...decision.comparison.specMatch!, score } } }
   }
   const bom = async (h: ReturnType<typeof preferenceHarness>) => (await h.application.submitBomText('1kΩ 0603 ±1%', 'resistor'))[0]
+  it('continues after a short page to find a verified candidate before drafting', async () => {
+    const verified = catalogDecision('later', catalogEntry())
+    const h = preferenceHarness({ decisions: [generated(), verified], namespace: catalogNamespace })
+    const id = await bom(h)
+    const page = h.computation.page
+    h.computation.page = (run, offset) => page(run, offset, 1)
+    expect(await h.application.autoApply(id, 'bom-default')).toEqual({ outcome: 'selected', checked: 2 })
+    expect(h.workspace.row(id)?.selection?.fact.identity).toBe(verified.fact.identity)
+  })
+  it('never publishes a remembered draft if the pool ends before the advertised count', async () => {
+    const decisions = Array.from({ length: 65 }, (_, index) => generated(String(index)))
+    const h = preferenceHarness({ decisions })
+    const id = await bom(h)
+    const page = h.computation.page
+    h.computation.page = async (run, offset, limit) => offset ? [] : page(run, offset, limit)
+    await expect(h.application.autoApply(id, 'bom-default')).rejects.toThrow('page-invalid')
+    expect(h.workspace.row(id)?.selection).toBeNull()
+  })
+  it('rejects a page larger than the remaining pool before publishing', async () => {
+    const h = preferenceHarness({ decisions: [generated()] })
+    const id = await bom(h)
+    h.computation.page = async () => [generated(), generated('unexpected')]
+    await expect(h.application.autoApply(id, 'bom-default')).rejects.toThrow('page-invalid')
+    expect(h.workspace.row(id)?.selection).toBeNull()
+  })
   it('uses original candidate order, skips scores below 100%, and never issues a signature receipt for a rule draft', async () => {
     const decisions = [generated('partial', 0.99), generated('first'), generated('second')]
     const h = preferenceHarness({ decisions, beforeApply: async () => { throw new Error('must-not-confirm-rule') } })
@@ -1315,6 +1340,26 @@ describe('BOM score and first-match publication', () => {
       }
     }
   )
+
+  it.each([
+    ['ag', 'GR', 'unverified'],
+    [undefined, 'GR', 'unverified'],
+    ['gr', 'General purpose', 'satisfied']
+  ] as const)('checks MWV against catalog series %s independently of display name %s', async (series, seriesName, status) => {
+    const pair = catalogPairFixture('resistor', 0, {
+      mpn: 'GR0402F10KTAG00', packageCode: '0402', status: 'verified', series, seriesName,
+      specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+    })
+    const h = harness(undefined, undefined, undefined, catalogFactsFromPairs([pair]).facts)
+    const [id] = await h.application.submitBomText('10kΩ 0402 ±1% 1/16W 50V', 'resistor')
+    const rows = await h.application.page(id, 0, 10)
+    const record = rows.find((row) => row.fact.source === 'catalog-local')
+    expect(record?.comparison.voltageReference?.status).toBe(status)
+    if (status === 'unverified') {
+      expect((await h.application.autoApply(id, 'bom-default')).outcome).toBe('exhausted')
+      expect(h.workspace.row(id)?.selection).toBeNull()
+    }
+  })
 
   it('blocks automatic verified confirmation when MWV is exceeded or unverified while allowing satisfied MWV', async () => {
     const grPair = catalogPairFixture('resistor', 0, {

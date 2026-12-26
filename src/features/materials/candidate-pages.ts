@@ -13,7 +13,8 @@ export async function* readCandidatePages(
     const limit = Math.min(offset === 0 ? 64 : 1000, view.availableCount - offset)
     const page = await computation.page(view.id, offset, limit)
     assertCurrent()
+    if (page.length === 0 || page.length > limit) throw new Error('page-invalid')
     yield page
-    offset += limit
+    offset += page.length
   }
 }

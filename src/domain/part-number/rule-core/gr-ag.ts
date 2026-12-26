@@ -13,7 +13,7 @@ import { shiftDecimal } from './semantics'
 import { ruleBudgetStopped } from './budget'
 import type { RuleGenerateOutcome, RuleModule } from './types'
 
-export const GR_AG_CONTENT_HASH = 'c858b250f73a35f44ded1bfe412af6fa24904e5e4eab8d8b71fce79560ea46c7'
+export const GR_AG_CONTENT_HASH = 'dc1dd95fbeba016d8a1b7697079c103db865ff9ebe8f362af4743588f650117e'
 
 function decimal(value: unknown): string | null {
   if (typeof value !== 'number' && typeof value !== 'string') return null
