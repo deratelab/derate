@@ -383,10 +383,8 @@ export class BusinessEngine {
     run: BusinessRun,
     options: {
       partNumber: string
-      parseCategory?: PartCategory
-      expectedCategory?: PartCategory
+      category?: PartCategory
       includeAmbiguousMatches: boolean
-      requireSupportedCatalogOnly: boolean
       fallbackRequestWhenBlocked: boolean
     }
   ): {
@@ -399,7 +397,7 @@ export class BusinessEngine {
     const parsed = registry.parse!({
       kind: 'parse',
       partNumber: options.partNumber,
-      category: options.parseCategory
+      category: options.category
     })
     let blocked = parsed.status !== 'matched'
     let request: CandidateRequest | null = null
@@ -416,11 +414,10 @@ export class BusinessEngine {
     } else {
       const signed = (this.factIndex(run.facts).catalogParts.get(options.partNumber) ?? [])
         .map(({ fact }) => fact)
-        .filter((fact) => !options.requireSupportedCatalogOnly || fact.parameterSupport === 'supported')
       if (
         parsed.status === 'unknown' &&
         signed.length === 1 &&
-        (!options.expectedCategory || signed[0].entry.category === options.expectedCategory)
+        (!options.category || signed[0].entry.category === options.category)
       ) {
         request = {
           category: signed[0].entry.category,
@@ -429,9 +426,9 @@ export class BusinessEngine {
           capability: {}
         }
         blocked = false
-      } else if (options.fallbackRequestWhenBlocked && options.expectedCategory) {
+      } else if (options.fallbackRequestWhenBlocked && options.category) {
         request = {
-          category: options.expectedCategory,
+          category: options.category,
           exactPartNumber: options.partNumber,
           textTokens: [],
           capability: {}
@@ -670,10 +667,8 @@ export class BusinessEngine {
       mode = 'identity'
       const resolved = this.resolveIdentityLookup(registry, run, {
         partNumber: input.partNumber,
-        parseCategory: input.category,
-        expectedCategory: input.category,
+        category: input.category,
         includeAmbiguousMatches: true,
-        requireSupportedCatalogOnly: false,
         fallbackRequestWhenBlocked: true
       })
       ruleEvidence = resolved.ruleEvidence
@@ -688,19 +683,31 @@ export class BusinessEngine {
       request = understood.request
       blocked = request === null || understood.requestErrors.length > 0
       diagnostics = understood.requestErrors
-    } else if (input.kind === 'bom' || input.kind === 'text' || input.kind === 'smart') {
-      prepared = input.kind === 'bom'
-        ? prepareBusinessBom(input.input, { facts: run.facts })
-        : prepareBusinessText(input.text, { facts: run.facts, fixedCategory: input.category })
+    } else if (input.kind === 'bom') {
+      // prepareBusinessBom 始终传入 bomContext，因此 BOM 不进入 IdentityLookupIntent；
+      // 仅含 MPN 的 BOM 走后续有界来源补充，手填目标由 verifyTarget 独立核对。
+      prepared = prepareBusinessBom(input.input, { facts: run.facts })
+      request = prepared.request
+      explicitlySubmittedFields = submittedSpecFields(prepared.understanding.fieldOrigins)
+      blocked = prepared.blocked
+      diagnostics = prepared.understanding.diagnostics
+      ruleEvidence = [...prepared.ruleEvidence]
+      inputEvidence = {
+        ...understandingEvidence(prepared.understanding),
+        inputIntent: prepared.intent,
+        classification: prepared.classification,
+        symbolRoles: prepared.symbolRoles,
+        requestVersion: prepared.requestVersion
+      }
+    } else if (input.kind === 'text' || input.kind === 'smart') {
+      prepared = prepareBusinessText(input.text, { facts: run.facts, fixedCategory: input.category })
       if (prepared.intent.kind === 'IdentityLookupIntent') {
         mode = 'identity'
         const target = prepared.intent.targetPartNumber!
         const resolved = this.resolveIdentityLookup(registry, run, {
           partNumber: target,
-          parseCategory: input.kind === 'bom' ? undefined : input.category,
-          expectedCategory: input.kind === 'bom' ? input.input.category : input.category,
+          category: input.category,
           includeAmbiguousMatches: false,
-          requireSupportedCatalogOnly: false,
           fallbackRequestWhenBlocked: false
         })
         ruleEvidence = resolved.ruleEvidence
@@ -708,19 +715,35 @@ export class BusinessEngine {
         diagnostics = resolved.diagnostics
         request = resolved.request
         parsedFacts = resolved.parsedFacts
-        inputEvidence = { ...understandingEvidence(prepared.understanding), intent: 'PN_ONLY', inputIntent: prepared.intent, symbolRoles: prepared.symbolRoles }
+        inputEvidence = {
+          ...understandingEvidence(prepared.understanding),
+          intent: 'PN_ONLY',
+          inputIntent: prepared.intent,
+          symbolRoles: prepared.symbolRoles
+        }
       } else {
-        if (input.kind !== 'bom') prepared = supplementBusinessInput(prepared, registry)
+        prepared = supplementBusinessInput(prepared, registry)
         request = prepared.request
         explicitlySubmittedFields = submittedSpecFields(prepared.understanding.fieldOrigins)
         blocked = prepared.blocked
         diagnostics = prepared.understanding.diagnostics
         ruleEvidence = [...prepared.ruleEvidence]
-        inputEvidence = { ...understandingEvidence(prepared.understanding), inputIntent: prepared.intent, classification: prepared.classification, symbolRoles: prepared.symbolRoles, requestVersion: prepared.requestVersion }
-        if (prepared.intent.kind === 'KeywordSearchIntent' && input.kind !== 'bom') {
+        inputEvidence = {
+          ...understandingEvidence(prepared.understanding),
+          inputIntent: prepared.intent,
+          classification: prepared.classification,
+          symbolRoles: prepared.symbolRoles,
+          requestVersion: prepared.requestVersion
+        }
+        if (prepared.intent.kind === 'KeywordSearchIntent') {
           mode = 'text'
           blocked = blocked || !input.text.trim()
-          if (prepared.intent.category && !blocked) request = { category: prepared.intent.category, textTokens: input.text.trim().split(/\s+/).filter(Boolean), capability: {} }
+          if (prepared.intent.category && !blocked)
+            request = {
+              category: prepared.intent.category,
+              textTokens: input.text.trim().split(/\s+/).filter(Boolean),
+              capability: {}
+            }
         }
       }
     }

@@ -1,6 +1,6 @@
 /** Raw evidence -> Intent -> controlled decode -> one staged request owner. */
 import {
-  createSpecUnderstandingCore,
+  createLexicalSpecUnderstandingCore,
   type SpecUnderstanding,
   type SpecUnderstandingOptions,
   type SpecFieldName,
@@ -111,7 +111,7 @@ function prepare(
   declaredSources: readonly string[] = [],
   classification: InputClassification | null = null
 ): PreparedBusinessInput {
-  const core = createSpecUnderstandingCore(() => null, { lexicalOnly: true })
+  const core = createLexicalSpecUnderstandingCore()
   let understanding = core.understandSpecInput(raw, options)
   const tokens = normalizeQueryTokenSpans(raw)
   const categoryLedDescription = tokens.some(({text}) =>
@@ -249,7 +249,7 @@ export function prepareBusinessBom(
       : input.text.length > 16384
   )
     throw new Error('input-limit')
-  const core = createSpecUnderstandingCore(() => null, { lexicalOnly: true })
+  const core = createLexicalSpecUnderstandingCore()
   const assembled = createBomInputAssembler(
     core.isKnownSourceWord,
     core.recognizeAttribute
@@ -582,7 +582,8 @@ export function understandBusinessForm(input: BusinessFormInput) {
         ...errors,
         { code: 'INVALID_FORM_CORE', field: 'value', raw: String(request.coreValue) }
       ]
-      const { coreValue: _invalidCore, ...validFields } = request
+      const validFields: CandidateRequest = { ...request }
+      delete (validFields as { coreValue?: number }).coreValue
       request = validFields
     }
     const invalid = Object.entries(input.fields)

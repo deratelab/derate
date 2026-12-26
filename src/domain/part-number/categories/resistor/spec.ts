@@ -140,8 +140,28 @@ export const RE_RESISTOR_FORM_CORE = new RegExp(
  * 按长度降序保证最长匹配（01005 的五位写法由 0100 承载，二者同封装）。
  */
 const RE_PACKAGE_TOKEN = new RegExp(
-  `(?:${[...PACKAGE_SIZES].sort((a, b) => b.length - a.length).join('|')})`
+  `(?:${[...PACKAGE_SIZES].sort((a, b) => b.length - a.length).join('|')})`,
+  'g'
 )
+
+/** 带单位的阻值前缀（如 1206Ω、1206kΩ、1206R、1206mΩ、1206.5Ω、12060Ω），不得误提取为封装码。 */
+const RE_RESISTANCE_WITH_UNIT_HEAD =
+  /^\d+(?:\.\d+)?(?:\s*(?:MΩ|M(?:ohm)?|kΩ|K(?:ohm)?|k|K|Ω|R|ohm|m(?:Ω|R|ohm)|[KMkm][Rr])|[Rr]\d{1,3}|[KMkm]\d+)(?![0-9A-Za-z])/i
+
+function extractPackageToken(raw: string): string {
+  RE_PACKAGE_TOKEN.lastIndex = 0
+  let match: RegExpExecArray | null
+  while ((match = RE_PACKAGE_TOKEN.exec(raw)) !== null) {
+    const start = match.index
+    if (start > 0 && /[\d.]/.test(raw[start - 1])) continue
+    const precedingChar = start > 0 ? raw[start - 1] : ''
+    if (!/[A-Za-z]/.test(precedingChar) && RE_RESISTANCE_WITH_UNIT_HEAD.test(raw.slice(start))) {
+      continue
+    }
+    return match[0]
+  }
+  return ''
+}
 
 /**
  * M1（Owner 追加）：电阻封装别名 token（`R0402`／`r0603`／`R0100`）。
@@ -367,9 +387,8 @@ export function extractResistorSpec(desc: string): ResistorSpec | null {
     series = grMatch[1].toUpperCase() === 'AG' ? 'AG' : 'GR'
   } else {
     // 通用描述/料号：封装不要求 \b 词边界（兼容 RC0100FR-0749R9L / 0201WMF200KTEE 连写料号），
-    // 但仅接受 package-config 的合法封装 token：数量、编号等任意 4 位数字（1000 / 1205 / 2015）
-    // 不再被误识别为封装（实测反馈：BOM 行前置数量字段曾覆盖真实封装列）。
-    package_ = raw.match(RE_PACKAGE_TOKEN)?.[0] || ''
+    // 但仅接受 package-config 的合法封装 token，且排除带单位的阻值数字（如 1206Ω / 2512Ω）。
+    package_ = extractPackageToken(raw)
     resistance = parseGenericResistance(raw)
     tolerance = extractToleranceText(raw)
   }
@@ -630,8 +649,7 @@ export function specFromResistorFormFields(fields: ResistorFormFields): Resistor
   const toleranceText = widthText(fields.tolerance)
   const powerText = widthText(fields.power)
   const voltageText = widthText(fields.voltage)
-  const package_ = resistanceText.match(RE_PACKAGE_TOKEN)?.[0]
-    ?? packageText.match(RE_PACKAGE_TOKEN)?.[0] ?? ''
+  const package_ = extractPackageToken(resistanceText) || extractPackageToken(packageText)
   const tolerance = extractToleranceText(toleranceText)
   const powerFromText = parsePower(powerText)
   const voltageV = parseVoltage(voltageText)

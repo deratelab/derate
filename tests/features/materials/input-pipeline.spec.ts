@@ -10,7 +10,11 @@ import {
   understandBusinessForm
 } from '@/features/materials/part-number/input-understanding'
 import { createCatalogContext } from '@/features/materials/part-number/catalog-context'
-import { createSpecUnderstandingCore } from '@/features/materials/part-number/spec-understanding-core'
+import {
+  createLexicalSpecUnderstandingCore,
+  createSpecUnderstandingCore
+} from '@/features/materials/part-number/spec-understanding-core'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
 import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
@@ -877,4 +881,140 @@ it('compares a structured BOM DCR against the catalog through paging and target 
   }
   engine.release(view.id)
   expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+})
+
+describe('resistance values matching EIA package digits', () => {
+  it.each([
+    ['1206Ω', '1.206kΩ', 1206],
+    ['1210Ω', '1.21kΩ', 1210],
+    ['1812Ω', '1.812kΩ', 1812],
+    ['2010Ω', '2.01kΩ', 2010],
+    ['2512Ω', '2.512kΩ', 2512]
+  ] as const)(
+    'treats %s identically to %s without conflicting with explicit 0603 and 0.1W',
+    async (ohmLiteral, kOhmLiteral, expectedOhm) => {
+      const engine = new BusinessEngine(materialRules)
+      const ohmView = await engine.run(
+        {
+          ...base,
+          id: `ohm-${expectedOhm}`,
+          input: {
+            kind: 'bom',
+            input: { context: 'FULL_BOM_ROW', text: `电阻 ${ohmLiteral} 0603 ±1% 0.1W` }
+          }
+        },
+        { aborted: false }
+      )
+      const kOhmView = await engine.run(
+        {
+          ...base,
+          id: `kohm-${expectedOhm}`,
+          input: {
+            kind: 'bom',
+            input: { context: 'FULL_BOM_ROW', text: `电阻 ${kOhmLiteral} 0603 ±1% 0.1W` }
+          }
+        },
+        { aborted: false }
+      )
+      try {
+        expect(ohmView.blocked).toBe(false)
+        expect(ohmView.diagnostics).toEqual([])
+        expect(ohmView.request).toMatchObject({
+          category: 'resistor',
+          coreValue: expectedOhm,
+          package: '0603',
+          capability: { tolerance: '±1%', power: 0.1 }
+        })
+        expect(ohmView.availableCount).toBe(kOhmView.availableCount)
+        expect(ohmView.availableCount).toBe(2)
+        expect(engine.page(ohmView.id, 0, 10).map((d) => d.fact.entry.partNumber)).toEqual(
+          engine.page(kOhmView.id, 0, 10).map((d) => d.fact.entry.partNumber)
+        )
+      } finally {
+        engine.release(ohmView.id)
+        engine.release(kOhmView.id)
+      }
+    }
+  )
+
+  it('keeps package extraction accurate for compound values, forms, and manufacturer PNs', () => {
+    expect(extractResistorSpec('1206Ω')).toMatchObject({ package_: '', resistance: 1206, power: 0 })
+    expect(extractResistorSpec('1206kΩ')).toMatchObject({ package_: '', resistance: 1206000, power: 0 })
+    expect(extractResistorSpec('1206R')).toMatchObject({ package_: '', resistance: 1206, power: 0 })
+    expect(extractResistorSpec('1206mΩ')).toMatchObject({ package_: '', resistance: 1.206, power: 0 })
+    expect(extractResistorSpec('1206.5Ω')).toMatchObject({ package_: '', resistance: 1206.5, power: 0 })
+    expect(extractResistorSpec('0.1206Ω')).toMatchObject({ package_: '', resistance: 0.1206, power: 0 })
+    expect(extractResistorSpec('12060Ω')).toMatchObject({ package_: '', resistance: 12060, power: 0 })
+    expect(extractResistorSpec('1206Ω 0603')).toMatchObject({ package_: '0603', resistance: 1206 })
+    expect(extractResistorSpec('1206 1206Ω')).toMatchObject({ package_: '1206', resistance: 1206 })
+    expect(extractResistorSpec('RC0805FR-0710KL')).toMatchObject({ package_: '0805', resistance: 10000 })
+    expect(extractResistorSpec('0201WMF200KTEE')).toMatchObject({ package_: '0201', resistance: 200000 })
+    expect(extractResistorSpec('CRCW060310K0FKEA')).toMatchObject({ package_: '0603' })
+
+    const form = understandBusinessForm({
+      category: 'resistor',
+      fields: {
+        resistance: '1206Ω',
+        package: '0603',
+        tolerance: '±1%',
+        power: '0.1W',
+        voltage: '',
+        raw: ''
+      }
+    })
+    expect(form.requestErrors).toEqual([])
+    expect(form.request).toMatchObject({
+      category: 'resistor',
+      coreValue: 1206,
+      package: '0603',
+      capability: { tolerance: '±1%', power: 0.1 }
+    })
+  })
+})
+
+describe('lexical core isolation and BOM MPN-only supplementation', () => {
+  it('keeps lexical core strictly free of PN_ONLY confirmation and note reinjection', () => {
+    const lexical = createLexicalSpecUnderstandingCore()
+    const emptyCatalog = createCatalogContext([])
+    const standalone = lexical.understandSpecInput('GR0603F10KT5G00', { catalog: emptyCatalog })
+    expect(standalone.intent).toBe('KEYWORD_SEARCH')
+    expect(standalone.sourceIdentity).toBeNull()
+    expect(standalone.sourcePartNumbers).toEqual(['GR0603F10KT5G00'])
+
+    const noted = lexical.understandSpecInput('电阻 1kΩ (MPN:GR0603F10KT5G00)', { catalog: emptyCatalog })
+    expect(noted.unverifiedSourcePns.map((note) => note.value)).toEqual(['GR0603F10KT5G00'])
+  })
+
+  it('routes MPN-only BOM rows through source supplementation while keeping verifyTarget independent', async () => {
+    const engine = new BusinessEngine(materialRules)
+    const view = await engine.run(
+      {
+        ...base,
+        id: 'bom-mpn-only',
+        input: {
+          kind: 'bom',
+          input: { context: 'FULL_BOM_ROW', text: 'GR0402F10KTAG00' }
+        }
+      },
+      { aborted: false }
+    )
+    try {
+      expect(view.blocked).toBe(false)
+      expect(view.request).toMatchObject({
+        category: 'resistor',
+        coreValue: 10000,
+        package: '0402',
+        capability: { tolerance: '±1%', power: 0.0625 }
+      })
+      expect(view.inputEvidence.supplementation).toMatchObject({
+        stage: 'supplemented',
+        trigger: 'missing-core'
+      })
+      const manualTarget = engine.verifyTarget(view.id, 'GR0402F10KTBG00')
+      expect(manualTarget.fact.entry.partNumber).toBe('GR0402F10KTBG00')
+      expect(manualTarget.compatible).toBe(true)
+    } finally {
+      engine.release(view.id)
+    }
+  })
 })

@@ -9,7 +9,7 @@ import {
   cctcTccEvidenceFor,
   cctcTccMatrixFactBatchesForRequest,
   encodeCctcTccPartNumber,
-  findCctcTccMatrixMember
+  parseCctcTccMatrixPartNumber
 } from '../rules/mlcc/cctc-tcc-matrix'
 import { ruleBudgetStopped } from './budget'
 import type {
@@ -25,10 +25,7 @@ import type {
 
 export const CCTC_RULE_ID = 'cctc.tcc.mlcc'
 export const CCTC_RULE_VERSION = '1'
-export const CCTC_CONTENT_HASH = 'aebc58fbbced3f9270e4552b6272d0c6957303c511cec9406299b4a1a9ce95ca'
-
-const CCTC_PATTERN =
-  /^TCC(0105|0201|0402|0603|0805|1206|1210|1812|2220)(COG|X7R|X7S|X7T|X6S|X6T|X5R)((?:\d{3}|\dR\d|R\d{2}))([A-Z])([0-9R]{3})([A-Z])([A-Z])$/
+export const CCTC_CONTENT_HASH = '60b11e16a159e692164298b4b94abdbdca5684b8d5facdd1ab946d32ea948a43'
 
 function evidenceFor(fact: CctcTccMatrixFact, partNumber: string): RuleEvidence {
   const exact = CCTC_TCC_EXACT_PN_EVIDENCE[partNumber]
@@ -98,26 +95,17 @@ export const cctcRule: RuleModule = {
       : []
   },
   parse(partNumber: string): RuleParseOutcome {
-    const match = CCTC_PATTERN.exec(partNumber)
-    if (!match) {
+    const parsed = parseCctcTccMatrixPartNumber(partNumber)
+    if (parsed.status === 'invalid-input') {
       return { ok: false, code: 'invalid-input', message: '不是 TCC 料号结构: ' + partNumber }
     }
-    const fact = findCctcTccMatrixMember({
-      packageCode: match[1],
-      dielectricCode: match[2],
-      capacitanceCode: match[3],
-      toleranceCode: match[4],
-      voltageCode: match[5],
-      thicknessCode: match[6],
-      packagingCode: match[7]
-    })
-    if (!fact) {
+    if (parsed.status === 'matrix-miss') {
       return { ok: false, code: 'matrix-miss', message: '组合不在联合矩阵内: ' + partNumber }
     }
     return {
       ok: true,
       partNumber,
-      fields: fieldsFor(fact),
+      fields: fieldsFor(parsed.fact),
       assumptions: [...ASSUMPTIONS]
     }
   },

@@ -236,6 +236,30 @@ function factsForCell(block: CctcTccMatrixBlock, row: CctcTccMatrixRow, cell: Cc
   }
 }
 
+export const CCTC_TCC_PART_NUMBER_PATTERN =
+  /^TCC(0105|0201|0402|0603|0805|1206|1210|1812|2220)(COG|X7R|X7S|X7T|X6S|X6T|X5R)((?:\d{3}|\dR\d|R\d{2}))([A-Z])([0-9R]{3})([A-Z])([A-Z])(?![\s\S])/
+
+export type CctcTccPartNumberParseResult =
+  | { readonly status: 'matched'; readonly fact: CctcTccMatrixFact }
+  | { readonly status: 'invalid-input' }
+  | { readonly status: 'matrix-miss' }
+
+/** Shared strict TCC decoder used by both the RuleModule and business-parser definitions. */
+export function parseCctcTccMatrixPartNumber(partNumber: string): CctcTccPartNumberParseResult {
+  const match = CCTC_TCC_PART_NUMBER_PATTERN.exec(partNumber)
+  if (!match) return { status: 'invalid-input' }
+  const fact = findCctcTccMatrixMember({
+    packageCode: match[1],
+    dielectricCode: match[2],
+    capacitanceCode: match[3],
+    toleranceCode: match[4],
+    voltageCode: match[5],
+    thicknessCode: match[6],
+    packagingCode: match[7]
+  })
+  return fact ? { status: 'matched', fact } : { status: 'matrix-miss' }
+}
+
 /** Shared parser membership check: grammar alone never makes an unsupported sparse cell valid. */
 export function findCctcTccMatrixMember(fields: { packageCode: string; dielectricCode: string; capacitanceCode: string; toleranceCode: string; voltageCode: string; thicknessCode: string; packagingCode: string }): CctcTccMatrixFact | null {
   if (fields.packagingCode !== 'T') return null

@@ -37,10 +37,11 @@ import type { ManufacturerRule, ParsedParam } from '../../types'
 import { fmtMlccSize } from '@/shared/units/component-units'
 import { parseCapacitanceCode } from './shared'
 import {
+  CCTC_TCC_PART_NUMBER_PATTERN,
   CCTC_TCC_TOLERANCE_TEXT,
   CCTC_TCC_VOLTAGE_V,
   cctcTccPackingFor,
-  findCctcTccMatrixMember,
+  parseCctcTccMatrixPartNumber,
   type CctcTccMatrixFact
 } from './cctc-tcc-matrix'
 
@@ -50,18 +51,8 @@ const CCTC_VOLT: Readonly<Record<string, string>> = Object.fromEntries(
 )
 
 function memberFromPartNumber(partNumber: string): CctcTccMatrixFact | null {
-  const match = partNumber.match(/^TCC(\d{4})(COG|X7R|X7S|X7T|X6S|X6T|X5R)((?:\d{3}|\dR\d|R\d{2}))([A-Z])([0-9R]{3})([A-Z])([A-Z])(?![\s\S])/)
-  if (!match) return null
-  const [, packageCode, dielectricCode, capacitanceCode, toleranceCode, voltageCode, thicknessCode, packagingCode] = match
-  return findCctcTccMatrixMember({
-    packageCode,
-    dielectricCode,
-    capacitanceCode,
-    toleranceCode,
-    voltageCode,
-    thicknessCode,
-    packagingCode
-  })
+  const parsed = parseCctcTccMatrixPartNumber(partNumber)
+  return parsed.status === 'matched' ? parsed.fact : null
 }
 
 function matrixSupplement(fact: CctcTccMatrixFact | null): ParsedParam[] {
@@ -122,18 +113,9 @@ const cctcTcc: ManufacturerRule = {
     {
       // 有限厂家语法只负责拆段；每个完整 PN 还必须命中同一份稀疏联合事实。
       // null 由公共 parser 继续后续规则并最终拒绝，避免空字段冒充成功。
-      regex: /^TCC(0105|0201|0402|0603|0805|1206|1210|1812|2220)(COG|X7R|X7S|X7T|X6S|X6T|X5R)((?:\d{3}|\dR\d|R\d{2}))([A-Z])([0-9R]{3})([A-Z])([A-Z])(?![\s\S])/,
+      regex: CCTC_TCC_PART_NUMBER_PATTERN,
       parse: (match: RegExpMatchArray): ParsedParam[] | null => {
-        const [, packageCode, dielectricCode, capacitanceCode, toleranceCode, voltageCode, thicknessCode, packagingCode] = match
-        const fact = findCctcTccMatrixMember({
-          packageCode,
-          dielectricCode,
-          capacitanceCode,
-          toleranceCode,
-          voltageCode,
-          thicknessCode,
-          packagingCode
-        })
+        const fact = memberFromPartNumber(match[0])
         if (!fact) return null
         return [
           { name: '厂商', value: 'CCTC (三环)', description: 'DRAAW108N/0 承认书主体' },

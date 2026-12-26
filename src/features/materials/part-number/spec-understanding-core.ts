@@ -1,16 +1,16 @@
 /**
- * 统一规格理解层（正式输入理解路径）。
+ * 规格理解词法与解析核心。
  *
  * 唯一行为规格：`docs/architecture.md#input-contract`。
  *
- * 既有行为：
- * - **描述优先**：描述自身明确有效的字段采用描述值，不被 PN 覆盖；
- * - **来源身份与诊断保留**：来源 PN 身份收集与跨类/厂家诊断在共享层保留；
- *   按字段补缺统一由 `input-understanding.ts` 的 `supplementBusinessInput` 承担，本模块不再执行旧 `pnFieldValues` 补缺；
- * - **仅 PN 直接解析（PN_ONLY）**：整串被正式 parser 或完整 Catalog exact 确认时只展示原身份，
- *   不自动生成其他厂家候选、不制造加入能力；
- * - **来源厂家与目标厂家分离**：来源厂家/PN 仅用于补缺与诊断，不否决目标候选；
- *   目标资格仍由本次 immutable policy 快照在 hard/capability 计算前检查。
+ * 两种隔离职责：
+ * - **纯词法模式**（`createLexicalSpecUnderstandingCore`，生产路径 `input-understanding.ts` 使用）：
+ *   不调用规则 parser，也不在理解阶段确认 Catalog exact；只完成描述字段提取、冲突/非法值检测、
+ *   括号注记拆解与潜在来源料号收集。目标 PN 身份确认与按字段补缺统一交由业务层（`input-understanding.ts`
+ *   / `engine.ts`）按需执行。
+ * - **解析器支持模式**（`createSpecUnderstandingCore(parsePartNumber)`，供输入管线测试与受控直调使用）：
+ *   在纯词法流程之外叠加整串 `PN_ONLY` 确认、已确认来源注记重新注入，以及来源 PN 类别回退/跨类与来源厂家诊断；
+ *   不在此模块内执行按字段补缺（统一归 `supplementBusinessInput`）。
  *
  * 设计边界：
  * - 本模块是现有领域内的**纯函数 owner**：不建平行数值模型、配置体系、持久化状态或新引擎；
@@ -20,7 +20,7 @@
  */
 import type { PartCategory } from '@/domain/part-number/types'
 import { buildSeriesRegistry, normalizeQueryTokens } from './search-query'
-import { buildCandidateRequest, requestFromQuery } from './field-semantics'
+import { requestFromQuery } from './field-semantics'
 import type { CandidateRequest } from '@/domain/part-number/request'
 import type { BomFieldRole } from './bom-field-roles'
 import { normalizeQueryTokenSpans } from '@/domain/part-number/query-tokens'
@@ -32,8 +32,7 @@ import {
   type SpecUnderstandingOptions,
   type BomSpecFieldSpan,
   type InputParsePort,
-  specFieldLabel,
-  specDiagnosticText
+  specFieldLabel
 } from './spec-understanding-model'
 import {
   isKnownSourceWord,
@@ -86,17 +85,60 @@ function requestFromWalk(
   })
 }
 
-function emptyRequestOf(category: PartCategory | null): CandidateRequest {
-  return buildCandidateRequest(category ?? 'resistor', { capability: {} }, [])
+function resolveWholeInputPnOnly(
+  raw: string,
+  options: SpecUnderstandingOptions,
+  parser: InputParsePort,
+  unverifiedNotes: UnverifiedSourcePn[]
+): SpecUnderstanding | null {
+  const whole = confirmWholeInputPn(raw, options.catalog.entries, parser)
+  if (!whole) return null
+  const manufacturer = whole.parsed?.manufacturer ?? whole.catalogEntry?.manufacturer ?? null
+  const category = sourcePnCategory(whole)
+  const pnDiagnostics: SpecDiagnostic[] = []
+  if (options.fixedCategory && category !== null && category !== options.fixedCategory) {
+    pnDiagnostics.push({
+      kind: 'FIXED_CATEGORY_CONFLICT',
+      required: options.fixedCategory,
+      detected: category,
+      detail: `要求类别 ${options.fixedCategory} 与原件类别 ${category} 冲突：整串「${whole.partNumber}」是${category}原 PN，仅保留只读来源身份，不重标类别、不生成候选`
+    })
+  }
+  const bomColumnPns = (options.bomContext?.sourcePns ?? [])
+    .map((value) => value.trim())
+    .filter(Boolean)
+  const pnOnlyAllSources = [whole.partNumber, ...bomColumnPns].filter(
+    (value, index, list) =>
+      list.findIndex((item) => item.toLowerCase() === value.toLowerCase()) === index
+  )
+  return {
+    raw,
+    intent: 'PN_ONLY',
+    category,
+    categoryEvidence: {
+      from: 'partNumber',
+      detail: `整串确认为原 PN（${whole.parsed ? '正式 parser' : '库内 exact'}）`
+    },
+    request: null,
+    requestErrors: [],
+    textTokens: [],
+    residualTokens: [],
+    unverifiedSourcePns: unverifiedNotes,
+    fieldOrigins: [],
+    diagnostics: pnDiagnostics,
+    attributes: [],
+    sourcePartNumbers: [whole.partNumber],
+    allSourcePartNumbers: pnOnlyAllSources,
+    sourceIdentity: sourceIdentityOf(whole),
+    sourceManufacturer: manufacturer
+      ? { raw: manufacturer, id: resolveManufacturerId(manufacturer, category ?? 'resistor') }
+      : null,
+    blocked: false,
+    blockReason: null
+  }
 }
 
-export function createSpecUnderstandingCore(
-  parsePartNumber: InputParsePort,
-  optionsOfCore: { lexicalOnly?: boolean } = {}
-) {
-  // 纯词法入口只识别潜在料号，确认和补缺由业务层按需执行。
-  const parser = optionsOfCore.lexicalOnly === true ? null : parsePartNumber
-
+function buildSpecUnderstandingCore(parser: InputParsePort | null) {
   function understandSpecInput(
     input: string,
     options: SpecUnderstandingOptions
@@ -107,55 +149,10 @@ export function createSpecUnderstandingCore(
     const sourceNotes = extractSourceNotes(raw, entries, parser)
     const tokens = normalizeQueryTokens(sourceNotes.text)
 
-    // 1) PN_ONLY：整串被正式 parser 或完整 Catalog exact 确认（原信息展示不受厂家启用影响）
-    const whole = confirmWholeInputPn(raw, entries, parser)
-    if (whole) {
-      const manufacturer = whole.parsed?.manufacturer ?? whole.catalogEntry?.manufacturer ?? null
-      const category = sourcePnCategory(whole)
-      // 整串确认为原 PN 但类别与专业固定类别不符 → 报告「要求类别／原件类别」冲突，
-      // 保留只读来源身份（不重标专业类别、不生成候选、不提供加入）。
-      const pnDiagnostics: SpecDiagnostic[] = []
-      if (options.fixedCategory && category !== null && category !== options.fixedCategory) {
-        pnDiagnostics.push({
-          kind: 'FIXED_CATEGORY_CONFLICT',
-          required: options.fixedCategory,
-          detected: category,
-          detail: `要求类别 ${options.fixedCategory} 与原件类别 ${category} 冲突：整串「${whole.partNumber}」是${category}原 PN，仅保留只读来源身份，不重标类别、不生成候选`
-        })
-      }
-      // 整串 PN_ONLY 的提前返回原本早于 BOM 上下文消费，会绕过**同一行其他列**的来源。
-      // 这里只补「全部来源证据」集合（不改 intent、类别与只读展示语义），让下游唯一性判定
-      // 仍能看到另一列 PN；无 bomContext 时该集合与原行为完全一致，Smart/专业 PN_ONLY 契约不变。
-      const bomColumnPns = (options.bomContext?.sourcePns ?? [])
-        .map((value) => value.trim())
-        .filter(Boolean)
-      const pnOnlyAllSources = [whole.partNumber, ...bomColumnPns].filter(
-        (value, index, list) =>
-          list.findIndex((item) => item.toLowerCase() === value.toLowerCase()) === index
-      )
-      return {
-        raw,
-        intent: 'PN_ONLY',
-        category,
-        categoryEvidence: {
-          from: 'partNumber',
-          detail: `整串确认为原 PN（${whole.parsed ? '正式 parser' : '库内 exact'}）`
-        },
-        request: null,
-        requestErrors: [],
-        textTokens: [],
-        residualTokens: [],
-        unverifiedSourcePns: sourceNotes.notes,
-        fieldOrigins: [],
-        diagnostics: pnDiagnostics,
-        attributes: [],
-        sourcePartNumbers: [whole.partNumber],
-        allSourcePartNumbers: pnOnlyAllSources,
-        sourceIdentity: sourceIdentityOf(whole),
-        sourceManufacturer: manufacturer ? { raw: manufacturer, id: resolveManufacturerId(manufacturer, category ?? 'resistor') } : null,
-        blocked: false,
-        blockReason: null
-      }
+    // 1) PN_ONLY（仅解析器支持模式）：整串被正式 parser 或完整 Catalog exact 确认
+    if (parser !== null) {
+      const pnOnly = resolveWholeInputPnOnly(raw, options, parser, sourceNotes.notes)
+      if (pnOnly) return pnOnly
     }
 
     // 2) 区分来源料号和描述，保留完整原文及未确认的来源证据。
@@ -303,8 +300,8 @@ export function createSpecUnderstandingCore(
         detail: `描述自身多个类别证据（${evidence.secondary.join('、')}）；停止规格匹配并报告`
       })
       return keywordOutcome(raw, null, categoryEvidence, diagnostics, sourcePartNumbers, null, unverifiedSourcePns)
-    } else if (sourcePns.length > 0) {
-      // 描述没有类别证据：允许可靠 PN 类别回退（冻结 §2.2/§2.5）
+    } else if (parser !== null && sourcePns.length > 0) {
+      // 解析器支持模式：描述没有类别证据时允许可靠 PN 类别回退（冻结 §2.2/§2.5）
       const confirmed = [
         ...new Set(sourcePns.map((pn) => sourcePnCategory(pn)).filter((value): value is PartCategory => value !== null))
       ]
@@ -461,15 +458,17 @@ export function createSpecUnderstandingCore(
       })
     }
 
-    // 来源厂家词与来源 PN 厂家不一致仅记录，不否决描述规格（冻结 §4）
-    const pnManufacturer = sourcePns[0]?.parsed?.manufacturer ?? sourcePns[0]?.catalogEntry?.manufacturer ?? null
-    if (walk.sourceManufacturer && pnManufacturer) {
-      const pnId = resolveManufacturerId(pnManufacturer, category)
-      if (walk.sourceManufacturer.id && pnId && walk.sourceManufacturer.id !== pnId) {
-        diagnostics.push({
-          kind: 'SOURCE_MANUFACTURER_MISMATCH',
-          detail: `来源厂家词 ${walk.sourceManufacturer.raw} 与来源 PN 厂家 ${pnManufacturer} 不一致；仅记录，不否决描述规格`
-        })
+    // 来源厂家词与来源 PN 厂家不一致仅记录，不否决描述规格（冻结 §4；仅解析器支持模式）
+    if (parser !== null) {
+      const pnManufacturer = sourcePns[0]?.parsed?.manufacturer ?? sourcePns[0]?.catalogEntry?.manufacturer ?? null
+      if (walk.sourceManufacturer && pnManufacturer) {
+        const pnId = resolveManufacturerId(pnManufacturer, category)
+        if (walk.sourceManufacturer.id && pnId && walk.sourceManufacturer.id !== pnId) {
+          diagnostics.push({
+            kind: 'SOURCE_MANUFACTURER_MISMATCH',
+            detail: `来源厂家词 ${walk.sourceManufacturer.raw} 与来源 PN 厂家 ${pnManufacturer} 不一致；仅记录，不否决描述规格`
+          })
+        }
       }
     }
 
@@ -547,17 +546,19 @@ export function createSpecUnderstandingCore(
       }
     }
 
-    // 8) 来源 PN 跨类诊断（共享来源诊断保留；按字段补缺已统一交由 supplementBusinessInput）
-    for (const pn of sourcePns) {
-      const pnCategory = sourcePnCategory(pn)
-      if (pnCategory === null) continue
-      if (pnCategory !== category) {
-        diagnostics.push({
-          kind: 'CATEGORY_CONFLICT_SOURCE_PN',
-          detail: `描述类别 ${category} 与来源 PN ${pn.partNumber} 类别 ${pnCategory} 冲突；以描述类别理解，禁止从该 PN 补字段`,
-          description: category,
-          partNumber: pnCategory
-        })
+    // 8) 来源 PN 跨类诊断（仅解析器支持模式；生产纯词法路径由 supplementBusinessInput 承担）
+    if (parser !== null) {
+      for (const pn of sourcePns) {
+        const pnCategory = sourcePnCategory(pn)
+        if (pnCategory === null) continue
+        if (pnCategory !== category) {
+          diagnostics.push({
+            kind: 'CATEGORY_CONFLICT_SOURCE_PN',
+            detail: `描述类别 ${category} 与来源 PN ${pn.partNumber} 类别 ${pnCategory} 冲突；以描述类别理解，禁止从该 PN 补字段`,
+            description: category,
+            partNumber: pnCategory
+          })
+        }
       }
     }
 
@@ -606,13 +607,22 @@ export function createSpecUnderstandingCore(
   return {
     isKnownSourceWord,
     recognizeAttribute,
-    detectUnsupportedDevice,
     understandSpecInput,
-    specFieldLabel,
-    specDiagnosticText,
-    emptyRequestOf,
     malformedUnderscoreField: malformedUnderscoreFieldOfToken
   }
+}
+
+/** 生产路径纯词法理解入口：不调用规则 parser，不做整串 PN_ONLY 确认或注记重新注入。 */
+export function createLexicalSpecUnderstandingCore() {
+  return buildSpecUnderstandingCore(null)
+}
+
+/** 规格理解核心入口：默认启用解析器支持模式；传入 `{ lexicalOnly: true }` 时退回纯词法模式。 */
+export function createSpecUnderstandingCore(
+  parsePartNumber: InputParsePort,
+  optionsOfCore: { lexicalOnly?: boolean } = {}
+) {
+  return buildSpecUnderstandingCore(optionsOfCore.lexicalOnly === true ? null : parsePartNumber)
 }
 
 function keywordOutcome(
