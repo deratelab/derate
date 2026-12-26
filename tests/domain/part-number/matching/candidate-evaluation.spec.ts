@@ -253,6 +253,7 @@ describe('scoped GiantOhm GR/AG sorting and series filtering', () => {
     const giantohmGr = customFact('GR0603F1KT5G00', { manufacturer: 'GaintOhm (鼎声)', series: 'GR 厚膜电阻' })
     const samsungTail = customFact('ZR0603F1K', { manufacturer: 'Samsung (三星)', series: 'RC' })
 
+    const byMaker = ['GR0603F1KT5G00', 'AG0603F1KT5G00', 'ZR0603F1K', 'AG0603V1K', 'BR0603F1K']
     const expected = ['GR0603F1KT5G00', 'AG0603V1K', 'BR0603F1K', 'AG0603F1KT5G00', 'ZR0603F1K']
     const permutations = [
       [giantohmAg, vishayAg, yageoMid, giantohmGr, samsungTail],
@@ -271,7 +272,7 @@ describe('scoped GiantOhm GR/AG sorting and series filtering', () => {
       )
       for (const pool of [syncPool, asyncPool, kwPool]) {
         const paged = [...pool.page(0, 2), ...pool.page(2, 2), ...pool.page(4, 2)].map((d) => d.fact.entry.partNumber)
-        expect(paged).toEqual(expected)
+        expect(paged).toEqual(pool === kwPool ? expected : byMaker)
       }
     }
   })
@@ -317,7 +318,7 @@ describe('scoped GiantOhm GR/AG sorting and series filtering', () => {
     expect(evaluate(pool, true, { ...request, series: 'GR' }).page(0, 20).map((d) => d.fact.entry.partNumber))
       .toEqual(['CAT-GR-RENAMED', 'GR0603F1KT5G00'])
     expect(evaluate(pool, true, { ...request, series: 'AG' }).page(0, 20).map((d) => d.fact.entry.partNumber))
-      .toEqual(['AG0603F1KT5G00', 'CAT-AG-RENAMED'])
+      .toEqual(['CAT-AG-RENAMED', 'AG0603F1KT5G00'])
   })
 
   it('omits duplicate entry and grPn from CandidateFacts and skips matchedItems on hard rejection', () => {

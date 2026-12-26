@@ -287,6 +287,7 @@ export async function deriveRuleCandidates(
     if (signal.aborted) throw new Error('cancelled')
   }
   let complete = true
+  if (query.category === 'mlcc' && !query.package) return true
   const plans = registry.rules.flatMap((rule) =>
     (rule.plan?.(query) ?? []).map((plan) => ({ ...plan, rule }))
   )

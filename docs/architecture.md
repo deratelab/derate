@@ -106,6 +106,8 @@ BOM 只允许一个前向补充阶段：首阶段明确因缺核心阻断，或�
 
 评分 breakdown 是综合匹配度 C、已提交基础项加权命中率 H 和请求覆盖率 K 的共同依据，C=H×K；电阻固定总权重 90、MLCC 固定 100，电感保留动态口径。未指定槽只降低覆盖率；已请求但未知或不满足的槽计入 H 分母而不贡献命中。该口径不替代 hard/能力判定，不重算缺少 basis 的历史值。实现见[电阻](../src/domain/part-number/categories/resistor/semantics.ts)与 [MLCC](../src/features/materials/part-number/categories/mlcc/semantics.ts)品类判定。
 
+规格候选的[显式符合率与排序](../src/features/materials/part-number/candidate-ranking.ts)只统计明确提交的计分字段，单列满足数、相等数与加权符合率。无明确计分项时符合率为空，原有分数与覆盖率保持原义。规格排序先看资格、来源、显式关系与厂商偏好，再看最低耐压的合格差值及未指定字段的预置。电阻先按 0402、0201、0603，再按 ±5%、±1%。MLCC 优先 X5R，同介质按 6.3、10、16、25、50 V 排列。未列档并列，预置不补写请求。缺封装时不展开 TCC 规则。完整料号与关键词仍按身份和相关性排序。
+
 厂家准入消费捕获的 policy；自动推荐偏好由 `desktopSettings` 独立持有，按来源命名空间、厂家和系列区分，MLCC 还按系列介质集合限定。偏好不进入 evaluator，不改变请求、候选集合、评分、hard 或普通人工加入资格；完整 PN 身份与 Parse 旁路保持。每次提交固定偏好与 revision，历史不追溯重算。持久键及格式以 [auto-recommendation-preferences.ts](../src/features/materials/part-number/auto-recommendation-preferences.ts) 为准，不因展示名称归一而迁移身份。
 
 厂商主名与偏好共用 `manufacturer-policy.ts`；白名单查表前去首尾空白、折叠连续空白、统一全/半角括号及括号旁空白、折叠 ASCII 大小写，仍限定登记别名与合法品类，不猜测未知厂家或改变 PN。GiantOhm 的已登记历史/包/设置写法映射为 `GiantOhm（鼎声微电）`，稳定偏好 ID 及存储键不变。摘要共用 `src/features/materials/part-number/part-summary.ts`；界面移除明确的 EIA 前缀、等价十进制功率显示常用分数，匹配保留规范数值，包原文与导出兼容投影不回写。封装比较只将明确 EIA 前缀视为等价，不更改真实差异。

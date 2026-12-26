@@ -7,6 +7,7 @@ import {
   type BusinessFact
 } from '@/features/materials/part-number/candidate-evaluation'
 import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
+import { explicitFit } from '@/features/materials/part-number/candidate-ranking'
 import { readBomDecisionScore } from '@/features/materials/part-number/bom-decision'
 import { parseBareDcrValue, parseDcrValue } from '@/shared/units/component-units'
 import { catalogFactFixture } from '../../../features/catalog/record-fixture'
@@ -117,6 +118,10 @@ for (const { category, coreValue, fact, tolerance, fields, denominator } of matr
           const score = row.comparison.specMatch!
           const expected = weight / (denominator ?? weight)
           expect(score.score).toBe(expected)
+          expect(explicitFit(row, request)).toMatchObject({
+            required: submitted.length, met: submitted.length, equal: submitted.length, fit: 1,
+            coverage: denominator ? weight / denominator : null
+          })
           expect(score.breakdown.map((item) => item.field)).toEqual(
             denominator ? ['value', ...fields] : submitted
           )

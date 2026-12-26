@@ -27,6 +27,8 @@ import {
 import { normalizeSize } from '@/shared/units/component-units'
 import { resolveGiantohmResistorSeries } from '@/domain/part-number/rule-core/capabilities'
 
+import { specificationKey, compareBusinessKeys, compareSpecificationKeys } from './candidate-ranking'
+
 const semantics: Readonly<Partial<Record<PartCategory, CategoryEvaluation>>> = Object.freeze({
   resistor: resistorSemantics,
   mlcc: mlccSemantics,
@@ -108,8 +110,9 @@ export function businessDecisionComparator(
   return (a, b) => compareKeys(decisionKey(a, preferred, exact), decisionKey(b, preferred, exact))
 }
 
-function reorderGiantohmGrAgSlots(
-  ordered: Array<{ decision: BusinessDecision; key: ReturnType<typeof decisionKey> }>
+function reorderGiantohmGrAgSlots<K>(
+  ordered: Array<{ decision: BusinessDecision; key: K }>,
+  sameTier: (a: K, b: K) => boolean
 ): void {
   let start = 0
   while (start < ordered.length) {
@@ -117,9 +120,7 @@ function reorderGiantohmGrAgSlots(
     let end = start + 1
     while (
       end < ordered.length &&
-      ordered[end].key.rank === tier.rank &&
-      ordered[end].key.textScore === tier.textScore &&
-      ordered[end].key.preferred === tier.preferred
+      sameTier(ordered[end].key, tier)
     ) {
       end++
     }
@@ -148,14 +149,23 @@ function sortDecisions(
   decisions: BusinessDecision[],
   preferredManufacturers: readonly ManufacturerId[],
   partNumberTokens: readonly string[] = [],
-  explicitSeries = false
+  explicitSeries = false,
+  specification?: CandidateRequest
 ): void {
   if (decisions.length < 2) return
   const preferred = new Set(preferredManufacturers)
   const exact = new Set(partNumberTokens.map((part) => part.toUpperCase()))
+  if (specification) {
+    const ranked = decisions.map((decision) => ({ decision, key: specificationKey(decision, specification, preferred) }))
+    ranked.sort((a, b) => compareSpecificationKeys(a.key, b.key))
+    if (!explicitSeries) reorderGiantohmGrAgSlots(ranked, (a, b) => compareBusinessKeys(a, b) === 0)
+    for (let i = 0; i < ranked.length; i++) decisions[i] = ranked[i].decision
+    return
+  }
   const ordered = decisions.map((decision) => ({ decision, key: decisionKey(decision, preferred, exact) }))
   ordered.sort((a, b) => compareKeys(a.key, b.key))
-  if (!explicitSeries) reorderGiantohmGrAgSlots(ordered)
+  if (!explicitSeries) reorderGiantohmGrAgSlots(ordered, (a, b) =>
+    a.rank === b.rank && a.textScore === b.textScore && a.preferred === b.preferred)
   for (let i = 0; i < ordered.length; i++) decisions[i] = ordered[i].decision
 }
 
@@ -386,7 +396,8 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
         decisions,
         input.preferredManufacturers,
         request.partNumberTokens,
-        Boolean(request.series)
+        Boolean(request.series),
+        input.mode === 'spec' ? request : undefined
       )
     return Object.freeze({
       complete: complete && !errors.length && !missingCore,

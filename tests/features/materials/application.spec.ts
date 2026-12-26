@@ -1209,6 +1209,16 @@ describe('BOM score and first-match publication', () => {
     }
   )
 
+  // Exercise the publisher independently of public ranking with the verified record on the last page.
+  function verifiedLast(h: ReturnType<typeof harness>, total: number) {
+    const page = h.computation.page
+    h.computation.page = async (id, offset, limit) => {
+      const result = await page(id, offset + 1, limit)
+      if (offset + limit < total) return result
+      return [...result, ...await page(id, 0, 1)]
+    }
+  }
+
   it.each([0, 100, 1100])(
     'scans across pages and verifies ZZZ10000 before any rule draft with %i intervening catalog drafts',
     async (count) => {
@@ -1227,6 +1237,8 @@ describe('BOM score and first-match publication', () => {
         const { facts } = catalogFactsFromPairs(pairs)
         const h = harness(undefined, undefined, undefined, facts)
         const id = (await h.application.submitBomText('10kΩ 0402 ±1% 1/16W', 'resistor'))[0]
+        expect((await h.application.page(id, 0, 1))[0].fact.entry.partNumber).toBe('ZZZ10000')
+        verifiedLast(h, h.application.view(id)!.availableCount)
         const firstPage = await h.application.page(id, 0, 20)
         expect(firstPage[0].fact.entry.partNumber).toBe('GR0402F10KTAG00')
         const result = await h.application.autoApply(id, 'bom-default')
@@ -1256,6 +1268,8 @@ describe('BOM score and first-match publication', () => {
     const { facts } = catalogFactsFromPairs(pairs)
     const h = harness(undefined, undefined, undefined, facts)
     const id = (await h.application.submitBomText('10kΩ 0402 ±1% 1/16W', 'resistor'))[0]
+    expect((await h.application.page(id, 0, 1))[0].fact.entry.partNumber).toBe('ZZZ10000')
+    verifiedLast(h, h.application.view(id)!.availableCount)
     const firstPage = await h.application.page(id, 0, 10)
     expect(firstPage[0].fact.entry.partNumber).toBe('GR0402F10KTAG00')
     await expect(h.application.autoApply(id, 'bom-default')).rejects.toThrow(

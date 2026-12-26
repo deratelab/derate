@@ -1392,3 +1392,17 @@ describe('decomposed pool retention, reuse isolation, and ownership consistency'
     engine.release(view.id)
   })
 })
+
+it.each([false, true])('requires a package for TCC generation with catalog present=%s', async (present) => {
+  const facts = present ? [catalogFactFixture('mlcc', 0, { overrides: {
+    mpn: 'CAP-100N', specs: { capacitanceF: 1e-7, dielectric: 'X5R', ratedVoltageV: 10 }
+  } }).fact] : []
+  const engine = new BusinessEngine(registry)
+  for (const text of ['100nF', '100nF 0603']) {
+    const view = await engine.run({ ...defaults, facts, id: text, input: { kind: 'text', text, category: 'mlcc' } }, { aborted: false })
+    const rows = engine.page(view.id, 0, 1000)
+    expect(rows.some((row) => row.fact.source === 'rule-generated')).toBe(text.includes('0603'))
+    expect(rows.filter((row) => row.fact.source === 'catalog-local')).toHaveLength(Number(present))
+    engine.release(view.id)
+  }
+})
