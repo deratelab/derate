@@ -112,9 +112,14 @@ impl Host {
         #[cfg(all(windows, not(feature = "workbench-validation")))]
         {
             let _op = drain_lock(&self.sharing_op, deadline)?;
+            let had_active = self.active_catalog_pipe().is_some();
             if let Ok(controller) = super::super::managed_mcp::controller::Controller::production()
             {
-                let _ = controller.revoke_active_catalog(deadline);
+                if had_active {
+                    let _ = controller.revoke_active_catalog(deadline);
+                } else {
+                    controller.reconcile_catalog_state(None);
+                }
             }
             self.stop_active_catalog_sharing(deadline)?;
         }

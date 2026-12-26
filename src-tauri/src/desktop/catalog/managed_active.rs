@@ -39,6 +39,16 @@ pub(in crate::desktop) struct HostControl {
     profile: PathBuf,
     pipe: String,
 }
+fn check_known_profile(profile: &Path, expected: &Path) -> Result<()> {
+    let expected_canonical = std::fs::canonicalize(expected).map_err(|_| denied())?;
+    let actual_canonical = std::fs::canonicalize(profile).map_err(|_| denied())?;
+    if actual_canonical != expected_canonical {
+        return Err(denied());
+    }
+    super::catalog_readonly::guard_windows_parent(&profile.join("catalog.sqlite3"))
+        .map_err(|_| denied())?;
+    Ok(())
+}
 #[cfg(test)]
 fn check_profile(profile: &Path) -> Result<()> {
     let parent = profile.parent().ok_or_else(denied)?;
@@ -57,14 +67,7 @@ fn check_profile(profile: &Path) -> Result<()> {
 fn check_profile(profile: &Path) -> Result<()> {
     let expected =
         crate::desktop::managed_mcp::state::known_catalog_profile().map_err(|_| denied())?;
-    let expected_canonical = std::fs::canonicalize(&expected).map_err(|_| denied())?;
-    let actual_canonical = std::fs::canonicalize(profile).map_err(|_| denied())?;
-    if actual_canonical != expected_canonical {
-        return Err(denied());
-    }
-    super::catalog_readonly::guard_windows_parent(&actual_canonical.join("catalog.sqlite3"))
-        .map_err(|_| denied())?;
-    Ok(())
+    check_known_profile(profile, &expected)
 }
 fn expected_host_image() -> Result<VerifiedImage> {
     #[cfg(test)]
@@ -300,4 +303,32 @@ fn reader_child() {
         }
     };
     std::process::exit(code)
+}
+
+#[cfg(test)]
+mod profile_guard_tests {
+    use super::*;
+
+    #[test]
+    fn production_profile_check_accepts_non_verbatim_matching_profile_and_rejects_mismatch() {
+        let base = std::env::temp_dir().join(format!(
+            "derate-managed-profile-check-{}",
+            uuid::Uuid::new_v4()
+        ));
+        let catalog = base.join("catalog");
+        let other = base.join("other");
+        std::fs::create_dir_all(&catalog).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+        assert!(check_known_profile(&catalog, &catalog).is_ok());
+        assert_eq!(
+            check_known_profile(&other, &catalog).unwrap_err().code,
+            "query-unavailable"
+        );
+        let verbatim = std::fs::canonicalize(&catalog).unwrap();
+        assert_eq!(
+            check_known_profile(&verbatim, &catalog).unwrap_err().code,
+            "query-unavailable"
+        );
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 }

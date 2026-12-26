@@ -364,7 +364,11 @@ pub(in crate::desktop) fn is_valid_pipe_name(name: &str) -> bool {
 #[cfg(not(test))]
 pub(in crate::desktop) fn sibling_exe(file_name: &str) -> Result<PathBuf> {
     let current = std::env::current_exe().map_err(|_| denied())?;
-    let dir = current.parent().ok_or_else(denied)?;
+    let normalized = match current.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => current,
+    };
+    let dir = normalized.parent().ok_or_else(denied)?;
     Ok(dir.join(file_name))
 }
 fn create_pipe_instance(name: &str, max_instances: u32, first: bool) -> Result<OwnedHandle> {
