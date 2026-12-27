@@ -4,6 +4,7 @@ import { computed, ref, watch } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
 import { ElMessage } from 'element-plus'
 import {
+  DEFAULT_APP_VERSION,
   FEEDBACK_MAX_DESCRIPTION_BYTES,
   FEEDBACK_MAX_DIAGNOSTICS_BYTES,
   FEEDBACK_MAX_TOTAL_BYTES,
@@ -51,7 +52,7 @@ const previewExpanded = ref(false)
 const exporting = ref(false)
 const copying = ref(false)
 const actionNotice = ref<{ tone: 'info' | 'warning' | 'success'; text: string } | null>(null)
-const appVersion = ref('0.1.0')
+const appVersion = ref(DEFAULT_APP_VERSION)
 const descriptionBytes = computed(() => utf8ByteLength(description.value.trim()))
 const diagnosticsBytes = computed(() =>
   includeDiagnostics.value && diagnosticsText.value ? utf8ByteLength(diagnosticsText.value) : 0

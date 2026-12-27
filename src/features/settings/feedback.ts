@@ -9,7 +9,10 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
+import pkg from '../../../package.json'
 const textEncoder = new TextEncoder()
+
+export const DEFAULT_APP_VERSION = pkg.version
 
 export function utf8ByteLength(text: string): number {
   return textEncoder.encode(text).byteLength
@@ -135,7 +138,7 @@ export function buildFeedbackPayload(input: FeedbackDraftInput): FeedbackBuildRe
     app_version:
       typeof input.appVersion === 'string' && input.appVersion.trim()
         ? input.appVersion.trim().slice(0, 32)
-        : '0.1.0',
+        : DEFAULT_APP_VERSION,
     install_id: null,
     kind: input.kind,
     context: cleanContext(input.context),

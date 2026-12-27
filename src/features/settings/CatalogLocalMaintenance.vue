@@ -402,7 +402,7 @@ onUnmounted(() => {
                   change({ kind: 'enabled', packageId: item.packageId, enabled: !item.enabled })
                 "
               >
-                {{ item.enabled ? t('catalog.disabled') : t('catalog.enabled') }}
+                {{ item.enabled ? t('catalog.disable') : t('catalog.enable') }}
               </el-button>
               <template v-if="item.origin === 'external' && canAuthorize(item.packageId)">
                 <el-button

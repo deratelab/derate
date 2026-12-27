@@ -320,7 +320,7 @@ watch(() => props.items, () => { active.value = null })
   font-weight: 600;
   color: var(--tool-wb-text-secondary, var(--el-text-color-secondary));
   white-space: nowrap;
-  background: var(--tool-wb-surface-muted, var(--el-fill-color-lighter));
+  background: var(--tool-wb-subnav);
 }
 
 .power-table tbody tr:last-child td {
