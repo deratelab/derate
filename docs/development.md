@@ -113,6 +113,8 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --lib isolated_catalog_
 
 ### 私有来源回放
 
+公开测试和构建不需要外置目录。复现公开环境时先执行 `unset DERATE_EVIDENCE_DIR`，再按 [README](../README.md#verify-and-build) 执行验证。只有 `--mode private-evidence` 会在 Vitest 配置中加载并验证私有清单。
+
 获授权的维护者可将外置受控原件目录（须位于工作树之外、非符号链接）通过 `DERATE_EVIDENCE_DIR` 传入并运行私有回放：
 
 ```sh

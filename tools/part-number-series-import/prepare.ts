@@ -1,4 +1,3 @@
-import { canonicalRuleBindingPath } from './rule-binding-path'
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -483,7 +482,7 @@ export function prepareSeriesImport(input: unknown, frontendRoot: string): {
         ? `${source.sourceId}: source bytes are readable but no SHA-256 was declared; evidence cannot be bound to fixed bytes`
         : reason === 'SOURCE_HASH_MISMATCH'
           ? `${source.sourceId}: actual source bytes do not match the declared SHA-256; dependent evidence cannot be confirmed`
-          : `${source.sourceId}: source bytes are unavailable or the declared path is outside frontend-tauri`
+          : `${source.sourceId}: source bytes are unavailable or the declared path is outside the repository`
     topGaps.push({ code: reason, detail })
   }
 
@@ -502,9 +501,9 @@ export function prepareSeriesImport(input: unknown, frontendRoot: string): {
     return valid
   })
   const parserGaps: ImportGap[] = []
-  const adapterPath = resolveRepoFile(frontendRoot, canonicalRuleBindingPath(manifest.parserBinding.adapterPath))
+  const adapterPath = resolveRepoFile(frontendRoot, manifest.parserBinding.adapterPath)
   if (!adapterPath) {
-    parserGaps.push({ code: 'PARSER_ADAPTER_UNAVAILABLE', detail: 'Declared parser adapter path is unavailable inside frontend-tauri' })
+    parserGaps.push({ code: 'PARSER_ADAPTER_UNAVAILABLE', detail: 'Declared parser adapter path is unavailable inside the repository' })
   }
   if (manifest.parserBinding.mode === 'EXACT_ONLY') {
     parserGaps.push({ code: 'PARSER_REMAINS_EXACT_ONLY', detail: 'Current binding declares exact-only parser coverage; source grammar does not imply parser support' })

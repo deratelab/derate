@@ -66,7 +66,7 @@ function resolveScope(scope) {
     throw new Error(`--scope 目录不存在：${scope}`)
   }
   const relative = path.relative(frontendRoot, requested).replace(/\\/g, '/')
-  if (relative.startsWith('..')) throw new Error(`--scope 必须位于 frontend-tauri 内：${scope}`)
+  if (relative.startsWith('..')) throw new Error(`--scope 必须位于仓库内：${scope}`)
   return relative
 }
 
@@ -75,33 +75,15 @@ function resolveScope(scope) {
  * 注意：这里只做「范围收敛」；被 recipe 实际消费的依赖由 run.ts 恒并集补回，
  * 因此用户声明不能抹去必需变更。
  */
-/**
- * Git 从仓库根返回路径（可能带 `frontend-tauri/` 前缀），而消费依赖是 frontend-tauri 相对路径。
- * 统一口径后再比较，避免同一文件因前缀不同而被判为未变。
- */
-function canonicalRepoPath(file) {
-  const normalized = file.replace(/\\/g, '/')
-  return normalized.startsWith('frontend-tauri/') ? normalized.slice('frontend-tauri/'.length) : normalized
-}
-
 function changedFilesSince(base, scopePrefix) {
   const tracked = gitRun(['diff', '--name-only', base]).split('\n')
   const untracked = gitRun(['ls-files', '--others', '--exclude-standard']).split('\n')
   const all = [...tracked, ...untracked]
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
-    .map(canonicalRepoPath)
-
 
   if (!scopePrefix) return all
-  return all.filter((file) => {
-    const normalized = file.replace(/\\/g, '/')
-    return (
-      normalized === scopePrefix ||
-      normalized.startsWith(scopePrefix + '/') ||
-      normalized.includes('/' + scopePrefix + '/')
-    )
-  })
+  return all.filter(file => file === scopePrefix || file.startsWith(scopePrefix + '/'))
 }
 
 function currentHead() {

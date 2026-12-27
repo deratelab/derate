@@ -30,17 +30,6 @@ function temporaryDirectory(): string {
   return directory
 }
 
-/** 来源字节必须可被 prepare 解析，因此漂移样本只能建在 frontend-tauri 内；用例结束后删除。 */
-function temporaryRepoDirectory(): string {
-  const directory = mkdtempSync(path.join(frontendRoot, '.series-import-test-'))
-  temporaryDirectories.push(directory)
-  return directory
-}
-
-function repoRelative(target: string): string {
-  return path.relative(frontendRoot, target).split(path.sep).join('/')
-}
-
 afterEach(() => {
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, { recursive: true, force: true })
@@ -278,7 +267,7 @@ describe('Series Import source contract v1', () => {
   })
 
   it('stops confirming evidence once the actual source bytes drift', () => {
-    const directory = temporaryRepoDirectory()
+    const directory = temporaryDirectory()
     const sourceFile = path.join(directory, 'drifted-source.txt')
     const originalBytes = 'official source bytes v1\n'
     writeFileSync(sourceFile, originalBytes, 'utf8')
@@ -288,7 +277,7 @@ describe('Series Import source contract v1', () => {
     manifest.sources = [
       {
         sourceId: 'drifted-source',
-        path: repoRelative(sourceFile),
+        path: path.basename(sourceFile),
         sha256: declaredHash,
         title: '漂移样本',
         revision: null,
@@ -304,12 +293,14 @@ describe('Series Import source contract v1', () => {
     rebound.fields = rebound.fields.map((fact) => ({ ...fact, sourceRef: { sourceId: 'drifted-source', locator: '第 1 行' } }))
     manifest.skuEvidence = [rebound]
 
-    const before = prepareSeriesImport(manifest, frontendRoot)
+    manifest.parserBinding.adapterPath = 'adapter.ts'
+    writeFileSync(path.join(directory, 'adapter.ts'), 'export {}')
+    const before = prepareSeriesImport(manifest, directory)
     expect(before.report.normalizedSourceMetadata.sources[0].status).toBe('READY')
     expect(before.report.confirmedSkuEvidence.records).toHaveLength(1)
 
     writeFileSync(sourceFile, `${originalBytes}ALTERED\n`, 'utf8')
-    const after = prepareSeriesImport(manifest, frontendRoot)
+    const after = prepareSeriesImport(manifest, directory)
 
     expect(after.report.normalizedSourceMetadata.sources[0]).toMatchObject({
       status: 'BLOCKED',

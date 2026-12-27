@@ -12,7 +12,7 @@ export type MaintenanceLevel = 1 | 2 | 3
 
 /** 核心实现：资格、字段裁决、schema/API、共享投影、evaluator/runtime 行为 */
 const CORE_PATTERNS: readonly RegExp[] = [
-  /^src\/(?:data|domain)\/part-number\//,
+  /^src\/domain\/part-number\//,
   /^src\/features\/(?:materials\/part-number|catalog-records)\//,
   /^src\/shared\/units\/component-units\.ts$/,
   /^tools\/part-number-series-import\//,
@@ -92,12 +92,11 @@ const LEVEL_CHECKS: Record<MaintenanceLevel, string[]> = {
   ]
 }
 
-/** 统一路径口径：去掉仓库前缀与 `./`，统一为 frontend-tauri 相对路径。 */
+/** 统一路径口径：统一路径分隔符并去掉 `./`。 */
 export function canonicalPath(file: string): string {
   return file
     .replace(/\\/g, '/')
     .replace(/^\.\//, '')
-    .replace(/^frontend-tauri\//, '')
 }
 
 function matchesAny(file: string, patterns: readonly RegExp[]): boolean {

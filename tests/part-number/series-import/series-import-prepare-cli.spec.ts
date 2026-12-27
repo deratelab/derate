@@ -1,17 +1,21 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
+import { tmpdir } from 'node:os'
 import { expect, it } from 'vitest'
 import type { SeriesImportReport } from '../../../tools/part-number-series-import/types'
 
 it('prepares independently authored local source bytes through the real CLI without a private archive', () => {
   const root = path.resolve(__dirname, '../../..')
-  const agentDir = path.join(root, '.agent')
-  mkdirSync(agentDir, { recursive: true })
-  const fixture = mkdtempSync(path.join(agentDir, 'synthetic-prepare-'))
+  const fixture = mkdtempSync(path.join(tmpdir(), 'synthetic-prepare-'))
   try {
-    const cli = path.join(root, 'tools', 'part-number-series-import', 'cli', 'series-import.cjs')
+    // The CLI resolves inputs relative to its own checkout. Preserve that boundary.
+    const tools = 'tools/part-number-series-import'
+    cpSync(path.join(root, tools), path.join(fixture, tools), { recursive: true })
+    symlinkSync(path.join(root, 'node_modules'), path.join(fixture, 'node_modules'), 'junction')
+    symlinkSync(path.join(root, 'src'), path.join(fixture, 'src'), 'junction')
+    const cli = path.join(fixture, tools, 'cli', 'series-import.cjs')
     const sourceFile = path.join(fixture, 'invented-source.txt')
     const manifestFile = path.join(fixture, 'source-manifest.json')
     const bytes = 'Authored test document, not a manufacturer extract.\nFICTIONAL-PREPARE-370 | resistance=370 ohm\n'
@@ -27,7 +31,7 @@ it('prepares independently authored local source bytes through the real CLI with
       skuCoverageClaim: { kind: 'OBSERVED_SUBSET' },
       sources: [{
         sourceId: sourceRef.sourceId,
-        path: path.relative(root, sourceFile).split(path.sep).join('/'),
+        path: path.relative(fixture, sourceFile).split(path.sep).join('/'),
         sha256: createHash('sha256').update(bytes).digest('hex').toUpperCase(),
         title: 'Authored synthetic evidence used only for tests',
         revision: null,
@@ -54,7 +58,7 @@ it('prepares independently authored local source bytes through the real CLI with
     function prepare(out: string): { status: number | null; report: SeriesImportReport } {
       const directory = path.join(fixture, out)
       const result = spawnSync(process.execPath, [cli, 'prepare', '--manifest', manifestFile, '--out', directory], {
-        cwd: root,
+        cwd: fixture,
         encoding: 'utf8',
         env
       })

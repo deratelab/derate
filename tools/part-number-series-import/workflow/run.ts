@@ -1,4 +1,3 @@
-import { canonicalRuleBindingPath } from '../rule-binding-path'
 /**
  * 统一维护入口：一次命令串起「来源准备 → 独立 corpus 验证 → 字段投影 →
  * Catalog Proposal → evaluator / parser 内存验证」，并产出一次维护账单。
@@ -135,7 +134,7 @@ export function parserComparisonCompleted(
   return parserResult !== null && parserResult.notApplicable === null && independentExpectationPresent
 }
 
-/** 语义指纹要绑定的实现身份（相对 frontend-tauri）。 */
+/** 语义指纹要绑定的实现身份（相对仓库根目录）。 */
 const IMPLEMENTATION_FILES: readonly string[] = [
   // 离线 proposal 输入由调用方显式注入（不再内置静态 catalog 文件）
   'src/domain/part-number/types.ts',
@@ -181,7 +180,6 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   'src/domain/part-number/rule-core/semantics.ts',
   'src/domain/part-number/rules/mlcc/cctc-tcc-matrix.ts',
   'tools/part-number-series-import/prepare.ts',
-  'tools/part-number-series-import/rule-binding-path.ts',
   'tools/part-number-series-import/evidence-paths.ts',
   'tools/part-number-series-import/source-batch.ts',
   'tools/part-number-series-import/catalog-proposal.ts',
@@ -539,7 +537,7 @@ export function runWorkflow(input: WorkflowRunInput): WorkflowReport {
     // R2：配置必须被真实验证（身份 / runtime 引用 / preset / 字段映射）
     validateSeriesConfig(config, report, (relative) => path.resolve(frontendRoot, relative))
     // 被消费的 runtime 实现也是依赖：它变了同样必须升 Level 3
-    consumedCodeCandidates.push(canonicalRuleBindingPath(config.runtimeBinding.adapterPath))
+    consumedCodeCandidates.push(config.runtimeBinding.adapterPath)
     if (!config.templateAvailable) gaps.push(`系列 ${seriesKey} 无展示模板：字段齐备仍可能 DEFERRED`)
     category = config.category
 
@@ -929,7 +927,11 @@ export function runEvaluatorCheck(
   if (entries === null) return null
   try {
     const proposalPn = new Set(entries.filter((entry) => entry.inProposal).map((entry) => entry.partNumber))
-    const factsInput = entries.map(({ inProposal: _inProposal, ...entry }) => entry)
+    const factsInput = entries.map((entry) => {
+      const fact = { ...entry }
+      delete fact.inProposal
+      return fact
+    })
     const digestInput = factsInput.map((entry) => ({
       partNumber: entry.partNumber,
       manufacturer: entry.manufacturer,

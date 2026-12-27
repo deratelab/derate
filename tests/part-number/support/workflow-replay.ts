@@ -61,13 +61,24 @@ function isExcludedPath(relative: string, excludedRelatives: readonly string[]):
   return excludedRelatives.some(item => relative === item || relative.startsWith(item + '/'))
 }
 
+function replayInput(relative: string): Buffer {
+  const bytes = readReplayFile(relative, process.env, frontendRoot)
+  if (!relative.endsWith('.series-config.json')) return bytes
+  // Only the isolated test copy binds historical configs to the current source tree.
+  const config = JSON.parse(bytes.toString('utf8'))
+  const binding = config.runtimeBinding
+  const rule = binding.adapterPath.split('/part-number/rules/')[1]
+  if (rule) binding.adapterPath = 'src/domain/part-number/rules/' + rule
+  return Buffer.from(JSON.stringify(config))
+}
+
 function writeVerifiedReplayFiles(root: string, filter: (relative: string) => boolean): number {
   let written = 0
   for (const relative of Object.keys(EXTERNAL_REPLAY_SHA256)) {
     if (!filter(relative)) continue
     const target = path.join(root, ...relative.split('/'))
     mkdirSync(path.dirname(target), { recursive: true })
-    writeFileSync(target, readReplayFile(relative, process.env, frontendRoot))
+    writeFileSync(target, replayInput(relative))
     written += 1
   }
   return written
@@ -100,8 +111,7 @@ function templateFor(exclude: string[]): Readonly<Repository> {
       if (existsSync(path.join(root, item))) throw new Error('模板错误包含待新增的输入 ' + item)
     }
     cpSync(path.join(frontendRoot, 'package.json'), path.join(root, 'package.json'))
-    const ignore = readFileSync(path.join(frontendRoot, '.gitignore'), 'utf8')
-    writeFileSync(path.join(root, '.gitignore'), ignore.replace(/^\*\*\/\.tmp-case-\*\/\r?\n/m, ''))
+    cpSync(path.join(frontendRoot, '.gitignore'), path.join(root, '.gitignore'))
     gitIsolated(root, ['init', '-q'])
     gitIsolated(root, ['-c', 'core.autocrlf=false', '-c', 'core.safecrlf=false', 'add', '-A'])
     gitIsolated(root, ['-c', 'user.email=isolated@fixture.local', '-c', 'user.name=isolated-fixture',
@@ -124,7 +134,7 @@ export function recipeAt(dir: string, name: string): string {
 export function jsonOf<T>(file: string): T {
   const relative = path.relative(frontendRoot, file).split(path.sep).join('/')
   if (!relative.startsWith('..') && !path.isAbsolute(relative) && isExternalReplayFile(relative)) {
-    return JSON.parse(readReplayFile(relative, process.env, frontendRoot).toString('utf8')) as T
+    return JSON.parse(replayInput(relative).toString('utf8')) as T
   }
   return JSON.parse(readFileSync(file, 'utf8')) as T
 }
@@ -195,7 +205,7 @@ export function workflowWorkspace({ onTestFinished }: CleanupOwner) {
     // 在本例仓内保持相同目录深度，recipe 相对引用仍指向本例的隔离证据。
     const fixture = replayFixture()
     const parent = path.join(fixture.root, inputRelative(FIXTURES))
-    const target = mkdtempSync(path.join(parent, '.tmp-case-'))
+    const target = mkdtempSync(path.join(parent, 'case-'))
     const resolvedSource = source.startsWith(frontendRoot + path.sep)
       ? path.join(fixture.root, inputRelative(source))
       : source

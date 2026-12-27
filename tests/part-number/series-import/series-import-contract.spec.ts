@@ -1,7 +1,7 @@
 /** 独立 recipe/schema 与 Level 契约；无 CLI/Git/签名装配，原用例和 expected 原样迁移。 */
 import { describe, expect, it } from 'vitest'
 import path from 'node:path'
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { statSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { readSeriesConfigRegistry } from '../../../tools/part-number-series-import/workflow/config-registry'
 import { parseRecipe, parseSeriesConfig, readRecipe } from '../../../tools/part-number-series-import/workflow/recipe'
@@ -72,6 +72,9 @@ describe('workflow — recipe / 系列配置 schema 校验', () => {
   it('registry 目录按 seriesKey 解析；重复 seriesKey 拒绝', () => {
     const registry = readSeriesConfigRegistry(CONFIG_REGISTRY)
     expect(registry.configs.map((item) => item.seriesKey)).toContain('cctc-tcc')
+    for (const { runtimeBinding } of registry.configs) {
+      expect(statSync(runtimeBinding.adapterPath).isFile()).toBe(true)
+    }
 
     const scratch = mkdtempSync(path.join(tmpdir(), 'series-config-dup-'))
     try {
