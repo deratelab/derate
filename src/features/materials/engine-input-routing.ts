@@ -1,4 +1,4 @@
-/** Input routing, per-run decode projection, and bounded BOM supplementation for BusinessEngine. */
+/** Input routing, per-run decode projection, and bounded source supplementation for BusinessEngine. */
 import {
   understandBusinessForm,
   prepareBusinessText,
@@ -198,7 +198,7 @@ function resolveIdentityLookup(
   }
 }
 
-function bomSource(index: CatalogFactIndex, rules: LocalCatalogRules | undefined,
+function resolveSource(index: CatalogFactIndex, rules: LocalCatalogRules | undefined,
   explicit: SpecUnderstanding['sourceManufacturer'], pn: string, result: BusinessParseResult) {
   if (explicit && !explicit.id) return null
   if (result.status !== 'matched' && result.status !== 'unknown') return null
@@ -250,6 +250,11 @@ export function routeBusinessInput(
   let explicitlySubmittedFields: ReadonlySet<SpecScoreField> = new Set()
   let prepared: PreparedBusinessInput | undefined
   const input = run.input
+  function supplement(initial: PreparedBusinessInput) {
+    if (!hasBaseParser || !hasSupplementOpportunity(initial)) return initial
+    return supplementBusinessInput(initial, registry, (pn, result) =>
+      resolveSource(factIndex, run.catalogRules, initial.understanding.sourceManufacturer, pn, result), withinBudget)
+  }
   let inputEvidence: Readonly<Record<string, unknown>> = { kind: input.kind }
 
   if (input.kind === 'manual') {
@@ -320,11 +325,8 @@ export function routeBusinessInput(
   } else if (input.kind === 'bom') {
     // prepareBusinessBom 始终传入 bomContext，因此 BOM 不进入 IdentityLookupIntent；
     // 仅含 MPN 的 BOM 走后续有界来源补充，手填目标由 verifyTarget 独立核对。
-    prepared = prepareBusinessBom(input.input, { facts: run.facts })
-    const initial = prepared
-    if (hasBaseParser && hasSupplementOpportunity(initial))
-      prepared = supplementBusinessInput(initial, registry, (pn, result) =>
-        bomSource(factIndex, run.catalogRules, initial.understanding.sourceManufacturer, pn, result), withinBudget)
+    const initial = prepareBusinessBom(input.input, { facts: run.facts })
+    prepared = supplement(initial)
     const supplementation = prepared === initial ? { stage: 'initial', requestVersion: 1 } : {
       stage: 'supplemented',
       trigger: initial.understanding.diagnostics.some((item) => item.kind === 'MISSING_CORE_PARAMETER')
@@ -370,7 +372,7 @@ export function routeBusinessInput(
         symbolRoles: prepared.symbolRoles
       }
     } else {
-      prepared = supplementBusinessInput(prepared, registry)
+      prepared = supplement(prepared)
       request = prepared.request
       explicitlySubmittedFields = submittedSpecFields(prepared.understanding.fieldOrigins)
       blocked = prepared.blocked

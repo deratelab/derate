@@ -11,7 +11,7 @@ import {
   defaultAutoRecommendationConfig,
   type AutoRecommendationSnapshot
 } from '@/features/materials/part-number/auto-recommendation-preferences'
-import { specMatchTooltipText } from '@/views/tools/part-number/panels/businessCandidateDisplay'
+import { explicitRequirementText, specMatchTooltipText } from '@/views/tools/part-number/panels/businessCandidateDisplay'
 import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
 import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
 import { catalogFactFixture } from '../catalog/record-fixture'
@@ -318,7 +318,11 @@ describe('selection identity and submitted comparison evidence', () => {
     ).toBe(true)
     expect(decision.compatible).toBe(false)
     expect(candidateGroupKey(decision, true, 'mlcc')).toBe('reference')
-    expect(specMatchTooltipText(decision)).toContain('temperature')
+    expect(decision.comparison.capabilityReasons).toContainEqual(
+      expect.objectContaining({ field: 'temperature', actual: 'unknown', required: '-40~85℃' })
+    )
+    expect(specMatchTooltipText(decision)).toContain('工作温度')
+    expect(specMatchTooltipText(decision)).toContain('-40~85℃')
     const withoutMetadata = evaluateBusinessPool({
       request: view.request!,
       mode: 'spec',
@@ -359,6 +363,7 @@ describe('selection identity and submitted comparison evidence', () => {
       unknownDecision.comparison.specMatch?.breakdown.find((item) => item.field === 'voltage')
     ).toMatchObject({ explicitlySubmitted: true, relation: 'unknown' })
     expect(specMatchTooltipText(unknownDecision)).toContain('耐压未知')
+    expect(explicitRequirementText(unknownDecision)).toBe('3/4')
   })
   it('does not confuse source-PN ambiguity with an independent explicit BOM specification or block normal reference selection', async () => {
     const { application, workspace } = harness()

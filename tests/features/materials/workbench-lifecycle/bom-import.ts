@@ -403,6 +403,28 @@ export function bomImportCases(): void {
     expect(page.text()).not.toContain('old-export')
   })
 
+  it('shows the missing field on the affected BOM row and clears it on a fresh decision', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const view = materialSessionView(service.workspace)
+    mocks.computation.run.mockImplementation(async run => ({ ...completedView(), id: run.id }))
+    const auto = vi.spyOn(service.application, 'autoApply')
+      .mockResolvedValueOnce({ outcome: 'blocked', checked: 2, reason: 'missing-evidence', field: 'power' })
+      .mockResolvedValueOnce({ outcome: 'blocked', checked: 2, reason: 'ambiguous-core', field: 'value' })
+    try {
+      await page.get('textarea[aria-label="BOM 文本输入"]').setValue('10kΩ 0603')
+      const submit = page.findAll('button').find(button => button.text() === '批量匹配')!
+      await submit.trigger('click')
+      await vi.waitFor(() => expect(view.bomNotice.value).toContain('额定功率未知'))
+      expect(bom.get('.bom-warning').text()).toContain('额定功率未知')
+      await submit.trigger('click')
+      await vi.waitFor(() => expect(view.bomNotice.value).toContain('请确认单位'))
+      expect(bom.get('.bom-warning').text()).toContain('请确认单位')
+      expect(bom.text()).not.toContain('额定功率未知')
+    } finally { auto.mockRestore() }
+  })
+
   it('reports incomplete mixed BOM work and retries without duplicating physical rows', async () => {
     const page = await mountPage()
     const bom = await openBomFiles(page)

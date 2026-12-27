@@ -21,7 +21,7 @@ import {
   candidateSourceTone,
   referenceSummaryOf,
   sourceLabelOf,
-  specMatchScoreText,
+  explicitRequirementText,
   specMatchTooltipText,
   statusLabelOf,
   voltageHintOf,
@@ -106,9 +106,6 @@ function manufacturerOf(row: BusinessCandidateRow): string {
     row.decision.fact.entry.manufacturer,
     row.decision.fact.entry.category
   )
-}
-function scoreOf(row: BusinessCandidateRow): string {
-  return specMatchScoreText(row.decision)
 }
 function scoreTitle(row: BusinessCandidateRow): string {
   return specMatchTooltipText(row.decision)
@@ -196,7 +193,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
             data-testid="candidate-dcr-warning">{{ candidateDcrWarningText(row.decision) }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('materials.match-score')" width="115">
+      <el-table-column :label="tr('明确要求满足数', 'Explicit requirements met')" width="145">
         <template #default="{ row }">
           <div class="spec-score-cell wb-tabular">
             <el-tooltip
@@ -209,13 +206,13 @@ function scoreTitle(row: BusinessCandidateRow): string {
                 class="spec-score-text"
                 tabindex="0"
                 role="note"
-                :aria-label="tr(`匹配度 ${scoreOf(row)}。${scoreTitle(row)}`, `Match score ${scoreOf(row)}. ${scoreTitle(row)}`)"
+                :aria-label="tr('明确要求满足 ', 'Explicit requirements met ') + explicitRequirementText(row.decision) + ' · ' + scoreTitle(row)"
                 data-testid="candidate-spec-match-score"
                 @mouseenter="showScoreTip(row)"
                 @mouseleave="hideScoreTip()"
                 @focus="showScoreTip(row)"
                 @blur="hideScoreTip()"
-                >{{ scoreOf(row) }}</span
+                >{{ explicitRequirementText(row.decision) }}</span
               >
             </el-tooltip>
             <el-tag v-if="candidateRecommendation(row) === 'recommended'" size="small" type="success"
@@ -390,6 +387,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
 
 .spec-score-cell {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
   line-height: 1.3;

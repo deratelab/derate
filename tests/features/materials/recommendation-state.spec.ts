@@ -6,6 +6,8 @@ import { recommendationState } from '@/features/materials/candidate-display'
 import {
   candidateDetailsView,
   candidateRelationRows,
+  explicitRequirementText,
+  specMatchScoreText,
   candidateDcrWarningText,
   candidateSourceTone,
   dcrWarningText,
@@ -25,6 +27,7 @@ const active = evaluateBusinessPool({
     textTokens: []
   },
   facts: [catalogFactFixture('resistor').fact],
+  explicitlySubmittedFields: new Set(['value', 'package', 'tolerance', 'power']),
   mode: 'spec',
   policy: createAllEnabledPolicySnapshot(),
   preferredManufacturers: [],
@@ -158,6 +161,22 @@ it('selectionTone never paints unconfirmed or deprecated selections as verified'
       }
     })
   ).toBe('warning')
+})
+
+it('shows explicit met counts independently of supplemented fields and the historical score', () => {
+  const decision = (fields: ('value' | 'package' | 'power')[]) => evaluateBusinessPool({
+    request: { category: 'resistor', coreValue: 100, package: '0603', capability: { power: 0.25 }, textTokens: [] },
+    facts: [active.fact], mode: 'spec', policy: createAllEnabledPolicySnapshot(), preferredManufacturers: [],
+    enumerationComplete: true, explicitlySubmittedFields: new Set(fields)
+  }).page(0, 1)[0]
+  const supplemented = decision(['value', 'package'])
+  const explicit = decision(['value', 'package', 'power'])
+  expect(explicitRequirementText(supplemented)).toBe('2/2')
+  expect(candidateRelationRows(supplemented)).toHaveLength(2)
+  expect(explicitRequirementText(explicit)).toBe('2/3')
+  expect(specMatchScoreText(supplemented)).toBe(specMatchScoreText(explicit))
+  expect(explicitRequirementText(decision([]))).toBe('未评估')
+  expect(candidateRelationRows(decision([]))).toEqual([])
 })
 
 it('renders existing comparison relations and explicit zero/invalid diagnostics without granting trust', () => {

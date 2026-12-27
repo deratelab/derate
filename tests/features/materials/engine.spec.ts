@@ -1391,6 +1391,37 @@ describe('decomposed pool retention, reuse isolation, and ownership consistency'
   })
 })
 
+it.each(['smart', 'text', 'bom'] as const)('respects source ownership before supplementing %s specifications', async (kind) => {
+  const mpn = 'GR0402F10KTAG00'
+  const text = '10kΩ ' + mpn
+  const input: BusinessRun['input'] = kind === 'bom' ? { kind, input: { context: 'FULL_BOM_ROW', text } } : { kind, text }
+  const engine = new BusinessEngine(registry)
+  for (const state of ['tombstone', 'conflict', 'missing', 'other-maker', 'absent'] as const) {
+    const { facts, projection } = catalogFactsFromPairs(state === 'absent' ? [] : [
+      catalogPairFixture('resistor', 0, {
+        mpn, packageCode: '0402', status: state === 'tombstone' || state === 'other-maker' ? 'tombstone' : 'verified',
+        ...(state === 'other-maker' ? { mfr: 'yageo', manufacturerName: 'Yageo' } : {}),
+        specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: state === 'conflict' ? 0.25 : undefined }
+      })
+    ])
+    const view = await engine.run({ ...defaults, id: state, input, facts, catalogRules: projection.rules }, { aborted: false })
+    expect(view.blocked).toBe(false)
+    expect(view.request?.coreValue).toBe(10000)
+    expect(view.request?.capability.power, state).toBe(state === 'absent' || state === 'other-maker' ? 0.0625 : undefined)
+    if (state === 'tombstone' || state === 'conflict') {
+      expect(view.request?.package).toBeUndefined()
+      expect(view.request?.capability.tolerance).toBeUndefined()
+      expect(view.diagnostics).toContainEqual(expect.objectContaining({ kind: 'UNVERIFIED_SOURCE_PN' }))
+    } else {
+      expect(view.request?.package).toBe('0402')
+      expect(view.inputEvidence.fieldOrigins).toContainEqual(expect.objectContaining({
+        field: 'package', source: 'pn-fallback', ...(state === 'missing' ? { catalogKey: 'giantohm:' + mpn } : {})
+      }))
+    }
+    engine.release(view.id)
+  }
+})
+
 it.each([false, true])('requires a package for TCC generation with catalog present=%s', async (present) => {
   const facts = present ? [catalogFactFixture('mlcc', 0, { overrides: {
     mpn: 'CAP-100N', specs: { capacitanceF: 1e-7, dielectric: 'X5R', ratedVoltageV: 10 }

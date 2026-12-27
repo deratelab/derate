@@ -2,12 +2,38 @@
 import { describe, expect, it, vi } from 'vitest'
 import { shallowMount } from '@vue/test-utils'
 import { nextTick } from 'vue'
+import { locale, setLocale } from '@/composables/useLocale'
+import { matchNotice, pendingReason, publicationNotice, stoppedNotice } from '@/views/tools/part-number/panels/bomMessages'
 import BomMatchPanel from '@/views/tools/part-number/panels/BomMatchPanel.vue'
 import SelectionResultPanel from '@/views/tools/part-number/panels/SelectionResultPanel.vue'
 import { emptyWorkbenchSnapshot } from '@/features/materials/workbench-session'
 import type { BomRowView } from '@/views/tools/part-number/panels/ui-run'
 
 describe('BOM pending navigation', () => {
+  it('localizes field diagnostics and partial, cancelled and failed publication notices', () => {
+    const previous = locale.value
+    const batch = { textCount: 4, summary: { total: 4, completed: 1, partial: 1, blocked: 0, failed: 1,
+      cancelled: 1, unprocessed: 0, complete: false } }
+    const result = { selected: 0, drafted: 0, retained: 0, blocked: 1, exhausted: 0, failed: 0, unprocessed: 0,
+      rowReasons: {}, stopped: null, firstReason: { reason: 'missing-evidence', field: 'power' } }
+    try {
+      setLocale('zh-CN')
+      expect(publicationNotice(result, batch)).toContain('额定功率未知')
+      expect(stoppedNotice('cancelled', 2)).toContain('未处理 2 行')
+      setLocale('en-US')
+      expect(matchNotice(batch)).toContain('partial 1, blocked 0, failed 1, cancelled 1')
+      for (const message of [publicationNotice(result), publicationNotice(result, batch)]) {
+        expect(message).toContain('Rated power is unknown')
+        expect(message).not.toMatch(/[\u4e00-\u9fff]/)
+      }
+      expect(stoppedNotice('cancelled', 2)).toContain('Unprocessed 2 (Cancelled)')
+      expect(stoppedNotice('batch-failed', 1)).toContain('Batch failed')
+      expect(pendingReason({ reason: 'ambiguous-core' })).toContain('resistance unit')
+      expect(pendingReason({ reason: 'missing-evidence', field: 'saturation' })).toContain('Saturation current')
+      expect(pendingReason({ reason: 'missing-evidence' })).toContain('incomplete')
+    } finally { setLocale(previous) }
+  })
+
   it('filters and focuses the next issue across pages without changing selected row IDs', async () => {
     const rows: BomRowView[] = Array.from({ length: 102 }, (_, index) => ({
       id: 'row-' + index, ordinal: index + 1, raw: 'synthetic', category: 'resistor',

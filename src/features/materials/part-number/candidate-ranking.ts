@@ -49,12 +49,27 @@ function equalField(item: SpecScoreItem, entry: PartDatabaseEntry, request: Cand
   }
 }
 
+export function isExplicitRequirement(item: SpecScoreItem) {
+  return item.explicitlySubmitted && item.requested
+}
+
+/** Count the recorded outcomes without re-evaluating the request or scoring a historical snapshot. */
+export function explicitRequirementCounts(row: BusinessDecision) {
+  let required = 0, met = 0
+  for (const item of row.comparison.specMatch?.breakdown ?? []) {
+    if (!isExplicitRequirement(item)) continue
+    required++
+    if (item.status === 'met') met++
+  }
+  return { met, required }
+}
+
 /** Explicit inputs alone determine fit. The original score and its coverage include source evidence. */
 export function explicitFit(row: BusinessDecision, request: CandidateRequest) {
   const score = row.comparison.specMatch
   let required = 0, met = 0, equal = 0, weight = 0, matched = 0
   for (const item of score?.breakdown ?? []) {
-    if (!item.explicitlySubmitted || !item.requested) continue
+    if (!isExplicitRequirement(item)) continue
     required++
     weight += item.weight
     if (item.status !== 'met') continue
@@ -121,7 +136,7 @@ export function specificationKey(row: BusinessDecision, request: CandidateReques
         : null
   const candidate = row.fact.evidence.candidate as { fieldSources?: Record<string, string> } | undefined
   const defaults = Object.values(candidate?.fieldSources ?? {}).filter((value) => value === 'default').length
-  return { priority, structure, tier, assessment, defaults, manufacturer, mpn: entry.partNumber, identity: row.fact.identity, best: false }
+  return { priority, core, structure, tier, assessment, defaults, manufacturer, mpn: entry.partNumber, identity: row.fact.identity, best: false }
 }
 
 export type SpecificationKey = ReturnType<typeof specificationKey>
@@ -226,6 +241,8 @@ export function judgePermitted(rows: Iterable<BusinessDecision>, request: Candid
   preferred: ReadonlySet<ManufacturerId>, allowDraft: boolean, select?: (row: BusinessDecision) => void): PoolJudgment {
   let top: Ranked[] = []
   let pending: SpecificationKey | undefined
+  const branching = request.coreValue === undefined && (request.coreValueBranches?.length ?? 0) > 1
+  let ambiguousCore = false
   for (const decision of rows) {
     const key = specificationKey(decision, request, preferred)
     if (!allowDraft && key.assessment.source === 'draft') continue
@@ -233,10 +250,15 @@ export function judgePermitted(rows: Iterable<BusinessDecision>, request: Candid
       if (!pending || compareSpecificationKeys(key, pending) < 0) pending = key
       continue
     }
+    // A package, manufacturer or source preference cannot resolve a missing unit.
+    // Keep scanning even after ambiguity so paging and cancellation are still checked.
+    if (branching && (!key.core || key.core === 'unknown' || (top.length && top[0].key.core !== key.core)))
+      ambiguousCore = true
     const order = top.length ? comparePriority(key, top[0].key) : -1
     if (order < 0) top = []
     if (order <= 0) top.push({ decision, key })
   }
+  if (ambiguousCore) return { state: 'pending', reason: 'ambiguous-core', field: 'value' }
   if (!top.length) return { state: 'pending', reason: pending?.assessment.reason ?? 'no-candidate',
     field: pending?.assessment.field }
   const source = top[0].decision.eligibleForVerifiedSelection ? 'verified' : 'draft'

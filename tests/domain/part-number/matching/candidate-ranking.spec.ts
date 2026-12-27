@@ -118,13 +118,22 @@ it('requires complete comparable evidence for ties but accepts a sole eligible r
   const tied = [resistance('D', '0603', 0.1, 0.1), resistance('E', '0603', 0.5, 0.1)]
   expect(assess(explicit, rows(explicit, tied))).toEqual({ state: 'pending', reason: 'tradeoff' })
 })
-it('does not resolve incomparable branches, unlisted packages or dielectrics by stable identity', () => {
-  const other = catalogFactFixture('resistor', 0, { overrides: { mpn: 'Other',
-    specs: { resistanceOhm: 10, tolerancePercent: 1, ratedPowerW: 0.1 } } }).fact
-  const branches = { ...resistor, coreValue: undefined, coreValueBranches: [10, 10000] }
+it.each([['0603', '0603'], ['0402', '0603'], ['0603', '0402']])(
+  'requires units across eligible resistance branches with packages %s and %s', (ohmSize, kiloOhmSize) => {
+    const other = catalogFactFixture('resistor', 0, { overrides: { mpn: 'Other', packageCode: ohmSize,
+      specs: { resistanceOhm: 10, tolerancePercent: 1, ratedPowerW: 0.1 } } }).fact
+    const branches = { ...resistor, coreValue: undefined, coreValueBranches: [10, 10000] }
+    const list = rows(branches, [other, resistance('A', kiloOhmSize, 1, 0.1)])
+    expect(list).toHaveLength(2)
+    for (const order of [list, [...list].reverse()]) {
+      expect(assess(branches, order)).toEqual({ state: 'pending', reason: 'ambiguous-core', field: 'value' })
+    }
+    expect(assess(branches, list.filter(row => row.fact.identity === other.identity))).toMatchObject({
+      state: 'unique', identity: other.identity })
+  })
+it('does not resolve unlisted packages or dielectrics by stable identity', () => {
   const voltage = { ...cap, capability: { voltage: 16 } }
   const pending = { state: 'pending', reason: 'incomparable' }
-  expect(assess(branches, rows(branches, [other, resistance('A', '0603', 1, 0.1)]))).toEqual(pending)
   expect(assess(resistor, rows(resistor, [resistance('A', '0805', 1, 0.1), resistance('B', '1206', 1, 0.25)]))).toEqual(pending)
   expect(assess(voltage, rows(voltage, [capacitor('A', 16, 'X7R'), capacitor('B', 16, 'C0G')]))).toEqual(pending)
 })

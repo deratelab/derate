@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '@/composables/useLocale'
+import { t, tr } from '@/composables/useLocale'
 /**
  * 候选只读详情（分层工程师视图 + 默认折叠高级校验区）。
  *
@@ -13,7 +13,7 @@ import CatalogRecordDetails from './CatalogRecordDetails.vue'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import type { BusinessRecommendation } from '@/features/materials/material-application'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import { candidateDetailsView, candidateRelationRows, candidateDcrWarningText, missingText } from './businessCandidateDisplay'
+import { candidateDetailsView, candidateRelationRows, candidateDcrWarningText, explicitRequirementText, missingText } from './businessCandidateDisplay'
 
 defineOptions({ name: 'CandidateDetails' })
 
@@ -109,7 +109,9 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
 
       <p v-if="dcrWarning" class="cd-relation-warning" data-testid="candidate-detail-dcr-warning">{{ dcrWarning }}</p>
       <div v-if="relations.length" class="cd-section" data-testid="candidate-relation-details">
-        <div class="cd-section-title">{{ t('materials.specification-match') }}</div>
+        <div class="cd-section-title" v-if="decision">
+          {{ tr('明确要求满足', 'Explicit requirements met') }} {{ explicitRequirementText(decision) }}
+        </div>
         <div v-for="row in relations" :key="row.field" class="cd-summary-box" :data-relation-tone="row.tone">
           <strong>{{ row.field }}</strong>
           <div>{{ t('materials.required') }}: {{ row.required }} / {{ t('materials.actual') }}: {{ row.actual }}</div>

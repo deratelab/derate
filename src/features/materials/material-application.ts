@@ -25,6 +25,10 @@ export type { BusinessContext } from './application-context'
 export { SELECTION_HISTORY_LIMIT } from './application-context'
 export type CatalogApplicationDetails = CatalogDetailPage & { readonly recommendations: readonly (BusinessRecommendation | null)[] }
 export type { BusinessRecommendation } from './candidate-display'
+export interface BomRowReason {
+  readonly reason: string
+  readonly field?: string
+}
 export class MaterialApplication {
   private readonly pools: CandidatePoolOwnership
   private readonly selection: MaterialSelection
@@ -161,8 +165,8 @@ export class MaterialApplication {
   }
   /** Publish only completed rows from this batch. A stale context ends the whole write loop. */
   async applyBomRows(ids: readonly string[], batch?: BomBatchResult) {
-    const rowReasons: Record<string, string> = {}
-    const counts = { drafted: 0, selected: 0, retained: 0, blocked: 0, exhausted: 0, failed: 0, unprocessed: ids.length, firstReason: undefined as string | undefined, rowReasons }
+    const rowReasons: Record<string, BomRowReason> = {}
+    const counts = { drafted: 0, selected: 0, retained: 0, blocked: 0, exhausted: 0, failed: 0, unprocessed: ids.length, firstReason: undefined as BomRowReason | undefined, rowReasons }
     const generation = this.workspace.generationToken
     const revision = this.publicationRevision
     const runs = batch?.completedRuns ?? new Map(ids.map((id) => [id, this.view(id)?.id]))
@@ -188,8 +192,11 @@ export class MaterialApplication {
       try {
         const result = await this.autoApply(id, batch ? 'bom-default' : 'catalog-verified')
         counts[result.outcome]++
-        counts.firstReason ??= result.reason
-        if (result.reason) rowReasons[id] = result.reason
+        if (result.reason) {
+          const issue = { reason: result.reason, field: result.field }
+          rowReasons[id] = issue
+          counts.firstReason ??= issue
+        }
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         if (/^(cancelled|catalog-local-|policy-changed|preference-changed|session-|workspace-|business-worker-|pool-not-found|page-invalid)/.test(reason))

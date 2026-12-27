@@ -1,6 +1,7 @@
 import { t, tr } from '@/composables/useLocale'
 import { materialViewLabel } from '../materialViewLabel'
 import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
+import { explicitRequirementCounts, isExplicitRequirement } from '@/features/materials/part-number/candidate-ranking'
 import { recommendationState, voltageReferenceAllowsAutoProcessing } from '@/features/materials/candidate-display'
 /**
  * 物料候选的只读展示投影（正式物料界面）。
@@ -127,7 +128,12 @@ export function specMatchScoreText(decision: BusinessDecision): string {
   return scorePercent(score.score)
 }
 
-function fieldLabelOf(field: string): string {
+export function explicitRequirementText(decision: BusinessDecision): string {
+  const { met, required } = explicitRequirementCounts(decision)
+  return required ? `${met}/${required}` : t('materials.not-evaluated')
+}
+
+export function fieldLabelOf(field: string): string {
   switch (field) {
     case 'value': return tr('核心值', 'Core value')
     case 'package': return t('materials.package')
@@ -137,6 +143,15 @@ function fieldLabelOf(field: string): string {
     case 'dielectric': return t('materials.dielectric')
     case 'dcr': return 'DCR'
     case 'current': return tr('电流能力', 'Current capability')
+    case 'rated':
+    case 'ratedCurrent': return tr('额定电流', 'Rated current')
+    case 'saturation':
+    case 'saturationCurrent': return tr('饱和电流', 'Saturation current')
+    case 'rms':
+    case 'rmsCurrent': return tr('有效值电流', 'RMS current')
+    case 'effectiveCurrentLimit': return tr('有效电流上限', 'Effective current limit')
+    case 'temperature': return tr('工作温度', 'Operating temperature')
+    case 'tcr': return tr('电阻温度系数', 'TCR')
     default: return field
   }
 }
@@ -194,7 +209,7 @@ export function candidateDcrWarningText(decision: BusinessDecision): string {
 
 export function candidateRelationRows(decision: BusinessDecision) {
   return (decision.comparison.specMatch?.breakdown ?? [])
-    .filter(item => item.requested !== false && item.explicitlySubmitted !== false)
+    .filter(isExplicitRequirement)
     .map(item => ({
       field: fieldLabelOf(item.field),
       required: item.required || missingText(),
@@ -206,9 +221,7 @@ export function candidateRelationRows(decision: BusinessDecision) {
 }
 
 export function specMatchTooltipText(decision: BusinessDecision): string {
-  const fields = (decision.comparison.specMatch?.breakdown ?? []).filter(
-    (item) => item.explicitlySubmitted === true
-  )
+  const fields = (decision.comparison.specMatch?.breakdown ?? []).filter(isExplicitRequirement)
   const parts = fields.length ? fields.map(shortComparison) : [tr('字段比较证据未提供', 'Field comparison evidence not provided')]
   for (const reason of decision.comparison.capabilityReasons) {
     parts.push(

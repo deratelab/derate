@@ -1565,6 +1565,45 @@ it('withholds all automatic writes when a zero DCR is the only checked record un
   expect(port.workspace.row(target)?.selection).toBeNull()
 })
 
+it('does not check or publish a unitless resistance resolved only by package preference', async () => {
+  const facts = [10, 10000].map((resistanceOhm, i) => catalogFactFixture('resistor', 0, { overrides: {
+    mpn: 'TEST-' + resistanceOhm, packageCode: i ? '0402' : '0603',
+    specs: { resistanceOhm, tolerancePercent: 1, ratedPowerW: 0.1 }
+  } }).fact)
+  const h = harness(undefined, undefined, undefined, facts, materialRules)
+  const [id] = await h.application.submitBomText('resistor 10 1%', 'resistor')
+  expect(h.application.view(id)?.request?.coreValueBranches).toContain(10000)
+  expect(await h.application.defaultIdentity(id)).toBeUndefined()
+  for (const mode of ['catalog-verified', 'bom-default'] as const) {
+    expect(await h.application.autoApply(id, mode)).toMatchObject({ outcome: 'blocked', reason: 'ambiguous-core' })
+  }
+  expect(h.workspace.row(id)?.selection).toBeNull()
+})
+
+it('keeps a rules-only BOM target empty when generated candidates span resistance units', async () => {
+  const h = harness(undefined, undefined, undefined, [], materialRules)
+  const [id] = await h.application.submitBomText('resistor 10 1%', 'resistor')
+  const rows = await h.application.page(id, 0, 100)
+  expect(rows.every(row => row.fact.source === 'rule-generated')).toBe(true)
+  const values = rows.map(row => row.comparison.specMatch?.breakdown.find(item => item.field === 'value')?.actual)
+  expect(values).toEqual(expect.arrayContaining(['10', '10000']))
+  expect(await h.application.autoApply(id, 'bom-default')).toMatchObject({ outcome: 'blocked', reason: 'ambiguous-core' })
+  expect(h.workspace.row(id)?.selection).toBeNull()
+})
+
+it('preserves the missing comparison field for both the first notice and the BOM row', async () => {
+  const facts = [0.1, undefined].map((ratedPowerW, i) => catalogFactFixture('resistor', 0, { overrides: {
+    mpn: 'R-' + i, specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW }
+  } }).fact)
+  const h = harness(undefined, undefined, undefined, facts, materialRules)
+  const batch = await h.application.runBomBatch('10kΩ 0603 1%', 'resistor', [])
+  const result = await h.application.applyBomRows(batch.rowIds, batch)
+  const issue = { reason: 'missing-evidence', field: 'power' }
+  expect(result.firstReason).toEqual(issue)
+  expect(result.rowReasons).toEqual({ [batch.rowIds[0]]: issue })
+  expect(h.workspace.row(batch.rowIds[0])?.selection).toBeNull()
+})
+
 it('reports per-row pending reasons from applyBomRows without mutating persisted row snapshots', async () => {
   const { fact: zeroCoil } = catalogFactFixture('inductor', 0, { overrides: {
     mpn: 'COIL-ZERO-ROW', specs: { inductanceH: 1e-6, dcrOhm: 0 }
@@ -1576,10 +1615,10 @@ it('reports per-row pending reasons from applyBomRows without mutating persisted
   const batch = await h.application.runBomBatch('1uH DCR 100mΩ\n100nF 0603 X7R', null, [])
   const result = await h.application.applyBomRows(batch.rowIds, batch)
   expect(result.blocked).toBe(2)
-  expect(result.firstReason).toBe('zero-dcr')
+  expect(result.firstReason).toEqual({ reason: 'zero-dcr' })
   expect(result.rowReasons).toEqual({
-    [batch.rowIds[0]]: 'zero-dcr',
-    [batch.rowIds[1]]: 'voltage-required'
+    [batch.rowIds[0]]: { reason: 'zero-dcr' },
+    [batch.rowIds[1]]: { reason: 'voltage-required' }
   })
   expect(h.workspace.row(batch.rowIds[0])?.selection).toBeNull()
   expect(h.workspace.row(batch.rowIds[1])?.selection).toBeNull()
