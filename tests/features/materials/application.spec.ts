@@ -1299,6 +1299,33 @@ describe('BOM whole-pool publication', () => {
     })
   })
 
+  it('auto-selects a unique verified catalog resistor on an 80/90 BOM row without power', async () => {
+    const pair = catalogPairFixture('resistor', 0, {
+      mpn: 'RC0402FR-0710KL',
+      packageCode: '0402',
+      status: 'verified',
+      specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+    })
+    const detailKey = `${pair.item.partKey}:${pair.item.packageId}:${pair.item.version}:${pair.item.archiveSha256}`
+    nativeDetails.set(detailKey, pair.detail)
+    try {
+      const { facts } = catalogFactsFromPairs([pair])
+      const h = harness(undefined, undefined, undefined, facts)
+      const id = (await h.application.submitBomText('10kΩ 0402 ±1%', 'resistor'))[0]
+      const rows = await h.application.page(id, 0, 10)
+      expect(rows[0].comparison.specMatch).toMatchObject({ score: 80 / 90, submittedScore: 1 })
+      expect(await h.application.autoApply(id, 'bom-default')).toMatchObject({ outcome: 'selected' })
+      expect(h.workspace.current.rows[0].selection).toMatchObject({
+        trust: 'catalog-verified',
+        manual: false,
+        recommended: true,
+        fact: { entry: { partNumber: 'RC0402FR-0710KL' } }
+      })
+    } finally {
+      nativeDetails.delete(detailKey)
+    }
+  })
+
   it('keeps a missing catalog power separate from the independent AG draft', async () => {
     const fact = catalogFactFixture('resistor', 0, {
       overrides: {

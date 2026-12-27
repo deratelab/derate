@@ -8,7 +8,6 @@ import {
 } from '@/features/materials/part-number/candidate-evaluation'
 import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
 import { automaticAssessment, explicitFit } from '@/features/materials/part-number/candidate-ranking'
-import { readBomDecisionScore } from '@/features/materials/part-number/bom-decision'
 import { parseBareDcrValue, parseDcrValue } from '@/shared/units/component-units'
 import { catalogFactFixture } from '../../../features/catalog/record-fixture'
 
@@ -142,11 +141,6 @@ for (const { category, coreValue, fact, tolerance, fields, denominator } of matr
             allowed: catalog && !pendingVoltage,
             reason: pendingVoltage ? 'voltage-required' : catalog ? null : 'reference'
           })
-          const decision = readBomDecisionScore({ category, ...score }).score!
-          expect(decision).toBe(category === 'mlcc' ? 1 : expected)
-          expect(row.eligibleForVerifiedSelection && decision >= 0.9).toBe(
-            catalog && (category !== 'resistor' || mask === 7)
-          )
           expect(row.automaticApplication).toBe(false)
         }
       }
@@ -235,47 +229,6 @@ it.each(['tolerance', 'voltage'] as const)(
     }
   }
 )
-
-it.each([undefined, null, Number.NaN, Infinity, -Infinity])(
-  'never substitutes composite score for invalid MLCC hit rate %s',
-  (submittedScore) => {
-    expect(
-      readBomDecisionScore({
-        category: 'mlcc',
-        basis: 'mlcc-fixed-100-v1',
-        score: 1,
-        submittedScore
-      })
-    ).toMatchObject({ score: null, diagnostic: expect.stringContaining('MLCC') })
-  }
-)
-
-it('rejects MLCC scoring metadata on a resistor', () => {
-  expect(
-    readBomDecisionScore({
-      category: 'resistor',
-      basis: 'mlcc-fixed-100-v1',
-      score: 1,
-      submittedScore: 1
-    })
-  ).toMatchObject({ score: null, diagnostic: expect.stringContaining('不一致') })
-})
-
-it.each([
-  [{ category: 'mlcc', basis: 'mlcc-fixed-100-v1', score: 0.7, submittedScore: 1 }, 1],
-  [
-    { category: 'resistor', basis: 'resistor-fixed-90-v1', score: 80 / 90, submittedScore: 1 },
-    80 / 90
-  ],
-  [{ category: 'inductor', score: 60 / 70 }, 60 / 70],
-  [{ category: 'mlcc', score: 0.7, submittedScore: 1 }, 0.7],
-  [{ category: 'resistor', score: 0 }, 0],
-  [{ category: 'inductor', score: null }, null],
-  [{ category: 'mlcc' }, null],
-  [{ category: 'resistor', score: NaN }, null]
-] as const)('reads the historical decision metric for %j', (input, score) => {
-  expect(readBomDecisionScore(input).score).toBe(score)
-})
 
 it.each([false, true])(
   'keeps missing catalog voltage independent of the matching TCC code (requested: %s)',
