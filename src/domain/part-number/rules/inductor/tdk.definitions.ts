@@ -7,6 +7,31 @@
 
 import type { ManufacturerRule, ParsedParam } from '../../types'
 
+const TDK_TOLERANCE: Readonly<Record<string, string>> = {
+  M: '±20%',
+  K: '±10%',
+  N: '±30%',
+  J: '±5%',
+  R: '±15%'
+}
+
+function decodeTdkInductanceUh(code: string): string | null {
+  const upper = code.toUpperCase()
+  if (upper.includes('R')) {
+    const decimal = upper.startsWith('R') ? `0.${upper.slice(1)}` : upper.replace('R', '.')
+    const value = Number(decimal)
+    if (!Number.isFinite(value) || value <= 0) return null
+    const fractionalDigits = decimal.includes('.') ? decimal.split('.')[1].length : 0
+    return fractionalDigits > 1 ? `${value} μH` : `${value.toFixed(1)} μH`
+  }
+  if (!/^\d{3}$/.test(upper)) return null
+  const mantissa = Number(upper.slice(0, 2))
+  const exponent = Number(upper.slice(2))
+  const value = mantissa * 10 ** exponent
+  if (!Number.isFinite(value) || value <= 0) return null
+  return `${value.toFixed(1)} μH`
+}
+
 // ═══════════════════════════════════════════════════════
 // VLS 系列 (金属功率电感)
 // 例: VLS252010HBX-100M
@@ -24,23 +49,19 @@ const tdkVlsRule: ManufacturerRule = {
   series: 'VLS 金属功率电感',
   patterns: [
     {
-      // 电感量段支持三位整数（100 → 10μH）与 R 记法（4R7 → 4.7μH），与 SPM 系列一致
-      regex: /^(VLS)(\d{6})([A-Z]+)-(\d+R\d|\d+)([MKNJR])$/i,
+      // 电感量段支持三位 EIA 码（100 → 10μH、101 → 100μH）与 R 小数记法（4R7 → 4.7μH、R47 → 0.47μH）
+      regex: /^(VLS)(\d{6})([A-Z]+)-(\d*R\d+|\d{3})([MKNJR])$/i,
       parse: (m) => {
         const sizeMm = `${parseFloat(m[2].substring(0, 2)) / 10}×${parseFloat(m[2].substring(2, 4)) / 10}×${parseFloat(m[2].substring(4)) / 10}mm`
-        const code = m[4]
-        // R 记法：R 作小数点（4R7 → 4.7μH）；三位整数：100 → 10μH
-        const lVal = code.toUpperCase().includes('R')
-          ? parseFloat(code.toUpperCase().replace('R', '.'))
-          : parseInt(code) / 10
-        const tol: Record<string, string> = { M: '±20%', K: '±10%', N: '±30%', J: '±5%', R: '±15%' }
+        const inductance = decodeTdkInductanceUh(m[4])
+        if (!inductance) return null
 
         const params: ParsedParam[] = [
           { name: '系列', value: 'VLS', description: 'TDK 金属功率电感' },
           { name: '尺寸', value: sizeMm, description: 'L×W×T mm' },
           { name: '封装代号', value: m[2], description: '252010 = 2.5×2.0mm' },
-          { name: '电感量', value: `${lVal.toFixed(1)} μH`, description: '标称值' },
-          { name: '精度', value: tol[m[5].toUpperCase()] || '±20%', description: '' }
+          { name: '电感量', value: inductance, description: '标称值' },
+          { name: '精度', value: TDK_TOLERANCE[m[5].toUpperCase()] || '±20%', description: '' }
         ]
         return params
       }
@@ -60,18 +81,17 @@ const tdkClfRule: ManufacturerRule = {
   series: 'CLF 绕线功率电感',
   patterns: [
     {
-      regex: /^(CLF)(\d{4})([A-Z]*)-(\d+)([MKNJ])$/i,
+      regex: /^(CLF)(\d{4})([A-Z]*)-(\d*R\d+|\d{3})([MKNJ])$/i,
       parse: (m) => {
         const sizeMm = `${parseFloat(m[2].substring(0, 2)) / 10}×${parseFloat(m[2].substring(2)) / 10}mm`
-        const code = parseInt(m[4])
-        const lVal = code / 10
-        const tol: Record<string, string> = { M: '±20%', K: '±10%', N: '±30%', J: '±5%' }
+        const inductance = decodeTdkInductanceUh(m[4])
+        if (!inductance) return null
 
         const params: ParsedParam[] = [
           { name: '系列', value: 'CLF', description: 'TDK 绕线功率电感' },
           { name: '尺寸', value: sizeMm, description: 'Φ×H mm' },
-          { name: '电感量', value: `${lVal.toFixed(1)} μH`, description: '标称值' },
-          { name: '精度', value: tol[m[5].toUpperCase()] || '±20%', description: '' }
+          { name: '电感量', value: inductance, description: '标称值' },
+          { name: '精度', value: TDK_TOLERANCE[m[5].toUpperCase()] || '±20%', description: '' }
         ]
         return params
       }
@@ -112,7 +132,6 @@ const tdkSpmRule: ManufacturerRule = {
         const verified = SPM_VERIFIED_LXW[code]
         // 未核对的 type code 仅展示原码；不能按数字外推物理 footprint。
         const lVal = m[4].replace('R', '.')
-        const tol: Record<string, string> = { M: '±20%', K: '±10%', N: '±30%', J: '±5%' }
 
         const params: ParsedParam[] = [
           { name: '系列', value: 'SPM', description: 'TDK 大电流功率电感' },
@@ -120,7 +139,7 @@ const tdkSpmRule: ManufacturerRule = {
             ? [{ name: '尺寸', value: verified, description: 'L×W mm（原厂名义尺寸）' }]
             : [{ name: '封装代号', value: code, description: '未核实物理尺寸，不作 footprint 约束' }]),
           { name: '电感量', value: `${lVal} μH`, description: '标称值' },
-          { name: '精度', value: tol[m[5].toUpperCase()] || '±20%', description: '' }
+          { name: '精度', value: TDK_TOLERANCE[m[5].toUpperCase()] || '±20%', description: '' }
         ]
         return params
       }

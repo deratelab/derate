@@ -100,10 +100,10 @@ const RESISTOR_INDEX = 'src/domain/part-number/rules/resistor/index.definitions.
 export const BUSINESS_RULE_IDENTITIES: Readonly<Record<string, BusinessRuleIdentity>> =
   defineRuleIdentities({
     'murata-lqh': { ruleVersion: '1', sourceModule: MURATA_INDUCTOR },
-    'murata-lqw': { ruleVersion: '1', sourceModule: MURATA_INDUCTOR },
+    'murata-lqw': { ruleVersion: '2', sourceModule: MURATA_INDUCTOR },
     'murata-general-inductor': { ruleVersion: '1', sourceModule: MURATA_INDUCTOR },
-    'tdk-vls': { ruleVersion: '1', sourceModule: TDK_INDUCTOR },
-    'tdk-clf': { ruleVersion: '1', sourceModule: TDK_INDUCTOR },
+    'tdk-vls': { ruleVersion: '2', sourceModule: TDK_INDUCTOR },
+    'tdk-clf': { ruleVersion: '2', sourceModule: TDK_INDUCTOR },
     'tdk-spm': { ruleVersion: '1', sourceModule: TDK_INDUCTOR },
     'wurth-we': { ruleVersion: '1', sourceModule: WURTH_SUNLORD_INDUCTOR },
     'sunlord-swpa': { ruleVersion: '1', sourceModule: WURTH_SUNLORD_INDUCTOR },

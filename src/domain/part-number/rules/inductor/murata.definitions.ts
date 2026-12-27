@@ -46,6 +46,21 @@ const murataLqhRule: ManufacturerRule = {
 
 const LQW_SIZE: Record<string, string> = { '15': '0402', '18': '0603', '2': '0805' }
 
+function parseLqwInductance(code: string): number | null {
+  const upper = code.toUpperCase()
+  if (upper.includes('N')) {
+    const decimal = upper.endsWith('N') ? upper.slice(0, -1) : upper.replace('N', '.')
+    const value = Number(decimal)
+    return Number.isFinite(value) && value > 0 ? value * 1e-9 : null
+  }
+  if (upper.includes('R')) {
+    const decimal = upper.startsWith('R') ? `0.${upper.slice(1)}` : upper.replace('R', '.')
+    const value = Number(decimal)
+    return Number.isFinite(value) && value > 0 ? value * 1e-6 : null
+  }
+  return null
+}
+
 const murataLqwRule: ManufacturerRule = {
   id: 'murata-lqw',
   manufacturer: 'Murata (村田)',
@@ -53,12 +68,12 @@ const murataLqwRule: ManufacturerRule = {
   series: 'LQW 绕线高频电感',
   patterns: [
     {
-      regex: /^(LQW)(\d+)([A-Z]+)(\d+)([NMR])([A-Z0-9]*)$/i,
+      // 结构: LQW + 尺寸(15/18/2) + 系列(AN/DN等) + 感值(10N/4N7/R10/1R0) + 精度码(1位字母) + 规格与包装后缀(2~4位)
+      regex: /^(LQW)(\d{1,2})([A-Z]{2,3})(\d+N\d*|\d*R\d+)([A-Z])([A-Z0-9]{2,4})$/i,
       parse: (m) => {
         const sizeCode = LQW_SIZE[m[2]] || `${m[2]}xx`
-        const baseVal = parseInt(m[4])
-        const multiplier = m[5].toUpperCase() === 'N' ? 1e-9 : m[5].toUpperCase() === 'R' ? 1e-6 : 1e-6
-        const lVal = baseVal * multiplier
+        const lVal = parseLqwInductance(m[4])
+        if (lVal === null) return null
         const params: ParsedParam[] = [
           { name: '系列', value: `${m[1]}${m[2]}${m[3]}`, description: '绕线高频电感' },
           { name: '封装', value: sizeCode, description: 'EIA 封装尺寸' },

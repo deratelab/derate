@@ -192,7 +192,46 @@ describe('PN 解码不能替代厂家电气事实', () => {
   }
 })
 
-describe('电感电流查询解析回归', () => {
+describe('TDK VLS/CLF 与 Murata LQW 电感编码精度回归', () => {
+  it.each([
+    ['VLS252010HBX-100M', '10.0 μH', '±20%'],
+    ['VLS252010HBX-101M', '100.0 μH', '±20%'],
+    ['VLS252010HBX-471K', '470.0 μH', '±10%'],
+    ['VLS252010HBX-4R7M', '4.7 μH', '±20%'],
+    ['VLS252010HBX-R47M', '0.47 μH', '±20%'],
+    ['CLF7045T-100M', '10.0 μH', '±20%'],
+    ['CLF7045T-101M', '100.0 μH', '±20%'],
+    ['CLF7045T-4R7N', '4.7 μH', '±30%']
+  ] as const)('TDK %s 正确解出 %s / %s', (pn, inductance, tolerance) => {
+    const parsed = parseBusinessPartNumber({ kind: 'parse', partNumber: pn, category: 'inductor' })
+    expect(parsed.status).toBe('matched')
+    expect(parsed.matches).toHaveLength(1)
+    const params = Object.fromEntries(parsed.matches[0].parameters.map((p) => [p.name, p.value]))
+    expect(params['电感量']).toBe(inductance)
+    expect(params['精度']).toBe(tolerance)
+  })
+
+  it.each([
+    ['LQW15AN10NJ00D', '0402', '10 nH', '±5%'],
+    ['LQW15AN4N7J00D', '0402', '4.7 nH', '±5%'],
+    ['LQW15ANR10J00D', '0402', '100 nH', '±5%'],
+    ['LQW18AN1R0K00D', '0603', '1 μH', '±10%'],
+    ['LQW15AN10NZ00D', '0402', '10 nH', '码: Z']
+  ] as const)('Murata %s 独立解码封装 %s / 感值 %s / 精度 %s', (pn, pkg, inductance, tolerance) => {
+    const parsed = parseBusinessPartNumber({ kind: 'parse', partNumber: pn, category: 'inductor' })
+    expect(parsed.status).toBe('matched')
+    expect(parsed.matches).toHaveLength(1)
+    const params = Object.fromEntries(parsed.matches[0].parameters.map((p) => [p.name, p.value]))
+    expect(params['封装']).toBe(pkg)
+    expect(params['电感量']).toBe(inductance)
+    expect(params['精度']).toBe(tolerance)
+  })
+
+  it('截断的 Murata LQW 料号不被猜测匹配', () => {
+    expect(parseBusinessPartNumber({ kind: 'parse', partNumber: 'LQW15AN10N', category: 'inductor' }).status).toBe('unknown')
+    expect(parseBusinessPartNumber({ kind: 'parse', partNumber: 'LQW15AN10NJ', category: 'inductor' }).status).toBe('unknown')
+  })
+
   it('电感查询中裸 500mA 与 250uA/µA/μA 均正确解析为有效电流限制', () => {
     expect(parseSearchQuery('inductor', '10uH 500mA', []).current).toEqual({ effective: 0.5 })
     expect(parseSearchQuery('inductor', '10uH 250uA', []).current).toEqual({ effective: 0.00025 })
