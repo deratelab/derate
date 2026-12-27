@@ -1,20 +1,19 @@
 /**
- * `PART_NUMBER_MATCH_RECOMMENDATION_IMPLEMENTATION` —— MR Acceptance Matrix 回归（fail-first）。
+ * 料号匹配与候选处置契约回归。
  *
- * 长期契约：docs/architecture.md#candidate-contract（状态模型、D-3/D-4、capability、排序与厂商策略）
- * - Test Matrix：MR-01～MR-20、MR-C01～MR-C06、MR-T01～MR-T05、MR-R01～MR-R06
+ * 长期契约：docs/architecture.md#candidate-contract（候选状态模型、核心参数门槛、capability、排序与厂商策略）
  *
  * 说明：
  * - 候选侧 capability 数据（Isat / Irms / operating range / TCR）在随包库中不存在，且**禁止补造**；
- *   本文件用注入的受控夹具（`entries` 参数）验证 candidate evaluator 的判定，不修改 catalog。
- * - 断言面向公开入口（`evaluateSearch` / `evaluateContext` / `evaluateSpec` / `evaluateText`）与
- *   既有入口（`fuzzySearch` / `matchBomInput` / `matchSpec` / `matchAny`）的可观测结果。
+ *   本文件用注入的受控夹具（`entries` 参数）验证候选评估判定，不修改 catalog。
+ * - 断言面向公开入口（`evaluateSearch` / `evaluateContext` / `evaluateSpec` / `runMaterialBusiness`）的可观测结果。
  */
 import { describe, expect, it } from 'vitest'
 import type { ResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import type { InductorSpec } from '@/features/materials/part-number/categories/inductor/spec'
 import type { MlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
 import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
+import type { CandidateRequest } from '@/domain/part-number/request'
 import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
 import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
@@ -38,10 +37,7 @@ function evaluateSearch(
   category: PartCategory,
   text: string,
   limit = 100,
-  _series?: string,
-  entries: readonly PartDatabaseEntry[] = library,
-  _policy?: unknown,
-  _allowGenerated?: boolean
+  entries: readonly PartDatabaseEntry[] = library
 ) {
   const out = evaluateMaterialLibraryText(text, category, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
@@ -51,10 +47,9 @@ function evaluateSearch(
 function evaluateContext(
   input: MaterialContextInput,
   limit = 100,
-  _policy?: unknown,
   entries: readonly PartDatabaseEntry[] = library
 ) {
-  if (input.context === 'FREE_TEXT_SEARCH') return evaluateSearch(input.category, input.text, limit, undefined, entries)
+  if (input.context === 'FREE_TEXT_SEARCH') return evaluateSearch(input.category, input.text, limit, entries)
   const out = evaluateMaterialLibraryBom(input, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
   return { ...out, candidates, missingCoreParameter: out.missingCore }
@@ -81,8 +76,7 @@ function evaluateSpec(
   category: PartCategory,
   spec: object,
   limit = 100,
-  entries: readonly PartDatabaseEntry[] = library,
-  _policy?: unknown
+  entries: readonly PartDatabaseEntry[] = library
 ) {
   const out = evaluateMaterialLibrarySpec(category, spec, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
@@ -109,7 +103,7 @@ function entry(
 
 /**
  * 受控未验证参考库夹具（`editable/context/fact-sets.json#factSets.matchRecommendation`）：
- * - 电阻：鼎声 10k/0603/±1%/1/10W；非鼎声 10k/0603/±5%/1/2W（R-5 可见性）；缺功率数据条目；0805 缺功率条目（MR-18）；
+ * - 电阻：鼎声 10k/0603/±1%/1/10W；非鼎声 10k/0603/±5%/1/2W（可见性）；缺功率数据条目；0805 缺功率条目（去重边界）；
  *   文本相关度对（A compatible partial / B reference strong）；
  * - 电感：Isat+Irms+rated+operating range+TCR；仅 rated；仅 Isat；仅 Irms；单值温度；TCR 等级码；4.7µH 冲突条目；
  * - MLCC：16V 耐压不足条目；C0G 介质冲突条目。
@@ -121,18 +115,10 @@ function pick(results: readonly CandidateMatchView[], pn: string): CandidateMatc
   return results.find((r) => r.entry.partNumber === pn)
 }
 
-/** 仅比较 MR-16 要求的「归一化约束」子集（context 专属 metadata 允许不同） */
-function normalizedRequest(outcome: { request: unknown }): string {
-  const request = outcome.request as {
-    category: string
-    coreValue?: number
-    coreValueBranches?: number[]
-    package?: string
-    series?: string
-    dielectric?: string
-    capability: Record<string, unknown>
-    textTokens: string[]
-  }
+/** 仅比较跨上下文一致性要求的归一化约束子集（context 专属 metadata 允许不同） */
+function normalizedRequest(outcome: { readonly request: CandidateRequest | null }): string {
+  const request = outcome.request
+  if (!request) throw new Error('expected non-null candidate request')
   return JSON.stringify({
     category: request.category,
     coreValue: request.coreValue,
@@ -145,20 +131,20 @@ function normalizedRequest(outcome: { request: unknown }): string {
   })
 }
 
-describe('MR-01..MR-03：候选资格（filtered / 缺少核心参数）', () => {
-  it('MR-01 候选核心参数与请求冲突 → filtered，不进入结果', () => {
-    const outcome = evaluateSearch('inductor', '4.7uH 4x4', 10, undefined, library)
+describe('候选资格（filtered / 缺少核心参数）', () => {
+  it('候选核心参数与请求冲突 → filtered，不进入结果', () => {
+    const outcome = evaluateSearch('inductor', '4.7uH 4x4', 10, library)
     expect(outcome.candidates.length).toBeGreaterThan(0)
     // 10µH 条目核心感值冲突 → filtered（不返回）
     expect(outcome.candidates.every((c) => c.entry.specs.inductance === '4.7μH')).toBe(true)
   })
 
-  it('MR-02 类别 / 封装 / 系列 / MLCC 介质冲突 → filtered', () => {
+  it('类别 / 封装 / 系列 / MLCC 介质冲突 → filtered', () => {
     // 封装冲突：请求 0402，库内 0603 条目不得出现
-    const pkg = evaluateSearch('resistor', '10k 0402', 10, undefined, library)
+    const pkg = evaluateSearch('resistor', '10k 0402', 10, library)
     expect(pick(pkg.candidates, 'GR0603F10KT5G00')).toBeUndefined()
     // MLCC 介质冲突：请求 X7R，C0G 条目不得出现
-    const die = evaluateSearch('mlcc', '100nF 0603 X7R 50V', 10, undefined, library)
+    const die = evaluateSearch('mlcc', '100nF 0603 X7R 50V', 10, library)
     expect(pick(die.candidates, 'CAP-C0G-50V')).toBeUndefined()
     expect(pick(die.candidates, 'CAP-16V')).toBeDefined()
     // 显式系列冲突：显式请求 AG，GR 条目不得出现
@@ -179,7 +165,7 @@ describe('MR-01..MR-03：候选资格（filtered / 缺少核心参数）', () =>
     expect(ag.every((c) => !c.entry.partNumber.startsWith('GR'))).toBe(true)
   })
 
-  it('MR-03 缺少类别核心参数 → 不执行候选匹配并明确报告', () => {
+  it('缺少类别核心参数 → 不执行候选匹配并明确报告', () => {
     const resistor: ResistorSpec = {
       package_: '0603',
       resistance: 0,
@@ -209,9 +195,9 @@ describe('MR-01..MR-03：候选资格（filtered / 缺少核心参数）', () =>
   })
 })
 
-describe('MR-04..MR-06 / MR-15：capability 判定（satisfied / insufficient / unknown / 未输入）', () => {
-  it('MR-04 hard 命中但 capability 不满足 → reference，原因含字段/actual/required/方向', () => {
-    const outcome = evaluateSearch('resistor', '10k 0603 1/2W', 10, undefined, library)
+describe('capability 判定（satisfied / insufficient / unknown / 未输入）', () => {
+  it('hard 命中但 capability 不满足 → reference，原因含字段/actual/required/方向', () => {
+    const outcome = evaluateSearch('resistor', '10k 0603 1/2W', 10, library)
     const weak = pick(outcome.candidates, 'GR0603F10KT5G00')
     expect(weak?.disposition).toBe('reference')
     expect(weak?.compatible).toBe(false)
@@ -223,15 +209,15 @@ describe('MR-04..MR-06 / MR-15：capability 判定（satisfied / insufficient / 
     expect(reason?.required).toBe('1/2W')
   })
 
-  it('MR-05 hard 与全部已输入 capability 满足 → compatible（推荐结论按来源规则）', () => {
-    const outcome = evaluateSearch('resistor', '10k 0603 1% 1/10W', 10, undefined, library)
+  it('hard 与全部已输入 capability 满足 → compatible（推荐结论按来源规则）', () => {
+    const outcome = evaluateSearch('resistor', '10k 0603 1% 1/10W', 10, library)
     const ok = pick(outcome.candidates, 'GR0603F10KT5G00')
     expect(ok?.compatible).toBe(true)
     expect(ok?.disposition).toBe('compatible')
   })
 
-  it('MR-06 capability 输入但候选数据缺失 → reference / actual=unknown（不得视为满足）', () => {
-    const outcome = evaluateSearch('resistor', '10k 0603 1% 1/2W', 10, undefined, library)
+  it('capability 输入但候选数据缺失 → reference / actual=unknown（不得视为满足）', () => {
+    const outcome = evaluateSearch('resistor', '10k 0603 1% 1/2W', 10, library)
     const missing = pick(outcome.candidates, 'RS-10K-0603-1-NOPOWER')
     expect(missing?.disposition).toBe('reference')
     expect(missing?.compatible).toBe(false)
@@ -240,8 +226,8 @@ describe('MR-04..MR-06 / MR-15：capability 判定（satisfied / insufficient / 
     expect(reason?.actual).toBe('unknown')
   })
 
-  it('MR-15 未输入 capability → 该字段不参与过滤、reference、扣分或推荐', () => {
-    const outcome = evaluateSearch('resistor', '10k 0603 1%', 10, undefined, library)
+  it('未输入 capability → 该字段不参与过滤、reference、扣分或推荐', () => {
+    const outcome = evaluateSearch('resistor', '10k 0603 1%', 10, library)
     const noPowerData = pick(outcome.candidates, 'RS-10K-0603-1-NOPOWER')
     expect(noPowerData?.compatible).toBe(true)
     expect(noPowerData?.referenceReasons ?? []).toEqual([])
@@ -249,8 +235,8 @@ describe('MR-04..MR-06 / MR-15：capability 判定（satisfied / insufficient / 
   })
 })
 
-describe('MR-07..MR-10 / MR-14：来源与推荐公式', () => {
-  it('MR-07 generated 满足全部要求、未命中未验证参考库 → rule-generated / compatible / 不可自动应用', async () => {
+describe('候选来源与自动应用边界', () => {
+  it('generated 满足全部要求、未命中未验证参考库 → rule-generated / compatible / 不可自动应用', async () => {
     const facts = bundledBusinessFacts(library, { module: 'match-recommendation', sha256: '7'.repeat(64) })
     const { decisions } = await runMaterialBusiness({ kind: 'text', text: '4.7k 0402 5%' }, facts)
     const generated = decisions.filter((decision) => decision.fact.source === 'rule-generated')
@@ -258,7 +244,7 @@ describe('MR-07..MR-10 / MR-14：来源与推荐公式', () => {
     expect(generated.every((decision) => decision.compatible === true && !decision.automaticApplication)).toBe(true)
   })
 
-  it('MR-08 generated capability 不满足 → 可行候选 + power 原因', async () => {
+  it('generated capability 不满足 → 可行候选 + power 原因', async () => {
     const facts = bundledBusinessFacts(library, { module: 'match-recommendation', sha256: '7'.repeat(64) })
     const { decisions } = await runMaterialBusiness({ kind: 'text', text: '4.7k 0402 5% 1/2W' }, facts)
     const weak = decisions.filter((decision) => decision.fact.source === 'rule-generated')
@@ -269,23 +255,23 @@ describe('MR-07..MR-10 / MR-14：来源与推荐公式', () => {
     ).toBe(true)
   })
 
-  it('MR-09 未验证参考库候选满足全部要求 → source=library / compatible / automaticApplication=false', () => {
-    const outcome = evaluateSearch('resistor', '10k 0603 1%', 10, undefined, library)
+  it('未验证参考库候选满足全部要求 → source=library / compatible / automaticApplication=false', () => {
+    const outcome = evaluateSearch('resistor', '10k 0603 1%', 10, library)
     const hit = pick(outcome.candidates, 'GR0603F10KT5G00')
     expect(hit?.source).toBe('library')
     expect(hit?.compatible).toBe(true)
     expect(hit?.automaticApplication).toBe(false)
   })
 
-  it('MR-10 非鼎声未验证参考库候选满足全部要求 → 可见且 automaticApplication=false', () => {
-    const outcome = evaluateSearch('resistor', '10k 0603 5% 1/2W', 10, undefined, library)
+  it('非鼎声未验证参考库候选满足全部要求 → 可见且 automaticApplication=false', () => {
+    const outcome = evaluateSearch('resistor', '10k 0603 5% 1/2W', 10, library)
     const yageo = pick(outcome.candidates, 'RS-10K-0603-5-2W')
     expect(yageo).toBeDefined()
     expect(yageo?.compatible).toBe(true)
     expect(yageo?.automaticApplication).toBe(false)
   })
 
-  it('MR-14 parse success 但未命中未验证参考库 → 保留解析结果，生成候选不可自动应用', async () => {
+  it('parse success 但未命中未验证参考库 → 保留解析结果，生成候选不可自动应用', async () => {
     const facts = bundledBusinessFacts(library, { module: 'match-recommendation', sha256: '7'.repeat(64) })
     const { decisions } = await runMaterialBusiness({ kind: 'text', text: '4.7k' }, facts)
     expect(decisions.length).toBeGreaterThan(0)
@@ -293,17 +279,17 @@ describe('MR-07..MR-10 / MR-14：来源与推荐公式', () => {
   })
 })
 
-describe('MR-11..MR-13：exact part number 不得绕过约束', () => {
-  it('MR-11 exact PN 与显式 hard structural constraint 冲突 → exact 候选 filtered，不返回', () => {
-    // 规则 §3 边界：精确料号与附加 hard structural constraint 冲突时必须 filtered。
+describe('exact part number 不得绕过约束', () => {
+  it('exact PN 与显式 hard structural constraint 冲突 → exact 候选 filtered，不返回', () => {
+    // 边界：精确料号与附加 hard structural constraint 冲突时必须 filtered。
     // 其余来源（由显式约束生成的候选）不受 exact 身份影响，仍须满足显式封装。
-    const outcome = evaluateSearch('resistor', 'GR0603F10KT5G00 0402', 10, undefined, library)
+    const outcome = evaluateSearch('resistor', 'GR0603F10KT5G00 0402', 10, library)
     expect(outcome.candidates.some((c) => c.entry.partNumber === 'GR0603F10KT5G00')).toBe(false)
     expect(outcome.candidates.every((c) => c.entry.specs.size === '0402')).toBe(true)
   })
 
-  it('MR-12 exact PN hard 命中但 capability 不满足 → reference + 原因', () => {
-    const outcome = evaluateSearch('resistor', 'GR0603F10KT5G00 1/2W', 10, undefined, library)
+  it('exact PN hard 命中但 capability 不满足 → reference + 原因', () => {
+    const outcome = evaluateSearch('resistor', 'GR0603F10KT5G00 1/2W', 10, library)
     const hit = pick(outcome.candidates, 'GR0603F10KT5G00')
     expect(hit?.disposition).toBe('reference')
     expect(hit?.compatible).toBe(false)
@@ -311,7 +297,7 @@ describe('MR-11..MR-13：exact part number 不得绕过约束', () => {
     expect((hit?.referenceReasons ?? []).some((r) => r.text === 'power < required')).toBe(true)
   })
 
-  it('MR-13 exact PN 命中未验证参考库且全部满足 → exact strong / compatible / automaticApplication=false', async () => {
+  it('exact PN 命中未验证参考库且全部满足 → exact strong / compatible / automaticApplication=false', async () => {
     const { decisions } = await runMaterialBusiness(
       { kind: 'parse', partNumber: 'GR0603F10KT5G00' },
       bundledBusinessFacts(library, { module: 'match-recommendation/parse', sha256: '5'.repeat(64) })
@@ -327,13 +313,12 @@ describe('MR-11..MR-13：exact part number 不得绕过约束', () => {
   })
 })
 
-describe('MR-16..MR-20：一致性、相关度与排序', () => {
-  it('MR-16 三种 Input Context 归一化约束、处置、原因与推荐一致', () => {
-    const free = evaluateSearch('resistor', '10k 0603 1/2W', 10, undefined, library)
+describe('多上下文一致性、相关度与排序优先级', () => {
+  it('三种 Input Context 归一化约束、处置、原因与推荐一致', () => {
+    const free = evaluateSearch('resistor', '10k 0603 1/2W', 10, library)
     const row = evaluateContext(
       { context: 'FULL_BOM_ROW', category: 'resistor', text: '10k,0603,1/2W' },
       10,
-      undefined,
       library
     )
     const structured = evaluateContext(
@@ -347,7 +332,6 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
         ]
       },
       10,
-      undefined,
       library
     )
     for (const outcome of [row, structured]) {
@@ -368,7 +352,7 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
     expect(fingerprint(structured.candidates)).toBe(fingerprint(free.candidates))
   })
 
-  it('MR-17 仅文本相关度不同 → 只改变 strong/partial，不改变结构/能力结论', () => {
+  it('仅文本相关度不同 → 只改变 strong/partial，不改变结构/能力结论', () => {
     const pool = evaluateBusinessPool({
       request: {
         category: 'resistor',
@@ -378,7 +362,7 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
         capability: { power: 0.5 }
       },
       mode: 'spec',
-      facts: bundledBusinessFacts(library, { module: 'match-recommendation/mr17', sha256: '8'.repeat(64) }),
+      facts: bundledBusinessFacts(library, { module: 'match-recommendation/relevance', sha256: '8'.repeat(64) }),
       policy: createAllEnabledPolicySnapshot(),
       preferredManufacturers: [],
       enumerationComplete: true
@@ -391,8 +375,8 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
     expect(strong?.compatible).toBe(false)
   })
 
-  it('MR-18 generated 与未验证参考库同规范化料号 → 去重为未验证参考库候选，且不得因去重自动推荐', () => {
-    const outcome = evaluateSearch('resistor', '10k 0805 1% 1/8W', 10, undefined, library)
+  it('generated 与未验证参考库同规范化料号 → 去重为未验证参考库候选，且不得因去重自动推荐', () => {
+    const outcome = evaluateSearch('resistor', '10k 0805 1% 1/8W', 10, library)
     const deduped = outcome.candidates.filter((c) => c.entry.partNumber === 'GR0805F10KT5G00')
     expect(deduped).toHaveLength(1)
     expect(deduped[0].source).toBe('library')
@@ -402,7 +386,7 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
     expect((deduped[0].referenceReasons ?? []).some((r) => r.field === 'power')).toBe(true)
   })
 
-  it('MR-19 reference strong 与 compatible partial 同时存在 → compatible partial 在前', () => {
+  it('reference strong 与 compatible partial 同时存在 → compatible partial 在前', () => {
     const pool = evaluateBusinessPool({
       request: {
         category: 'resistor',
@@ -412,7 +396,7 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
         capability: { power: 0.5 }
       },
       mode: 'spec',
-      facts: bundledBusinessFacts(library, { module: 'match-recommendation/mr19', sha256: '9'.repeat(64) }),
+      facts: bundledBusinessFacts(library, { module: 'match-recommendation/ranking', sha256: '9'.repeat(64) }),
       policy: createAllEnabledPolicySnapshot(),
       preferredManufacturers: [],
       enumerationComplete: true
@@ -425,9 +409,9 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
     expect(compatiblePartial).toBeLessThan(referenceStrong)
   })
 
-  it('MR-20 厂商 / GR-AG 偏好不得跨级覆盖更高排序键', () => {
+  it('厂商 / GR-AG 偏好不得跨级覆盖更高排序键', () => {
     // 非鼎声 compatible 必须排在鼎声 reference 之前（厂商偏好不得跨匹配等级/相关度/score）
-    const outcome = evaluateSearch('resistor', '10k 0603 1/2W', 10, undefined, library)
+    const outcome = evaluateSearch('resistor', '10k 0603 1/2W', 10, library)
     const order = outcome.candidates.map((c) => c.entry.partNumber)
     expect(order.indexOf('RS-10K-0603-5-2W')).toBeLessThan(order.indexOf('GR0603F10KT5G00'))
     // 显式系列（AG）为 hard structural constraint：只返回指定系列
@@ -449,7 +433,7 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
     expect(ag.some((c) => c.entry.partNumber.startsWith('AG'))).toBe(true)
     expect(ag.every((c) => !c.entry.partNumber.startsWith('GR'))).toBe(true)
     // 未显式指定系列：AG compatible 排在 GR reference 之前（系列偏好不得覆盖匹配等级）
-    const mixed = evaluateSearch('resistor', '10k 0603 1% 1/2W', 10, undefined, [
+    const mixed = evaluateSearch('resistor', '10k 0603 1% 1/2W', 10, [
       ...library,
       entry('AG0603F10KT5G00', 'GaintOhm (鼎声)', 'resistor', {
         resistance: '10kΩ',
@@ -463,9 +447,9 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
   })
 })
 
-describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
-  it('MR-C01 无修饰 current / 1A → effectiveCurrentLimit（不得自动改成 ratedCurrent）', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 1A', 10, undefined, library)
+describe('current 四维映射与 effective limit', () => {
+  it('无修饰 current / 1A → effectiveCurrentLimit（不得自动改成 ratedCurrent）', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 1A', 10, library)
     const current = outcome.request?.capability.current
     if (!current) throw new Error('无修饰 current 应形成 current 请求')
     expect(current.effective).toBeCloseTo(1, 12)
@@ -480,7 +464,7 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
     ).toBe(true)
   })
 
-  it('MR-C02 Irated / Isat / Irms 及中文别名分别只形成对应维度请求', () => {
+  it('Irated / Isat / Irms 及中文别名分别只形成对应维度请求', () => {
     const cases: Array<[string, 'rated' | 'saturation' | 'rms']> = [
       ['Irated 1A', 'rated'],
       ['rated current 1A', 'rated'],
@@ -492,7 +476,7 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
       ['温升电流 1A', 'rms']
     ]
     for (const [text, dim] of cases) {
-      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, undefined, library)
+      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, library)
       const current = outcome.request?.capability.current
       if (!current) throw new Error(`${text} 应形成 current 请求`)
       expect(current[dim], `${text} → ${dim}`).toBeCloseTo(1, 12)
@@ -502,16 +486,16 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
       }
     }
     // 请求 Irms 1A：候选 Isat=2A / Irms=1.1A → 只按 rms 比较
-    const rmsOk = evaluateSearch('inductor', '10uH 4x4 Irms 1A', 10, undefined, library)
+    const rmsOk = evaluateSearch('inductor', '10uH 4x4 Irms 1A', 10, library)
     expect(pick(rmsOk.candidates, 'IND-SATRMS')?.compatible).toBe(true)
     // 请求 Isat 1A：候选 Isat=2A（rms=1.1A 不参与）→ 满足
-    const satOk = evaluateSearch('inductor', '10uH 4x4 Isat 1A', 10, undefined, library)
+    const satOk = evaluateSearch('inductor', '10uH 4x4 Isat 1A', 10, library)
     expect(pick(satOk.candidates, 'IND-SATRMS')?.compatible).toBe(true)
   })
 
-  it('MR-C03 候选 Isat=1.4 / Irms=0.9，请求 effective 1A → effective=0.9、reference，且不写回 ratedCurrent', () => {
+  it('候选 Isat=1.4 / Irms=0.9，请求 effective 1A → effective=0.9、reference，且不写回 ratedCurrent', () => {
     const target = library.find((e) => e.partNumber === 'IND-FULL')
-    const outcome = evaluateSearch('inductor', '10uH 4x4 1A', 10, undefined, library)
+    const outcome = evaluateSearch('inductor', '10uH 4x4 1A', 10, library)
     const full = pick(outcome.candidates, 'IND-FULL')
     expect(full?.disposition).toBe('reference')
     // 派生值不得写回任何来源字段
@@ -520,12 +504,12 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
     expect(target?.specs.rmsCurrent).toBe('0.9A')
   })
 
-  it('MR-C04 候选只有 ratedCurrent，请求 effective 1A → reference / actual=unknown（lone rated 不产生 effective）', () => {
+  it('候选只有 ratedCurrent，请求 effective 1A → reference / actual=unknown（lone rated 不产生 effective）', () => {
     // `PART_NUMBER_INDUCTOR_CURRENT_MAPPING_RULES` §8.2：
     // lone `ratedCurrent` 不再产出 effective limit —— 「可信」需角色+条件+原厂独立列，
     // 当前 schema 无法在运行期判定，故默认不信任；只有 Isat 与 Irms 同时存在才取 min。
     const target = library.find((e) => e.partNumber === 'IND-RATED')
-    const outcome = evaluateSearch('inductor', '10uH 4x4 1A', 10, undefined, library)
+    const outcome = evaluateSearch('inductor', '10uH 4x4 1A', 10, library)
     const candidate = pick(outcome.candidates, 'IND-RATED')
     expect(candidate?.disposition, 'IND-RATED 应为 reference').toBe('reference')
     expect(candidate?.compatible).toBe(false)
@@ -536,8 +520,8 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
     expect(target?.specs.ratedCurrent).toBe('1.2A')
   })
 
-  it('MR-C04b 显式 Irated 请求仍按 rated 维度比较（lone rated 只影响 effective，不影响显式维度）', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 Irated 1A', 10, undefined, library)
+  it('显式 Irated 请求仍按 rated 维度比较（lone rated 只影响 effective，不影响显式维度）', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 Irated 1A', 10, library)
     const current = outcome.request?.capability.current
     if (!current) throw new Error('Irated 应形成 current 请求')
     expect(current.rated, 'Irated 请求应落 rated 维度').toBeCloseTo(1, 12)
@@ -546,8 +530,8 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
     expect(candidate?.compatible, 'IND-RATED rated=1.2A ≥ 1A → 显式 rated 维度应满足').toBe(true)
   })
 
-  it('MR-C05 候选只有 Isat 或只有 Irms，请求 effective → reference / actual=unknown', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 1A', 10, undefined, library)
+  it('候选只有 Isat 或只有 Irms，请求 effective → reference / actual=unknown', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 1A', 10, library)
     for (const pn of ['IND-ISAT', 'IND-RMSONLY']) {
       const candidate = pick(outcome.candidates, pn)
       expect(candidate?.disposition, `${pn} 应为 reference`).toBe('reference')
@@ -556,8 +540,8 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
     }
   })
 
-  it('MR-C06 请求 Isat 1A，候选只有 ratedCurrent / Irms → reference / actual=unknown', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 Isat 1A', 10, undefined, library)
+  it('请求 Isat 1A，候选只有 ratedCurrent / Irms → reference / actual=unknown', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 Isat 1A', 10, library)
     for (const pn of ['IND-RATED', 'IND-RMSONLY']) {
       const candidate = pick(outcome.candidates, pn)
       expect(candidate?.disposition, `${pn} 应为 reference`).toBe('reference')
@@ -567,21 +551,21 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
   })
 
   it('同一 current 维度出现互相冲突的多个要求 → 停止判定并报告（不任取其一）', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 Isat 1A Isat 2A', 10, undefined, library)
+    const outcome = evaluateSearch('inductor', '10uH 4x4 Isat 1A Isat 2A', 10, library)
     expect(outcome.requestErrors.some((e) => e.code === 'CURRENT_DIMENSION_CONFLICT')).toBe(true)
     expect(outcome.candidates).toEqual([])
   })
 })
 
-describe('MR-T01..MR-T05：temperature 单点 / 范围', () => {
-  it('MR-T01 请求单点 85℃，候选 range -40~125℃ → satisfied（含端点）', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 85℃', 10, undefined, library)
+describe('temperature 单点与范围判定', () => {
+  it('请求单点 85℃，候选 range -40~125℃ → satisfied（含端点）', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 85℃', 10, library)
     expect(outcome.request?.capability.temperature).toEqual({ kind: 'point', value: 85, raw: '85℃' })
     expect(pick(outcome.candidates, 'IND-FULL')?.compatible).toBe(true)
   })
 
-  it('MR-T02 请求单点 135℃，候选 range -40~125℃ → reference 并记录点位不在范围内', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 135℃', 10, undefined, library)
+  it('请求单点 135℃，候选 range -40~125℃ → reference 并记录点位不在范围内', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 135℃', 10, library)
     const full = pick(outcome.candidates, 'IND-FULL')
     expect(full?.disposition).toBe('reference')
     const reason = full?.referenceReasons?.find((r) => r.field === 'temperature')
@@ -590,14 +574,14 @@ describe('MR-T01..MR-T05：temperature 单点 / 范围', () => {
     expect(reason?.required).toBe('135℃')
   })
 
-  it('MR-T03 请求 range -40~125℃，候选 range -55~150℃ → satisfied', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 -40~125℃', 10, undefined, library)
+  it('请求 range -40~125℃，候选 range -55~150℃ → satisfied', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 -40~125℃', 10, library)
     expect(outcome.request?.capability.temperature).toEqual({ kind: 'range', min: -40, max: 125, raw: '-40~125℃' })
     expect(pick(outcome.candidates, 'IND-ISAT')?.compatible).toBe(true)
   })
 
-  it('MR-T04 请求 range，候选范围不足或缺 range → reference（不足记实际范围，缺失记 unknown）', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 -60~140℃', 10, undefined, library)
+  it('请求 range，候选范围不足或缺 range → reference（不足记实际范围，缺失记 unknown）', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 -60~140℃', 10, library)
     const insufficient = pick(outcome.candidates, 'IND-FULL')
     expect(insufficient?.disposition).toBe('reference')
     const reason = insufficient?.referenceReasons?.find((r) => r.field === 'temperature')
@@ -609,8 +593,8 @@ describe('MR-T01..MR-T05：temperature 单点 / 范围', () => {
     expect(missingReason?.actual).toBe('unknown')
   })
 
-  it('MR-T05 请求单值温度，候选只有单值/quasi 温度字段 → 不得改义，reference / actual=unknown', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 85℃', 10, undefined, library)
+  it('请求单值温度，候选只有单值/quasi 温度字段 → 不得改义，reference / actual=unknown', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 85℃', 10, library)
     const candidate = pick(outcome.candidates, 'IND-TESTEMP')
     expect(candidate?.disposition).toBe('reference')
     const reason = candidate?.referenceReasons?.find((r) => r.field === 'temperature')
@@ -618,14 +602,14 @@ describe('MR-T01..MR-T05：temperature 单点 / 范围', () => {
   })
 })
 
-describe('MR-R01..MR-R06：TCR 归一化、unsupported 与 unknown', () => {
-  it('MR-R01 请求 ±100 ppm/℃，候选 ±80 ppm/℃ → satisfied（80 <= 100）', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 ±100 ppm/℃', 10, undefined, library)
+describe('TCR 归一化、unsupported 与 unknown', () => {
+  it('请求 ±100 ppm/℃，候选 ±80 ppm/℃ → satisfied（80 <= 100）', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 ±100 ppm/℃', 10, library)
     expect(outcome.request?.capability.tcr).toEqual({ kind: 'value', upper: 100, raw: '±100 ppm/℃' })
     expect(pick(outcome.candidates, 'IND-FULL')?.compatible).toBe(true)
   })
 
-  it('MR-R02 请求 ±100 ppm/℃，候选 -50~120 ppm/℃ → 归一化 120 → reference', () => {
+  it('请求 ±100 ppm/℃，候选 -50~120 ppm/℃ → 归一化 120 → reference', () => {
     const withRange = [
       ...library,
       entry('IND-TCR-RANGE', 'TDK', 'inductor', {
@@ -635,7 +619,7 @@ describe('MR-R01..MR-R06：TCR 归一化、unsupported 与 unknown', () => {
         tcr: '-50~120 ppm/℃'
       })
     ]
-    const outcome = evaluateSearch('inductor', '10uH 4x4 ±100 ppm/℃', 10, undefined, withRange)
+    const outcome = evaluateSearch('inductor', '10uH 4x4 ±100 ppm/℃', 10, withRange)
     const candidate = pick(outcome.candidates, 'IND-TCR-RANGE')
     expect(candidate?.disposition).toBe('reference')
     const reason = candidate?.referenceReasons?.find((r) => r.field === 'tcr')
@@ -643,14 +627,14 @@ describe('MR-R01..MR-R06：TCR 归一化、unsupported 与 unknown', () => {
     expect(reason?.actual).toBe('-50~120 ppm/℃')
   })
 
-  it('MR-R03 请求为可解析非对称范围 → 请求归一化上限为 max(abs(lower), abs(upper))', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 -50~100 ppm/℃', 10, undefined, library)
+  it('请求为可解析非对称范围 → 请求归一化上限为 max(abs(lower), abs(upper))', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 -50~100 ppm/℃', 10, library)
     expect(outcome.request?.capability.tcr).toEqual({ kind: 'value', upper: 100, raw: '-50~100 ppm/℃' })
     expect(pick(outcome.candidates, 'IND-FULL')?.compatible).toBe(true)
   })
 
-  it('MR-R04 请求为厂商等级码 / 无法数值化形式 → 明确阻断，终止候选判定', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 TCR M', 10, undefined, library)
+  it('请求为厂商等级码 / 无法数值化形式 → 明确阻断，终止候选判定', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 TCR M', 10, library)
     expect(outcome.blocked).toBe(true)
     expect(outcome.understanding.diagnostics).toEqual(
       expect.arrayContaining([expect.objectContaining({ kind: 'INVALID_FIELD', field: 'tcr' })])
@@ -658,8 +642,8 @@ describe('MR-R01..MR-R06：TCR 归一化、unsupported 与 unknown', () => {
     expect(outcome.candidates).toEqual([])
   })
 
-  it('MR-R05 可解析 TCR 请求、候选缺数据 → reference / actual=unknown', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 ±100 ppm/℃', 10, undefined, library)
+  it('可解析 TCR 请求、候选缺数据 → reference / actual=unknown', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 ±100 ppm/℃', 10, library)
     const candidate = pick(outcome.candidates, 'IND-RATED')
     expect(candidate?.disposition).toBe('reference')
     expect(candidate?.automaticApplication).toBe(false)
@@ -667,8 +651,8 @@ describe('MR-R01..MR-R06：TCR 归一化、unsupported 与 unknown', () => {
     expect(reason?.actual).toBe('unknown')
   })
 
-  it('MR-R06 可解析 TCR 请求、候选为等级码 → reference + code=UNSUPPORTED_TCR_FORMAT + 保留原始值', () => {
-    const outcome = evaluateSearch('inductor', '10uH 4x4 ±100 ppm/℃', 10, undefined, library)
+  it('可解析 TCR 请求、候选为等级码 → reference + code=UNSUPPORTED_TCR_FORMAT + 保留原始值', () => {
+    const outcome = evaluateSearch('inductor', '10uH 4x4 ±100 ppm/℃', 10, library)
     const candidate = pick(outcome.candidates, 'IND-TCR-CODE')
     expect(candidate?.disposition).toBe('reference')
     expect(candidate?.compatible).toBe(false)
@@ -698,7 +682,7 @@ describe('候选排序稳定性与统一表单入口', () => {
       ...library.slice(6)
     ]
     for (const entries of [library, [...library].reverse(), shuffled]) {
-      const candidates = evaluateSearch('resistor', '10k 0603 1%', 10, undefined, entries).candidates
+      const candidates = evaluateSearch('resistor', '10k 0603 1%', 10, entries).candidates
       expect(
         candidates.map((item) => ({
           partNumber: item.entry.partNumber,
@@ -725,7 +709,7 @@ describe('候选排序稳定性与统一表单入口', () => {
   })
 })
 
-describe('REWORK-1：parse-only 真实路径不得推导自动应用', () => {
+describe('parse-only 真实路径不得推导自动应用', () => {
   it('parse-only 候选不获得 automaticApplication / native confirmation', async () => {
     const facts = bundledBusinessFacts(library, { module: 'match-recommendation/parse', sha256: '6'.repeat(64) })
     const { decisions } = await runMaterialBusiness({ kind: 'parse', partNumber: 'GR0603F10KT5G00' }, facts)
@@ -735,7 +719,7 @@ describe('REWORK-1：parse-only 真实路径不得推导自动应用', () => {
   })
 })
 
-describe('REWORK-2：capability 输入别名收敛到长期契约', () => {
+describe('capability 输入别名白名单与阻断边界', () => {
   it('Current：仅已批准标签映射对应维度', () => {
     const approved: Array<[string, 'effective' | 'rated' | 'saturation' | 'rms']> = [
       ['1A', 'effective'],
@@ -751,7 +735,7 @@ describe('REWORK-2：capability 输入别名收敛到长期契约', () => {
       ['温升电流 1A', 'rms']
     ]
     for (const [text, dim] of approved) {
-      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, undefined, library)
+      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, library)
       const current = outcome.request?.capability.current
       expect(current?.[dim], `${text} → ${dim}`).toBeCloseTo(1, 12)
       const others = (['effective', 'rated', 'saturation', 'rms'] as const).filter((d) => d !== dim)
@@ -771,11 +755,11 @@ describe('REWORK-2：capability 输入别名收敛到长期契约', () => {
       ['rated:1A', 'rated']
     ]
     for (const [text, dim] of unfrozen) {
-      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, undefined, library)
+      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, library)
       expect(outcome.request?.capability.current?.[dim], `${text} 不得产生 ${dim} 请求`).toBeUndefined()
     }
     // 未冻结标签之后的裸电流值仍按冻结规则落 effectiveCurrentLimit（不被标签改写）
-    const bare = evaluateSearch('inductor', '10uH 4x4 rated 1A', 10, undefined, library)
+    const bare = evaluateSearch('inductor', '10uH 4x4 rated 1A', 10, library)
     expect(bare.request?.capability.current?.effective).toBeCloseTo(1, 12)
   })
 
@@ -787,7 +771,7 @@ describe('REWORK-2：capability 输入别名收敛到长期契约', () => {
       ['-50~120 ppm/℃', 120]
     ]
     for (const [text, upper] of approved) {
-      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, undefined, library)
+      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, library)
       expect(outcome.requestErrors, text).toEqual([])
       expect(outcome.request?.capability.tcr, text).toEqual({ kind: 'value', upper, raw: text })
     }
@@ -795,7 +779,7 @@ describe('REWORK-2：capability 输入别名收敛到长期契约', () => {
 
   it('TCR：未冻结格式明确阻断，不得静默解释为有效 capability', () => {
     for (const text of ['100 ppm/℃', '+100 ppm/℃', '±100 ppm', '100ppm', '±100 ppm/K']) {
-      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, undefined, library)
+      const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, library)
       expect(outcome.blocked, text).toBe(true)
       expect(outcome.understanding.diagnostics, text).toEqual(
         expect.arrayContaining([expect.objectContaining({ kind: 'INVALID_FIELD', field: 'tcr' })])

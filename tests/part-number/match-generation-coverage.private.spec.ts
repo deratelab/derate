@@ -1,16 +1,11 @@
 /**
- * PART_NUMBER_MATCH_GENERATION_COVERAGE_IMPLEMENTATION —— 真实候选入口 × 当前 94 条库的端到端覆盖。
+ * 真实候选入口 × 私有历史参考库（94 条）的端到端覆盖回归。
  *
- * 事实来源（Frozen planning `PART_NUMBER_MATCH_GENERATION_COVERAGE_PLANNING.md`）：
- * 早期查询断言曾依赖已退役的旧 `searchParts` helper，其 token/score
- * 语义**不能替代** `evaluateSearch` / `evaluateSpec` / `evaluateContext` 对真实库数据的
- * `source / disposition / compatible / automaticApplication / referenceReasons` 验收。
- * 本文件补齐该证据缺口。
- *
- * 约束（同 Frozen planning Frozen DoD / 边界）：
- * - 唯一候选判定为 `evaluateCandidates`；本文件只从三个已冻结适配入口进入，不直接调用 evaluator 内部；
- * - expected 来自**当前 catalog 事实与原厂来源**，不从待测结果反推；
- * - 只验证既有冻结语义；generated 恒不推荐、库内同 PN 优先生效；
+ * 约束：
+ * - 所有断言只通过 `evaluateSearch` / `evaluateSpec` / `evaluateContext` / `runMaterialBusiness` 进入，
+ *   验证 `source / disposition / compatible / automaticApplication / referenceReasons`；
+ * - expected 来自当前 catalog 事实与原厂来源，不从待测结果反推；
+ * - generated 恒不推荐、库内同 PN 优先生效；
  * - 电感无 PN 生成路径；MLCC 生成仅来自 CCTC 有界联合矩阵，生成项仍不可推荐。
  *
  * 条目标识（catalog = 94：resistor 24 / inductor 13 / MLCC 57）：
@@ -44,7 +39,6 @@ function evaluateSearch(
   category: PartCategory,
   text: string,
   limit = 100,
-  _series?: string,
   entries: readonly PartDatabaseEntry[] = partDatabase
 ) {
   const out = evaluateMaterialLibraryText(text, category, entries)
@@ -60,7 +54,7 @@ function evaluateSpec(category: PartCategory, spec: object, limit = 100, entries
 
 function evaluateContext(input: MaterialContextInput, limit = 100, entries: readonly PartDatabaseEntry[] = partDatabase) {
   if (input.context === 'FREE_TEXT_SEARCH') {
-    return evaluateSearch(input.category, input.text, limit, undefined, entries)
+    return evaluateSearch(input.category, input.text, limit, entries)
   }
   const out = evaluateMaterialLibraryBom(input, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
@@ -340,7 +334,7 @@ describe('真实 evaluateSearch：MLCC M3', () => {
 })
 
 // ═══════════════════════════════════════════
-// 2. 真实 evaluateSpec × 三类别（D-3 核心参数门槛 / capability / reference）
+// 2. 真实 evaluateSpec × 三类别（核心参数门槛 / capability / reference）
 // ═══════════════════════════════════════════
 
 describe('真实 evaluateSpec：resistor R3', () => {
@@ -386,7 +380,7 @@ describe('真实 evaluateSpec：resistor R3', () => {
     expect(out.requestErrors).toEqual([])
   })
 
-  it('规格匹配路径的库内优先与 V2 规则候选分开：R3 仍是库事实，生成候选不可自动应用', async () => {
+  it('规格匹配路径的库内优先与规则候选分开：R3 仍是库事实，生成候选不可自动应用', async () => {
     const { decisions } = await runMaterialBusiness(
       { kind: 'text', text: '2.2kΩ 0603 ±1% 1/10W' },
       materialLibraryFacts
@@ -853,7 +847,7 @@ describe('电感 / MLCC 生成边界', () => {
 })
 
 // ═══════════════════════════════════════════
-// 生成候选与参考库事实分离：V2 BusinessEngine 对 hard / capability 的统一判定
+// 生成候选与参考库事实分离：BusinessEngine 对 hard / capability 的统一判定
 // ═══════════════════════════════════════════
 /** 库内 specs 与料号编码不一致的冲突条目（编码 22kΩ，specs 标 22.1kΩ） */
 function contradictory22kEntry(): PartDatabaseEntry {
@@ -868,7 +862,7 @@ function contradictory22kEntry(): PartDatabaseEntry {
   }
 }
 
-describe('生成候选 hard 约束（V2 生成与参考事实分离）', () => {
+describe('生成候选 hard 约束（规则生成与参考事实分离）', () => {
   it('参考库规格冲突时被 hard 过滤，规则生成保持正确编码且不被参考事实改写', async () => {
     const facts = bundledBusinessFacts([contradictory22kEntry()], {
       module: 'match-generation-coverage.poison',
