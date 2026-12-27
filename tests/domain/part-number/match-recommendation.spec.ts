@@ -19,7 +19,8 @@ import { bundledBusinessFacts } from '@/features/materials/part-number/candidate
 import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { evaluateMaterialLibraryText, evaluateMaterialLibrarySpec, evaluateMaterialLibraryBom, evaluateMaterialLibraryRequest, runMaterialBusiness } from '../../part-number/support/material-business'
-import { factSets, poolCases } from '../../part-number/support/editable-fixtures'
+import { factSets } from '../../part-number/support/editable-fixtures'
+import { registerEditablePoolCases } from '../../part-number/support/pool-fixture-runner'
 
 
 type MaterialDecision = ReturnType<typeof evaluateMaterialLibraryText>['decisions'][number]
@@ -820,81 +821,9 @@ describe('REWORK-2：capability 输入别名收敛到长期契约', () => {
 })
 
 describe('显式候选池数据（editable/matching/pool）', () => {
-  for (const item of poolCases.filter((entry) => entry.consumer === 'match-recommendation')) {
-    it(`pool ${item.caseId} ${item.note}`, () => {
-      const label = `fixture=${item.sourceFile} | caseId=${item.caseId} | request=${JSON.stringify(item.request)} | expected=${JSON.stringify(item.expected)}`
-      const entries = factSets[item.factSet] as unknown as PartDatabaseEntry[]
-      const facts = bundledBusinessFacts(entries, {
-        module: item.sourceFile,
-        sha256: 'F'.repeat(64)
-      })
-      const pool = evaluateBusinessPool({
-        request: item.request as unknown as Parameters<typeof evaluateBusinessPool>[0]['request'],
-        mode: (item.request as Record<string, unknown>).exactPartNumber ? 'identity' : 'spec',
-        facts,
-        policy: createAllEnabledPolicySnapshot(),
-        preferredManufacturers: [],
-        enumerationComplete: true
-      })
-      const decisions = pool.page(0, 100)
-      if (item.expected.totalCount !== undefined) {
-        expect(pool.totalCount, `${label} | field=totalCount`).toBe(item.expected.totalCount)
-      }
-      if (item.expected.missingCore !== undefined) {
-        expect(pool.missingCore, `${label} | field=missingCore`).toBe(item.expected.missingCore)
-      }
-      if (item.expected.complete !== undefined) {
-        expect(pool.complete, `${label} | field=complete`).toBe(item.expected.complete)
-      }
-      for (const candidate of item.expected.candidates ?? []) {
-        const pn = String(candidate.partNumber)
-        const expectedManufacturer = candidate.manufacturer === undefined ? undefined : String(candidate.manufacturer)
-        const found = decisions.find(
-          (decision) =>
-            decision.fact.entry.partNumber === pn &&
-            (expectedManufacturer === undefined || decision.fact.entry.manufacturer === expectedManufacturer)
-        )
-        expect(
-          found,
-          `${label} | missingCandidate=${pn}${expectedManufacturer ? `@${expectedManufacturer}` : ''} | actual=${decisions.map((d) => `${d.fact.entry.partNumber}@${d.fact.entry.manufacturer}`).join(',')}`
-        ).toBeDefined()
-        if (!found) continue
-        if (expectedManufacturer !== undefined) {
-          expect(found.fact.entry.manufacturer, `${label} | field=${pn}.manufacturer`).toBe(expectedManufacturer)
-        }
-        expect(found.fact.source, `${label} | field=${pn}.source`).toBe(
-          candidate.source === 'generated' ? 'rule-generated' : 'bundled-unverified'
-        )
-        expect(found.compatible, `${label} | field=${pn}.compatible`).toBe(candidate.compatible)
-        expect(found.compatible ? 'compatible' : 'reference', `${label} | field=${pn}.disposition`).toBe(candidate.disposition)
-        expect(found.automaticApplication, `${label} | field=${pn}.automaticApplication`).toBe(candidate.automaticApplication)
-        if (candidate.referenceFields !== undefined) {
-          expect(
-            found.comparison.capabilityReasons.map((reason) => reason.field),
-            `${label} | field=${pn}.referenceFields`
-          ).toEqual(candidate.referenceFields)
-        }
-      }
-      for (const pn of item.expected.absentPartNumbers ?? []) {
-        expect(
-          decisions.some((decision) => decision.fact.entry.partNumber === pn),
-          `${label} | unexpectedCandidate=${pn}`
-        ).toBe(false)
-      }
-      if (item.expected.allDispositions !== undefined) {
-        expect(decisions.length, `${label} | decisions 为空`).toBeGreaterThan(0)
-        expect(
-          decisions.every((decision) => (decision.compatible ? 'compatible' : 'reference') === item.expected.allDispositions),
-          `${label} | field=allDispositions`
-        ).toBe(true)
-      }
-      if (item.expected.allAutomaticApplication !== undefined) {
-        expect(decisions.length, `${label} | decisions 为空`).toBeGreaterThan(0)
-        expect(
-          decisions.every((decision) => decision.automaticApplication === item.expected.allAutomaticApplication),
-          `${label} | field=allAutomaticApplication`
-        ).toBe(true)
-      }
-    })
-  }
+  registerEditablePoolCases({
+    consumer: 'match-recommendation',
+    sha256: 'F'.repeat(64),
+    resolveEntries: (factSet) => factSets[factSet] as unknown as PartDatabaseEntry[]
+  })
 })
