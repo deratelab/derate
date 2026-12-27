@@ -1,9 +1,9 @@
-import type { BusinessRow, WorkbenchSession } from './workbench-session'
+import { snapshot, type BusinessRow, type WorkbenchSession } from './workbench-session'
 import type { BusinessComputationPort } from './worker-client'
 import type { BusinessInput, BusinessRunView } from './engine'
 import type { PreferenceCapture } from './candidate-display'
 import type { CandidatePoolOwnership } from './candidate-pool-ownership'
-import { snapshot, type BusinessContext } from './application-context'
+import type { BusinessContext } from './application-context'
 
 interface BatchSummary {
   readonly total: number
@@ -63,7 +63,7 @@ export async function executeMaterialBatch(
   const originals = rowIds.map((id) => {
     const row = additions.get(id) ?? workspace.row(id, document)
     if (!row?.source.input) throw new Error('row-input-unsupported')
-    return { id, input: snapshot(row.source.input as BusinessInput) }
+    return { id, input: row.source.input as BusinessInput }
   })
   if (workspace.hasRunningRows(membership, document)) throw new Error('row-run-active')
   const id = crypto.randomUUID()
@@ -173,7 +173,7 @@ export async function executeMaterialBatch(
               : 'unprocessed'
           // A failed replacement or an untouched tail did not supersede its last accepted pool.
           // Keep this attempt's outcome visible without rebinding the previous candidates.
-          if (!aborted && row.lastRun && pools.view(row.id)?.id === row.lastRun.id)
+          if (!aborted && row.lastRun && pools.get(row.id)?.view.id === row.lastRun.id)
             return {
               ...row,
               lastRun: {
@@ -245,9 +245,9 @@ export async function executeMaterialBatch(
         await flush()
         return await finish(aborted ? undefined : { cause })
       }
-      current = ''
       if (aborted) {
         await pools.retire(view.id).catch(() => {})
+        current = ''
         break
       }
       const outcome = view.blocked ? 'blocked' : view.complete ? 'completed' : 'partial'
@@ -275,12 +275,14 @@ export async function executeMaterialBatch(
           lastRun: { id: view.id, state: outcome === 'blocked' ? 'failed' : outcome, summary }
         }
       })
+      current = ''
       if (processed === 0 || pending.size >= 16 || performance.now() - lastFlush >= 100)
         await flush()
     }
     await flush()
     return await finish()
   } catch (error) {
+    if (current) await pools.retire(current).catch(() => {})
     for (const { view } of pending.values()) await pools.retire(view.id).catch(() => {})
     if (!isDisposed() && workspace.isRunning(id)) {
       // The save itself could have failed. Never publish uncommitted row outcomes as successful.

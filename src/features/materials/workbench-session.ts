@@ -1,21 +1,23 @@
+import { equal, stringBytes } from '@/shared/immutable'
 import { hasVerifiedLocalCatalogFact } from '@/features/catalog-records/local-catalog-projection'
-import type { CandidateRequest } from '@/domain/part-number'
-import type { PartCategory } from '@/domain/part-number'
-import type { BusinessFact } from './part-number/candidate-evaluation'
-import type { CandidateFacts } from '@/domain/part-number'
 import {
-  defaultManufacturerConfig,
-  canonicalizeConfig,
   MANUFACTURER_IDS,
+  canonicalizeConfig,
+  defaultManufacturerConfig,
+  type CandidateFacts,
+  type CandidateRequest,
   type ManufacturerConfig,
-  type ManufacturerId
+  type ManufacturerId,
+  type PartCategory
 } from '@/domain/part-number'
+import type { BusinessFact } from './part-number/candidate-evaluation'
 import {
   SELECTION_COLUMN_DEFS,
   defaultColumnSelection,
   type SelectionColumnKey
 } from './part-number/selection-columns'
 
+export const SELECTION_HISTORY_LIMIT = 16
 export const SESSION_LIMITS = Object.freeze({
   rows: 20_000,
   sources: 128,
@@ -122,6 +124,12 @@ function unique(values: readonly { id: string }[]) {
 }
 /** Validate only current in-memory mutations; this is not a file or restart reader. */
 export function validateSessionSnapshot(value: unknown): WorkbenchSnapshot {
+  return validateSnapshot(value)
+}
+function validateSnapshot(
+  value: unknown,
+  previous?: ReadonlyMap<string, BusinessRow>
+): WorkbenchSnapshot {
   if (!object(value)) throw new Error('session-model-invalid')
   keys(value, ['rows', 'sources', 'jobs', 'settings'])
   const settings = value.settings
@@ -139,8 +147,10 @@ export function validateSessionSnapshot(value: unknown): WorkbenchSnapshot {
   if (
     ['resistor', 'mlcc', 'inductor'].some(
       (category) =>
-        JSON.stringify(normalized[category as 'resistor' | 'mlcc' | 'inductor']) !==
-        JSON.stringify((settings.enabled as Record<string, unknown>)[category])
+        !equal(
+          normalized[category as 'resistor' | 'mlcc' | 'inductor'],
+          (settings.enabled as Record<string, unknown>)[category]
+        )
     ) ||
     settings.preferred.some((id) => !MANUFACTURER_IDS.includes(id)) ||
     settings.columns.some((key) => !SELECTION_COLUMN_DEFS.some((column) => column.key === key)) ||
@@ -156,6 +166,8 @@ export function validateSessionSnapshot(value: unknown): WorkbenchSnapshot {
   )
     throw new Error('session-limit')
   for (const row of value.rows) {
+    // Only a row from the previous immutable document may bypass field validation.
+    if (previous && row && previous.get(row.id) === row) continue
     if (
       !object(row) ||
       !entries.has(row.entry as BusinessEntry) ||
@@ -185,7 +197,8 @@ export function validateSessionSnapshot(value: unknown): WorkbenchSnapshot {
       throw new Error('session-run-invalid')
     if (
       row.selectionHistory !== undefined &&
-      (!Array.isArray(row.selectionHistory) || row.selectionHistory.length > 16)
+      (!Array.isArray(row.selectionHistory) ||
+        row.selectionHistory.length > SELECTION_HISTORY_LIMIT)
     )
       throw new Error('session-selection-history-limit')
     if (
@@ -252,7 +265,8 @@ export function validateSessionSnapshot(value: unknown): WorkbenchSnapshot {
         throw new Error('session-fact-invalid')
       if (
         selection.trust === 'catalog-verified' &&
-        (!hasVerifiedLocalCatalogFact(fact as unknown as BusinessFact) ||
+        (fact.parameterSupport !== 'supported' ||
+          !hasVerifiedLocalCatalogFact(fact as unknown as BusinessFact) ||
           !object(selection.comparison) ||
           selection.comparison.hardMatched !== true ||
           !Array.isArray(selection.comparison.capabilityReasons) ||
@@ -301,16 +315,20 @@ function immutableSessionValue(value: unknown): unknown {
   if (result.bytes > SESSION_LIMITS.bytes) throw new Error('session-limit')
   return result.value
 }
+/** Omit absent optional object fields on application input only. Untrusted snapshots remain strict. */
+export function snapshot<T>(value: T): T {
+  return cloneSessionValue(value, new WeakSet(), true).value as T
+}
 function cloneSessionValue(
   item: unknown,
-  ancestors = new WeakSet<object>()
+  ancestors = new WeakSet<object>(),
+  omitAbsent = false
 ): { value: unknown; bytes: number } {
   if (item === null) return { value: null, bytes: 4 }
-  if (typeof item === 'string')
-    return { value: item, bytes: new TextEncoder().encode(JSON.stringify(item)).length }
+  if (typeof item === 'string') return { value: item, bytes: stringBytes(item) }
   if (typeof item === 'boolean') return { value: item, bytes: item ? 4 : 5 }
   if (typeof item === 'number' && Number.isFinite(item))
-    return { value: item, bytes: JSON.stringify(item).length }
+    return { value: item, bytes: String(item).length }
   if (typeof item !== 'object' || !item) throw new Error('session-value-invalid')
   const cached = immutableValues.get(item)
   if (cached) return cached
@@ -318,7 +336,9 @@ function cloneSessionValue(
     throw new Error('session-value-invalid')
   if (ancestors.has(item)) throw new Error('session-value-invalid')
   ancestors.add(item)
-  const entries = Object.entries(item)
+  const entries = Object.entries(item).filter(
+    ([, child]) => !omitAbsent || Array.isArray(item) || child !== undefined
+  )
   if (
     Array.isArray(item) &&
     (entries.length !== item.length || entries.some(([key], index) => key !== String(index)))
@@ -329,12 +349,10 @@ function cloneSessionValue(
   for (const [key, child] of entries) {
     if (['__proto__', 'constructor', 'prototype'].includes(key))
       throw new Error('session-value-invalid')
-    const cloned = cloneSessionValue(child, ancestors)
+    const cloned = cloneSessionValue(child, ancestors, omitAbsent)
     if (Array.isArray(value)) value.push(cloned.value)
     else value[key] = cloned.value
-    bytes +=
-      cloned.bytes +
-      (Array.isArray(value) ? 0 : new TextEncoder().encode(JSON.stringify(key)).length + 1)
+    bytes += cloned.bytes + (Array.isArray(value) ? 0 : stringBytes(key) + 1)
   }
   bytes += Math.max(0, entries.length - 1)
   if (bytes > SESSION_LIMITS.bytes) throw new Error('session-limit')
@@ -421,13 +439,6 @@ export class WorkbenchSession {
   }
   get current(): WorkbenchSnapshot {
     const settings = immutableSessionValue(this.settings()) as WorkbenchSnapshot['settings']
-    const freeze = (value: unknown): void => {
-      if (value && typeof value === 'object') {
-        Object.values(value).forEach(freeze)
-        Object.freeze(value)
-      }
-    }
-    freeze(settings)
     return Object.freeze({ ...this.document, settings })
   }
   /** Derived from immutable published arrays; never stored or serialized. */
@@ -471,21 +482,18 @@ export class WorkbenchSession {
     for (const row of changed.rows) {
       const old = previousRows.get(row.id)
       if (row === old) continue
-      if (
-        row.selection?.trust === 'catalog-verified' &&
-        JSON.stringify(row.selection) !== JSON.stringify(old?.selection)
-      )
+      if (row.selection?.trust === 'catalog-verified' && !equal(row.selection, old?.selection))
         throw new Error('session-catalog-selection-required')
       for (const historical of row.selectionHistory ?? []) {
         if (
-          ![old?.selection, ...(old?.selectionHistory ?? [])].some(
-            (item) => JSON.stringify(item) === JSON.stringify(historical)
+          ![old?.selection, ...(old?.selectionHistory ?? [])].some((item) =>
+            equal(item, historical)
           )
         )
           throw new Error('session-history-evidence-mismatch')
       }
     }
-    this.document = validateSessionSnapshot(changed)
+    this.document = validateSnapshot(changed, previousRows)
     this.revision++
     this.notify()
   }
@@ -508,13 +516,6 @@ export class WorkbenchSession {
       throw new Error('session-selection-superseded')
     if (row.lastRun.state !== 'completed' || row.lastRun.summary.complete !== true)
       throw new Error('session-selection-incomplete')
-    if (
-      selection.fact.parameterSupport !== 'supported' ||
-      !hasVerifiedLocalCatalogFact(selection.fact) ||
-      selection.comparison?.hardMatched !== true ||
-      selection.comparison.capabilityReasons.length
-    )
-      throw new Error('session-catalog-verification-required')
     const generation = this.generation,
       revision = this.revision
     await Promise.resolve()
@@ -522,7 +523,7 @@ export class WorkbenchSession {
       this.closed ||
       generation !== this.generation ||
       revision !== this.revision ||
-      JSON.stringify(this.current.settings) !== JSON.stringify(payload.settings)
+      !equal(this.current.settings, payload.settings)
     )
       throw new Error('session-selection-superseded')
     beforePublish?.()
@@ -530,19 +531,23 @@ export class WorkbenchSession {
       candidate && row.selection?.trust === 'catalog-verified'
         ? [...(row.selectionHistory ?? []), row.selection]
         : row.selectionHistory
-    if (history && history.length > 16) throw new Error('selection-history-limit')
-    this.document = validateSessionSnapshot({
-      ...this.current,
-      rows: this.current.rows.map((item) =>
-        item.id === row.id
-          ? {
-              ...item,
-              ...(history ? { selectionHistory: history } : {}),
-              selection: { ...selection, trust: 'catalog-verified', manual: !intent.automatic }
-            }
-          : item
-      )
-    })
+    if (history && history.length > SELECTION_HISTORY_LIMIT)
+      throw new Error('selection-history-limit')
+    this.document = validateSnapshot(
+      {
+        ...payload,
+        rows: payload.rows.map((item) =>
+          item.id === row.id
+            ? {
+                ...item,
+                ...(history ? { selectionHistory: history } : {}),
+                selection: { ...selection, trust: 'catalog-verified', manual: !intent.automatic }
+              }
+            : item
+        )
+      },
+      indexRows(payload.rows)
+    )
     this.revision++
     this.notify()
   }

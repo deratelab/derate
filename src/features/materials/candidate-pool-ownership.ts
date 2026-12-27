@@ -25,9 +25,6 @@ export class CandidatePoolOwnership {
   get(rowId: string): OwnedPool | undefined {
     return this.rowPools.get(rowId)
   }
-  view(rowId: string): BusinessRunView | null {
-    return this.get(rowId)?.view ?? null
-  }
   hasDetailLease(runId: string): boolean {
     return this.detailLeases.has(runId)
   }
@@ -75,7 +72,7 @@ export class CandidatePoolOwnership {
     return this.pending()
   }
   async releaseRow(rowId: string): Promise<void> {
-    const view = this.view(rowId)
+    const view = this.rowPools.get(rowId)?.view
     if (!view) return
     this.rowPools.delete(rowId)
     await this.retire(view.id)

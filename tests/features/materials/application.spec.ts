@@ -130,6 +130,15 @@ describe('application uses real rule/evaluation core for every durable entry', (
     expect(JSON.stringify(workspace.current)).not.toContain('"candidates"')
     expect(workspace.current.rows.every((row) => row.lastRun?.state === 'completed')).toBe(true)
   })
+  it('retires an unpublished run when its result cannot enter the session', async () => {
+    const { application, computation, engine } = harness()
+    const run = computation.run
+    computation.run = async (request) => ({ ...(await run(request)), diagnostics: [Infinity] })
+    const ids = await application.importSheet(source, await sheet(), 'resistor')
+    await expect(application.runRows(ids)).rejects.toThrow('session-value-invalid')
+    expect(application.view(ids[0])).toBeNull()
+    expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+  })
   it('does not report a non-blocked partial computation as a completed BOM job', async () => {
     const { workspace, application, computation } = harness()
     const run = computation.run

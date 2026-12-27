@@ -1,3 +1,4 @@
+import { equal } from '@/shared/immutable'
 import type { BusinessRun, BusinessRunView } from './engine'
 import type { BusinessDecision, BusinessFact } from './part-number/candidate-evaluation'
 import type { PartCategory } from '@/domain/part-number'
@@ -47,7 +48,7 @@ export function createBusinessWorkerClient(): BusinessComputationPort & {
   type Context = {
     id: string
     facts: BusinessRun['facts']
-    signature: string
+    signature: readonly unknown[]
     refs: number
     ready: Promise<unknown>
   }
@@ -56,7 +57,10 @@ export function createBusinessWorkerClient(): BusinessComputationPort & {
     { epoch: number; context: Context; started: boolean; aborted: boolean }
   >()
   const contexts = new Map<string, Context>()
-  type FactContext = { id: string; refs: number; ready: Promise<unknown> }
+  type FactContext = { id: string; ready: Promise<unknown> }
+  // Registered and retiring contexts both pin their facts until the release acknowledgement.
+  const usesFacts = (facts: BusinessRun['facts']) =>
+    [...contexts.values()].some((context) => context.facts === facts)
   const snapshots = new Map<BusinessRun['facts'], FactContext>()
   let latestSnapshot: FactContext | null = null
   const pending = new Map<
@@ -136,9 +140,6 @@ export function createBusinessWorkerClient(): BusinessComputationPort & {
     runs.delete(id)
     const context = run.context
     const lastRun = --context.refs === 0
-    // Remove ownership before awaiting the Worker. Concurrent release acknowledgements
-    // must not retire the same context twice or decrement its fact reference twice.
-    if (lastRun) contexts.delete(context.id)
     try {
       if (run.started) await call('release', { id })
     } finally {
@@ -151,10 +152,11 @@ export function createBusinessWorkerClient(): BusinessComputationPort & {
             if (epoch !== capturedEpoch || !worker) return
             await call('releaseContext', { id: context.id })
             if (epoch !== capturedEpoch || !worker) return
+            contexts.delete(context.id)
             const snapshot = snapshots.get(context.facts)
             // A fact registration cannot disappear until every context using it has
             // actually been released, even if those releases finish out of order.
-            if (snapshot && --snapshot.refs === 0 && snapshot !== latestSnapshot) {
+            if (snapshot && !usesFacts(context.facts) && snapshot !== latestSnapshot) {
               snapshots.delete(context.facts)
               await call('releaseFacts', { id: snapshot.id })
             }
@@ -168,20 +170,16 @@ export function createBusinessWorkerClient(): BusinessComputationPort & {
       if (runs.has(run.id)) throw new Error('pool-identity-conflict')
       start()
       const capturedEpoch = epoch
-      const signature = JSON.stringify([
-        run.policy,
-        run.preferredManufacturers,
-        run.catalogRules?.key
-      ])
+      const signature = [run.policy, run.preferredManufacturers, run.catalogRules?.key]
       let context = [...contexts.values()].find(
-        (value) => value.facts === run.facts && value.signature === signature
+        (value) => value.refs > 0 && value.facts === run.facts && equal(value.signature, signature)
       )
       if (!context) {
         const id = crypto.randomUUID()
         let snapshot = snapshots.get(run.facts)
         if (!snapshot) {
           for (const [facts, old] of snapshots)
-            if (!old.refs) {
+            if (!usesFacts(facts)) {
               snapshots.delete(facts)
               void old.ready
                 .then(() => {
@@ -192,13 +190,11 @@ export function createBusinessWorkerClient(): BusinessComputationPort & {
           const factsId = crypto.randomUUID()
           snapshot = {
             id: factsId,
-            refs: 0,
             ready: call('facts', { id: factsId, facts: run.facts })
           }
           snapshots.set(run.facts, snapshot)
         }
         latestSnapshot = snapshot
-        snapshot.refs++
         const capturedSnapshot = snapshot
         context = {
           id,

@@ -7,10 +7,13 @@ import {
   type BusinessDecision
 } from './part-number/candidate-evaluation'
 import type { BusinessParseResult } from '@/domain/part-number/rule-core'
-import type { RuleRegistry } from '@/domain/part-number'
-import type { PartCategory } from '@/domain/part-number'
-import type { CandidateRequest } from '@/domain/part-number'
-import type { ManufacturerPolicySnapshot, ManufacturerId } from '@/domain/part-number'
+import type {
+  CandidateRequest,
+  ManufacturerId,
+  ManufacturerPolicySnapshot,
+  PartCategory,
+  RuleRegistry
+} from '@/domain/part-number'
 import {
   assessCandidatePool,
   type PreferenceCapture,
@@ -190,10 +193,7 @@ export class BusinessEngine {
   async run(run: BusinessRun, signal: { aborted: boolean }): Promise<BusinessRunView> {
     const parses = this.store.beginRun(run.id)
     try {
-      const sharedKey = this.store.bomReuseKey(
-        run,
-        this.registry.rules.map((rule) => rule.identity)
-      )
+      const sharedKey = this.store.bomReuseKey(run)
       if (sharedKey) {
         const reused = this.store.reuseSharedBom(run, sharedKey, parses, signal)
         if (reused) return reused

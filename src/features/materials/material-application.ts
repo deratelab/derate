@@ -1,9 +1,11 @@
+import { equal } from '@/shared/immutable'
 import { prepareEdaBomRow, type EdaBomPreset } from './files/eda-bom'
 import { validateBomOverrides, type BomColumnOverrides } from './files/bom-columns'
 import { readRetainedLocalCatalogDetail } from '@/features/catalog/read'
 import type { LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
 /** Business entries share one application-lifetime memory session and computation port. */
 import {
+  snapshot,
   WorkbenchSession,
   type BusinessEntry,
   type BusinessRow,
@@ -23,13 +25,13 @@ import type {
   BusinessRecommendation,
   CandidateGroupOffsets
 } from './candidate-display'
-import { snapshot, type BusinessContext } from './application-context'
+import type { BusinessContext } from './application-context'
 import { CandidatePoolOwnership } from './candidate-pool-ownership'
 import { MaterialSelection } from './material-selection'
 import { executeMaterialBatch, type BatchResult, type BomBatchResult } from './material-batch'
 import type { CatalogDetailPage } from '@/features/materials/catalog-association'
 export type { BusinessContext } from './application-context'
-export { SELECTION_HISTORY_LIMIT } from './application-context'
+export { SELECTION_HISTORY_LIMIT } from './workbench-session'
 export type CatalogApplicationDetails = CatalogDetailPage & {
   readonly recommendations: readonly (BusinessRecommendation | null)[]
 }
@@ -38,30 +40,22 @@ export interface BomRowReason {
   readonly reason: string
   readonly field?: string
 }
-export class MaterialApplication {
-  private readonly pools: CandidatePoolOwnership
-  private readonly selection: MaterialSelection
+export class MaterialApplication extends MaterialSelection {
   private capturedContext: BusinessContext | null = null
-  private contextSignature = ''
-  private contextFacts: BusinessContext['facts'] | null = null
   private captureContext(): BusinessContext {
     const value = this.context()
-    const signature = JSON.stringify([
-      value.policy,
-      value.preferredManufacturers,
-      value.recommendation,
-      value.recommendationNamespace,
-      value.catalogRules?.key
-    ])
-    if (
-      this.capturedContext &&
-      this.contextFacts === value.facts &&
-      this.contextSignature === signature
-    )
-      return this.capturedContext
-    this.contextFacts = value.facts
-    this.contextSignature = signature
     const { facts, catalogRules, ...settings } = value
+    const previous = this.capturedContext
+    if (
+      previous &&
+      previous.facts === facts &&
+      previous.catalogRules?.key === catalogRules?.key &&
+      equal(previous.policy, value.policy) &&
+      equal(previous.preferredManufacturers, value.preferredManufacturers) &&
+      equal(previous.recommendation, value.recommendation) &&
+      equal(previous.recommendationNamespace, value.recommendationNamespace)
+    )
+      return previous
     this.capturedContext = {
       ...snapshot(settings),
       // Catalog owner publishes readonly snapshots; settings capture must not copy the full catalog.
@@ -84,12 +78,16 @@ export class MaterialApplication {
   private disposed = false
   private publicationRevision = 0
   constructor(
-    readonly workspace: WorkbenchSession,
-    private readonly computation: BusinessComputationPort,
-    private readonly context: () => BusinessContext
+    workspace: WorkbenchSession,
+    computation: BusinessComputationPort,
+    context: () => BusinessContext
   ) {
-    this.pools = new CandidatePoolOwnership(computation, () => this.disposed)
-    this.selection = new MaterialSelection(workspace, computation, this.pools, context)
+    super(
+      workspace,
+      computation,
+      new CandidatePoolOwnership(computation, () => this.disposed),
+      context
+    )
   }
   private assertOpen(): void {
     if (this.disposed) throw new Error('business-application-disposed')
@@ -99,12 +97,10 @@ export class MaterialApplication {
       throw new Error('workspace-superseded')
   }
   private detachAllPools(): readonly Promise<void>[] {
-    this.selection.clear()
+    this.clearAutomatic()
     this.bomTextBatch = null
     this.activeBomBatch = null
     this.capturedContext = null
-    this.contextFacts = null
-    this.contextSignature = ''
     return this.pools.detachAll()
   }
   async submit(
@@ -358,8 +354,7 @@ export class MaterialApplication {
     await this.workspace.update((doc) => {
       const old = doc.sources.find((item) => item.id === source.id)
       if (old) {
-        if (JSON.stringify(old) !== JSON.stringify(source))
-          throw new Error('import-operation-conflict')
+        if (!equal(old, source)) throw new Error('import-operation-conflict')
         return doc
       }
       return { ...doc, sources: [...doc.sources, source], rows: [...doc.rows, ...rows] }
@@ -390,8 +385,7 @@ export class MaterialApplication {
     await this.workspace.update((doc) => {
       const old = doc.sources.find((item) => item.id === source.id)
       if (old) {
-        if (JSON.stringify(old) !== JSON.stringify(source))
-          throw new Error('import-operation-conflict')
+        if (!equal(old, source)) throw new Error('import-operation-conflict')
         return doc
       }
       return { ...doc, sources: [...doc.sources, source], rows: [...doc.rows, ...report.rows] }
@@ -430,7 +424,7 @@ export class MaterialApplication {
   }
   cancelAll(): void {
     this.publicationRevision++
-    this.selection.cancelAll()
+    this.cancelAllAutomatic()
     for (const cancel of this.workspace.cancellations.values()) cancel()
   }
   /** 应用退出：取消在途任务并阻止迟到结果回写共享会话；普通页面导航不调用。 */
@@ -442,12 +436,6 @@ export class MaterialApplication {
     } else {
       await Promise.allSettled(this.pools.pending())
     }
-  }
-  recommendationRevision(rowId: string): number | null {
-    return this.selection.recommendationRevision(rowId)
-  }
-  recommendationFor(rowId: string, decision: BusinessDecision): BusinessRecommendation {
-    return this.selection.recommendationFor(rowId, decision)
   }
   private capturePreference(
     context: BusinessContext,
@@ -566,9 +554,6 @@ export class MaterialApplication {
       this.workspace.cancellations.delete(id)
     }
   }
-  view(rowId: string): BusinessRunView | null {
-    return this.pools.view(rowId)
-  }
   page(rowId: string, offset: number, limit: number): Promise<readonly BusinessDecision[]> {
     const view = this.view(rowId)
     if (!view) throw new Error('row-pool-not-loaded')
@@ -649,55 +634,13 @@ export class MaterialApplication {
         return result
       })
   }
-  saveDraft(
-    ...args: Parameters<MaterialSelection['saveDraft']>
-  ): ReturnType<MaterialSelection['saveDraft']> {
-    return this.selection.saveDraft(...args)
-  }
-  addSelection(
-    ...args: Parameters<MaterialSelection['addSelection']>
-  ): ReturnType<MaterialSelection['addSelection']> {
-    return this.selection.addSelection(...args)
-  }
-  verifyAndApplySelection(
-    ...args: Parameters<MaterialSelection['verifyAndApplySelection']>
-  ): ReturnType<MaterialSelection['verifyAndApplySelection']> {
-    return this.selection.verifyAndApplySelection(...args)
-  }
-  removeSelection(
-    ...args: Parameters<MaterialSelection['removeSelection']>
-  ): ReturnType<MaterialSelection['removeSelection']> {
-    return this.selection.removeSelection(...args)
-  }
-  clearSelections(
-    ...args: Parameters<MaterialSelection['clearSelections']>
-  ): ReturnType<MaterialSelection['clearSelections']> {
-    return this.selection.clearSelections(...args)
-  }
-  applyVerified(
-    ...args: Parameters<MaterialSelection['applyVerified']>
-  ): ReturnType<MaterialSelection['applyVerified']> {
-    return this.selection.applyVerified(...args)
-  }
-  applyStoredVerifiedSelection(
-    ...args: Parameters<MaterialSelection['applyStoredVerifiedSelection']>
-  ): ReturnType<MaterialSelection['applyStoredVerifiedSelection']> {
-    return this.selection.applyStoredVerifiedSelection(...args)
-  }
-  defaultIdentity(rowId: string) {
-    return this.selection.defaultIdentity(rowId)
-  }
-  autoApply(
-    ...args: Parameters<MaterialSelection['autoApply']>
-  ): ReturnType<MaterialSelection['autoApply']> {
-    return this.selection.autoApply(...args)
-  }
   cancel(rowId: string): void {
-    this.selection.cancel(rowId)
+    this.cancelAutomatic(rowId)
     for (const job of this.workspace.runningJobs(rowId))
       this.workspace.cancellations.get(job.id)?.()
   }
   release(rowId: string): Promise<void> {
+    this.cancel(rowId)
     return this.pools.releaseRow(rowId)
   }
   async clear(): Promise<void> {
