@@ -192,3 +192,23 @@ it('shares a source diagnostic without mistaking text zero or resistor zero for 
   expect(inductorDcrWarning({ ...fact.entry, catalogInductorFacts: { dcrOhm: null } })).toBeNull()
   expect(inductorDcrWarning({ ...fact.entry, catalogInductorFacts: { dcrOhm: null } }, true)).toBe('invalid-dcr')
 })
+
+it('keeps unlisted preset-tail structure leadership and relative order invariant when another unlisted tier is added', () => {
+  const rWeak = resistance('A-05', '0402', 0.5, 0.0625)
+  const rStrong = resistance('Z-05', '0402', 0.5, 0.1)
+  const rOtherTier = resistance('M-01', '0402', 0.1, 0.25)
+  expect(names(rows(resistor, [rWeak, rStrong]))).toEqual(['Z-05', 'A-05'])
+  const resistorWithOther = names(rows(resistor, [rWeak, rStrong, rOtherTier]))
+  expect(resistorWithOther.indexOf('Z-05')).toBeLessThan(resistorWithOther.indexOf('A-05'))
+
+  const capWithTol = (mpn: string, ratedVoltageV: number, tolerancePercent: number) =>
+    catalogFactFixture('mlcc', 0, { overrides: {
+      mpn, specs: { capacitanceF: 1e-7, dielectric: 'X5R', ratedVoltageV, tolerancePercent }
+    } }).fact
+  const cWeak = capWithTol('A-100', 100, 10)
+  const cStrong = capWithTol('Z-100', 100, 5)
+  const cOtherTier = capWithTol('M-250', 250, 1)
+  expect(names(rows(cap, [cWeak, cStrong]))).toEqual(['Z-100', 'A-100'])
+  const mlccWithOther = names(rows(cap, [cWeak, cStrong, cOtherTier]))
+  expect(mlccWithOther.indexOf('Z-100')).toBeLessThan(mlccWithOther.indexOf('A-100'))
+})

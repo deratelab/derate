@@ -63,6 +63,17 @@ export function useBomSelection(
     return null
   }
   const rowsById = computed(() => new Map(document.value.rows.map((row) => [row.id, row])))
+  const bomRowReasons = ref<Record<string, { runId: string; reason: string }>>({})
+  function recordBomRowReasons(rowIds: readonly string[], reasons: Readonly<Record<string, string>>): void {
+    const next = { ...bomRowReasons.value }
+    for (const id of rowIds) {
+      const reason = reasons[id]
+      const runId = rowsById.value.get(id)?.lastRun?.id
+      if (reason && runId) next[id] = { runId, reason }
+      else delete next[id]
+    }
+    bomRowReasons.value = next
+  }
   const visibleIds = ref<readonly string[]>([])
   function setVisibleBomRows(ids: readonly string[]): void {
     visibleIds.value = ids
@@ -100,6 +111,11 @@ export function useBomSelection(
           lastRun?.summary.replacementOutcome === 'failed'
         const dcrWarning = selection ? inductorDcrWarning(selection.fact.entry, selection.fact.evidence.invalidDcr === true) : null
         const pending = !eda?.excluded && (selection?.trust !== 'catalog-verified' || hasRunWarning || Boolean(dcrWarning))
+        const rowReason =
+          (lastRun && bomRowReasons.value[row.id]?.runId === lastRun.id
+            ? bomRowReasons.value[row.id].reason
+            : undefined) ??
+          (typeof lastRun?.summary.reason === 'string' ? lastRun.summary.reason : undefined)
         return {
           id: row.id,
           ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
@@ -109,7 +125,7 @@ export function useBomSelection(
           status,
           pending,
           warning: dcrWarningText(dcrWarning),
-          pendingReason: pending ? (dcrWarningText(dcrWarning) || (typeof lastRun?.summary.reason === 'string' ? pendingReason(lastRun.summary.reason) : status)) : '',
+          pendingReason: pending ? (dcrWarningText(dcrWarning) || (rowReason ? pendingReason(rowReason) : status)) : '',
           matchedPartNumber: selection?.fact.entry.partNumber ?? '',
           selectionIdentity: selection?.fact.identity ?? '',
           selectionTrust: selection?.trust ?? null,
@@ -214,6 +230,7 @@ export function useBomSelection(
           }
           const result = await application.applyBomRows(rowIds, batch)
           if (!isCurrent()) return
+          recordBomRowReasons(rowIds, result.rowReasons)
           if (result.stopped) bomError.value = `自动选用已停止，未处理 ${result.unprocessed} 行（${result.stopped}）`
           const { drafted, selected: confirmed, retained } = result
           if (summary.complete) {
@@ -299,6 +316,7 @@ export function useBomSelection(
     await act(
       async (isCurrent) => {
         await application.runRow(rowId)
+        recordBomRowReasons([rowId], {})
 
         const run = application.view(rowId)
         if (!isCurrent()) return
@@ -331,7 +349,9 @@ export function useBomSelection(
       async (isCurrent) => {
         await requireRowRun(rowId)
         const result = await application.autoApply(rowId)
-        if (isCurrent()) bomNotice.value =
+        if (!isCurrent()) return
+        recordBomRowReasons([rowId], result.reason ? { [rowId]: result.reason } : {})
+        bomNotice.value =
           result.outcome === 'selected'
             ? '已自动选型并请求核验选用'
             : result.outcome === 'exhausted'
@@ -349,6 +369,7 @@ export function useBomSelection(
       async (isCurrent) => {
         const result = await application.applyBomRows(ids)
         if (!isCurrent()) return
+        recordBomRowReasons(ids, result.rowReasons)
         if (result.stopped) bomError.value = `自动选用已停止，未处理 ${result.unprocessed} 行（${result.stopped}）`
         bomNotice.value = `自动选型：选中 ${result.selected}，无合格 ${result.exhausted}，受阻 ${result.blocked}，沿用 ${result.retained}，失败 ${result.failed}`
         if (result.firstReason) bomNotice.value += `（${pendingReason(result.firstReason)}）`

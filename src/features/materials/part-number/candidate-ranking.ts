@@ -113,9 +113,15 @@ export function specificationKey(row: BusinessDecision, request: CandidateReques
     Number(!maker || !preferred.has(maker)), minimum && volts >= minimum ? volts - minimum : 0, ...preset]
   const core = row.comparison.specMatch?.breakdown.find((item) => item.field === 'value')?.actual
   const structure = JSON.stringify([entry.category, core, size, dielectric])
+  const tier =
+    entry.category === 'resistor'
+      ? tolerance(entry)
+      : entry.category === 'mlcc'
+        ? volts || null
+        : null
   const candidate = row.fact.evidence.candidate as { fieldSources?: Record<string, string> } | undefined
   const defaults = Object.values(candidate?.fieldSources ?? {}).filter((value) => value === 'default').length
-  return { priority, structure, assessment, defaults, manufacturer, mpn: entry.partNumber, identity: row.fact.identity, best: false }
+  return { priority, structure, tier, assessment, defaults, manufacturer, mpn: entry.partNumber, identity: row.fact.identity, best: false }
 }
 
 export type SpecificationKey = ReturnType<typeof specificationKey>
@@ -171,7 +177,7 @@ export function markGroupLeaders(rows: Ranked[], request: CandidateRequest) {
   const fields = measures(request)
   const groups = new Map<string, Group>()
   for (const row of rows) {
-    const id = JSON.stringify(row.key.priority) + row.key.structure
+    const id = JSON.stringify([row.key.priority, row.key.structure, row.key.tier])
     let group = groups.get(id)
     if (!group) {
       group = { members: [], winners: [],
@@ -200,8 +206,8 @@ function fixedSpecifications(entry: PartDatabaseEntry, request: CandidateRequest
   const values: (string | number | null | undefined)[] = [normalizeSize(entry.specs.size ?? '')]
   if (entry.category === 'resistor' || cap.tolerance) values.push(tolerance(entry))
   if (entry.category === 'resistor' && cap.power) values.push(ratedPower(entry))
-  if (entry.category === 'mlcc') values.push(entry.catalogFacts?.dielectric?.code ?? entry.specs.dielectric,
-    entry.catalogFacts ? entry.catalogFacts.ratedVoltageV : parseVoltage(entry.specs.voltage ?? '') || null)
+  if (entry.category === 'mlcc') values.push((entry.catalogFacts?.dielectric?.code ?? entry.specs.dielectric ?? '').toUpperCase(),
+    entry.catalogFacts ? Number(entry.catalogFacts.ratedVoltageV) || null : parseVoltage(entry.specs.voltage ?? '') || null)
   if (entry.category === 'inductor') {
     if (cap.dcrLimit) values.push(readInductorDcr(entry))
     const currents = candidateCurrents(entry)
@@ -239,7 +245,8 @@ export function judgePermitted(rows: Iterable<BusinessDecision>, request: Candid
     return { state: 'unique', source, identity: top[0].key.identity, equivalentCount: 1 }
   }
   const groups = markGroupLeaders(top, request)
-  if (groups.size !== 1) return { state: 'pending', reason: 'incomparable' }
+  if (new Set(top.map((row) => row.key.structure)).size !== 1) return { state: 'pending', reason: 'incomparable' }
+  if (groups.size !== 1) return { state: 'pending', reason: 'tradeoff' }
   const [group] = groups.values()
   const missing = group.dimensions.find((dimension) => dimension.unknown)
   if (missing) return { state: 'pending', reason: 'missing-evidence', field: missing.field }

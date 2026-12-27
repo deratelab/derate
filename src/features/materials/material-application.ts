@@ -161,7 +161,8 @@ export class MaterialApplication {
   }
   /** Publish only completed rows from this batch. A stale context ends the whole write loop. */
   async applyBomRows(ids: readonly string[], batch?: BomBatchResult) {
-    const counts = { drafted: 0, selected: 0, retained: 0, blocked: 0, exhausted: 0, failed: 0, unprocessed: ids.length, firstReason: undefined as string | undefined }
+    const rowReasons: Record<string, string> = {}
+    const counts = { drafted: 0, selected: 0, retained: 0, blocked: 0, exhausted: 0, failed: 0, unprocessed: ids.length, firstReason: undefined as string | undefined, rowReasons }
     const generation = this.workspace.generationToken
     const revision = this.publicationRevision
     const runs = batch?.completedRuns ?? new Map(ids.map((id) => [id, this.view(id)?.id]))
@@ -188,6 +189,7 @@ export class MaterialApplication {
         const result = await this.autoApply(id, batch ? 'bom-default' : 'catalog-verified')
         counts[result.outcome]++
         counts.firstReason ??= result.reason
+        if (result.reason) rowReasons[id] = result.reason
       } catch (error) {
         const reason = error instanceof Error ? error.message : String(error)
         if (/^(cancelled|catalog-local-|policy-changed|preference-changed|session-|workspace-|business-worker-|pool-not-found|page-invalid)/.test(reason))

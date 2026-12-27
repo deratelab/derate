@@ -1564,3 +1564,23 @@ it('withholds all automatic writes when a zero DCR is the only checked record un
     outcome: 'blocked', reason: 'zero-dcr', checked: 66 })
   expect(port.workspace.row(target)?.selection).toBeNull()
 })
+
+it('reports per-row pending reasons from applyBomRows without mutating persisted row snapshots', async () => {
+  const { fact: zeroCoil } = catalogFactFixture('inductor', 0, { overrides: {
+    mpn: 'COIL-ZERO-ROW', specs: { inductanceH: 1e-6, dcrOhm: 0 }
+  } })
+  const { fact: capNoV } = catalogFactFixture('mlcc', 0, { overrides: {
+    mpn: 'CAP-NOV-ROW', packageCode: '0603', specs: { capacitanceF: 1e-7, dielectric: 'X7R', ratedVoltageV: 16, tolerancePercent: 10 }
+  } })
+  const h = harness(undefined, undefined, undefined, [zeroCoil, capNoV], materialRules)
+  const batch = await h.application.runBomBatch('1uH DCR 100mΩ\n100nF 0603 X7R', null, [])
+  const result = await h.application.applyBomRows(batch.rowIds, batch)
+  expect(result.blocked).toBe(2)
+  expect(result.firstReason).toBe('zero-dcr')
+  expect(result.rowReasons).toEqual({
+    [batch.rowIds[0]]: 'zero-dcr',
+    [batch.rowIds[1]]: 'voltage-required'
+  })
+  expect(h.workspace.row(batch.rowIds[0])?.selection).toBeNull()
+  expect(h.workspace.row(batch.rowIds[1])?.selection).toBeNull()
+})
