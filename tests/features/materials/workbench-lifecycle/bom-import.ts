@@ -1,5 +1,6 @@
 import { it, expect, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
+import { setLocale } from '@/composables/useLocale'
 import { getMaterialService } from '@/features/materials/application-service'
 import { parseImport, type ImportedSheet } from '@/features/materials/files/parser'
 import { materialSessionView } from '@/views/tools/part-number/sessionView'
@@ -423,6 +424,90 @@ export function bomImportCases(): void {
       expect(bom.get('.bom-warning').text()).toContain('请确认单位')
       expect(bom.text()).not.toContain('额定功率未知')
     } finally { auto.mockRestore() }
+  })
+
+  it('isolates per-row BOM pending reasons across a 3-row batch, clears only the retried row, supports bilingual text, and separates selected DCR warnings', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const view = materialSessionView(service.workspace)
+    mocks.computation.run.mockImplementation(async run => ({ ...completedView(), id: run.id }))
+    const auto = vi.spyOn(service.application, 'autoApply')
+      .mockResolvedValueOnce({ outcome: 'blocked', checked: 1, reason: 'zero-dcr' })
+      .mockResolvedValueOnce({ outcome: 'blocked', checked: 1, reason: 'voltage-required' })
+      .mockResolvedValueOnce({ outcome: 'blocked', checked: 2, reason: 'missing-evidence', field: 'power' })
+    try {
+      await page.get('textarea[aria-label="BOM 文本输入"]').setValue(
+        '1uH DCR 100mΩ\n100nF 0603 X7R\n10kΩ 0603 1%'
+      )
+      const submit = page.findAll('button').find(button => button.text() === '批量匹配')!
+      await submit.trigger('click')
+      await vi.waitFor(() => expect(view.bomNotice.value).toContain('请核实器件库中的零直流电阻'))
+
+      const rowWarnings = () => bom.findAll('.bom-warning').map(el => el.text())
+      expect(rowWarnings()).toEqual([
+        '请核实器件库中的零直流电阻',
+        '请先确认所需耐压',
+        '额定功率未知，请核实'
+      ])
+
+      // Single-row retry on row 1 clears only row 1's pending reason while preserving rows 0 and 2.
+      const secondRowId = service.workspace.current.rows[1].id
+      bom.vm.$emit('run-row', secondRowId)
+      await vi.waitFor(() => expect(rowWarnings()).toHaveLength(2))
+      expect(rowWarnings()).toEqual([
+        '请核实器件库中的零直流电阻',
+        '额定功率未知，请核实'
+      ])
+
+      // Switch to English: verify bilingual readability on the retained per-row reasons.
+      setLocale('en-US')
+      await flushPromises()
+      expect(rowWarnings()).toEqual([
+        'Review the zero DCR in the catalog',
+        'Rated power is unknown. Check the specification.'
+      ])
+
+      // Selected row carrying a catalog 0 Ω DCR shows the source DCR warning rather than the blocked pending reason.
+      const firstRowId = service.workspace.current.rows[0].id
+      await service.workspace.update(doc => ({
+        ...doc,
+        rows: doc.rows.map(row => row.id !== firstRowId ? row : {
+          ...row,
+          selection: {
+            userSelection: 'selected',
+            trust: 'unverified',
+            manual: true,
+            reason: 'manual zero-DCR review',
+            fact: {
+              identity: 'catalog:zero-dcr-selected',
+              source: 'catalog-local',
+              parameterSupport: 'supported',
+              evidence: {},
+              entry: {
+                partNumber: 'COIL-ZERO-SEL',
+                manufacturer: 'Test',
+                category: 'inductor',
+                series: 'SWPA',
+                description: '1uH 0Ω',
+                keywords: [],
+                specs: { inductance: '1uH', dcr: '0 Ω' },
+                catalogInductorFacts: { dcrOhm: 0 }
+              }
+            }
+          }
+        })
+      }))
+      await flushPromises()
+      expect(rowWarnings()[0]).toContain('Catalog records 0 Ω DC resistance')
+      expect(rowWarnings()[0]).not.toBe('Review the zero DCR in the catalog')
+      setLocale('zh-CN')
+      await flushPromises()
+      expect(rowWarnings()[0]).toContain('器件库记录的直流电阻为 0 Ω')
+    } finally {
+      setLocale('zh-CN')
+      auto.mockRestore()
+    }
   })
 
   it('reports incomplete mixed BOM work and retries without duplicating physical rows', async () => {

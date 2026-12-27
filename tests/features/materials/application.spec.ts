@@ -1621,3 +1621,157 @@ it('reports per-row pending reasons from applyBomRows without mutating persisted
   expect(h.workspace.row(batch.rowIds[0])?.selection).toBeNull()
   expect(h.workspace.row(batch.rowIds[1])?.selection).toBeNull()
 })
+
+describe('BOM source discrepancy and resistor TCR publication boundaries', () => {
+  it.each(['rules-only', 'with-catalog'] as const)(
+    'records source-diff supplementation and enforces resulting power constraints across %s',
+    async (mode) => {
+      const pair0603 = catalogPairFixture('resistor', 0, {
+        mpn: 'CAT-2K-0603-F-16W',
+        packageCode: '0603',
+        specs: { resistanceOhm: 2000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+      })
+      const pair0402 = catalogPairFixture('resistor', 1, {
+        mpn: 'CAT-2K-0402-F-16W',
+        packageCode: '0402',
+        specs: { resistanceOhm: 2000, tolerancePercent: 1, ratedPowerW: 0.0625 }
+      })
+      const pairs = mode === 'with-catalog' ? [pair0603, pair0402] : []
+      const keys = pairs.map((pair) => {
+        const key = `${pair.item.partKey}:${pair.item.packageId}:${pair.item.version}:${pair.item.archiveSha256}`
+        nativeDetails.set(key, pair.detail)
+        return key
+      })
+      try {
+        const { facts } = catalogFactsFromPairs(pairs)
+        const h = harness(undefined, undefined, undefined, facts, materialRules)
+
+        // 1) 2kΩ 0603 + GR0402F10KTAG00 -> keeps explicit 2kΩ/0603, records value+package diffs, supplements ±1% + 1/16W.
+        const [idDiffOk] = await h.application.submitBomText('2kΩ 0603 GR0402F10KTAG00', 'resistor')
+        const viewDiffOk = h.application.view(idDiffOk)!
+        expect(viewDiffOk.request?.coreValue).toBe(2000)
+        expect(viewDiffOk.request?.package).toBe('0603')
+        expect(viewDiffOk.request?.capability.tolerance).toBe('±1%')
+        expect(viewDiffOk.request?.capability.power).toBe(0.0625)
+        expect(viewDiffOk.diagnostics).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' }),
+          expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'package' })
+        ]))
+        expect(viewDiffOk.inputEvidence.fieldOrigins).toEqual(expect.arrayContaining([
+          expect.objectContaining({ field: 'power', source: 'pn-fallback', partNumber: 'GR0402F10KTAG00' })
+        ]))
+        const resDiffOk = await h.application.autoApply(idDiffOk, 'bom-default')
+        expect(resDiffOk.outcome).toBe(mode === 'with-catalog' ? 'selected' : 'drafted')
+        expect(h.workspace.row(idDiffOk)?.selection).toMatchObject(
+          mode === 'with-catalog'
+            ? { trust: 'catalog-verified', recommended: true, fact: { entry: { partNumber: 'CAT-2K-0603-F-16W' } } }
+            : { trust: 'unverified', recommended: false, fact: { source: 'rule-generated', entry: { series: 'GR' } } }
+        )
+
+        // 2) 2kΩ 0402 + GR0603F1KT5G00 -> supplements 1/10W, blocked (unmet power) when only 1/16W candidates exist.
+        const [idDiffUnmet] = await h.application.submitBomText('2kΩ 0402 GR0603F1KT5G00', 'resistor')
+        const viewDiffUnmet = h.application.view(idDiffUnmet)!
+        expect(viewDiffUnmet.request?.coreValue).toBe(2000)
+        expect(viewDiffUnmet.request?.package).toBe('0402')
+        expect(viewDiffUnmet.request?.capability.power).toBe(0.1)
+        expect(viewDiffUnmet.diagnostics).toEqual(expect.arrayContaining([
+          expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' }),
+          expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'package' })
+        ]))
+        expect(await h.application.autoApply(idDiffUnmet, 'bom-default')).toMatchObject({
+          outcome: 'blocked',
+          reason: 'unmet',
+          field: 'power'
+        })
+        expect(h.workspace.row(idDiffUnmet)?.selection).toBeNull()
+
+        // 3) 2kΩ 0402 ±1% (no source power) -> same 1/16W candidates succeed cleanly.
+        const [idNoSource] = await h.application.submitBomText('2kΩ 0402 ±1%', 'resistor')
+        expect(h.application.view(idNoSource)?.request?.capability.power).toBeUndefined()
+        const resNoSource = await h.application.autoApply(idNoSource, 'bom-default')
+        expect(resNoSource.outcome).toBe(mode === 'with-catalog' ? 'selected' : 'drafted')
+        expect(h.workspace.row(idNoSource)?.selection).toMatchObject(
+          mode === 'with-catalog'
+            ? { trust: 'catalog-verified', recommended: true, fact: { entry: { partNumber: 'CAT-2K-0402-F-16W' } } }
+            : { trust: 'unverified', recommended: false, fact: { source: 'rule-generated' } }
+        )
+
+        // 4) 2kΩ 0402 ±1% 1/16W GR0603F1KT5G00 -> all whitelist fields complete, skips supplementation and emits no diff.
+        const [idComplete] = await h.application.submitBomText('2kΩ 0402 ±1% 1/16W GR0603F1KT5G00', 'resistor')
+        const viewComplete = h.application.view(idComplete)!
+        expect(viewComplete.inputEvidence.supplementation).toMatchObject({ stage: 'initial', requestVersion: 1 })
+        expect(viewComplete.diagnostics.some((d) => typeof d === 'object' && d !== null && (d as { kind?: unknown }).kind === 'FIELD_SOURCE_DIFF')).toBe(false)
+        const resComplete = await h.application.autoApply(idComplete, 'bom-default')
+        expect(resComplete.outcome).toBe(mode === 'with-catalog' ? 'selected' : 'drafted')
+        expect(h.workspace.row(idComplete)?.selection).not.toBeNull()
+      } finally {
+        for (const key of keys) nativeDetails.delete(key)
+      }
+    }
+  )
+
+  it.each(['rules-only', 'with-catalog'] as const)(
+    'retains TCR_NOT_APPLIED on resistor BOM without altering ranking, score, or trust boundary (%s)',
+    async (mode) => {
+      const pair = catalogPairFixture('resistor', 0, {
+        mpn: 'CAT-2K-0603-TCR',
+        packageCode: '0603',
+        specs: { resistanceOhm: 2000, tolerancePercent: 1, ratedPowerW: 0.1 }
+      })
+      const detailKey = `${pair.item.partKey}:${pair.item.packageId}:${pair.item.version}:${pair.item.archiveSha256}`
+      if (mode === 'with-catalog') nativeDetails.set(detailKey, pair.detail)
+      try {
+        const { facts } = catalogFactsFromPairs(mode === 'with-catalog' ? [pair] : [])
+        const h = harness(undefined, undefined, undefined, facts, materialRules)
+
+        const [idBase] = await h.application.submitBomText('2kΩ 0603 ±1%', 'resistor')
+        const [idDescTcr] = await h.application.submitBomText('2kΩ 0603 ±1% ±25ppm/℃', 'resistor')
+        const structuredIds = await h.application.importSheet(
+          { id: 'tcr-sheet-' + mode, name: 'tcr.csv', sha256: 'e'.repeat(64), format: 'csv', evidence: {} },
+          {
+            header: ['描述', 'TCR'],
+            columnCount: 2,
+            diagnostics: [],
+            rows: [{
+              rowNumber: 2,
+              cells: [
+                { column: 0, name: '描述', rawValue: '2kΩ 0603 ±1%', display: '2kΩ 0603 ±1%', empty: false },
+                { column: 1, name: 'TCR', rawValue: '±25ppm/℃', display: '±25ppm/℃', empty: false }
+              ]
+            }]
+          },
+          'resistor'
+        )
+        const idStructTcr = structuredIds[0]
+        await h.application.runRow(idStructTcr)
+
+        const basePage = await h.application.page(idBase, 0, 20)
+        for (const idTcr of [idDescTcr, idStructTcr]) {
+          const viewTcr = h.application.view(idTcr)!
+          expect(viewTcr.diagnostics).toContainEqual(expect.objectContaining({ kind: 'TCR_NOT_APPLIED' }))
+          const tcrPage = await h.application.page(idTcr, 0, 20)
+          expect(tcrPage.map((r) => r.fact.entry.partNumber)).toEqual(basePage.map((r) => r.fact.entry.partNumber))
+          expect(tcrPage.map((r) => r.comparison.specMatch?.score)).toEqual(basePage.map((r) => r.comparison.specMatch?.score))
+          expect(tcrPage.map((r) => r.eligibleForVerifiedSelection)).toEqual(basePage.map((r) => r.eligibleForVerifiedSelection))
+          const applied = await h.application.autoApply(idTcr, 'bom-default')
+          expect(applied.outcome).toBe(mode === 'with-catalog' ? 'selected' : 'drafted')
+          expect(h.workspace.row(idTcr)?.selection).toMatchObject(
+            mode === 'with-catalog'
+              ? { trust: 'catalog-verified', recommended: true, fact: { entry: { partNumber: 'CAT-2K-0603-TCR' } } }
+              : { trust: 'unverified', recommended: false, fact: { source: 'rule-generated' } }
+          )
+        }
+
+        // Inductor TCR follows inductor capability semantics and does not emit resistor TCR_NOT_APPLIED.
+        const [idInductor] = await h.application.submitBomText('10uH 4x4 ±100ppm/℃', 'inductor')
+        expect(
+          (h.application.view(idInductor)?.diagnostics ?? []).some(
+            (d) => typeof d === 'object' && d !== null && (d as { kind?: unknown }).kind === 'TCR_NOT_APPLIED'
+          )
+        ).toBe(false)
+      } finally {
+        nativeDetails.delete(detailKey)
+      }
+    }
+  )
+})
