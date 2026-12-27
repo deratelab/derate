@@ -693,10 +693,34 @@ describe('MR-R01..MR-R06：TCR 归一化、unsupported 与 unknown', () => {
   })
 })
 
-describe('既有入口迁移：数组入口与 outcome 入口一致', () => {
-  it('fuzzySearch 与 evaluateSearch 结果一致（统一 evaluator）', () => {
-    const direct = evaluateSearch('resistor', '10k 0603 1%', 10, undefined, library)
-    expect(evaluateSearch('resistor', '10k 0603 1%', 10, undefined, library).candidates).toEqual(direct.candidates)
+describe('候选排序稳定性与统一表单入口', () => {
+  it('正序、逆序与打乱输入返回相同的独立预期顺序与兼容判定', () => {
+    const expected = [
+      { partNumber: 'MR-A-COMPATIBLE', compatible: true, disposition: 'compatible' },
+      { partNumber: 'GR0603F10KT5G00', compatible: true, disposition: 'compatible' },
+      { partNumber: 'RS-10K-0603-1-NOPOWER', compatible: true, disposition: 'compatible' },
+      { partNumber: 'MR-B-REFERENCE', compatible: true, disposition: 'compatible' },
+      { partNumber: 'RS-10K-0603-5-2W', compatible: false, disposition: 'reference' }
+    ]
+    const shuffled = [
+      library[4],
+      library[1],
+      library[5],
+      library[0],
+      library[2],
+      library[3],
+      ...library.slice(6)
+    ]
+    for (const entries of [library, [...library].reverse(), shuffled]) {
+      const candidates = evaluateSearch('resistor', '10k 0603 1%', 10, undefined, entries).candidates
+      expect(
+        candidates.map((item) => ({
+          partNumber: item.entry.partNumber,
+          compatible: item.compatible,
+          disposition: item.disposition
+        }))
+      ).toEqual(expected)
+    }
   })
 
   it('规格匹配入口走统一判定：生成候选不可自动应用，库内命中受 capability 判定', async () => {

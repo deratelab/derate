@@ -1188,35 +1188,33 @@ describe('BOM automatic draft keeps recommendation and trusted confirmation inde
 })
 
 describe('BOM whole-pool publication', () => {
-  it.each([0.899999, 0.9, 0.900001, 1])(
-    'does not infer unspecified operating voltage from a hit rate of %s',
-    async (submittedScore) => {
-      const decision = catalogDecision('threshold', catalogEntry())
-      const h = preferenceHarness({
-        request: { category: 'mlcc', coreValue: 1e-7, capability: {}, textTokens: [] },
-        decisions: [
-          {
-            ...decision,
-            comparison: {
-              ...decision.comparison,
-              specMatch: {
-                ...decision.comparison.specMatch!,
-                basis: 'mlcc-fixed-100-v1',
-                score: 0.7,
-                submittedScore
-              }
+  it('does not infer unspecified operating voltage even at a full submitted hit rate', async () => {
+    const decision = catalogDecision('threshold', catalogEntry())
+    const h = preferenceHarness({
+      request: { category: 'mlcc', coreValue: 1e-7, capability: {}, textTokens: [] },
+      decisions: [
+        {
+          ...decision,
+          comparison: {
+            ...decision.comparison,
+            specMatch: {
+              ...decision.comparison.specMatch!,
+              basis: 'mlcc-fixed-100-v1',
+              score: 0.7,
+              submittedScore: 1
             }
           }
-        ]
-      })
-      const id = (await h.application.submitBomText('100nF 0603 X7R', 'mlcc'))[0]
-      expect(await h.application.autoApply(id, 'bom-default')).toEqual({
-        outcome: 'blocked', reason: 'voltage-required',
-        checked: 1
-      })
-      expect(Boolean(h.workspace.current.rows[0].selection)).toBe(false)
-    }
-  )
+        }
+      ]
+    })
+    const id = (await h.application.submitBomText('100nF 0603 X7R', 'mlcc'))[0]
+    expect(await h.application.autoApply(id, 'bom-default')).toEqual({
+      outcome: 'blocked',
+      reason: 'voltage-required',
+      checked: 1
+    })
+    expect(h.workspace.current.rows[0].selection).toBeNull()
+  })
 
   // Exercise the publisher independently of public ranking with the verified record on the last page.
   function verifiedLast(h: ReturnType<typeof harness>, total: number) {

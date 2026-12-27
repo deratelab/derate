@@ -44,7 +44,7 @@ describe('精度转 GR 编码 tolToGRCode', () => {
     expect(tolToGRCode('±10%')).toBe('K')
   })
 
-  it('无 GR 精度码的文本（±0.1% / ±20% / 空）兜底 F(±1%)', () => {
+  it('不支持的精度（±0.1% / ±20% / 空）返回 null', () => {
     expect(tolToGRCode('±0.1%')).toBeNull()
     expect(tolToGRCode('±20%')).toBeNull()
     expect(tolToGRCode('')).toBeNull()

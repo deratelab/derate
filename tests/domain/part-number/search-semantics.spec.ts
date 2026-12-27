@@ -215,19 +215,19 @@ describe('S01-I 电感：核心参数冲突 filtered、能力不足 reference', 
 
 describe('S01-C MLCC：封装/介质冲突 filtered、耐压不足 reference', () => {
   it('16V 条目返回 reference，compatible=false、automaticApplication=false，原因含 voltage < required', () => {
-    // CCTC 矩阵会产生更多 compatible 候选；此契约断言观察完整判定池，不依赖 UI 页大小。
-    const out = evaluateSearch('mlcc', '100nF 0603 X7R 25V', 10, undefined, mlccDb, undefined, true)
-    expect(out.totalCount).not.toBeNull()
-    expect(out.displayPool).toHaveLength(out.totalCount!)
-    const r = out.displayPool ?? out.candidates
-    const low = pick(r, 'CAP-100N-0603-X7R-16V')
+    // 文本辅助函数仅在给定夹具事实池内求值，不展开外部规则；此处核对完整夹具池中的 16V 与 50V 判定。
+    const out = evaluateSearch('mlcc', '100nF 0603 X7R 25V', 10, undefined, mlccDb)
+    expect(out.complete).toBe(true)
+    expect(out.totalCount).toBe(2)
+    expect(out.candidates).toHaveLength(2)
+    const low = pick(out.candidates, 'CAP-100N-0603-X7R-16V')
     expect(low).toBeDefined()
     expect(low?.disposition).toBe('reference')
     expect(low?.compatible).toBe(false)
     expect(low?.automaticApplication).toBe(false)
     expect(low?.referenceReasons?.map((x: any) => x.text)).toContain('voltage < required')
 
-    const ok = pick(r, 'CAP-100N-0603-X7R-50V')
+    const ok = pick(out.candidates, 'CAP-100N-0603-X7R-50V')
     expect(ok?.disposition).toBe('compatible')
     expect(ok?.compatible).toBe(true)
   })

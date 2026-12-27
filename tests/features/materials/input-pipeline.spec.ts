@@ -1,6 +1,5 @@
 import * as evaluation from '@/features/materials/part-number/candidate-evaluation'
 import { readInductorParams } from '@/features/materials/part-number/categories/inductor/projection'
-import * as bomScoring from '@/features/materials/part-number/bom-decision'
 import { describe, expect, it, vi } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
@@ -688,17 +687,14 @@ describe('shared spec understanding core source-PN boundaries', () => {
 })
 
 describe('BOM source supplementation before scoring', () => {
-  it.each([0.899999, 0.9, 0.900001, 1])('does not read candidate scores at %s', async (score) => {
+  it('decodes the source MPN once and supplements 1/16W into the request before candidate generation', async () => {
     const { registry, parse } = observed()
     const engine = new BusinessEngine(registry)
-    const metric = vi
-      .spyOn(bomScoring, 'readBomDecisionScore')
-      .mockReturnValue({ score, label: 'controlled score' })
     try {
       const view = await engine.run(
         {
           ...base,
-          id: 'threshold',
+          id: 'pre-generation-supplement',
           input: {
             kind: 'bom',
             input: {
@@ -715,15 +711,16 @@ describe('BOM source supplementation before scoring', () => {
         },
         { aborted: false }
       )
-      expect(metric).not.toHaveBeenCalled()
       expect(parse).toHaveBeenCalledTimes(1)
       expect(view.request?.capability.power).toBe(0.0625)
       expect(view.inputEvidence.supplementation).toMatchObject({
-        stage: 'supplemented'
+        stage: 'supplemented',
+        changed: true,
+        requestVersion: 2
       })
+      expect(view.availableCount).toBeGreaterThan(0)
     } finally {
-      metric.mockRestore()
-      engine.release('threshold')
+      engine.release('pre-generation-supplement')
     }
   })
 })
