@@ -28,7 +28,11 @@ import {
 } from '@/features/calculator/presentation/ldo'
 import { pairFeedback, type FeedbackAnchor, type FeedbackPairStatus } from '@/domain/electrical'
 import { formatSpecFormValue } from '@/features/calculator/presentation/e-series'
-import { formatPower, formatResistance, formatVoltage } from '@/features/calculator/presentation/common'
+import {
+  formatPower,
+  formatResistance,
+  formatVoltage
+} from '@/features/calculator/presentation/common'
 import { formatFeedbackDeviation } from '@/features/calculator/presentation/selection-display'
 import { resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
@@ -40,10 +44,7 @@ import {
   type CalculatorContextSnapshot,
   type LinkageNavigator
 } from '@/features/materials/calculator-linkage'
-import {
-  getCalculatorSessionDraft,
-  saveCalculatorSessionDraft
-} from './calculator-session-draft'
+import { getCalculatorSessionDraft, saveCalculatorSessionDraft } from './calculator-session-draft'
 
 defineOptions({ name: 'LdoCalculator' })
 
@@ -157,7 +158,13 @@ function clearBinding(slot: LdoSlotKey): void {
   delete decoupledNotes[slot]
 }
 
-function readNum(raw: string, label: string, scale = 1, allowZero = false, allowNegative = false): number {
+function readNum(
+  raw: string,
+  label: string,
+  scale = 1,
+  allowZero = false,
+  allowNegative = false
+): number {
   if (classifyNumber(raw) !== 'complete') throw new Error('请填写完整数值：' + label)
   const n = Number(raw)
   const value = n * scale
@@ -178,9 +185,15 @@ function updateFeedbackPair(): void {
     const vfb = readNum(chip.vfb, '反馈基准电压 Vfb')
     const fixed = fbAnchor.value
     const companion = fixed === 'rb' ? 'rt' : 'rb'
-    const fixedVal = readNum(parts[fixed], fixed === 'rt' ? '上端电阻 Rt' : '下端电阻 Rb', scales[fixed], fixed === 'rt')
+    const fixedVal = readNum(
+      parts[fixed],
+      fixed === 'rt' ? '上端电阻 Rt' : '下端电阻 Rb',
+      scales[fixed],
+      fixed === 'rt'
+    )
     const compRaw = parts[companion]
-    const compVal = classifyNumber(compRaw) === 'complete' ? Number(compRaw) * scales[companion] : NaN
+    const compVal =
+      classifyNumber(compRaw) === 'complete' ? Number(compRaw) * scales[companion] : NaN
     const current = fixed === 'rb' ? { rt: compVal, rb: fixedVal } : { rt: fixedVal, rb: compVal }
     const next = pairFeedback(vout, vfb, fixed, current)
     fbStatus.value = next.status
@@ -282,11 +295,12 @@ function presetDraft() {
   }
 }
 
-const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } = useCalcPreset(
-  () => presetNamespace.value,
-  presetDraft,
-  () => presetFields
-)
+const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } =
+  useCalcPreset(
+    () => presetNamespace.value,
+    presetDraft,
+    () => presetFields
+  )
 
 function savePreset(): void {
   reportPresetSave(writePreset(), '已保存系统工况与芯片参数预设', {
@@ -337,7 +351,9 @@ const live = computed(() => {
         cin: readNum(parts.cin, '输入电容 Cin', scales.cin),
         cout: readNum(parts.cout, '输出电容 Cout', scales.cout),
         cinVoltageV: parts.cinVoltageV.trim() ? readNum(parts.cinVoltageV, 'Cin 额定耐压') : null,
-        coutVoltageV: parts.coutVoltageV.trim() ? readNum(parts.coutVoltageV, 'Cout 额定耐压') : null,
+        coutVoltageV: parts.coutVoltageV.trim()
+          ? readNum(parts.coutVoltageV, 'Cout 额定耐压')
+          : null,
         rt: chip.mode === 'adjustable' ? readNum(parts.rt, '上端电阻 Rt', scales.rt, true) : 0,
         rb: chip.mode === 'adjustable' ? readNum(parts.rb, '下端电阻 Rb', scales.rb) : 10e3
       }
@@ -386,7 +402,8 @@ async function linkSlotToSelection(slot: LdoSlotKey): Promise<void> {
       },
       expectedReverseFields: ['capacitance', 'esr', 'voltage'],
       summaryNote: `${label}：容值 ${formatSpecFormValue(capVal, 'capacitance')}${recV ? ` · 建议耐压 ≥ ${recV}V` : ''}`,
-      advisoryNote: '电容规格匹配按标称容值精确查找；MLCC 直流偏置下的有效容值低于标称值，请结合耐压与介质留足余量。',
+      advisoryNote:
+        '电容规格匹配按标称容值精确查找；MLCC 直流偏置下的有效容值低于标称值，请结合耐压与介质留足余量。',
       snapshot: buildSnapshot(),
       navigator: currentNavigator()
     })
@@ -532,7 +549,9 @@ onBeforeUnmount(() => {
 <template>
   <CalculatorPageLayout
     :title="t('calculator.ldo-power-and-thermal-calculator')"
-    :subtitle="t('calculator.fixed-or-adjustable-output-dropout-and-junction-checks-resistor-capacitor')"
+    :subtitle="
+      t('calculator.fixed-or-adjustable-output-dropout-and-junction-checks-resistor-capacitor')
+    "
   >
     <template #header-extra>
       <CalcPresetMenu
@@ -547,7 +566,11 @@ onBeforeUnmount(() => {
     </template>
     <div class="ldo-page">
       <!-- 第一层：系统工况 -->
-      <section class="calc-card" :aria-label="t('calculator.operating-conditions-2')" data-testid="ldo-layer-conditions">
+      <section
+        class="calc-card"
+        :aria-label="t('calculator.operating-conditions-2')"
+        data-testid="ldo-layer-conditions"
+      >
         <div class="card-head">
           <h3>{{ t('calculator.1-operating-conditions') }}</h3>
         </div>
@@ -594,9 +617,17 @@ onBeforeUnmount(() => {
               <select
                 :aria-label="t('calculator.load-current-unit')"
                 :value="scales.iout"
-                @change="changeScale(conditions, 'iout', Number(($event.target as HTMLSelectElement).value))"
+                @change="
+                  changeScale(
+                    conditions,
+                    'iout',
+                    Number(($event.target as HTMLSelectElement).value)
+                  )
+                "
               >
-                <option v-for="u in currentUnits" :key="u.scale" :value="u.scale">{{ u.label }}</option>
+                <option v-for="u in currentUnits" :key="u.scale" :value="u.scale">{{
+                  u.label
+                }}</option>
               </select>
             </span>
           </label>
@@ -618,7 +649,11 @@ onBeforeUnmount(() => {
       </section>
 
       <!-- 第二层：芯片参数（预留后期芯片导入） -->
-      <section class="calc-card" :aria-label="t('calculator.ic-parameters')" data-testid="ldo-layer-chip">
+      <section
+        class="calc-card"
+        :aria-label="t('calculator.ic-parameters')"
+        data-testid="ldo-layer-chip"
+      >
         <div class="card-head">
           <h3>{{ t('calculator.2-ic-parameters') }}</h3>
           <div class="mode-switch" role="tablist" :aria-label="t('calculator.ldo-output-mode')">
@@ -671,7 +706,9 @@ onBeforeUnmount(() => {
               <select
                 :aria-label="t('calculator.quiescent-current-unit')"
                 :value="scales.iq"
-                @change="changeScale(chip, 'iq', Number(($event.target as HTMLSelectElement).value))"
+                @change="
+                  changeScale(chip, 'iq', Number(($event.target as HTMLSelectElement).value))
+                "
               >
                 <option v-for="u in iqUnits" :key="u.scale" :value="u.scale">{{ u.label }}</option>
               </select>
@@ -705,7 +742,11 @@ onBeforeUnmount(() => {
               <span class="unit">°C</span>
             </span>
           </label>
-          <div v-if="chip.mode === 'adjustable'" class="calc-field vfb-field" data-testid="ldo-vfb-section">
+          <div
+            v-if="chip.mode === 'adjustable'"
+            class="calc-field vfb-field"
+            data-testid="ldo-vfb-section"
+          >
             <span>{{ t('calculator.feedback-reference-vfb') }}</span>
             <div class="vfb-row">
               <span class="control">
@@ -752,7 +793,12 @@ onBeforeUnmount(() => {
           role="alert"
           data-testid="ldo-dropout-warning"
         >
-          {{ tr(`压差不足：Vin − Vout = ${formatVoltage(live.data.result.headroomV)}，低于 Vdropout（缺口 ${formatVoltage(Math.abs(live.data.result.dropoutMarginV))}）。`, `Insufficient headroom: Vin − Vout = ${formatVoltage(live.data.result.headroomV)}, below Vdropout (shortfall ${formatVoltage(Math.abs(live.data.result.dropoutMarginV))}).`) }}
+          {{
+            tr(
+              `压差不足：Vin − Vout = ${formatVoltage(live.data.result.headroomV)}，低于 Vdropout（缺口 ${formatVoltage(Math.abs(live.data.result.dropoutMarginV))}）。`,
+              `Insufficient headroom: Vin − Vout = ${formatVoltage(live.data.result.headroomV)}, below Vdropout (shortfall ${formatVoltage(Math.abs(live.data.result.dropoutMarginV))}).`
+            )
+          }}
         </div>
         <div
           v-if="live.data.result.thermalStatus !== 'safe'"
@@ -763,50 +809,70 @@ onBeforeUnmount(() => {
         >
           {{
             live.data.result.thermalStatus === 'over-limit'
-              ? tr(`结温超限：估算 Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C > Tj(max) ${live.data.input.chip.tjMax} °C，请降低压差/电流或改善散热。`, `Junction temperature exceeds limit: estimated Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C > Tj(max) ${live.data.input.chip.tjMax} °C. Reduce dropout/current or improve cooling.`)
-              : tr(`热余量偏紧：估算 Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C，距 Tj(max) 仅余 ${live.data.result.tjMarginC.toFixed(1)} °C（建议 ≥ 20 °C）。`, `Low thermal margin: estimated Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C, only ${live.data.result.tjMarginC.toFixed(1)} °C below Tj(max) (≥ 20 °C recommended).`)
+              ? tr(
+                  `结温超限：估算 Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C > Tj(max) ${live.data.input.chip.tjMax} °C，请降低压差/电流或改善散热。`,
+                  `Junction temperature exceeds limit: estimated Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C > Tj(max) ${live.data.input.chip.tjMax} °C. Reduce dropout/current or improve cooling.`
+                )
+              : tr(
+                  `热余量偏紧：估算 Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C，距 Tj(max) 仅余 ${live.data.result.tjMarginC.toFixed(1)} °C（建议 ≥ 20 °C）。`,
+                  `Low thermal margin: estimated Tj = ${live.data.result.tjEstimatedC.toFixed(1)} °C, only ${live.data.result.tjMarginC.toFixed(1)} °C below Tj(max) (≥ 20 °C recommended).`
+                )
           }}
         </div>
 
-        <dl class="readouts" :aria-label="t('calculator.key-thermal-and-electrical-readings')" data-testid="ldo-readouts">
+        <dl
+          class="readouts"
+          :aria-label="t('calculator.key-thermal-and-electrical-readings')"
+          data-testid="ldo-readouts"
+        >
           <div data-result="power">
             <dt>{{ t('calculator.total-dissipation-pd') }}</dt>
             <dd>{{ formatPower(live.data.result.totalPowerW) }}</dd>
-            <dd class="note">{{ t('calculator.limit') }}{{ formatPower(live.data.result.maxAllowablePowerW) }}</dd>
+            <dd class="note"
+              >{{ t('calculator.limit') }}{{ formatPower(live.data.result.maxAllowablePowerW) }}</dd
+            >
           </div>
           <div data-result="tj">
             <dt>{{ t('calculator.estimated-junction-temperature-tj') }}</dt>
             <dd>{{ live.data.result.tjEstimatedC.toFixed(1) }} °C</dd>
-            <dd class="note">{{ t('calculator.rise') }}{{ live.data.result.tempRiseC.toFixed(1) }} °C</dd>
+            <dd class="note"
+              >{{ t('calculator.rise') }}{{ live.data.result.tempRiseC.toFixed(1) }} °C</dd
+            >
           </div>
           <div data-result="headroom">
             <dt>{{ t('calculator.available-headroom') }}</dt>
             <dd>{{ formatVoltage(live.data.result.headroomV) }}</dd>
-            <dd class="note">{{ live.data.result.dropoutOk ? t('calculator.meets-vdropout') : t('calculator.below-vdropout') }}</dd>
+            <dd class="note">{{
+              live.data.result.dropoutOk
+                ? t('calculator.meets-vdropout')
+                : t('calculator.below-vdropout')
+            }}</dd>
           </div>
           <div data-result="vout-actual">
-            <dt>{{ chip.mode === 'adjustable' ? t('calculator.recalculated-output-voltage') : t('calculator.fixed-output-voltage') }}</dt>
+            <dt>{{
+              chip.mode === 'adjustable'
+                ? t('calculator.recalculated-output-voltage')
+                : t('calculator.fixed-output-voltage')
+            }}</dt>
             <dd>{{ formatVoltage(live.data.result.effectiveVout) }}</dd>
             <dd v-if="live.data.result.feedback" class="note">
-              {{ t('calculator.deviation') }} {{ formatFeedbackDeviation(live.data.result.feedback.deviation) }}
+              {{ t('calculator.deviation') }}
+              {{ formatFeedbackDeviation(live.data.result.feedback.deviation) }}
             </dd>
           </div>
         </dl>
       </template>
 
       <!-- 第三层：外围元件槽位与双向联动 -->
-      <section class="calc-card" :aria-label="t('calculator.peripheral-component-slots')" data-testid="ldo-layer-parts">
+      <section
+        class="calc-card"
+        :aria-label="t('calculator.peripheral-component-slots')"
+        data-testid="ldo-layer-parts"
+      >
         <div class="card-head">
           <h3>{{ t('calculator.3-peripheral-components-and-selection') }}</h3>
           <label v-if="chip.mode === 'adjustable'" class="lock-toggle">
-            <input
-              type="checkbox"
-              :checked="linkedFb"
-              @change="
-                linkedFb = ($event.target as HTMLInputElement).checked;
-                if (linkedFb) updateFeedbackPair()
-              "
-            />
+            <input type="checkbox" v-model="linkedFb" @change="updateFeedbackPair" />
             {{ t('calculator.lock-target-voltage-e96-auto-pair') }}
           </label>
         </div>
@@ -844,9 +910,13 @@ onBeforeUnmount(() => {
                   <select
                     :aria-label="t('calculator.input-capacitor-unit')"
                     :value="scales.cin"
-                    @change="changeScale(parts, 'cin', Number(($event.target as HTMLSelectElement).value))"
+                    @change="
+                      changeScale(parts, 'cin', Number(($event.target as HTMLSelectElement).value))
+                    "
                   >
-                    <option v-for="u in capUnits" :key="u.scale" :value="u.scale">{{ u.label }}</option>
+                    <option v-for="u in capUnits" :key="u.scale" :value="u.scale">{{
+                      u.label
+                    }}</option>
                   </select>
                 </span>
               </label>
@@ -861,10 +931,15 @@ onBeforeUnmount(() => {
                     inputmode="decimal"
                     :placeholder="
                       live.data?.result.cinRecommendedVoltageV
-                        ? tr(`建议 ≥ ${live.data.result.cinRecommendedVoltageV}`, `Recommended ≥ ${live.data.result.cinRecommendedVoltageV}`)
+                        ? tr(
+                            `建议 ≥ ${live.data.result.cinRecommendedVoltageV}`,
+                            `Recommended ≥ ${live.data.result.cinRecommendedVoltageV}`
+                          )
                         : t('calculator.optional-2')
                     "
-                    @input="onPartInput('cin', 'cinVoltageV', ($event.target as HTMLInputElement).value)"
+                    @input="
+                      onPartInput('cin', 'cinVoltageV', ($event.target as HTMLInputElement).value)
+                    "
                   />
                   <span class="unit">V</span>
                 </span>
@@ -906,9 +981,13 @@ onBeforeUnmount(() => {
                   <select
                     :aria-label="t('calculator.output-capacitor-unit')"
                     :value="scales.cout"
-                    @change="changeScale(parts, 'cout', Number(($event.target as HTMLSelectElement).value))"
+                    @change="
+                      changeScale(parts, 'cout', Number(($event.target as HTMLSelectElement).value))
+                    "
                   >
-                    <option v-for="u in capUnits" :key="u.scale" :value="u.scale">{{ u.label }}</option>
+                    <option v-for="u in capUnits" :key="u.scale" :value="u.scale">{{
+                      u.label
+                    }}</option>
                   </select>
                 </span>
               </label>
@@ -923,10 +1002,15 @@ onBeforeUnmount(() => {
                     inputmode="decimal"
                     :placeholder="
                       live.data?.result.coutRecommendedVoltageV
-                        ? tr(`建议 ≥ ${live.data.result.coutRecommendedVoltageV}`, `Recommended ≥ ${live.data.result.coutRecommendedVoltageV}`)
+                        ? tr(
+                            `建议 ≥ ${live.data.result.coutRecommendedVoltageV}`,
+                            `Recommended ≥ ${live.data.result.coutRecommendedVoltageV}`
+                          )
                         : t('calculator.optional-2')
                     "
-                    @input="onPartInput('cout', 'coutVoltageV', ($event.target as HTMLInputElement).value)"
+                    @input="
+                      onPartInput('cout', 'coutVoltageV', ($event.target as HTMLInputElement).value)
+                    "
                   />
                   <span class="unit">V</span>
                 </span>
@@ -969,16 +1053,24 @@ onBeforeUnmount(() => {
                     <select
                       :aria-label="t('calculator.rt-unit')"
                       :value="scales.rt"
-                      @change="changeScale(parts, 'rt', Number(($event.target as HTMLSelectElement).value))"
+                      @change="
+                        changeScale(parts, 'rt', Number(($event.target as HTMLSelectElement).value))
+                      "
                     >
-                      <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{ u.label }}</option>
+                      <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
+                        u.label
+                      }}</option>
                     </select>
                   </span>
                 </label>
                 <div v-if="live.data?.result.feedback" class="slot-meta">
-                  <span>{{ t('calculator.nominal') }}{{ formatResistance(live.data.result.feedback.rt) }}</span>
+                  <span
+                    >{{ t('calculator.nominal')
+                    }}{{ formatResistance(live.data.result.feedback.rt) }}</span
+                  >
                   <span v-if="live.data.result.rtPowerTier">
-                    {{ t('calculator.2-derated-rating') }}{{ live.data.result.rtPowerTier.standardPower }}
+                    {{ t('calculator.2-derated-rating')
+                    }}{{ live.data.result.rtPowerTier.standardPower }}
                   </span>
                 </div>
               </div>
@@ -1017,16 +1109,24 @@ onBeforeUnmount(() => {
                     <select
                       :aria-label="t('calculator.rb-unit')"
                       :value="scales.rb"
-                      @change="changeScale(parts, 'rb', Number(($event.target as HTMLSelectElement).value))"
+                      @change="
+                        changeScale(parts, 'rb', Number(($event.target as HTMLSelectElement).value))
+                      "
                     >
-                      <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{ u.label }}</option>
+                      <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
+                        u.label
+                      }}</option>
                     </select>
                   </span>
                 </label>
                 <div v-if="live.data?.result.feedback" class="slot-meta">
-                  <span>{{ t('calculator.nominal') }}{{ formatResistance(live.data.result.feedback.rb) }}</span>
+                  <span
+                    >{{ t('calculator.nominal')
+                    }}{{ formatResistance(live.data.result.feedback.rb) }}</span
+                  >
                   <span v-if="live.data.result.rbPowerTier">
-                    {{ t('calculator.2-derated-rating') }}{{ live.data.result.rbPowerTier.standardPower }}
+                    {{ t('calculator.2-derated-rating')
+                    }}{{ live.data.result.rbPowerTier.standardPower }}
                   </span>
                 </div>
               </div>

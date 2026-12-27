@@ -1,16 +1,28 @@
 <script setup lang="ts">
 import { tr, t } from '@/composables/useLocale'
 import { calculatorError } from './calculator-language'
-import { computed, getCurrentInstance, nextTick, onBeforeUnmount, reactive, ref, unref, watch } from 'vue'
+import {
+  computed,
+  getCurrentInstance,
+  nextTick,
+  onBeforeUnmount,
+  reactive,
+  ref,
+  unref,
+  watch
+} from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
 import type { InputField } from './CalcInputPanel.vue'
-import { calculateBuck } from '@/features/calculator/presentation/buck'
-import { calculateBoost } from '@/features/calculator/presentation/boost'
-import { calculateFeedback, referenceFeedback } from '@/domain/electrical'
+import {
+  calculateBuck,
+  calculateBoost,
+  calculateFeedback,
+  referenceFeedback
+} from '@/domain/electrical'
 import {
   pairFeedback,
   withinFeedbackTarget,
@@ -36,7 +48,10 @@ import {
   formatFeedbackDeviation,
   selectionGroups
 } from '@/features/calculator/presentation/selection-display'
-import { calcPresetErrorMessage, resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
+import {
+  calcPresetErrorMessage,
+  resolveCalcPresetNamespace
+} from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,
@@ -97,7 +112,10 @@ const pageTitle = computed(() =>
 )
 const subtitle = computed(() =>
   submode.value === 'ripple'
-    ? tr(`独立纹波模型 · 容值 + ESR 贡献 · 并联电容折算（固定 ${boost ? 'Boost' : 'Buck'} 拓扑）`, `Independent ripple model · capacitance + ESR · equivalent parallel capacitance (${boost ? 'Boost' : 'Buck'})`)
+    ? tr(
+        `独立纹波模型 · 容值 + ESR 贡献 · 并联电容折算（固定 ${boost ? 'Boost' : 'Buck'} 拓扑）`,
+        `Independent ripple model · capacitance + ESR · equivalent parallel capacitance (${boost ? 'Boost' : 'Buck'})`
+      )
     : undefined
 )
 
@@ -135,10 +153,22 @@ const workingFields: InputField[] = [
 ]
 const referenceFields: InputField[] = [
   { key: 'deltaIl', label: t('calculator.inductor-ripple-ratio'), unit: '' },
-  { key: 'deltaVout', label: t('calculator.output-ripple-target'), unit: 'mV', unitOptions: millivolts },
+  {
+    key: 'deltaVout',
+    label: t('calculator.output-ripple-target'),
+    unit: 'mV',
+    unitOptions: millivolts
+  },
   ...(boost
     ? []
-    : [{ key: 'deltaVin', label: t('calculator.input-ripple-target'), unit: 'mV', unitOptions: millivolts }])
+    : [
+        {
+          key: 'deltaVin',
+          label: t('calculator.input-ripple-target'),
+          unit: 'mV',
+          unitOptions: millivolts
+        }
+      ])
 ]
 const vinFields = boost
   ? [
@@ -205,7 +235,10 @@ function slotForFieldKey(key: string): ConverterPartKey | null {
   return null
 }
 
-function decoupleSlot(slot: ConverterPartKey, reason = t('calculator.manual-edit-disconnected-the-original-part-binding')): void {
+function decoupleSlot(
+  slot: ConverterPartKey,
+  reason = t('calculator.manual-edit-disconnected-the-original-part-binding')
+): void {
   if (boundParts[slot]) {
     delete boundParts[slot]
     decoupledNotes[slot] = reason
@@ -221,11 +254,17 @@ function readValue(key: string, allowZero = false): number {
   const raw = drafts[key] ?? ''
   const label =
     labels[key] ?? (key in converterParts ? converterParts[key as ConverterPartKey].label : key)
-  if (classifyNumber(raw) !== 'complete') throw Error(t('calculator.enter-a-complete-number-for') + label)
+  if (classifyNumber(raw) !== 'complete')
+    throw Error(t('calculator.enter-a-complete-number-for') + label)
   const n = Number(raw)
   const value = n * (scales[key] ?? 1)
   if (!Number.isFinite(value) || (n !== 0 && value === 0) || (allowZero ? value < 0 : value <= 0))
-    throw Error(label + (allowZero ? t('calculator.must-be-finite-and-nonnegative') : t('calculator.must-be-finite-and-positive')))
+    throw Error(
+      label +
+        (allowZero
+          ? t('calculator.must-be-finite-and-nonnegative')
+          : t('calculator.must-be-finite-and-positive'))
+    )
   return value
 }
 
@@ -247,7 +286,10 @@ function updatePair() {
       const value = next[companion] / scales[companion]
       if (!Number.isFinite(value) || (next[companion] > 0 && value === 0)) scales[companion] = 1
       drafts[companion] = String(next[companion] / scales[companion])
-      decoupleSlot(companion, t('calculator.automatic-feedback-pairing-updated-the-resistance-and-cleared-its-original'))
+      decoupleSlot(
+        companion,
+        t('calculator.automatic-feedback-pairing-updated-the-resistance-and-cleared-its-original')
+      )
     }
   } catch {
     // The live results report the incomplete or invalid input. Keep the existing companion.
@@ -317,22 +359,23 @@ const presetNamespace = computed(() =>
 
 function presetDraft() {
   return {
-    values: Object.fromEntries(
-      legacyFields.map(({ key }) => [key, numOrRaw(drafts[key])])
-    ),
+    values: Object.fromEntries(legacyFields.map(({ key }) => [key, numOrRaw(drafts[key])])),
     unitScales: Object.fromEntries(
       legacyFields.filter((field) => field.unitOptions).map(({ key }) => [key, scales[key]])
     )
   }
 }
-const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } = useCalcPreset(
-  () => presetNamespace.value,
-  presetDraft,
-  () => legacyFields
-)
+const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } =
+  useCalcPreset(
+    () => presetNamespace.value,
+    presetDraft,
+    () => legacyFields
+  )
 
 const activePresetStatus = computed(() =>
-  submode.value === 'ripple' ? String(unref(rippleRef.value?.presetStatus) ?? '') : presetStatus.value
+  submode.value === 'ripple'
+    ? String(unref(rippleRef.value?.presetStatus) ?? '')
+    : presetStatus.value
 )
 const activeHasPreset = computed(() =>
   submode.value === 'ripple' ? Boolean(unref(rippleRef.value?.hasPreset)) : hasPreset.value
@@ -368,11 +411,15 @@ function savePreset() {
     return
   }
   if (result.reason === 'invalid') {
-    ElMessage.error(t('calculator.operating-conditions-or-ripple-targets-contain-incomplete-or-invalid-values'))
+    ElMessage.error(
+      t('calculator.operating-conditions-or-ripple-targets-contain-incomplete-or-invalid-values')
+    )
     return
   }
   const detail =
-    result.reason === 'storage' ? calcPresetErrorMessage(result.error) : t('calculator.incomplete-parameter-data')
+    result.reason === 'storage'
+      ? calcPresetErrorMessage(result.error)
+      : t('calculator.incomplete-parameter-data')
   ElMessage.error(t('calculator.could-not-save-preset') + detail)
 }
 function restorePreset() {
@@ -389,7 +436,9 @@ function restorePreset() {
   }
   resetSession(result.payload.values, result.payload.unitScales)
   persistDesignDraft()
-  ElMessage.success(t('calculator.operating-conditions-and-ripple-targets-restored-parts-reset-to-session'))
+  ElMessage.success(
+    t('calculator.operating-conditions-and-ripple-targets-restored-parts-reset-to-session')
+  )
 }
 
 function errorText(error: unknown) {
@@ -405,7 +454,8 @@ function readConditions() {
   const common = { vref, fsw: readValue('fsw'), deltaIl, deltaVout: readValue('deltaVout') }
   const vin = readValue(boost ? 'vinMin' : 'vin')
   const vinMax = boost ? readValue('vinMax') : vin
-  if (boost && vin > vinMax) throw Error(t('calculator.minimum-input-voltage-must-not-exceed-the-maximum'))
+  if (boost && vin > vinMax)
+    throw Error(t('calculator.minimum-input-voltage-must-not-exceed-the-maximum'))
   const input = boost
     ? { ...common, vinMin: vin, vinMax }
     : { ...common, vin, deltaVin: readValue('deltaVin') }
@@ -460,8 +510,10 @@ const live = computed(() => {
     const dcr = drafts.dcr.trim() ? readValue('dcr', true) : null
     const parameters = { ...input, vout: feedback.voltage, iout: feedback.totalCurrent }
     let domainError = ''
-    if (boost && !(vinMax < feedback.voltage)) domainError = t('calculator.boost-requires-maximum-vin-below-nominal-calculated-output')
-    if (!boost && !(feedback.voltage < vin)) domainError = t('calculator.buck-requires-nominal-calculated-output-below-vin')
+    if (boost && !(vinMax < feedback.voltage))
+      domainError = t('calculator.boost-requires-maximum-vin-below-nominal-calculated-output')
+    if (!boost && !(feedback.voltage < vin))
+      domainError = t('calculator.buck-requires-nominal-calculated-output-below-vin')
     const result = domainError
       ? null
       : 'vinMin' in parameters
@@ -484,7 +536,8 @@ const live = computed(() => {
         : ''
     const dcrLossNote =
       result?.ccm && dcr !== null
-        ? t('calculator.estimated-inductor-copper-loss-irms2-dcr') + formatPower(result.iRms * result.iRms * dcr)
+        ? t('calculator.estimated-inductor-copper-loss-irms2-dcr') +
+          formatPower(result.iRms * result.iRms * dcr)
         : ''
     const groups = feedbackGroups(feedback)
     if (result?.ccm)
@@ -556,9 +609,16 @@ const lockWarning = computed(
 
 function rippleSummary(ripple: RippleCheck | undefined) {
   if (!ripple) return { main: '—', sub: '' }
-  if (!ripple.applicable) return { main: t('calculator.not-checked'), sub: t('calculator.simplified-ripple-model-does-not-apply') }
+  if (!ripple.applicable)
+    return {
+      main: t('calculator.not-checked'),
+      sub: t('calculator.simplified-ripple-model-does-not-apply')
+    }
   if (ripple.total === null)
-    return { main: readout(ripple.capacitive!, 'V'), sub: t('calculator.capacitive-contribution-only-esr-unknown') }
+    return {
+      main: readout(ripple.capacitive!, 'V'),
+      sub: t('calculator.capacitive-contribution-only-esr-unknown')
+    }
   return {
     main: readout(ripple.total, 'V'),
     sub:
@@ -575,8 +635,16 @@ const readouts = computed(() => {
   const result = data?.result
   return [
     { key: 'duty', label: t('calculator.duty-cycle'), main: data?.duty ?? '—', sub: '' },
-    { key: 'input-ripple', label: t('calculator.input-ripple'), ...rippleSummary(result?.inputRipple) },
-    { key: 'output-ripple', label: t('calculator.output-ripple'), ...rippleSummary(result?.outputRipple) },
+    {
+      key: 'input-ripple',
+      label: t('calculator.input-ripple'),
+      ...rippleSummary(result?.inputRipple)
+    },
+    {
+      key: 'output-ripple',
+      label: t('calculator.output-ripple'),
+      ...rippleSummary(result?.outputRipple)
+    },
     {
       key: 'ccm',
       label: t('calculator.continuous-conduction-ccm'),
@@ -702,8 +770,12 @@ async function linkPartToSelection(key: ConverterPartKey) {
     const recV = recommendCapacitorVoltageV(workingV, 1.5)
     const basisNote =
       capacitors[key].basis === 'effective'
-        ? t('calculator.this-input-uses-effective-capacitance-at-operating-conditions-selection-searches')
-        : t('calculator.selection-matches-nominal-capacitance-mlcc-effective-capacitance-falls-under-dc')
+        ? t(
+            'calculator.this-input-uses-effective-capacitance-at-operating-conditions-selection-searches'
+          )
+        : t(
+            'calculator.selection-matches-nominal-capacitance-mlcc-effective-capacitance-falls-under-dc'
+          )
     await startCalculatorToSelectionLinkage({
       calculatorId,
       calculatorName: title,
@@ -797,7 +869,18 @@ function restoreLinkageContext(allowSessionDraft = false) {
   if (snapshot) {
     Object.assign(drafts, snapshot.conditions, snapshot.chip)
     const savedParts = snapshot.parts as Record<string, unknown>
-    for (const k of ['l', 'cin', 'cout', 'rt', 'rb', 'isat', 'irms', 'dcr', 'esrIn', 'esrOut'] as const) {
+    for (const k of [
+      'l',
+      'cin',
+      'cout',
+      'rt',
+      'rb',
+      'isat',
+      'irms',
+      'dcr',
+      'esrIn',
+      'esrOut'
+    ] as const) {
       const val = savedParts[k]
       if (typeof val === 'string') drafts[k] = val
     }
@@ -809,7 +892,9 @@ function restoreLinkageContext(allowSessionDraft = false) {
     if (savedCaps?.cout) Object.assign(capacitors.cout, savedCaps.cout)
     for (const k of ['l', 'cin', 'cout', 'rt', 'rb'] as const) clearSlotBinding(k)
     Object.assign(boundParts, snapshot.boundParts)
-    const ui = snapshot.ui as { linked?: boolean; anchor?: FeedbackAnchor; activePart?: ConverterPartKey | null } | undefined
+    const ui = snapshot.ui as
+      | { linked?: boolean; anchor?: FeedbackAnchor; activePart?: ConverterPartKey | null }
+      | undefined
     if (typeof ui?.linked === 'boolean') linked.value = ui.linked
     if (ui?.anchor === 'rt' || ui?.anchor === 'rb') anchor.value = ui.anchor
     if (ui?.activePart) activePart.value = ui.activePart
@@ -910,7 +995,12 @@ const partReference = computed(() => {
         data-testid="converter-back-design"
         @click="switchSubmode('design')"
       >
-        {{ tr(`← 返回 ${boost ? 'Boost' : 'Buck'} 设计计算`, `← Back to ${boost ? 'Boost' : 'Buck'} design`) }}
+        {{
+          tr(
+            `← 返回 ${boost ? 'Boost' : 'Buck'} 设计计算`,
+            `← Back to ${boost ? 'Boost' : 'Buck'} design`
+          )
+        }}
       </button>
     </template>
     <template #header-extra>
@@ -928,7 +1018,9 @@ const partReference = computed(() => {
     <div v-if="submode === 'design'" class="converter" data-testid="converter-design-panel">
       <section class="conditions" :aria-label="t('calculator.operating-conditions')">
         <div class="working-field">
-          <span class="field-label">{{ boost ? t('calculator.input-voltage-range-vin') : t('calculator.input-voltage-vin') }}</span>
+          <span class="field-label">{{
+            boost ? t('calculator.input-voltage-range-vin') : t('calculator.input-voltage-vin')
+          }}</span>
           <div class="field-control vin">
             <template v-for="(field, index) in vinFields" :key="field.key">
               <span v-if="index" class="range-separator" aria-hidden="true">–</span>
@@ -1040,11 +1132,17 @@ const partReference = computed(() => {
       </div>
       <div v-if="live.data?.result && !live.data.result.ccm" class="notice warning" role="status">
         {{
-          boost ? t('calculator.part-of-the-input-range-is-outside-ccm') : t('calculator.ccm-cannot-be-maintained-at-these-conditions')
+          boost
+            ? t('calculator.part-of-the-input-range-is-outside-ccm')
+            : t('calculator.ccm-cannot-be-maintained-at-these-conditions')
         }}{{ t('calculator.duty-cycle-inductor-peak-current-and-ripple-estimates-are-paused') }}
       </div>
 
-      <dl class="readouts" :aria-label="t('calculator.key-results')" data-testid="converter-results">
+      <dl
+        class="readouts"
+        :aria-label="t('calculator.key-results')"
+        data-testid="converter-results"
+      >
         <div v-for="item in readouts" :key="item.key" :data-result="item.key">
           <dt>{{ item.label }}</dt>
           <dd>{{ item.main }}</dd>
@@ -1115,7 +1213,7 @@ const partReference = computed(() => {
         <span class="slot-linkage-title">{{ t('calculator.find-matching-components') }}</span>
         <div class="slot-linkage-actions">
           <CalcLinkButton
-            v-for="key in (['l', 'cin', 'cout', 'rt', 'rb'] as const)"
+            v-for="key in ['l', 'cin', 'cout', 'rt', 'rb'] as const"
             :key="key"
             variant="bar"
             :slot-label="converterParts[key].label"
@@ -1169,15 +1267,15 @@ const partReference = computed(() => {
           </div>
           <CalcResultPanel v-if="live.data" :groups="live.data.groups" />
           <p>{{ t('calculator.capacitance-and-esr-are-combined-values-at-this-position') }}</p>
-          <p v-if="boost"
-            > {{ t('calculator.boost-uses-an-ideal-duty-cycle-and-an-average-current') }}</p
+          <p v-if="boost">
+            {{ t('calculator.boost-uses-an-ideal-duty-cycle-and-an-average-current') }}</p
           >
-          <p
-            > {{ t('calculator.the-ripple-model-assumes-the-source-mainly-supplies-average-current') }}</p
+          <p>
+            {{
+              t('calculator.the-ripple-model-assumes-the-source-mainly-supplies-average-current')
+            }}</p
           >
-          <p
-            > {{ t('calculator.output-and-error-use-the-nominal-divider-model-1-is') }}</p
-          >
+          <p> {{ t('calculator.output-and-error-use-the-nominal-divider-model-1-is') }}</p>
         </div>
       </details>
     </div>
@@ -1207,7 +1305,10 @@ const partReference = computed(() => {
   background: var(--tool-wb-surface);
   border: 1px solid var(--tool-wb-border);
   border-radius: 6px;
-  transition: background-color 0.14s, border-color 0.14s, color 0.14s;
+  transition:
+    background-color 0.14s,
+    border-color 0.14s,
+    color 0.14s;
   appearance: none;
   align-items: center;
   gap: 4px;

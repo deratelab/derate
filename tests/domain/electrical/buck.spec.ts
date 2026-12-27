@@ -1,8 +1,18 @@
 import { describe, expect, it } from 'vitest'
-import { calculateBuck, defaultBucketInput, formatBuckResult } from '@/features/calculator/presentation/buck'
+import { calculateBuck } from '@/domain/electrical'
+
+const input = {
+  vin: 12,
+  vout: 3.3,
+  iout: 2,
+  fsw: 500e3,
+  deltaIl: 0.3,
+  deltaVout: 0.033, // 1% of 3.3V
+  deltaVin: 0.06, // 0.5% of 12V
+  vref: 0.6
+}
 
 describe('BUCK 降压计算器', () => {
-  const input = defaultBucketInput()
   const result = calculateBuck(input)
 
   it('占空比 = Vout/Vin', () => {
@@ -36,33 +46,33 @@ describe('BUCK 降压计算器', () => {
   })
 
   it('功耗按 85% 效率估算', () => {
-    expect(result.powerDissipation).toBeCloseTo(6.6 * 0.15 / 0.85, 8)
-  })
-
-  it('格式化结果包含 4 个分组', () => {
-    expect(formatBuckResult(result)).toHaveLength(4)
+    expect(result.powerDissipation).toBeCloseTo((6.6 * 0.15) / 0.85, 8)
   })
 })
 
-
 describe('数值与物理有效域', () => {
-  const base = defaultBucketInput()
-  for (const key of ["vin","vout","iout","fsw","deltaIl","deltaVout","deltaVin","vref"]) {
-    it.each([0, -1, NaN, Infinity, -Infinity])('拒绝 ' + key + '=%s', value => {
+  const base = input
+  for (const key of ['vin', 'vout', 'iout', 'fsw', 'deltaIl', 'deltaVout', 'deltaVin', 'vref']) {
+    it.each([0, -1, NaN, Infinity, -Infinity])('拒绝 ' + key + '=%s', (value) => {
       expect(() => calculateBuck({ ...base, [key]: value })).toThrow()
     })
   }
 })
 
-
 describe('计算与格式化发布保护', () => {
-  it.each([{ iout: 1e200 }, { iout: 1e-180 }, { fsw: 1e308, deltaVout: 1e308 }, { fsw: 1e-320 }, { vout: 12 }, { vref: 4 }, { deltaIl: 2 }])('拒绝中间量失真与物理非法 %j', patch => {
-    expect(() => calculateBuck({ ...defaultBucketInput(), ...patch })).toThrow()
+  it.each([
+    { iout: 1e200 },
+    { iout: 1e-180 },
+    { fsw: 1e308, deltaVout: 1e308 },
+    { fsw: 1e-320 },
+    { vout: 12 },
+    { vref: 4 },
+    { deltaIl: 2 }
+  ])('拒绝中间量失真与物理非法 %j', (patch) => {
+    expect(() => calculateBuck({ ...input, ...patch })).toThrow()
   })
-  it('显示派生余量溢出及正量归零不能发布，精确反馈零仍保留', () => {
-    const result = calculateBuck(defaultBucketInput())
-    expect(() => formatBuckResult({ ...result, iLPeak: Number.MAX_VALUE })).toThrow()
-    expect(() => formatBuckResult({ ...result, inductance: 1e-30 })).toThrow()
-    expect(() => formatBuckResult(calculateBuck({ ...defaultBucketInput(), vref: 3.3 }))).not.toThrow()
-  })
+})
+
+it('直接反馈时上端阻值为有效零', () => {
+  expect(calculateBuck({ ...input, vref: input.vout }).rfbt).toBe(0)
 })

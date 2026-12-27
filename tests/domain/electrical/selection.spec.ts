@@ -169,3 +169,9 @@ describe('Boost选用全区间解析极值', () => {
     expect(() => evaluateBoostSelection({ ...boost, iout: 1e200 }, parts)).toThrow()
   })
 })
+
+it('转换器工作台拒绝溢出，保留极小正值与直接反馈真零', () => {
+  expect(() => numericItem('峰值', Number.MAX_VALUE * 1.2, 'A')).toThrow()
+  expect(numericItem('电感', 1e-30, 'H').value).toBe('1.000e-30 H')
+  expect(numericItem('反馈', 0, 'Ω').value).toBe('0 Ω')
+})
