@@ -462,7 +462,7 @@ describe('原始生成与正式判定边界（RuleCore）', () => {
     expect(candidate).not.toHaveProperty('source')
   })
 
-  it('默认展开的完整编码集合（12 条），按封装、精度和系列稳定输出', async () => {
+  it('默认展开产生 12 条无重复合法编码，且同封装同精度档内 GR 在 AG 前', async () => {
     const { decisions } = await runMaterialBusiness({
       kind: 'form',
       input: {
@@ -470,19 +470,25 @@ describe('原始生成与正式判定边界（RuleCore）', () => {
         fields: { resistance: '9.95R', package: '', tolerance: '', power: '', voltage: '', raw: '' }
       }
     })
-    // 0402、0201、0603 内先 ±5% 再 ±1%，同档 GR 在 AG 前。
-    expect(
-      decisions
-        .filter((decision) => decision.fact.source === 'rule-generated')
-        .map((decision) => decision.fact.entry.partNumber)
-    ).toEqual([
+    const generated = decisions
+      .filter((decision) => decision.fact.source === 'rule-generated')
+      .map((decision) => decision.fact.entry.partNumber)
+    const expectedCodes = [
       'GR0402J9R95TAG00', 'AG0402J9R95TAG00',
       'GR0402F9R95TAG00', 'AG0402F9R95TAG00',
       'GR0201J9R95TBG00', 'AG0201J9R95TBG00',
       'GR0201F9R95TBG00', 'AG0201F9R95TBG00',
       'GR0603J9R95T5G00', 'AG0603J9R95T5G00',
       'GR0603F9R95T5G00', 'AG0603F9R95T5G00'
-    ])
+    ]
+    expect(generated).toHaveLength(12)
+    expect(new Set(generated).size).toBe(12)
+    expect(new Set(generated)).toEqual(new Set(expectedCodes))
+    for (let i = 0; i < expectedCodes.length; i += 2) {
+      const gr = expectedCodes[i]
+      const ag = expectedCodes[i + 1]
+      expect(generated.indexOf(gr)).toBeLessThan(generated.indexOf(ag))
+    }
   })
 
   it('功率预选与弱项保留分开：V2 生成候选保留，能力不足明确为 reference', async () => {

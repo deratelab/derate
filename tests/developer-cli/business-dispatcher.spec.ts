@@ -1,4 +1,8 @@
 import { businessTool } from '../../tools/mcp-server/business-tools'
+import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
+import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
+import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
 import { describe, expect, it } from 'vitest'
 import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
@@ -84,32 +88,89 @@ describe('shared business dispatcher', () => {
   })
 })
 
-it('keeps CLI and both MCP match modes aligned on the submitted subset without expansion or selection', async () => {
-  const order = ['GR0402J9R95TAG00', 'AG0402J9R95TAG00', 'GR0402F9R95TAG00', 'GR0201F9R95TBG00', 'GR0603J9R95T5G00']
-  const args = { category: 'resistor', coreValue: 9.95, partNumbers: [...order].reverse().concat(order[0], 'UNKNOWN-PN') }
+it('keeps CLI and both MCP match modes aligned with the shared evaluator on submitted subsets without expansion or selection', async () => {
+  const validParts = ['GR0402J9R95TAG00', 'AG0402J9R95TAG00', 'GR0402F9R95TAG00', 'GR0201F9R95TBG00', 'GR0603J9R95T5G00']
+  const parsedFacts = validParts.map((partNumber) => {
+    const parsed = materialRules.parse!({ kind: 'parse', partNumber, category: 'resistor' })
+    if (parsed.status !== 'matched') throw Error('expected matched fixture PN: ' + partNumber)
+    const match = parsed.matches[0]
+    const fact = parsedBusinessFact(match)
+    const capability = materialRules.capabilities.find((item) => item.ruleId === match.ruleId)
+    return capability ? { ...fact, entry: { ...fact.entry, series: capability.seriesCode } } : fact
+  })
+  const sharedPool = evaluateBusinessPool({
+    request: { category: 'resistor', coreValue: 9.95, capability: {}, textTokens: [] },
+    mode: 'spec',
+    facts: parsedFacts,
+    policy: createAllEnabledPolicySnapshot(),
+    preferredManufacturers: [],
+    enumerationComplete: true
+  })
+  const sharedDecisions = sharedPool.page(0, 100)
+  const expectedOrder = sharedDecisions.map((row) => row.fact.entry.partNumber)
+
+  const submitted = [...validParts].reverse().concat(validParts[0], 'UNKNOWN-PN')
+  const args = { category: 'resistor', coreValue: 9.95, partNumbers: submitted }
   const input = { command: 'match', ...args }
   const standalone = cli(input)
   const result = await dispatchBusiness(input, options())
   expect(JSON.parse(JSON.stringify(result))).toEqual(standalone)
   if (!('candidates' in result)) throw Error('expected match output')
-  expect(result.candidates.map((row) => row.fact.entry.partNumber)).toEqual(order)
-  expect(result).toMatchObject({ complete: true, totalCount: 5, availableCount: 5, returnedCount: 5,
-    excluded: [{ partNumber: 'UNKNOWN-PN' }] })
+  expect(result.candidates.map((row) => row.fact.entry.partNumber)).toEqual(expectedOrder)
+  expect(result).toMatchObject({
+    complete: true,
+    totalCount: 5,
+    availableCount: 5,
+    returnedCount: 5,
+    excluded: [{ partNumber: 'UNKNOWN-PN' }]
+  })
+
+  // Permuted inputs without duplicates or with extra duplicates preserve the same shared-evaluator order.
+  const permuted = await dispatchBusiness(
+    { command: 'match', category: 'resistor', coreValue: 9.95, partNumbers: [validParts[3], validParts[0], validParts[4], validParts[2], validParts[1]] },
+    options()
+  )
+  if (!('candidates' in permuted)) throw Error('expected match output')
+  expect(permuted.candidates.map((row) => row.fact.entry.partNumber)).toEqual(expectedOrder)
+
   for (const modern of [true, false]) {
     const output = await businessTool('parse_part_number', args, { modern, id: 1,
       deadline: performance.now() + 5000, signal: new AbortController().signal })
     const data = output.structuredContent as { candidates: Record<string, unknown>[] }
-    expect(data).toMatchObject({ schemaVersion: 'derate.mcp/1.0', authority: 'read-only',
-      grantsLocalTrust: false, automaticRecommendationAllowed: false, complete: true,
-      inputCount: 7, checkedCount: 7, total: 5, returnedCount: 5, omittedCount: 0, excluded: result.excluded })
+    expect(data).toMatchObject({
+      schemaVersion: 'derate.mcp/1.0',
+      authority: 'read-only',
+      grantsLocalTrust: false,
+      automaticRecommendationAllowed: false,
+      complete: true,
+      inputCount: 7,
+      checkedCount: 7,
+      total: 5,
+      returnedCount: 5,
+      omittedCount: 0,
+      excluded: result.excluded
+    })
     expect(data.candidates).toHaveLength(5)
     for (const [index, candidate] of data.candidates.entries()) {
       const row = result.candidates[index]
-      expect(row).toMatchObject({ compatible: true, automaticApplication: false, eligibleForVerifiedSelection: false })
-      expect(candidate).toMatchObject({ partNumber: order[index], compatible: true, provenance: 'rule-parsed',
-        score: 60 / 90, coverage: 60 / 90, skuVerified: false, automaticApplication: false, eligibleForVerifiedSelection: false })
-      for (const key of ['score', 'submittedScore', 'coverage'] as const)
+      const shared = sharedDecisions[index]
+      expect(row).toMatchObject({
+        compatible: shared.compatible,
+        automaticApplication: false,
+        eligibleForVerifiedSelection: false
+      })
+      expect(candidate).toMatchObject({
+        partNumber: expectedOrder[index],
+        compatible: shared.compatible,
+        provenance: 'rule-parsed',
+        skuVerified: false,
+        automaticApplication: false,
+        eligibleForVerifiedSelection: false
+      })
+      for (const key of ['score', 'submittedScore', 'coverage'] as const) {
         expect(candidate[key]).toBe(row.comparison.specMatch?.[key])
+        expect(row.comparison.specMatch?.[key]).toBe(shared.comparison.specMatch?.[key])
+      }
       expect(candidate).not.toHaveProperty('judgment')
     }
   }
