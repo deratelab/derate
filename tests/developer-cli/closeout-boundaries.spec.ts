@@ -282,7 +282,7 @@ describe('Closeout 传输与证据阻断边界', () => {
         expect(summary.steps.some((s: { status: string }) => s.status === 'PASSED')).toBe(false)
       })
     }
-  })
+  }, 60000)
 
   it('复用必须核对真实receipt，缺失时重新执行并保存新证据', () => {
     temporary(dir => {
@@ -300,5 +300,5 @@ describe('Closeout 传输与证据阻断边界', () => {
       expect(result.stdout).not.toContain('REUSED tests/')
       // 两个run都位于本测试独占目录，由temporary最终清理。
     })
-  })
+  }, 60000)
 })

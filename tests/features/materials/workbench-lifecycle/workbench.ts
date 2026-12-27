@@ -32,21 +32,18 @@ const mocks = vi.hoisted(() => {
       throw new Error('unused-target-operation')
     }),
     run: vi.fn(async (run: BusinessRun) => ({ ...(await gate), id: run.id })),
-    page: vi.fn<Parameters<BusinessComputationPort['page']>, ReturnType<BusinessComputationPort['page']>>(async () => []),
-    opaquePage: vi.fn<Parameters<BusinessComputationPort['opaquePage']>, ReturnType<BusinessComputationPort['opaquePage']>>(async () => []),
-    displayPage: vi.fn<
-      Parameters<BusinessComputationPort['displayPage']>,
-      ReturnType<BusinessComputationPort['displayPage']>
-    >(),
+    page: vi.fn<BusinessComputationPort['page']>(async () => []),
+    opaquePage: vi.fn<BusinessComputationPort['opaquePage']>(async () => []),
+    displayPage: vi.fn<BusinessComputationPort['displayPage']>(),
     cancel: vi.fn(),
     release: vi.fn(async () => {}),
     dispose: disposeSpy
   }
   return {
     invoke: vi.fn(),
-    save: vi.fn<[string, Uint8Array], Promise<boolean>>(async () => true),
-    clipboard: vi.fn<[string], Promise<{ ok: true } | { ok: false; reason: string }>>(async () => ({ ok: true })),
-    listen: vi.fn<unknown[], Promise<() => void>>(async () => () => {}),
+    save: vi.fn<(name: string, bytes: Uint8Array) => Promise<boolean>>(async () => true),
+    clipboard: vi.fn<(text: string) => Promise<{ ok: true } | { ok: false; reason: string }>>(async () => ({ ok: true })),
+    listen: vi.fn<(...args: unknown[]) => Promise<() => void>>(async () => () => {}),
     computation,
     disposeSpy,
     newGate(): void {

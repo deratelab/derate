@@ -115,12 +115,28 @@ function partListOf(file: string): string[] {
   return [...block[1].matchAll(/<li>(.*?)<\/li>/gs)].map((m) => m[1].trim())
 }
 
+/** 仅提取离线规格表单元格纯文本（逐字符剥离标签，保证结果不含 `<`） */
+function stripHtmlTags(raw: string): string {
+  let out = ''
+  let inTag = false
+  for (const ch of raw) {
+    if (ch === '<') {
+      inTag = true
+    } else if (ch === '>') {
+      inTag = false
+    } else if (!inTag) {
+      out += ch
+    }
+  }
+  return out
+}
+
 /** 只从原厂字节里取 `th scope="row"` 规格字段（结构/字段名定位） */
 function specFieldOf(file: string, row: string): string {
   const text = rawPage(file)
   const m = new RegExp(`<th scope="row">\\s*${row}\\s*</th>\\s*<td>(.*?)</td>`, 's').exec(text)
   if (!m) throw new Error(`no ${row} in ${file}`)
-  return m[1].replace(/<[^>]+>/g, '').replace(/\s+/g, ' ').trim()
+  return stripHtmlTags(m[1]).replace(/\s+/g, ' ').trim()
 }
 
 function paramValue(parsed: ParsedPart | null, name: string): string | undefined {

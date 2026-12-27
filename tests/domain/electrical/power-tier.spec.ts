@@ -24,7 +24,7 @@ describe('resistor power tier policy boundary', () => {
   })
 
   it('passes numeric power and derating from the divider and adjustable LDO to the supplied policy', () => {
-    const quantize = vi.fn<[number, number], null>(() => null)
+    const quantize = vi.fn<(actualW: number, derating: number) => null>(() => null)
     const result = calculateDivider(
       { vin: 10, voutTarget: 5, series: 'E24', derating: 3 },
       { anchor: 'r1', r1: 32, r2: 48 },
