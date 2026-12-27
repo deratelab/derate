@@ -717,11 +717,12 @@ const progress = (stage) =>
       'automatic BOM drafts must stay unverified and unrecommended'
     )
     await imported(2).getByText('判定受阻', { exact: true }).waitFor()
+    await imported(4).locator('.bom-warning').filter({ hasText: /^请先确认所需耐压$/ }).waitFor()
     await imported(6).getByRole('button', { name: '自动选型', exact: true }).click()
-    await bom.getByText('没有全部合格的自动候选', { exact: true }).waitFor()
+    await bom.locator('.bom-notice').filter({ hasText: /^没有全部合格的自动候选$/ }).waitFor()
     assert.equal((await readImportedSelections())[6], null, 'a zero-candidate BOM row must remain unselected')
     await imported(4).getByRole('button', { name: '自动选型', exact: true }).click()
-    await bom.getByText('请先确认所需耐压', { exact: true }).waitFor()
+    await bom.locator('.bom-notice').filter({ hasText: /^没有全部合格的自动候选$/ }).waitFor()
     assert.equal((await readImportedSelections())[4], null, 'an MLCC row without voltage must remain unselected')
     const applyTarget = async (index, partNumber, failure) => {
       progress('manual-target:' + index)
