@@ -78,15 +78,18 @@ export async function readWorkbook(bytes: Uint8Array, layout: ImportLayout = {})
   const selectedSheet = layout.worksheet === undefined ? workbook.worksheets[0] : workbook.getWorksheet(layout.worksheet)
   if (!selectedSheet) throw new Error(layout.worksheet ? 'file-worksheet-invalid' : 'xlsx-container-invalid')
   const sheet = selectedSheet
-  checkShape(sheet.rowCount, sheet.columnCount)
-
   let firstRow = Infinity, firstCol = Infinity, lastRow = 0, lastCol = 0
+  let populatedCells = 0
   const needsCacheMetadata = new Set<string>()
   sheet.eachRow((row, r) => {
     row.eachCell((cell, c) => {
       if (cell.isMerged && cell.master.address !== cell.address) return
       const formula = cell.formula
       const value = formula ? cell.result : cell.value
+      // Ignore pure-style blank cells (e.g., whole-row formatting extending to XFD).
+      if (!formula && cell.value == null) return
+      populatedCells += 1
+      if (populatedCells > FILE_LIMITS.cells) throw new Error('file-shape-limit')
       if (value instanceof Date || (formula && value == null) || hasEscapedText(value)) {
         needsCacheMetadata.add(cell.address)
       }
@@ -98,6 +101,7 @@ export async function readWorkbook(bytes: Uint8Array, layout: ImportLayout = {})
   })
   if (lastRow === 0) return { header: [], columnCount: 0, rows: [], diagnostics: [] }
   checkShape(lastRow, lastCol)
+  checkShape(lastRow - firstRow + 1, lastCol - firstCol + 1)
   if (layout.headerRow !== undefined) {
     if (!Number.isSafeInteger(layout.headerRow) || layout.headerRow < firstRow || layout.headerRow > lastRow)
       throw new Error('file-header-invalid')

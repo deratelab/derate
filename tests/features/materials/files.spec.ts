@@ -265,6 +265,30 @@ describe('portable import layout', () => {
     expect(parsedQuoted.header).toEqual(['Reference', 'Description', 'Qty'])
     expect(parsedQuoted.rows[0].cells[1].display).toBe('10k; 1%; 0402')
   })
+  it('accepts whole-row styled XLSX dimensions (A1:XFD50) while rejecting actual far-out populated cells', async () => {
+    const styled = workbookFromXml(
+      'A1:XFD50',
+      `
+      <row r="1">
+        <c r="A1" t="inlineStr"><is><t>MPN</t></is></c>
+        <c r="B1" t="inlineStr"><is><t>Value</t></is></c>
+        <c r="XFD1" s="1"/>
+      </row>
+      <row r="2">
+        <c r="A2" t="inlineStr"><is><t>RC0402FR-0710KL</t></is></c>
+        <c r="B2" t="inlineStr"><is><t>10k</t></is></c>
+      </row>`
+    )
+    const parsed = await parseImport(styled, 'xlsx')
+    expect(parsed.header).toEqual(['MPN', 'Value'])
+    expect(parsed.rows[0].cells.map((c) => c.rawValue)).toEqual(['RC0402FR-0710KL', '10k'])
+
+    const sparseFar = workbookFromXml(
+      'A1:XFD2',
+      `<row r="1"><c r="A1" t="inlineStr"><is><t>MPN</t></is></c><c r="XFD1" t="inlineStr"><is><t>Far</t></is></c></row>`
+    )
+    await expect(parseImport(sparseFar, 'xlsx')).rejects.toThrow('file-shape-limit')
+  })
   it('selects a second worksheet and a physical header after a title', async () => {
     const workbook = new ExcelJS.Workbook()
     workbook.addWorksheet('Cover').addRow(['Instructions'])
