@@ -1,0 +1,216 @@
+name: Draft Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'workflow_dispatch' }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build Windows x64 release assets
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      CI: 'true'
+      DERATE_EVIDENCE_DIR: ''
+      CARGO_TERM_COLOR: always
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+
+      - name: Install project dependencies
+        run: |
+          npm install --global "$(node -p "require('./package.json').packageManager")"
+          pnpm install --frozen-lockfile
+
+      - name: Install Rust stable
+        run: |
+          rustup update stable --no-self-update
+          rustup default stable
+          rustc --version
+          node --version
+          pnpm --version
+
+      - name: Verify version and public release configuration
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            target_tag="$REF_NAME"
+          else
+            target_tag="v$(node -p "require('./package.json').version")"
+          fi
+          node build/release.cjs verify-version --tag "$target_tag"
+          node --test build/release-config.test.cjs
+          node - <<'NODE'
+          const fs = require('node:fs')
+          const forbidden = Object.keys(process.env).filter((name) =>
+            /^(?:VITE_|DERATE_EVIDENCE_DIR$|TAURI_CONFIG$|TAURI_SIGNING_)/.test(name) && process.env[name]
+          )
+          if (forbidden.length) {
+            console.error(`Forbidden build environment variables: ${forbidden.join(', ')}`)
+            process.exit(1)
+          }
+          const config = JSON.parse(fs.readFileSync('src-tauri/tauri.conf.json', 'utf8'))
+          if (config.plugins?.updater || config.bundle?.createUpdaterArtifacts) {
+            console.error('Automatic updates must remain disabled in the public release configuration')
+            process.exit(1)
+          }
+          console.log('Public release configuration verified')
+          NODE
+          echo "VERSION=$(node -p "require('./package.json').version")" >> "$GITHUB_ENV"
+
+      - name: Build Windows NSIS installer
+        run: node build/release.cjs build -- --bundles nsis -- --locked
+
+      - name: Assemble release assets and checksums
+        run: |
+          set -euo pipefail
+          target_dir="$(node -e "const {execFileSync}=require('node:child_process'); const meta=JSON.parse(execFileSync('cargo',['metadata','--locked','--format-version','1','--no-deps','--manifest-path','src-tauri/Cargo.toml'],{encoding:'utf8'})); console.log(meta.target_directory.replaceAll(String.fromCharCode(92),'/'))")"
+          dist="dist-release"
+          rm -rf "$dist"
+          mkdir -p "$dist"
+          installer="$target_dir/release/bundle/nsis/Derate_${VERSION}_x64-setup.exe"
+          test -s "$installer"
+          cp "$installer" "$dist/"
+          node build/release.cjs package-cli --output "$dist"
+          (
+            cd "$dist"
+            sha256sum "Derate_${VERSION}_x64-setup.exe" "derate-catalog-${VERSION}-windows-x64.zip" > SHA256SUMS.txt
+            sha256sum -c SHA256SUMS.txt
+          )
+          for name in "Derate_${VERSION}_x64-setup.exe" "derate-catalog-${VERSION}-windows-x64.zip" "SHA256SUMS.txt"; do
+            test -s "$dist/$name"
+          done
+          test "$(wc -l < "$dist/SHA256SUMS.txt")" -eq 2
+          if grep -Eq '[/\\]' "$dist/SHA256SUMS.txt"; then
+            echo "SHA256SUMS.txt must contain base names only" >&2
+            exit 1
+          fi
+
+      - name: Upload release assets artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: derate-release-windows-x64
+          if-no-files-found: error
+          overwrite: true
+          path: |
+            dist-release/Derate_*_x64-setup.exe
+            dist-release/derate-catalog-*-windows-x64.zip
+            dist-release/SHA256SUMS.txt
+
+  publish:
+    name: Create draft GitHub release
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: derate-release-windows-x64
+          path: dist-release
+
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          dist="dist-release"
+          version="${TAG#v}"
+          setup_file="Derate_${version}_x64-setup.exe"
+          cli_file="derate-catalog-${version}-windows-x64.zip"
+          sums_file="SHA256SUMS.txt"
+          for name in "$setup_file" "$cli_file" "$sums_file"; do
+            test -s "$dist/$name"
+          done
+          (cd "$dist" && sha256sum -c "$sums_file")
+          setup_hash="$(awk -v f="$setup_file" '$2 == f { print $1 }' "$dist/$sums_file")"
+          cli_hash="$(awk -v f="$cli_file" '$2 == f { print $1 }' "$dist/$sums_file")"
+          sums_hash="$(sha256sum "$dist/$sums_file" | awk '{ print $1 }')"
+          setup_bytes="$(stat -c '%s' "$dist/$setup_file")"
+          cli_bytes="$(stat -c '%s' "$dist/$cli_file")"
+          sums_bytes="$(stat -c '%s' "$dist/$sums_file")"
+          test -n "$setup_hash" && test -n "$cli_hash" && test -n "$sums_hash"
+          body="$RUNNER_TEMP/release-body.md"
+          cat > "$body" <<'MD'
+          ## Derate @@TAG@@
+
+          **本地优先的电路计算与可信选型工作台。**
+
+          Derate @@TAG@@ 发布 Windows x64 安装包与独立无头 `derate-catalog` CLI 归档，保持离线优先、零遥测与无自动更新设计。
+
+          ### Downloads & Verification
+
+          | 资产 | 大小 | SHA-256 |
+          | :--- | ---: | :--- |
+          | `@@SETUP_FILE@@`（Windows x64 NSIS 安装包） | @@SETUP_BYTES@@ bytes | `@@SETUP_HASH@@` |
+          | `@@CLI_FILE@@`（Windows x64 独立无头 CLI） | @@CLI_BYTES@@ bytes | `@@CLI_HASH@@` |
+          | `@@SUMS_FILE@@` | @@SUMS_BYTES@@ bytes | `@@SUMS_HASH@@` |
+
+          下载后在 Windows PowerShell 中校验：
+
+          ```powershell
+          Get-FileHash .\@@SETUP_FILE@@ -Algorithm SHA256
+          Get-FileHash .\@@CLI_FILE@@ -Algorithm SHA256
+          ```
+
+          ### 平台范围与说明
+          - 当前发布 **Windows x64 NSIS 安装包** 与 **Windows x64 独立无头 CLI**；Linux 与 macOS 分发将在后续版本跟进。
+          - 安装包为**未签名构建**（NotSigned），首次运行可能触发 Windows SmartScreen 提示；请先核对 SHA-256。
+          - 应用保持**零遥测**且**无自动更新**：正常运行不发起外部网络请求，设置页仅提供手动前往 GitHub Releases 的入口；诊断与反馈仅在本机处理并导出脱敏文件。
+          - **免责声明**：电路计算、料号解析、候选推荐与 BOM 匹配结果仅为工程辅助参考，不构成选型保证、采购承诺或安全认证；请结合器件手册、降额要求与实测验证。内置参考 Seed 为只读演示数据，不可直接采购。
+          MD
+          sed -i \
+            -e "s/@@TAG@@/${TAG}/g" \
+            -e "s/@@SETUP_FILE@@/${setup_file}/g" \
+            -e "s/@@CLI_FILE@@/${cli_file}/g" \
+            -e "s/@@SUMS_FILE@@/${sums_file}/g" \
+            -e "s/@@SETUP_BYTES@@/${setup_bytes}/g" \
+            -e "s/@@CLI_BYTES@@/${cli_bytes}/g" \
+            -e "s/@@SUMS_BYTES@@/${sums_bytes}/g" \
+            -e "s/@@SETUP_HASH@@/${setup_hash}/g" \
+            -e "s/@@CLI_HASH@@/${cli_hash}/g" \
+            -e "s/@@SUMS_HASH@@/${sums_hash}/g" \
+            "$body"
+          if grep -q '@@' "$body"; then
+            echo "Unresolved release notes placeholder" >&2
+            exit 1
+          fi
+          existing="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/releases?per_page=100" --jq '.[] | select(.tag_name == env.TAG) | "\(.id) \(.draft)"')"
+          if [[ -n "$existing" ]]; then
+            if grep -q ' false$' <<< "$existing"; then
+              echo "A published release already exists for ${TAG}; refusing to overwrite." >&2
+              exit 1
+            fi
+            while read -r release_id draft_state; do
+              gh api --method DELETE "repos/${GITHUB_REPOSITORY}/releases/${release_id}" >/dev/null
+            done <<< "$existing"
+          fi
+          gh release create "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --draft \
+            --verify-tag \
+            --title "Derate ${TAG}" \
+            --notes-file "$body" \
+            "$dist/$setup_file" "$dist/$cli_file" "$dist/$sums_file"
