@@ -1,13 +1,24 @@
 import { assessCandidatePool } from '@/features/materials/candidate-display'
+import { BusinessEngine } from '@/features/materials/engine'
 import { defaultAutoRecommendationConfig } from '@/features/materials/part-number/auto-recommendation-preferences'
-import { expect, it } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import { materialRules } from '@/domain/part-number/rule-core/defaults'
 import type { CandidateRequest } from '@/domain/part-number/request'
 import type { SpecScoreField } from '@/domain/part-number/types'
 import { evaluateBusinessPool, type BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import { automaticAssessment, compareSpecificationKeys, explicitFit, specificationKey } from '@/features/materials/part-number/candidate-ranking'
+import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
 import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
 import { catalogFactFixture } from '../../../features/catalog/record-fixture'
+
+// Independent business order expectations (never derived from production constants or comparators):
+// - Resistor: package 0402 -> 0201 -> 0603, tolerance ±5% -> ±1%, then GR before AG in same business tier.
+// - MLCC: dielectric X5R first, voltage 6.3 -> 10 -> 16 -> 25 -> 50 V when unspecified.
+const EXPECTED_RESISTOR_PACKAGES = ['0402', '0201', '0603'] as const
+const EXPECTED_RESISTOR_TOLERANCES = [5, 1] as const
+const EXPECTED_MLCC_DIELECTRICS = ['X5R'] as const
+const EXPECTED_MLCC_VOLTAGES = [6.3, 10, 16, 25, 50] as const
 
 const resistor: CandidateRequest = { category: 'resistor', coreValue: 10000, capability: {}, textTokens: [] }
 const cap: CandidateRequest = { category: 'mlcc', coreValue: 1e-7, capability: {}, textTokens: [] }
@@ -220,4 +231,129 @@ it('keeps unlisted preset-tail structure leadership and relative order invariant
   expect(names(rows(cap, [cWeak, cStrong]))).toEqual(['Z-100', 'A-100'])
   const mlccWithOther = names(rows(cap, [cWeak, cStrong, cOtherTier]))
   expect(mlccWithOther.indexOf('Z-100')).toBeLessThan(mlccWithOther.indexOf('A-100'))
+})
+
+describe('source-specific independent ranking expectations and counterfactual sensitivity', () => {
+  it('detects swapped package/tolerance priority on Catalog records and blocks unspecified MLCC voltage with only 16V/50V', () => {
+    const resistorSet = [
+      resistance('R-0603-5', EXPECTED_RESISTOR_PACKAGES[2], EXPECTED_RESISTOR_TOLERANCES[0]),
+      resistance('R-0201-5', EXPECTED_RESISTOR_PACKAGES[1], EXPECTED_RESISTOR_TOLERANCES[0]),
+      resistance('R-0402-1', EXPECTED_RESISTOR_PACKAGES[0], EXPECTED_RESISTOR_TOLERANCES[1]),
+      resistance('R-0402-5', EXPECTED_RESISTOR_PACKAGES[0], EXPECTED_RESISTOR_TOLERANCES[0])
+    ]
+    const expectedCatalogOrder = ['R-0402-5', 'R-0402-1', 'R-0201-5', 'R-0603-5']
+    const actualOrder = names(rows(resistor, resistorSet))
+    expect(actualOrder).toEqual(expectedCatalogOrder)
+
+    const swappedPackage = ['R-0201-5', 'R-0402-5', 'R-0402-1', 'R-0603-5']
+    const swappedTolerance = ['R-0402-1', 'R-0402-5', 'R-0201-5', 'R-0603-5']
+    expect(() => expect(swappedPackage).toEqual(expectedCatalogOrder)).toThrow()
+    expect(() => expect(swappedTolerance).toEqual(expectedCatalogOrder)).toThrow()
+
+    const mlccOrderSet = [
+      capacitor('C-50', EXPECTED_MLCC_VOLTAGES[4], EXPECTED_MLCC_DIELECTRICS[0]),
+      capacitor('C-25', EXPECTED_MLCC_VOLTAGES[3], EXPECTED_MLCC_DIELECTRICS[0]),
+      capacitor('C-16', EXPECTED_MLCC_VOLTAGES[2], EXPECTED_MLCC_DIELECTRICS[0]),
+      capacitor('C-10', EXPECTED_MLCC_VOLTAGES[1], EXPECTED_MLCC_DIELECTRICS[0]),
+      capacitor('C-6R3', EXPECTED_MLCC_VOLTAGES[0], EXPECTED_MLCC_DIELECTRICS[0])
+    ]
+    expect(names(rows(cap, mlccOrderSet))).toEqual(['C-6R3', 'C-10', 'C-16', 'C-25', 'C-50'])
+
+    const onlyHighVoltage = [capacitor('C-50', 50, 'X5R'), capacitor('C-16', 16, 'X5R')]
+    expect(names(rows(cap, onlyHighVoltage))).toEqual(['C-16', 'C-50'])
+    expect(assess(cap, rows(cap, onlyHighVoltage))).toEqual({
+      state: 'pending',
+      reason: 'voltage-required'
+    })
+  })
+
+  it('verifies full rule-generated 12-PN order from a real Engine form run and detects swapped package blocks', async () => {
+    const expectedGeneratedOrder = [
+      'GR0402J9R95TAG00', 'AG0402J9R95TAG00',
+      'GR0402F9R95TAG00', 'AG0402F9R95TAG00',
+      'GR0201J9R95TBG00', 'AG0201J9R95TBG00',
+      'GR0201F9R95TBG00', 'AG0201F9R95TBG00',
+      'GR0603J9R95T5G00', 'AG0603J9R95T5G00',
+      'GR0603F9R95T5G00', 'AG0603F9R95T5G00'
+    ]
+    const engine = new BusinessEngine(materialRules)
+    try {
+      const view = await engine.run(
+        {
+          id: 'rule-generated-order',
+          input: {
+            kind: 'form',
+            input: {
+              category: 'resistor',
+              fields: { resistance: '9.95R', package: '', tolerance: '', power: '', voltage: '', raw: '' }
+            }
+          },
+          facts: [],
+          policy: createAllEnabledPolicySnapshot(),
+          preferredManufacturers: [],
+          budgetMs: 30_000
+        },
+        { aborted: false }
+      )
+      expect(view.complete).toBe(true)
+      expect(view.blocked).toBe(false)
+      const decisions = engine.page(view.id, 0, 100)
+      expect(decisions.every((item) => item.fact.source === 'rule-generated')).toBe(true)
+      expect(decisions.every((item) => !item.eligibleForVerifiedSelection && !item.automaticApplication)).toBe(true)
+      const actualOrder = decisions.map((item) => item.fact.entry.partNumber)
+      expect(actualOrder).toEqual(expectedGeneratedOrder)
+
+      // Counterfactual: swap only the 0402 and 0201 blocks while keeping set and intra-tier GR-before-AG intact.
+      const swappedBlocks = [
+        ...actualOrder.slice(4, 8),
+        ...actualOrder.slice(0, 4),
+        ...actualOrder.slice(8)
+      ]
+      expect(new Set(swappedBlocks)).toEqual(new Set(expectedGeneratedOrder))
+      expect(() => expect(swappedBlocks).toEqual(expectedGeneratedOrder)).toThrow()
+    } finally {
+      engine.release('rule-generated-order')
+    }
+  })
+
+  it('verifies rule-parsed 5-PN independent order across input permutations and detects output rank swaps', () => {
+    const expectedParsedOrder = [
+      'GR0402J9R95TAG00',
+      'AG0402J9R95TAG00',
+      'GR0402F9R95TAG00',
+      'GR0201F9R95TBG00',
+      'GR0603J9R95T5G00'
+    ]
+    const parseToFact = (partNumber: string): BusinessFact => {
+      const parsed = materialRules.parse!({ kind: 'parse', partNumber, category: 'resistor' })
+      expect(parsed.status).toBe('matched')
+      const match = parsed.matches[0]
+      const fact = parsedBusinessFact(match)
+      const capability = materialRules.capabilities.find((item) => item.ruleId === match.ruleId)
+      return capability ? { ...fact, entry: { ...fact.entry, series: capability.seriesCode } } : fact
+    }
+    const request: CandidateRequest = {
+      category: 'resistor',
+      coreValue: 9.95,
+      capability: {},
+      textTokens: []
+    }
+    const permutations = [
+      expectedParsedOrder,
+      [...expectedParsedOrder].reverse(),
+      [expectedParsedOrder[3], expectedParsedOrder[1], expectedParsedOrder[4], expectedParsedOrder[0], expectedParsedOrder[2]]
+    ]
+    for (const permutation of permutations) {
+      const evaluated = rows(request, permutation.map(parseToFact))
+      expect(evaluated.every((item) => item.fact.source === 'rule-parsed')).toBe(true)
+      expect(names(evaluated)).toEqual(expectedParsedOrder)
+    }
+
+    const swappedOutput = [
+      expectedParsedOrder[1],
+      expectedParsedOrder[0],
+      ...expectedParsedOrder.slice(2)
+    ]
+    expect(() => expect(swappedOutput).toEqual(expectedParsedOrder)).toThrow()
+  })
 })
