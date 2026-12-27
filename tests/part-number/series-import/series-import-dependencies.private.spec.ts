@@ -179,7 +179,7 @@ describe('REWORK3 DoD4 — 隔离 Git 基线的真实 CLI 回放', () => {
 })
 
 describe('REWORK3 R1/R5 — 依赖闭包承重（真实内容变更同时触发 Level 3 与语义指纹）', () => {
-  it('实际消费依赖均已绑定，且任一真实变更同时升级 Level 3 并改变语义指纹', (context) => {
+  it('实际消费依赖均已绑定，且任一真实变更同时升级 Level 3 并改变语义指纹', async (context) => {
     const { temporaryDirectory, buildIsolatedFixture } = workflowWorkspace(context)
     const fixture = buildIsolatedFixture([SAMSUNG_INCREMENT_DIR])
     fixture.materialise(SAMSUNG_INCREMENT_DIR)
@@ -221,6 +221,7 @@ describe('REWORK3 R1/R5 — 依赖闭包承重（真实内容变更同时触发 
 
     // 逐文件单变量：真实修改内容（注释也改变字节）→ 必须同时升级 Level 3 且改变语义指纹
     for (const file of MATERIAL_DEPENDENCY_PROBES) {
+      await new Promise<void>((resolve) => setImmediate(resolve))
       const target = path.join(fixture.root, file)
       const original = readFileSync(target)
       try {

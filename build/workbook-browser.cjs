@@ -48,7 +48,7 @@ async function buildWorkbookBrowser() {
   })
   for (const input of Object.keys(result.metafile.inputs)) {
     const file = input.replaceAll('\\', '/')
-    const modularUuid = /\/node_modules\/uuid\/dist\/esm-browser\/[A-Za-z0-9_-]+\.js$/.test(file)
+    const modularUuid = /\/node_modules\/uuid\/dist\/(?:esm|cjs)-browser\/[A-Za-z0-9_-]+\.js$/.test(file)
     if ((!modularUuid && /\/(?:dist|browserify)\//.test(file)) || /(?:^|\/)[^/]+\.min\.js$/.test(file)) {
       throw new Error('Prebundled package input is not permitted in workbook: ' + file)
     }
