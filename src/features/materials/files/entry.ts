@@ -14,7 +14,9 @@ self.onmessage = async (event: MessageEvent) => {
           ? await exportTable(request.header, request.rows, request.format as FileFormat)
           : null
     if (!result) throw new Error('file-operation-invalid')
-    self.postMessage({ protocol: 1, ok: true, result })
+    // Export bytes have no remaining owner in this one-shot worker.
+    const transfer = 'bytes' in result ? [result.bytes.buffer] : []
+    self.postMessage({ protocol: 1, ok: true, result }, { transfer })
   } catch (error) {
     self.postMessage({
       protocol: 1,

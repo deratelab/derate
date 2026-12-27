@@ -1,20 +1,21 @@
-import { parseDcrField } from '@/domain/part-number'
-import { parseCapacitance, parseInductance, parsePower, parseVoltage } from '@/shared/units'
-import type { BomFieldRole } from './bom-field-roles'
 import {
+  extractResistorSpec,
+  matchCategoryName,
+  normalizeDielectricKey,
   parseCurrentAmps,
+  parseDcrField,
   parseTemperatureRequest,
   type CurrentDimension
 } from '@/domain/part-number'
-import { normalizeDielectricKey } from '@/domain/part-number'
-import { extractResistorSpec } from '@/domain/part-number'
-import { matchCategoryName } from '@/domain/part-number'
+import { parseCapacitance, parseInductance, parsePower, parseVoltage } from '@/shared/units'
+import type { BomFieldRole } from './bom-field-roles'
 import { LEGAL_PACKAGES, recordItem, type Draft } from './input-classification'
 import {
   applyCurrentRequest,
   applyResistorSpec,
   applyTcrRequest,
   classifyToken,
+  applyToken,
   consumeResistorVoltageToken,
   lookupSeriesInRegistry,
   normalizeQueryTokens
@@ -97,7 +98,7 @@ export function applyStructuredField(
         draft.c.fieldErrors.push({ field: 'category', value, code: 'INVALID_VALUE' })
         break
       }
-      if (draft.c.category === 'resistor') classifyToken('resistor', value, draft.query)
+      if (draft.c.category === 'resistor') applyToken(draft.query, classifyToken('resistor', value))
       recordItem(draft, 'STRUCTURAL', 'category', value)
       break
     case 'series': {

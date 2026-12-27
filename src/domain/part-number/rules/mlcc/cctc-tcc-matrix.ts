@@ -46,8 +46,6 @@ export interface CctcTccMatrixBlock {
 
 export const CCTC_TCC_SOURCE = {
   document: 'DRAAW108N/0 — 产品规格：通用系列',
-  documentPath:
-    'docs/maintenance/evidence/part-number/cctc-mlcc-sku-source-confirmation/raw/三环MLCC.pdf',
   sha256: 'B2DF0ACDC0462DAAB468502151C77AE88D3FD5A5E101254E6079D3FAFACFAC4E'
 } as const
 
@@ -165,20 +163,29 @@ function decodeBlocks(text: string): CctcTccMatrixBlock[] {
   )
 }
 
-/** Sparse ordinary cells, in source block/row order. */
-export const CCTC_TCC_MATRIX_BLOCKS: readonly CctcTccMatrixBlock[] = [
-  CCTC_TCC_MATRIX_0105,
-  CCTC_TCC_MATRIX_0201,
-  CCTC_TCC_MATRIX_0402,
-  CCTC_TCC_MATRIX_0603,
-  CCTC_TCC_MATRIX_0805,
-  CCTC_TCC_MATRIX_1206,
-  CCTC_TCC_MATRIX_1210,
-  CCTC_TCC_MATRIX_1812,
-  CCTC_TCC_MATRIX_2220
-].flatMap(decodeBlocks)
+// Decode only the requested case size. Importing the registry keeps the JSON packed.
+const matrixSources = new Map([
+  ['0105', CCTC_TCC_MATRIX_0105],
+  ['0201', CCTC_TCC_MATRIX_0201],
+  ['0402', CCTC_TCC_MATRIX_0402],
+  ['0603', CCTC_TCC_MATRIX_0603],
+  ['0805', CCTC_TCC_MATRIX_0805],
+  ['1206', CCTC_TCC_MATRIX_1206],
+  ['1210', CCTC_TCC_MATRIX_1210],
+  ['1812', CCTC_TCC_MATRIX_1812],
+  ['2220', CCTC_TCC_MATRIX_2220]
+])
+const decoded = new Map<string, readonly CctcTccMatrixBlock[]>()
+export function cctcMatrixBlocks(code: string): readonly CctcTccMatrixBlock[] {
+  const cached = decoded.get(code)
+  if (cached) return cached
+  const text = matrixSources.get(code)
+  if (!text) return []
+  const blocks = decodeBlocks(text)
+  decoded.set(code, blocks)
+  return blocks
+}
 
-let blocksByCode: ReadonlyMap<string, CctcTccMatrixBlock> | undefined
 const rowsByCode = new WeakMap<CctcTccMatrixBlock, ReadonlyMap<string, CctcTccMatrixRow>>()
 
 function rowsForCodes(block: CctcTccMatrixBlock): ReadonlyMap<string, CctcTccMatrixRow> {
@@ -261,8 +268,6 @@ export const CCTC_TCC_EXACT_PN_EVIDENCE: Readonly<Record<string, PartNumberEvide
   TCC0603X7R104K500CT: {
     kind: 'manufacturer-confirmed-pn',
     document: 'DRAAW108N/0 — 产品规格：通用系列 / Reel Label',
-    documentPath:
-      'docs/maintenance/evidence/part-number/cctc-mlcc-sku-source-confirmation/raw/三环MLCC.pdf',
     sha256: 'B2DF0ACDC0462DAAB468502151C77AE88D3FD5A5E101254E6079D3FAFACFAC4E',
     pages: [48],
     statement: '原厂页48标签图形明确显示完整 PN；标签示例不代表实际供货、可订购或额外认证。'
@@ -270,8 +275,6 @@ export const CCTC_TCC_EXACT_PN_EVIDENCE: Readonly<Record<string, PartNumberEvide
   TCC0603X5R106M6R3CT: {
     kind: 'manufacturer-confirmed-pn',
     document: 'DRAAW108N/0 — 产品规格：通用系列 / 特性曲线',
-    documentPath:
-      'docs/maintenance/evidence/part-number/cctc-mlcc-sku-source-confirmation/raw/三环MLCC.pdf',
     sha256: 'B2DF0ACDC0462DAAB468502151C77AE88D3FD5A5E101254E6079D3FAFACFAC4E',
     pages: [56],
     statement: '原厂页56特性曲线标题明确显示完整 PN；曲线示例不代表实际供货、可订购或额外认证。'
@@ -279,8 +282,6 @@ export const CCTC_TCC_EXACT_PN_EVIDENCE: Readonly<Record<string, PartNumberEvide
   TCC0603COG821J101CT: {
     kind: 'manufacturer-confirmed-pn',
     document: 'DRAAW108M/1-2023 — TCC0603COG821J101CT',
-    documentPath:
-      'docs/maintenance/evidence/part-number/cctc-mlcc-sku-source-confirmation/raw/TCC0603COG821J101CT.pdf',
     sha256: 'AAAC9D6974E037D999047672342DC807FF7174DBB7269FCA26D2EEEAC2134A99',
     pages: [1, 5, 6],
     statement: '承认书逐 PN 显示；不代表实际供货、可订购或额外认证。'
@@ -288,8 +289,6 @@ export const CCTC_TCC_EXACT_PN_EVIDENCE: Readonly<Record<string, PartNumberEvide
   TCC0603X5R106M250CT: {
     kind: 'manufacturer-confirmed-pn',
     document: 'DRAAW108N/1-2025 — TCC0603X5R106M250CT',
-    documentPath:
-      'docs/maintenance/evidence/part-number/cctc-mlcc-sku-source-confirmation/raw/TCC0603X5R106M250CT.pdf',
     sha256: 'BBCF37A7DF22994CBF0880F00F7E66C624BF585DB566FF372A8E1EC845688EC8',
     pages: [1, 5, 6],
     statement: '承认书逐 PN 显示；不代表实际供货、可订购或额外认证。'
@@ -401,12 +400,9 @@ export function findCctcTccMatrixMember(fields: {
   packagingCode: string
 }): CctcTccMatrixFact | null {
   if (fields.packagingCode !== 'T') return null
-  blocksByCode ??= new Map(
-    CCTC_TCC_MATRIX_BLOCKS.slice()
-      .reverse()
-      .map((block) => [block.packageCode + ':' + block.dielectricCode, block])
+  const block = cctcMatrixBlocks(fields.packageCode).find(
+    (item) => item.dielectricCode === fields.dielectricCode
   )
-  const block = blocksByCode.get(fields.packageCode + ':' + fields.dielectricCode)
   if (!block) return null
   const row = rowsForCodes(block).get(fields.capacitanceCode)
   if (
@@ -441,7 +437,8 @@ export function* cctcTccMatrixFactBatchesForRequest(
   if (!Number.isFinite(capacitanceF) || capacitanceF <= 0 || !packageEia) return
   const dielectricFilter = dielectric ? [dielectric] : ['C0G', 'X7R', 'X5R']
   const requestedPf = capacitanceF * 1e12
-  for (const block of CCTC_TCC_MATRIX_BLOCKS) {
+  if (shouldStop()) return
+  for (const block of cctcMatrixBlocks(packageEia === '01005' ? '0105' : packageEia)) {
     if (shouldStop()) return
     if (block.packageEia !== packageEia || !dielectricFilter.includes(block.dielectric)) continue
     let facts: CctcTccMatrixFact[] = []
@@ -473,7 +470,6 @@ export function cctcTccEvidenceFor(fact: CctcTccMatrixFact): PartNumberEvidence 
   return {
     kind: 'specification-derived',
     document: CCTC_TCC_SOURCE.document,
-    documentPath: CCTC_TCC_SOURCE.documentPath,
     sha256: CCTC_TCC_SOURCE.sha256,
     pages: [...new Set([7, fact.source.page, 33, 45])].sort((a, b) => a - b),
     statement: `规格表推导：联合矩阵物理页${fact.source.page}，行${fact.source.row}、列${fact.source.column}，原始单元格“${fact.source.rawCell}”；分段编码见物理页7、容差 profile 见页33、T包装 profile 见页45。完整PN未逐条证实，制造与订购待确认。`

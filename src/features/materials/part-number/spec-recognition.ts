@@ -1,6 +1,16 @@
-import type { PartCategory } from '@/domain/part-number'
-import { matchCategoryName } from '@/domain/part-number'
 import { normalizeLabelKey } from '@/shared/labels'
+import {
+  MANUFACTURER_IDENTITIES,
+  extractResistorSpec,
+  hasAmbiguousResistorSpecColumn,
+  isMalformedResistorCoreExpression,
+  isTcrLabel,
+  malformedUnderscoreSpecParts,
+  matchCategoryName,
+  readInvalidResistorSpecColumnCore,
+  type ManufacturerId,
+  type PartCategory
+} from '@/domain/part-number'
 import {
   mapSpecWidthCharacters,
   normalizeSpecAtomWidth,
@@ -9,21 +19,16 @@ import {
   formatOhm
 } from '@/shared/units'
 import {
-  extractResistorSpec,
-  hasAmbiguousResistorSpecColumn,
-  isMalformedResistorCoreExpression,
-  readInvalidResistorSpecColumnCore
-} from '@/domain/part-number'
-import { classifyToken, categoryDelimitedValue, isWholeResistanceValueToken } from './search-query'
-import { isTcrLabel } from '@/domain/part-number'
+  type RowTokens,
+  classifyToken,
+  categoryDelimitedValue,
+  isWholeResistanceValueToken
+} from './search-query'
 import { resolveBomFieldRole } from './bom-field-roles'
-import { malformedUnderscoreSpecParts } from '@/domain/part-number'
-import { MANUFACTURER_IDENTITIES, type ManufacturerId } from '@/domain/part-number'
 import {
   type UnsupportedDeviceKind,
   type SpecFieldName,
-  type RecognizedAttribute,
-  emptyQuery
+  type RecognizedAttribute
 } from './spec-understanding-model'
 
 interface CategoryEvidence {
@@ -266,7 +271,7 @@ export function malformedUnderscoreFieldOfToken(token: string): SpecFieldName | 
   const parts = malformedUnderscoreSpecParts(token)
   if (!parts) return null
   for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
-    const classification = classifyToken(category, parts.right, emptyQuery(), null, {
+    const classification = classifyToken(category, parts.right, null, {
       allowBareUnitlessValue: false
     })
     if (classification && !['category', 'dielectric', 'series'].includes(classification.field))
@@ -282,15 +287,11 @@ export function malformedUnderscoreFieldOfToken(token: string): SpecFieldName | 
  * 预扫描全部 token，识别既有电感能力（`10μH` 等核心值）与既有类别名证据（`电感`）；
  * 不新增 parser，也不把裸 mΩ 本身当作电感证据。
  */
-function hasInductorContext(tokens: readonly string[]): boolean {
+function hasInductorContext(tokens: readonly string[], row: RowTokens): boolean {
   for (const token of tokens) {
     if (DCR_LABELS.has(normalizeLabelKey(token))) return true
     if (matchCategoryName(token) === 'inductor') return true
-    const inductorScratch = emptyQuery()
-    if (
-      classifyToken('inductor', token, inductorScratch, null, { allowBareUnitlessValue: false })
-        ?.field === 'value'
-    ) {
+    if (row.read('inductor', token, false)?.field === 'value') {
       return true
     }
   }
@@ -300,13 +301,14 @@ function hasInductorContext(tokens: readonly string[]): boolean {
 /** 角色感知的核心参数证据收集（消费既有标准规格能力，不新增第二套类别扫描） */
 export function collectCategoryEvidence(
   tokens: readonly string[],
+  row: RowTokens,
   options: { fixedCategory?: PartCategory | null } = {}
 ): CategoryEvidence {
   const core = new Set<PartCategory>()
   const secondary = new Set<PartCategory>()
   // 先在完整上下文里确定 DCR 角色，再逐 token 收集证据。
   // 固定电感上下文（调用方已声明类别）同样属于整行上下文，不能反过来制造跨类核心。
-  const dcrContext = options.fixedCategory === 'inductor' || hasInductorContext(tokens)
+  const dcrContext = options.fixedCategory === 'inductor' || hasInductorContext(tokens, row)
   let pendingDcr = false
   for (const token of tokens) {
     // DCR 标签后的下一个 token 就是 DCR 值；成功或失败都按角色消费，不贡献电阻核心。
@@ -335,36 +337,21 @@ export function collectCategoryEvidence(
       continue
     }
     // 介质代码 → MLCC 结构证据（X7R 不是电阻 R 码）
-    const mlccScratch = emptyQuery()
-    if (
-      classifyToken('mlcc', token, mlccScratch, null, { allowBareUnitlessValue: false })?.field ===
-      'dielectric'
-    ) {
+    const mlcc = row.read('mlcc', token, false)
+    if (mlcc?.field === 'dielectric') {
       secondary.add('mlcc')
       continue
     }
     // 三类核心参数（仅单位/显式形式；裸数字不是类别证据）
-    const resistorScratch = emptyQuery()
-    if (
-      classifyToken('resistor', token, resistorScratch, null, { allowBareUnitlessValue: false })
-        ?.field === 'value'
-    ) {
+    if (row.read('resistor', token, false)?.field === 'value') {
       core.add('resistor')
       continue
     }
-    const capacitorScratch = emptyQuery()
-    if (
-      classifyToken('mlcc', token, capacitorScratch, null, { allowBareUnitlessValue: false })
-        ?.field === 'value'
-    ) {
+    if (mlcc?.field === 'value') {
       core.add('mlcc')
       continue
     }
-    const inductorScratch = emptyQuery()
-    if (
-      classifyToken('inductor', token, inductorScratch, null, { allowBareUnitlessValue: false })
-        ?.field === 'value'
-    ) {
+    if (row.read('inductor', token, false)?.field === 'value') {
       core.add('inductor')
     }
   }

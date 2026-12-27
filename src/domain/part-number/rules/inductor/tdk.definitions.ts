@@ -5,6 +5,7 @@
  * 例: VLS252010HBX-100M → 2520, 10μH, ±20%
  */
 
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 
 const TDK_TOLERANCE: Readonly<Record<string, string>> = {
@@ -43,10 +44,7 @@ function decodeTdkInductanceUh(code: string): string | null {
 // ═══════════════════════════════════════════════════════
 
 const tdkVlsRule: ManufacturerRule = {
-  id: 'tdk-vls',
-  manufacturer: 'TDK',
-  category: 'inductor',
-  series: 'VLS 金属功率电感',
+  ...describeRule('tdk-vls'),
   patterns: [
     {
       // 电感量段支持三位 EIA 码（100 → 10μH、101 → 100μH）与 R 小数记法（4R7 → 4.7μH、R47 → 0.47μH）
@@ -75,10 +73,7 @@ const tdkVlsRule: ManufacturerRule = {
 // ═══════════════════════════════════════════════════════
 
 const tdkClfRule: ManufacturerRule = {
-  id: 'tdk-clf',
-  manufacturer: 'TDK',
-  category: 'inductor',
-  series: 'CLF 绕线功率电感',
+  ...describeRule('tdk-clf'),
   patterns: [
     {
       regex: /^(CLF)(\d{4})([A-Z]*)-(\d*R\d+|\d{3})([MKNJ])$/i,
@@ -120,10 +115,7 @@ const SPM_VERIFIED_LXW: Record<string, string> = {
 }
 
 const tdkSpmRule: ManufacturerRule = {
-  id: 'tdk-spm',
-  manufacturer: 'TDK',
-  category: 'inductor',
-  series: 'SPM 大电流功率电感',
+  ...describeRule('tdk-spm'),
   patterns: [
     {
       regex: /^(SPM)(\d{4})([A-Z]*)-(\d+R\d)([MKNJ])$/i,

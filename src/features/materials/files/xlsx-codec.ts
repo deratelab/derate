@@ -84,7 +84,15 @@ export async function readWorkbook(
   }
   const workbook = new ExcelJS.Workbook()
   try {
-    await workbook.xlsx.load(bytes.slice().buffer)
+    // The worker already owns an exact buffer. Direct callers can pass a bounded view.
+    const buffer = bytes.buffer
+    await workbook.xlsx.load(
+      buffer instanceof ArrayBuffer &&
+        bytes.byteOffset === 0 &&
+        bytes.byteLength === buffer.byteLength
+        ? buffer
+        : new Uint8Array(bytes).buffer
+    )
   } catch {
     throw new Error('xlsx-container-invalid')
   }

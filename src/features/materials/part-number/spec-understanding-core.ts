@@ -18,13 +18,15 @@
  *   `candidate-evaluator`；`CandidateRequest` 仍是唯一匹配请求；
  * - 不经过显示格式化或精度截断再匹配；数值比较沿用 normalized equality。
  */
-import type { PartCategory } from '@/domain/part-number'
-import { buildSeriesRegistry, normalizeQueryTokens } from './search-query'
+import {
+  normalizeQueryTokenSpans,
+  resolveManufacturerId,
+  type CandidateRequest,
+  type PartCategory
+} from '@/domain/part-number'
+import { createRowTokens, normalizeQueryTokens } from './search-query'
 import { requestFromQuery } from './field-semantics'
-import type { CandidateRequest } from '@/domain/part-number'
 import type { BomFieldRole } from './bom-field-roles'
-import { normalizeQueryTokenSpans } from '@/domain/part-number'
-import { resolveManufacturerId } from '@/domain/part-number'
 import {
   type SpecDiagnostic,
   type UnverifiedSourcePn,
@@ -141,7 +143,8 @@ function resolveWholeInputPnOnly(
 function buildSpecUnderstandingCore(parser: InputParsePort | null) {
   function understandSpecInput(
     input: string,
-    options: SpecUnderstandingOptions
+    options: SpecUnderstandingOptions,
+    row = createRowTokens(options.catalog.entries)
   ): SpecUnderstanding {
     const entries = options.catalog.entries
     const raw = input.trim()
@@ -243,7 +246,7 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
       )
     }
 
-    const evidence = collectCategoryEvidence(categoryEvidenceTokens, {
+    const evidence = collectCategoryEvidence(categoryEvidenceTokens, row, {
       fixedCategory: options.fixedCategory ?? null
     })
     let category: PartCategory | null = null
@@ -457,7 +460,7 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
     }
 
     // 6) 描述 token 行走（字段权威 + 冲突检测）
-    const registry = category === 'resistor' ? null : buildSeriesRegistry(category, entries)
+    const registry = row.registry(category)
     const walkText = category === 'resistor' ? sourceNotes.resistorText : sourceNotes.text
     const walkTokenSpans = options.bomContext?.fieldSpans
       ? normalizeQueryTokenSpans(walkText).filter(
@@ -506,7 +509,8 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
       options.bomContext !== undefined,
       fieldEvidence,
       // 仅在正式 free-text 主 walk 启用负值探测；共享来源注记/BOM 预检查默认不启用。
-      true
+      true,
+      row
     )
     diagnostics.push(
       ...walk.crossCategoryLabels.map((label) => ({

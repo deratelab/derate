@@ -35,7 +35,9 @@ export class FileService {
     if (signal.aborted) throw new Error('cancelled')
     rejectLegacyXls(artifact.bytes, artifact.format, artifact.name)
     if (!isSpreadsheetFileFormat(artifact.format)) throw new Error('file-format-unsupported')
-    const bytes = artifact.bytes.slice()
+    // The port may lend a subview of an IPC frame or a retryable buffer.
+    // Only this exact-sized copy is detached when postMessage succeeds.
+    const bytes = new Uint8Array(artifact.bytes)
     const sheet = await this.run<ImportedSheet>(
       { operation: 'parse', format: artifact.format, bytes: bytes.buffer, layout },
       signal,
@@ -108,7 +110,11 @@ export class FileService {
         }
         finish(reply.ok ? undefined : new Error(reply.error), reply.result)
       }
-      worker.postMessage({ protocol: 1, ...request }, transfer)
+      try {
+        worker.postMessage({ protocol: 1, ...request }, transfer)
+      } catch {
+        finish(new Error('file-worker-failed'))
+      }
     })
   }
 }

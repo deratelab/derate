@@ -4,6 +4,7 @@
  * 系列：GRM（通用）/ GCM（车规）/ GRJ（软端）
  * 例：GRM188R71H104KA01 → 0603, 100nF, ±10%, 50V, X7R
  */
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 import { fmtMlccSize } from '@/shared/units'
 import { MLCC_VOLT, MLCC_DIEL, MLCC_TOL, parseCapacitanceCode } from './shared'
@@ -18,10 +19,7 @@ function formatThickness(code: string): string {
 }
 
 const murataGrm: ManufacturerRule = {
-  id: 'murata-grm',
-  manufacturer: 'Murata (村田)',
-  category: 'mlcc',
-  series: 'GRM 通用MLCC',
+  ...describeRule('murata-grm'),
   patterns: [
     {
       // GRM188R71H104KA01 / GCM188R71H104KA01 / GRJ188R71H104KA01

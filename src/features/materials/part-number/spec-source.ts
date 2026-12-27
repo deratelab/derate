@@ -1,6 +1,11 @@
-import type { PartCategory, ParsedPart, PartDatabaseEntry } from '@/domain/part-number'
-import { CATEGORY_SYNONYMS } from '@/domain/part-number'
 import { normalizeLabelKey } from '@/shared/labels'
+import {
+  CATEGORY_SYNONYMS,
+  isTcrLabel,
+  type ParsedPart,
+  type PartCategory,
+  type PartDatabaseEntry
+} from '@/domain/part-number'
 import {
   allPnLikeAtoms,
   classifyToken,
@@ -8,14 +13,12 @@ import {
   isPotentialSourcePnAtom,
   normalizeQueryTokens
 } from './search-query'
-import { isTcrLabel } from '@/domain/part-number'
 import {
   type SpecDiagnostic,
   type UnverifiedSourcePn,
   type SourceIdentity,
   type SpecUnderstandingOptions,
-  type InputParsePort,
-  emptyQuery
+  type InputParsePort
 } from './spec-understanding-model'
 import { malformedUnderscoreFieldOfToken } from './spec-recognition'
 import { walkDescription } from './spec-description'
@@ -97,9 +100,7 @@ export function extractSourceNotes(
     const tokens = normalizeQueryTokens(labeled?.[2] ?? fragment)
     for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
       const classified = tokens
-        .map((token) =>
-          classifyToken(category, token, emptyQuery(), null, { allowBareUnitlessValue: false })
-        )
+        .map((token) => classifyToken(category, token, null, { allowBareUnitlessValue: false }))
         .find((item) => item !== null && item.field !== 'category')
       const invalid = walkDescription(category, tokens, null).invalidFields[0]
       const field =

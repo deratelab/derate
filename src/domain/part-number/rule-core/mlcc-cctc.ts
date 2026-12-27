@@ -5,12 +5,12 @@
 import type { CctcTccMatrixFact } from '../rules/mlcc/cctc-tcc-matrix'
 import {
   CCTC_TCC_EXACT_PN_EVIDENCE,
-  CCTC_TCC_MATRIX_BLOCKS,
   cctcTccEvidenceFor,
   cctcTccMatrixFactBatchesForRequest,
   encodeCctcTccPartNumber,
   parseCctcTccMatrixPartNumber
 } from '../rules/mlcc/cctc-tcc-matrix'
+import { cctcDielectrics } from './descriptions'
 import { ruleBudgetStopped } from './budget'
 import { semanticRuleFingerprint } from './business-identities'
 import type {
@@ -67,9 +67,7 @@ const ASSUMPTIONS = [
 
 export const cctcRule: RuleModule = {
   decoderRuleId: 'cctc-mlcc',
-  preferenceDielectrics: Object.freeze([
-    ...new Set(CCTC_TCC_MATRIX_BLOCKS.map((block) => block.dielectric))
-  ]),
+  preferenceDielectrics: cctcDielectrics,
   identity: {
     ruleId: CCTC_RULE_ID,
     ruleVersion: CCTC_RULE_VERSION,

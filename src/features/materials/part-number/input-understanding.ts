@@ -1,3 +1,4 @@
+import { equal } from '@/shared/immutable'
 /** Raw evidence -> Intent -> controlled decode -> one staged request owner. */
 import {
   createLexicalSpecUnderstandingCore,
@@ -8,12 +9,22 @@ import {
 } from './spec-understanding-core'
 import { trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import { createCatalogContext } from './catalog-context'
-import type { RuleRegistry } from '@/domain/part-number'
+import {
+  CATEGORY_SYNONYMS,
+  normalizeQueryTokenSpans,
+  specFromInductorFormFields,
+  specFromMlccFormFields,
+  specFromResistorFormFields,
+  type CandidateRequest,
+  type InductorFormFields,
+  type MlccFormFields,
+  type PartCategory,
+  type ResistorFormFields,
+  type RuleRegistry,
+  type SpecScoreField
+} from '@/domain/part-number'
 import type { BusinessParseResult } from '@/domain/part-number/rule-core'
 import type { BusinessFact } from './candidate-evaluation'
-import { specFromResistorFormFields, type ResistorFormFields } from '@/domain/part-number'
-import { specFromInductorFormFields, type InductorFormFields } from '@/domain/part-number'
-import { specFromMlccFormFields, type MlccFormFields } from '@/domain/part-number'
 import { projectResistorParams, projectResistorRequest } from './categories/resistor/projection'
 import { projectInductorParams, projectInductorRequest } from './categories/inductor/projection'
 import { projectMlccParams, projectMlccRequest } from './categories/mlcc/projection'
@@ -25,11 +36,10 @@ import {
 } from './input-context-core'
 import { collectCategorySignalsWithParser } from './category-signals'
 import { createBomInputAssembler } from './bom-input'
-import { categoryDelimitedValue, isPotentialSourcePnAtom } from './search-query'
-import { normalizeQueryTokenSpans } from '@/domain/part-number'
-import { CATEGORY_SYNONYMS } from '@/domain/part-number'
-import type { CandidateRequest } from '@/domain/part-number'
-import type { PartCategory, SpecScoreField } from '@/domain/part-number'
+import { createRowTokens, categoryDelimitedValue, isPotentialSourcePnAtom } from './search-query'
+const core = createLexicalSpecUnderstandingCore()
+const bomAssembler = createBomInputAssembler(core.isKnownSourceWord, core.recognizeAttribute)
+
 const SCORE_FIELDS: readonly SpecScoreField[] = [
   'value',
   'package',
@@ -113,10 +123,9 @@ function prepare(
   raw: string,
   options: SpecUnderstandingOptions,
   declaredSources: readonly string[] = [],
-  classification: InputClassification | null = null
+  row = createRowTokens(options.catalog.entries)
 ): PreparedBusinessInput {
-  const core = createLexicalSpecUnderstandingCore()
-  let understanding = core.understandSpecInput(raw, options)
+  let understanding = core.understandSpecInput(raw, options, row)
   const tokens = normalizeQueryTokenSpans(raw)
   const categoryLedDescription = tokens.some(
     ({ text }) => /[\u3400-\u9fff]/.test(text) && CATEGORY_SYNONYMS.get(text) !== undefined
@@ -209,19 +218,11 @@ function prepare(
     source: {},
     intent,
     understanding,
-    classification,
+    classification: null,
     request: understanding.request,
     sourcePns,
     ruleEvidence: [],
-    blocked:
-      understanding.blocked ||
-      Boolean(
-        classification &&
-          (classification.fieldErrors.length ||
-            classification.ambiguities.length ||
-            classification.requestErrors.length ||
-            classification.categoryConflict)
-      ),
+    blocked: understanding.blocked,
     requestVersion: 1,
     symbolRoles: tokens.flatMap((token) => {
       const value = categoryDelimitedValue(token.text)
@@ -257,15 +258,12 @@ export function prepareBusinessBom(
       : input.text.length > 16384
   )
     throw new Error('input-limit')
-  const core = createLexicalSpecUnderstandingCore()
-  const assembled = createBomInputAssembler(
-    core.isKnownSourceWord,
-    core.recognizeAttribute
-  ).prepareBomUnderstandingInput(
+  const assembled = bomAssembler.prepareBomUnderstandingInput(
     input.context === 'STRUCTURED_BOM_FIELDS' ? input.fields : undefined,
     input.context === 'FULL_BOM_ROW' ? input.text : ''
   )
   const catalog = entriesOf(options.facts)
+  const row = createRowTokens(catalog.entries)
   const preliminary = prepare(
     assembled.input.text,
     {
@@ -273,19 +271,25 @@ export function prepareBusinessBom(
       fixedCategory: input.category,
       bomContext: { ...assembled.input, fieldSpans: assembled.fieldSpans }
     },
-    assembled.input.sourcePns
+    assembled.input.sourcePns,
+    row
   )
   const category = input.category ?? preliminary.intent.category
   const classification = category
-    ? classifyInputWithResolver({ ...input, category }, catalog, (text, declared) => {
-        const detected = collectCategorySignalsWithParser(text, () => null)[0]?.category ?? null
-        return {
-          category: declared ?? detected,
-          declared: declared ?? null,
-          detected,
-          conflict: Boolean(declared && detected && declared !== detected)
-        }
-      })
+    ? classifyInputWithResolver(
+        { ...input, category },
+        catalog,
+        (text, declared) => {
+          const detected = collectCategorySignalsWithParser(text, () => null)[0]?.category ?? null
+          return {
+            category: declared ?? detected,
+            declared: declared ?? null,
+            detected,
+            conflict: Boolean(declared && detected && declared !== detected)
+          }
+        },
+        row
+      )
     : null
   // Named value columns retain their existing semantics, independently of free-text bare numbers.
   const request =
@@ -444,12 +448,9 @@ export function supplementBusinessInput(
           : []
       )
       .filter((candidate) => candidate.value !== undefined)
-    const distinct = [...new Set(candidates.map((candidate) => JSON.stringify(candidate.value)))]
     const existing = fieldValue(request, field)
     if (existing !== undefined) {
-      for (const difference of candidates.filter(
-        (item) => JSON.stringify(item.value) !== JSON.stringify(existing)
-      ))
+      for (const difference of candidates.filter((item) => !equal(item.value, existing)))
         diagnostics.push({
           kind: 'FIELD_SOURCE_DIFF',
           field,
@@ -459,7 +460,7 @@ export function supplementBusinessInput(
       continue
     }
     if (value.intent.fields[field] && value.intent.fields[field] !== 'missing') continue
-    if (distinct.length > 1) {
+    if (candidates.some((item) => !equal(item.value, candidates[0].value))) {
       diagnostics.push({
         kind: 'PN_FALLBACK_CONFLICT',
         field,

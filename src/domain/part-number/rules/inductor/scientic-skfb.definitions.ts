@@ -37,6 +37,7 @@
  * 未逐条取得单品规格书核对，故不纳入；需要时另行 pilot。
  */
 
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 
 /** 经原厂单品规格书核对的 Dimension 码 → 名义 L×W footprint（只登记已核实项，不外推） */
@@ -100,10 +101,7 @@ const SKFB_VERIFIED_TRIPLES: ReadonlySet<string> = new Set(
 )
 
 const scienticSkfb: ManufacturerRule = {
-  id: 'scientic-skfb',
-  manufacturer: 'Scientic',
-  category: 'inductor',
-  series: 'SKFB',
+  ...describeRule('scientic-skfb'),
   patterns: SKFB_VERIFIED_PNS.map((pn) => ({
     // 字面量整体锚定：`^` … `$` 之间是已证实 PN 的精确文本，无任何可选择分段。
     // 这是唯一的准入路径——不存在按分段枚举再组合的 pattern。

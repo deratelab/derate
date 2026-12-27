@@ -1,12 +1,12 @@
-import type { PartCategory } from '@/domain/part-number'
-import type { SearchQuery, SeriesRegistry } from './search-query'
-import type {
-  CurrentRequest,
-  RequestError,
-  TemperatureRequest,
-  TcrValue
+import {
+  PACKAGE_SIZES,
+  type CurrentRequest,
+  type PartCategory,
+  type RequestError,
+  type TcrValue,
+  type TemperatureRequest
 } from '@/domain/part-number'
-import { PACKAGE_SIZES } from '@/domain/part-number'
+import type { SearchQuery, SeriesRegistry, RowTokens } from './search-query'
 
 /** 三个输入上下文（与语料 schema `tests/part-number/corpus/case-schema.ts` 的保留枚举逐字一致） */
 export const PART_INPUT_CONTEXTS = [
@@ -119,6 +119,7 @@ export interface Draft {
   c: InputClassification
   query: SearchQuery
   registry: SeriesRegistry | null
+  row: RowTokens
   manufacturerIndex: ReadonlySet<string>
   /** 仅记录、不参与候选匹配的能力字段 */
   capabilityExtra: { tcr?: string; temperature?: string; voltage?: number }

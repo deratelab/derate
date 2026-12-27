@@ -21,6 +21,7 @@ const MATERIAL_DEPENDENCY_PROBES = [
   'src/domain/part-number/categories/resistor/gr-voltage-table.ts',
   'src/domain/part-number/rule-core/business-parser.ts',
   'src/domain/part-number/rule-core/business-assets.ts',
+  'src/domain/part-number/rule-core/descriptions.ts',
   'src/domain/part-number/rule-core/index.ts',
   'src/domain/part-number/categories/inductor/dcr.ts',
   'src/domain/part-number/categories/inductor/spec.ts',

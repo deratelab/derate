@@ -33,6 +33,7 @@
  * 不在此规则内：特殊系列、车规/其它认证、B/W包装和没有联合矩阵证据的字段组合。
  */
 
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 import { fmtMlccSize } from '@/shared/units'
 import { parseCapacitanceCode } from './shared'
@@ -128,10 +129,7 @@ const CCTC_VERIFIED_PNS: readonly {
 ]
 
 const cctcTcc: ManufacturerRule = {
-  id: 'cctc-mlcc',
-  manufacturer: 'CCTC (三环)',
-  category: 'mlcc',
-  series: 'TCC',
+  ...describeRule('cctc-mlcc'),
   patterns: [
     ...CCTC_VERIFIED_PNS.map((pn) => ({
       // 字面量整体锚定：`^` … `$` 之间是已证实 PN 的精确文本，无任何可选择分段。

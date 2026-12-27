@@ -4,6 +4,7 @@
  * 系列：CC（通用，EIA 尺寸直接出现在料号中）
  * 例：CC0603KRX7R9BB104 → 0603, 100nF, ±10%, 50V, X7R
  */
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 import { fmtMlccSize } from '@/shared/units'
 import { MLCC_TOL, parseCapacitanceCode } from './shared'
@@ -36,10 +37,7 @@ const YAGEO_DIEL: Record<string, string> = {
 }
 
 const yageoCc: ManufacturerRule = {
-  id: 'yageo-cc',
-  manufacturer: 'Yageo (国巨)',
-  category: 'mlcc',
-  series: 'CC 通用MLCC',
+  ...describeRule('yageo-cc'),
   patterns: [
     {
       // CC0603KRX7R9BB104

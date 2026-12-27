@@ -216,8 +216,20 @@ export function consumeCurrentLabel(
   tokens: readonly string[],
   index: number,
   state: CurrentTokenState,
-  apply: (dim: CurrentDimension, value: number) => void
+  apply: (dim: CurrentDimension, value: number) => void,
+  invalid?: (raw: string) => void
 ): number {
+  const token = tokens[index]
+  if (state.pending) {
+    const dim = state.pending
+    state.pending = null
+    const amps = parseCurrentAmps(token)
+    if (amps > 0) {
+      apply(dim, amps)
+      return 1
+    }
+    invalid?.(dim + ' ' + token)
+  }
   const phrase = matchCurrentLabelPhrase(tokens, index)
   if (phrase) {
     state.pending = phrase.dim
@@ -228,19 +240,11 @@ export function consumeCurrentLabel(
     if (label.value !== undefined) {
       apply(label.dim, label.value)
       state.pending = null
-    } else {
+    } else if (invalid && /[:=]/.test(token)) invalid(token)
+    else {
       state.pending = label.dim
     }
     return 1
-  }
-  if (state.pending) {
-    const dim = state.pending
-    state.pending = null
-    const amps = parseCurrentAmps(tokens[index])
-    if (amps > 0) {
-      apply(dim, amps)
-      return 1
-    }
   }
   return 0
 }

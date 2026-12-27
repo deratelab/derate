@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { previewBomColumns, validateBomOverrides } from '@/features/materials/files/bom-columns'
 import ExcelJS from 'virtual:derate-workbook'
 import { readFileSync } from 'node:fs'
@@ -28,6 +28,41 @@ describe('real bounded file codecs', () => {
     release('late-native-grant')
     await cancelled
     expect(consumed).toBe(false)
+  })
+  it('transfers only the borrowed payload and can retry after in-flight cancellation', async () => {
+    const frame = new Uint8Array([99, 65, 66, 98])
+    const payload = frame.subarray(1, 3)
+    const replies: Array<() => void> = []
+    const transferred: number[][] = []
+    class FileWorker {
+      onmessage!: (event: { data: unknown }) => void
+      terminate() {}
+      postMessage(request: { bytes: ArrayBuffer }, transfer: ArrayBuffer[]) {
+        const received = structuredClone(request, { transfer })
+        expect(request.bytes.byteLength).toBe(0)
+        transferred.push([...new Uint8Array(received.bytes)])
+        replies.push(() => this.onmessage({ data: { protocol: 1, ok: true, result: { rows: [] } } }))
+      }
+    }
+    vi.stubGlobal('Worker', FileWorker)
+    try {
+      const service = new FileService({
+        choose: async () => null,
+        consume: async () => ({ name: 'a.csv', format: 'csv', sha256: '', bytes: payload })
+      })
+      const first = expect(service.consume('a')).rejects.toThrow('cancelled')
+      await Promise.resolve()
+      service.cancel()
+      await first
+      const retried = service.consume('b')
+      await Promise.resolve()
+      for (const reply of replies) reply()
+      expect((await retried).sheet.rows).toEqual([])
+      expect(transferred).toEqual([[65,66],[65,66]])
+      expect([...frame]).toEqual([99,65,66,98])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
   it('uses a bounded binary frame instead of a JSON number array', () => {
     const bytes = new Uint8Array([0, 255, 3, 5])

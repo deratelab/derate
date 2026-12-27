@@ -142,6 +142,7 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   // 实际使用的 V2 decoder / evaluator 与明确的事实资格
   'src/domain/part-number/rule-core/business-parser.ts',
   'src/domain/part-number/rule-core/business-assets.ts',
+  'src/domain/part-number/rule-core/descriptions.ts',
   'src/domain/part-number/rule-core/index.ts',
   'src/domain/part-number/rule-core/types.ts',
   'src/domain/part-number/rule-core/registry.ts',

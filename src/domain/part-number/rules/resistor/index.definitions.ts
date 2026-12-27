@@ -7,6 +7,7 @@
  * 所有解释结果包含功率参数（低阻值时功率可能变化）
  */
 
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 import { getPower } from '../../package-config'
 import { ohmDisplayDecimals } from '@/shared/units'
@@ -222,12 +223,11 @@ const grSizes = '(0105|0201|0402|0603|0805|1206|1210|1812|2010|2512)'
  *     不做无关收窄）
  *   - 后缀：G00（与 GR 一致，标准品、00 TCR）
  */
-function makeDingshengRule(id: string, series: string, prefix: string): ManufacturerRule {
+function makeDingshengRule(prefix: 'GR' | 'AG'): ManufacturerRule {
+  const description = describeRule(prefix === 'GR' ? 'dingsheng-gr' : 'dingsheng-ag')
+  const { series } = description
   return {
-    id,
-    manufacturer: 'GaintOhm (鼎声)',
-    category: 'resistor',
-    series,
+    ...description,
     patterns: [
       {
         // GR1206J100KT5G00 / GR0603F1002TBG00 / AG0402J200KTBG00 / AG0603F10KT5G00
@@ -263,10 +263,10 @@ function makeDingshengRule(id: string, series: string, prefix: string): Manufact
 }
 
 /** 鼎声 GR — 工业级通用厚膜电阻 */
-const dingshengGR = makeDingshengRule('dingsheng-gr', 'GR 厚膜电阻', 'GR')
+const dingshengGR = makeDingshengRule('GR')
 
 /** 鼎声 AG — 车规级通用厚膜电阻（编码与 GR 完全同构，仅前缀/系列不同） */
-const dingshengAG = makeDingshengRule('dingsheng-ag', 'AG 车规级厚膜电阻', 'AG')
+const dingshengAG = makeDingshengRule('AG')
 
 // ═══════════════════════════════════════════════
 // Yageo 国巨 — RC/AC 系列 (修正版)
@@ -274,10 +274,7 @@ const dingshengAG = makeDingshengRule('dingsheng-ag', 'AG 车规级厚膜电阻'
 // ═══════════════════════════════════════════════
 
 const yageoRC: ManufacturerRule = {
-  id: 'yageo-rc',
-  manufacturer: 'Yageo (国巨)',
-  category: 'resistor',
-  series: 'RC/AC 厚膜电阻',
+  ...describeRule('yageo-rc'),
   patterns: [
     {
       // value 含 K/M/R 乘数: 10KL, 100KL, 1M, 4R7, 0R1, 10R
@@ -308,10 +305,7 @@ const yageoRC: ManufacturerRule = {
 // ═══════════════════════════════════════════════
 
 const uniohm: ManufacturerRule = {
-  id: 'uniohm',
-  manufacturer: 'UniOhm (厚声)',
-  category: 'resistor',
-  series: '厚膜电阻',
+  ...describeRule('uniohm'),
   patterns: [
     {
       // Standard UniOhm SKUs have a dedicated structured grammar above.
@@ -327,10 +321,7 @@ const uniohm: ManufacturerRule = {
 // ═══════════════════════════════════════════════
 
 const samsung: ManufacturerRule = {
-  id: 'samsung-rc',
-  manufacturer: 'Samsung (三星)',
-  category: 'resistor',
-  series: 'RC 厚膜电阻',
+  ...describeRule('samsung-rc'),
   patterns: [
     {
       regex: /^(RC)(1\d{3})([A-Z])(\d+)([A-Z]*)$/i,
@@ -355,10 +346,7 @@ const samsung: ManufacturerRule = {
 // ═══════════════════════════════════════════════
 
 const vishay: ManufacturerRule = {
-  id: 'vishay-crcw',
-  manufacturer: 'Vishay',
-  category: 'resistor',
-  series: 'CRCW 厚膜',
+  ...describeRule('vishay-crcw'),
   patterns: [
     {
       regex: /^(CRCW)(\d{4})(\d+[RKM]?\d*)([A-Z])([A-Z0-9]*)$/i,
@@ -372,10 +360,7 @@ const vishay: ManufacturerRule = {
 // ═══════════════════════════════════════════════
 
 const fenghua: ManufacturerRule = {
-  id: 'fenghua',
-  manufacturer: 'Fenghua (风华高科)',
-  category: 'resistor',
-  series: '厚膜电阻',
+  ...describeRule('fenghua'),
   patterns: [
     {
       regex: /^(FRC)(\d{4})([A-Z])(\d+[Rr]?\d*)([A-Z]+)$/i,
@@ -410,10 +395,7 @@ const fenghua: ManufacturerRule = {
 // ═══════════════════════════════════════════════
 
 const ralec: ManufacturerRule = {
-  id: 'ralec',
-  manufacturer: 'Ralec (旺诠)',
-  category: 'resistor',
-  series: 'RTT 厚膜',
+  ...describeRule('ralec'),
   patterns: [
     {
       regex: /^(RTT)(\d{2})(\d+[RKM]?\d*)([A-Z])([A-Z]+)$/i,
@@ -439,10 +421,7 @@ const ralec: ManufacturerRule = {
 }
 
 const walsin: ManufacturerRule = {
-  id: 'walsin',
-  manufacturer: 'Walsin (华新科)',
-  category: 'resistor',
-  series: 'WR 厚膜',
+  ...describeRule('walsin'),
   patterns: [
     {
       regex: /^(WR)(\d{2})([A-Z])(\d+[Rr]?\d*)([A-Z])([A-Z]+)$/i,
@@ -470,10 +449,7 @@ const walsin: ManufacturerRule = {
 }
 
 const cctc: ManufacturerRule = {
-  id: 'cctc',
-  manufacturer: 'CCTC (三环)',
-  category: 'resistor',
-  series: 'TC 厚膜',
+  ...describeRule('cctc'),
   patterns: [
     {
       regex: /^(TC)-0(\d)([A-Z])(\d+[Rr]?\d*)([A-Z]+)$/i,
@@ -550,10 +526,7 @@ function resistorParams(
 //   - 阻值负乘幂支持 J/K/L/M/N（E-24 首位 0 固定、E-96 3 位有效 + 第 4 位乘幂 0-9/J-N）；
 //   - 尾部（原 包装+数量+特性）允许未知编码（如 'T?E'、'***'），尽力解析 T/数量/E，其余忽略。
 const uniohmStd: ManufacturerRule = {
-  id: 'uniohm-std',
-  manufacturer: 'UniOhm (厚声)',
-  category: 'resistor',
-  series: '厚膜电阻 (标准料号)',
+  ...describeRule('uniohm-std'),
   patterns: [
     {
       regex: /^(\d{4})(WH|WM|WG|WA|W8|W3|W4|W2|07|1W)([DFGJ])(\d{3}[0-9JKLMN])(.{0,6})$/i,
@@ -615,10 +588,7 @@ const uniohmStd: ManufacturerRule = {
 // 实测反馈 2026-08-26：RC2010JK-070RL（0Ω 跳线，K=凹槽卷盘）需可解析——阻值段支持 0R 跳线码（0RL），
 // 默认码 P 可选；K 为包装方式（Embossed），07 为卷盘尺寸（不显示数量）。
 const rcSeries: ManufacturerRule = {
-  id: 'rc-reel-series',
-  manufacturer: 'Yageo (国巨)',
-  category: 'resistor',
-  series: 'RC 厚膜 (卷盘 07/13)',
+  ...describeRule('rc-reel-series'),
   patterns: [
     {
       // 阻值段支持 0R 跳线码(0RL)与 K/M 小数点；默认码 P/L/K 等单字母后缀（实测 RC0603FR-7W2R2L 以 L 结尾）
@@ -658,10 +628,7 @@ const rcSeries: ManufacturerRule = {
 // ── 3. Yageo 国巨 — RL 系列（全球料号，默认码 L）
 // RL0805FR-079R76L → 0805 / ±1% / 纸带 / 7 英寸卷盘 / 9.76Ω
 const yageoRL: ManufacturerRule = {
-  id: 'yageo-rl',
-  manufacturer: 'Yageo (国巨)',
-  category: 'resistor',
-  series: 'RL 精密厚膜',
+  ...describeRule('yageo-rl'),
   patterns: [
     {
       // 默认码 L 为必填位（用户编码结构第 7 段）
@@ -744,10 +711,7 @@ const MS_SIZE_POWER: Record<string, MsConf> = {
   '28': { size: '2628', power: '4W' }
 }
 const msSeries: ManufacturerRule = {
-  id: 'ms-metal-strip',
-  manufacturer: 'UniOhm (厚声)',
-  category: 'resistor',
-  series: '金属模压/合金 (Metal Strip)',
+  ...describeRule('ms-metal-strip'),
   patterns: [
     {
       regex:
@@ -808,10 +772,7 @@ const CS_SIZE_POWER: Record<string, { size: string; power: string }> = {
   '12': { size: '2512', power: '1W' }
 }
 const csSeries: ManufacturerRule = {
-  id: 'uniohm-cs',
-  manufacturer: 'UniOhm (厚声)',
-  category: 'resistor',
-  series: 'CS 合金/低阻',
+  ...describeRule('uniohm-cs'),
   patterns: [
     {
       // 结构同 MS：CS + 系列 + 功率码(可省略/宽匹配) + 精度 + 阻值4位 + 包装 + 数量 + 特性
@@ -852,10 +813,7 @@ const csSeries: ManufacturerRule = {
 // ── 5. CR 系列贴片电阻（13 位：系列+尺寸+精度+功率+阻值+包装；制造商 LIZ 丽智电子（用户确认 2026-08-25））
 // CR0805J80472G → 0805 / ±5% / 1/8W / 4.7kΩ / 卷盘
 const crSeries: ManufacturerRule = {
-  id: 'cr-13-series',
-  manufacturer: 'LIZ (丽智电子)',
-  category: 'resistor',
-  series: 'CR 贴片电阻',
+  ...describeRule('cr-13-series'),
   patterns: [
     {
       regex: /^CR(\d{4})([BCDFGJK])([12348AFH])(\d{1,3}R\d{1,2}|\d{4})([GVD])$/i,

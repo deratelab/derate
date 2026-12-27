@@ -4,6 +4,7 @@
  * 系列：C（通用，metric 尺寸）
  * 例：C1608X7R1H104K080AA → 0603, 100nF, ±10%, 50V, X7R
  */
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 import { fmtMlccSize } from '@/shared/units'
 import { MLCC_VOLT, MLCC_TOL, parseCapacitanceCode } from './shared'
@@ -21,10 +22,7 @@ const TDK_DIEL: Record<string, string> = {
 }
 
 const tdkC: ManufacturerRule = {
-  id: 'tdk-c',
-  manufacturer: 'TDK',
-  category: 'mlcc',
-  series: 'C 通用MLCC',
+  ...describeRule('tdk-c'),
   patterns: [
     {
       // C1608X7R1H104K080AA

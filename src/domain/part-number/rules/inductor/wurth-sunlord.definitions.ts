@@ -5,6 +5,7 @@
  * 顺络 SWPA 系列: SWPA5040S100MT
  */
 
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 
 // ═══════════════════════════════════════════════════════
@@ -14,10 +15,7 @@ import type { ManufacturerRule, ParsedParam } from '../../types'
 // ═══════════════════════════════════════════════════════
 
 const wurthWe: ManufacturerRule = {
-  id: 'wurth-we',
-  manufacturer: 'Würth Elektronik',
-  category: 'inductor',
-  series: 'WE 系列功率电感',
+  ...describeRule('wurth-we'),
   patterns: [
     {
       // 744 + type(3) + value(3)
@@ -70,10 +68,7 @@ const SWPA_VERIFIED_LXW: Record<string, string> = {
 }
 
 const sunlordSwpa: ManufacturerRule = {
-  id: 'sunlord-swpa',
-  manufacturer: 'Sunlord (顺络)',
-  category: 'inductor',
-  series: 'SWPA 功率电感',
+  ...describeRule('sunlord-swpa'),
   patterns: [
     {
       regex: /^(SWPA)(\d{4})([A-Z])(\d+)([MKN])T?$/i,

@@ -4,6 +4,7 @@
  * 系列：CL（通用）
  * 例：CL10B104KB8NNNC → 0603, 100nF, ±10%, 50V, X7R
  */
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 import { fmtMlccSize } from '@/shared/units'
 import { MLCC_TOL, parseCapacitanceCode } from './shared'
@@ -90,10 +91,7 @@ const SAMSUNG_VOLT: Record<string, string> = {
 }
 
 const samsungCl: ManufacturerRule = {
-  id: 'samsung-cl',
-  manufacturer: 'Samsung (三星)',
-  category: 'mlcc',
-  series: 'CL 通用MLCC',
+  ...describeRule('samsung-cl'),
   patterns: [
     {
       // CL10B104KB8NNNC

@@ -27,7 +27,6 @@ export {
   type TemperatureRequest,
   candidateCurrents,
   consumeCurrentLabel,
-  matchCurrentLabelPhrase,
   currentDimensionLabel,
   isTcrLabel,
   mergeCurrentRequest,

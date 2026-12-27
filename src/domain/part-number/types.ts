@@ -11,7 +11,6 @@ export interface PartNumberEvidence {
   readonly kind: 'manufacturer-confirmed-pn' | 'specification-derived'
   readonly document: string
   /** 仓库内证据原件相对路径 */
-  readonly documentPath: string
   readonly sha256: string
   readonly pages: readonly number[]
   readonly statement: string

@@ -4,6 +4,7 @@
  * 常见系列: LQH, LQW, LQM, LQP, DFE, DEM 等
  */
 
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 
 // ═══════════════════════════════════════════════════════
@@ -23,10 +24,7 @@ const LQH_SIZE: Record<string, string> = {
 }
 
 const murataLqhRule: ManufacturerRule = {
-  id: 'murata-lqh',
-  manufacturer: 'Murata (村田)',
-  category: 'inductor',
-  series: 'LQH 绕线功率电感',
+  ...describeRule('murata-lqh'),
   patterns: [
     {
       // 电感量段支持两种编码：三位整数（100 → 10μH）与 R 记法（4R7 → 4.7μH）
@@ -68,10 +66,7 @@ function parseLqwInductance(code: string): number | null {
 }
 
 const murataLqwRule: ManufacturerRule = {
-  id: 'murata-lqw',
-  manufacturer: 'Murata (村田)',
-  category: 'inductor',
-  series: 'LQW 绕线高频电感',
+  ...describeRule('murata-lqw'),
   patterns: [
     {
       // 结构: LQW + 尺寸(15/18/2) + 系列(AN/DN等) + 感值(10N/4N7/R10/1R0) + 精度码(1位字母) + 规格与包装后缀(2~4位)
@@ -98,10 +93,7 @@ const murataLqwRule: ManufacturerRule = {
 // ═══════════════════════════════════════════════════════
 
 const murataGeneral: ManufacturerRule = {
-  id: 'murata-general-inductor',
-  manufacturer: 'Murata (村田)',
-  category: 'inductor',
-  series: '通用料号',
+  ...describeRule('murata-general-inductor'),
   patterns: [
     {
       // 中间段限定为字母（系列/结构码），避免惰性前缀吞掉 `4R7` 之类的

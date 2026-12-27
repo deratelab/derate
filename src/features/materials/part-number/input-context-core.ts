@@ -14,7 +14,15 @@
  *   非法字段值报告字段错误且不回退到其它语义；
  * - TCR / 温度 / 耐压进入 capability 模型，compatible/reference 由品类定义和公共 evaluator 判定。
  */
-import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number'
+import {
+  consumeCurrentLabel,
+  matchCategoryName,
+  parseTcrRequest,
+  parseTemperatureRequest,
+  type CurrentTokenState,
+  type PartCategory,
+  type PartDatabaseEntry
+} from '@/domain/part-number'
 import type { CatalogContext } from './catalog-context'
 import { parseVoltage } from '@/shared/units'
 import { resolveBomFieldRole, type BomFieldRole } from './bom-field-roles'
@@ -26,27 +34,19 @@ import {
   type PartInputContext
 } from './input-classification'
 import { applyStructuredField } from './structured-bom-fields'
-import { matchCategoryName } from '@/domain/part-number'
 import {
   applyCurrentRequest,
   applyTcrRequest,
-  buildSeriesRegistry,
+  createRowTokens,
+  type RowTokens,
+  applyToken,
   classifyToken,
   consumeResistorVoltageToken,
   isCompletePartNumberToken,
-  isResistorSpecAfterTcr,
+  consumeTcrLabel,
   normalizeQueryTokens,
   parseSearchQuery
 } from './search-query'
-import {
-  currentDimensionLabel,
-  isTcrLabel,
-  matchCurrentLabelPhrase,
-  parseCurrentAmps,
-  parseTcrRequest,
-  parseTemperatureRequest,
-  type CurrentDimension
-} from '@/domain/part-number'
 
 export { resolveBomFieldRole, type BomFieldRole } from './bom-field-roles'
 export {
@@ -192,7 +192,8 @@ function buildManufacturerIndex(entries: readonly PartDatabaseEntry[]): Readonly
 function createDraft(
   context: PartInputContext,
   category: PartCategory,
-  entries: readonly PartDatabaseEntry[]
+  entries: readonly PartDatabaseEntry[],
+  row: RowTokens
 ): Draft {
   return {
     c: {
@@ -223,7 +224,8 @@ function createDraft(
       textTokens: [],
       requestErrors: []
     },
-    registry: category === 'resistor' ? null : buildSeriesRegistry(category, entries),
+    registry: row.registry(category),
+    row,
     manufacturerIndex: buildManufacturerIndex(entries),
     capabilityExtra: {},
     specParts: [],
@@ -264,7 +266,7 @@ function degradeAmbiguousNumber(draft: Draft, token: string): void {
 function consumeIdentityToken(draft: Draft, token: string): boolean {
   if (matchCategoryName(token)) {
     // 电阻复用自由文本的类别冲突判断，不能在 BOM 身份消费时静默丢弃跨类标签。
-    if (draft.c.category === 'resistor') classifyToken('resistor', token, draft.query)
+    if (draft.c.category === 'resistor') applyToken(draft.query, classifyToken('resistor', token))
     recordItem(draft, 'STRUCTURAL', 'category', token)
     return true
   }
@@ -316,28 +318,10 @@ function isKnownManufacturer(draft: Draft, text: string): boolean {
   return draft.manufacturerIndex.has(t)
 }
 
-/**
- * 规格片段 token 分类（BOM 上下文）：
- * 只有携带可识别单位 / RKM / 合法封装形态的 token 才可升级为约束；
- * 其余裸数字降级 metadata，剩余词进入文本相关度。
- */
-/** current 标签 token：`Irated`、`额定电流`、`Isat:1A`、`Irms=1.5A`（标签 + 值同 token） */
-function parseCurrentLabel(token: string): { dim: CurrentDimension; value?: number } | null {
-  const dim = currentDimensionLabel(token)
-  if (dim) return { dim }
-  const match = token.match(/^([A-Za-z\u4e00-\u9fa5]+)\s*[:=]\s*(.+)$/)
-  if (!match) return null
-  const labeled = currentDimensionLabel(match[1])
-  if (!labeled) return null
-  const value = parseCurrentAmps(match[2])
-  return { dim: labeled, value: value > 0 ? value : undefined }
-}
-
 /** 规格片段 token 分类（BOM 上下文） */
 function classifySpecTokens(draft: Draft, text: string): void {
   const tokens = normalizeQueryTokens(text)
-  let pendingCurrentDim: CurrentDimension | null = null
-  let pendingTcr = false
+  const state: CurrentTokenState & { pendingTcr: boolean } = { pending: null, pendingTcr: false }
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
     if (isPlaceholderCell(token)) {
@@ -348,51 +332,23 @@ function classifySpecTokens(draft: Draft, text: string): void {
 
     // current 四维（§4.1）：仅电感定义电流 capability；多词标签先于单词标签
     if (draft.c.category === 'inductor') {
-      const phrase = matchCurrentLabelPhrase(tokens, i)
-      if (phrase) {
-        pendingCurrentDim = phrase.dim
-        i += phrase.span - 1
+      const span = consumeCurrentLabel(tokens, i, state, (dim, value) =>
+        applyCurrentRequest(draft.query, dim, value)
+      )
+      if (span) {
+        i += span - 1
         continue
-      }
-      const labelToken = parseCurrentLabel(token)
-      if (labelToken) {
-        if (labelToken.value !== undefined) {
-          applyCurrentRequest(draft.query, labelToken.dim, labelToken.value)
-          pendingCurrentDim = null
-        } else {
-          pendingCurrentDim = labelToken.dim
-        }
-        continue
-      }
-      if (pendingCurrentDim) {
-        const dim = pendingCurrentDim
-        pendingCurrentDim = null
-        const amps = parseCurrentAmps(token)
-        if (amps > 0) {
-          applyCurrentRequest(draft.query, dim, amps)
-          continue
-        }
       }
     }
-
-    // TCR 标签 + 值（值无法数值化 → unsupported，终止候选判定）
-    if (isTcrLabel(token)) {
-      pendingTcr = true
+    if (
+      consumeTcrLabel(draft.c.category, token, state, (raw) => {
+        applyTcrRequest(draft.query, raw)
+        recordItem(draft, 'CAPABILITY', 'tcr', raw)
+      })
+    )
       continue
-    }
-    if (pendingTcr) {
-      pendingTcr = false
-      if (draft.c.category !== 'resistor' || !isResistorSpecAfterTcr(token)) {
-        applyTcrRequest(draft.query, token)
-        recordItem(draft, 'CAPABILITY', 'tcr', token)
-        continue
-      }
-    }
-
     if (consumeIdentityToken(draft, token)) continue
-    const cls = classifyToken(draft.c.category, token, draft.query, draft.registry, {
-      allowBareUnitlessValue: false
-    })
+    const cls = applyToken(draft.query, draft.row.resolve(draft.c.category, token, false))
     if (cls) {
       if (cls.field === 'package') {
         // 封装交由 packageCandidates 统一裁决（多封装冲突不得取第一个）
@@ -517,29 +473,20 @@ function finalize(draft: Draft): InputClassification {
  *
  * @param catalog 显式 Catalog 视图（调用方提供；本层不再回退随包库）
  */
-// ═══════════════════════════════════════════
-// 三上下文分类
-// ═══════════════════════════════════════════
-/**
- * 分类入口：调用方必须显式声明 context。
- *
- * @param catalog 显式 Catalog 视图（调用方提供；本层不再回退随包库）
- */
 export function classifyInputWithResolver(
   input: PartInput,
   catalog: CatalogContext,
-  resolveCategory: CategoryResolver
+  resolveCategory: CategoryResolver,
+  row = createRowTokens(catalog.entries)
 ): InputClassification {
   const entries = catalog.entries
-  if (input.context === 'FREE_TEXT_SEARCH') return classifyFreeText(input, entries, resolveCategory)
-  if (input.context === 'FULL_BOM_ROW') return classifyFullBomRow(input, entries, resolveCategory)
-  return classifyStructuredFields(input, entries, resolveCategory)
+  if (input.context === 'FREE_TEXT_SEARCH')
+    return classifyFreeText(input, entries, resolveCategory, row)
+  if (input.context === 'FULL_BOM_ROW')
+    return classifyFullBomRow(input, entries, resolveCategory, row)
+  return classifyStructuredFields(input, entries, resolveCategory, row)
 }
 
-/**
- * FREE_TEXT_SEARCH：沿用既有 free-text 解析（`parseSearchQuery`），
- * 未带字段身份的裸数字仍是既有裸值候选，不被解释为数量/行号/料号。
- */
 /**
  * FREE_TEXT_SEARCH：沿用既有 free-text 解析（`parseSearchQuery`），
  * 未带字段身份的裸数字仍是既有裸值候选，不被解释为数量/行号/料号。
@@ -547,23 +494,21 @@ export function classifyInputWithResolver(
 function classifyFreeText(
   input: FreeTextSearchInput,
   entries: readonly PartDatabaseEntry[],
-  resolveCategory: CategoryResolver
+  resolveCategory: CategoryResolver,
+  row: RowTokens
 ): InputClassification {
   const raw = input.text.trim()
-  const query = parseSearchQuery(input.category, raw, entries)
-  const draft = createDraft('FREE_TEXT_SEARCH', input.category, entries)
+  const query = parseSearchQuery(input.category, raw, entries, undefined, row)
+  const draft = createDraft('FREE_TEXT_SEARCH', input.category, entries, row)
   draft.query = query
   applyCategoryResolution(draft, resolveCategory(raw, input.category))
   // 审计回放：按既有 token 分类记录 items（不改变 query 语义）
-  const scratch = createDraft('FREE_TEXT_SEARCH', input.category, entries)
   for (const token of query.tokens) {
     if (isCompletePartNumberToken(token, entries)) {
       recordItem(draft, 'STRUCTURAL', 'partNumber', token)
       continue
     }
-    const cls = classifyToken(input.category, token, scratch.query, scratch.registry, {
-      allowBareUnitlessValue: true
-    })
+    const cls = row.resolve(input.category, token)
     if (cls) {
       recordItem(draft, cls.kind, cls.field, token)
       continue
@@ -589,22 +534,13 @@ function classifyFreeText(
  * - 多封装冲突输出 ambiguity，不取第一个；
  * - metadata / ignore 不进入候选约束与文本评分。
  */
-/**
- * FULL_BOM_ROW：保守分类层。
- *
- * - 只有类别、厂商、RoHS、TCR、温度、耐压等**确定性片段**与
- *   携带单位/RKM/合法封装形态的 token 才进入规格解析；
- * - 前导数量/行号/编号类裸数字（`1`、`1000`）降级 metadata，不成为阻值或封装；
- * - 未登记的四位数字（`1205`/`2015`/`0800`）不得升级为封装，记录 ambiguity；
- * - 多封装冲突输出 ambiguity，不取第一个；
- * - metadata / ignore 不进入候选约束与文本评分。
- */
 function classifyFullBomRow(
   input: FullBomRowInput,
   entries: readonly PartDatabaseEntry[],
-  resolveCategory: CategoryResolver
+  resolveCategory: CategoryResolver,
+  row: RowTokens
 ): InputClassification {
-  const draft = createDraft('FULL_BOM_ROW', input.category, entries)
+  const draft = createDraft('FULL_BOM_ROW', input.category, entries, row)
   const raw = input.text.trim()
   applyCategoryResolution(draft, resolveCategory(raw, input.category))
   // 整行即一个库内料号：进入既有完整料号查询流程（内部 `/`、`-`、`_` 不拆分）
@@ -650,9 +586,10 @@ function classifyFullBomRow(
 function classifyStructuredFields(
   input: StructuredBomFieldsInput,
   entries: readonly PartDatabaseEntry[],
-  resolveCategory: CategoryResolver
+  resolveCategory: CategoryResolver,
+  row: RowTokens
 ): InputClassification {
-  const draft = createDraft('STRUCTURED_BOM_FIELDS', input.category, entries)
+  const draft = createDraft('STRUCTURED_BOM_FIELDS', input.category, entries, row)
   const detectionText = structuredCategoryDetectionText(input.fields)
   applyCategoryResolution(draft, resolveCategory(detectionText, input.category))
   for (const field of input.fields) {

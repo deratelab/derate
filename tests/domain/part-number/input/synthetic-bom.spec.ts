@@ -68,3 +68,19 @@ describe('synthetic BOM interpretation', () => {
     })
   })
 })
+
+describe('BOM request and field audit', () => {
+  it('retains independent current dimensions across repeated values', () => {
+    const result = fullRow('电感 10μH rated current 2A Isat 2A Irms 800mA')
+    const current = { rated: 2, saturation: 2, rms: 0.8 }
+    expect(result.classification?.capability.current).toEqual(current)
+    expect(result.request?.capability.current).toEqual(current)
+  })
+
+  it('keeps a missing TCR distinct from a following zero-ohm value', () => {
+    const result = fullRow('电阻 TCR 0Ω 0402 ±5% 1/16W')
+    expect(result.classification?.structural.value).toBe(0)
+    expect(result.request?.coreValue).toBe(0)
+    expect(result.request?.capability.tcr?.kind).toBe('unsupported')
+  })
+})
