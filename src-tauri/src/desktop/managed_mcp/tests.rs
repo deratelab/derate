@@ -92,7 +92,7 @@ fn protected_state_epochs_and_observations_never_substitute_for_drain() {
     assert!(store.disable(deadline()).unwrap());
 }
 #[test]
-fn malformed_state_and_unprotected_root_fail_closed() {
+fn malformed_state_and_incomplete_authority_root_fail_closed() {
     let f = Fixture::new();
     fs::create_dir(f.root.join("managed-mcp-state")).unwrap();
     assert!(StateStore::test_open(&f.root, "synthetic-install").is_err());

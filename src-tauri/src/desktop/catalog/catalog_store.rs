@@ -28,7 +28,7 @@ use std::{
 
 // Do not grant selection to already converted reference archives.
 pub(super) const LEGACY_CONVERSION_ID: &str = "legacy-lite-file";
-const SEED_ID: &str = "deratereference-seed";
+pub(super) const SEED_ID: &str = "deratereference-seed";
 pub(super) fn reserved(id: &str) -> bool {
     id == SEED_ID
         || id
@@ -353,6 +353,7 @@ impl Drop for StagingFile {
     }
 }
 
+type SeedLoader = fn(Duration) -> Result<StagedArchive>;
 pub(super) struct CatalogDatabase {
     connection: Mutex<Option<Connection>>,
     closing: AtomicBool,
@@ -388,11 +389,7 @@ impl CatalogDatabase {
     /// Opens the Catalog profile database at `<app_root>/catalog/catalog.sqlite3`.
     /// Rejects initialization without touching legacy files if `<app_root>/catalog-v2/catalog.sqlite3`
     /// or `<app_root>/catalog-exchange.sqlite3` (or their sidecars) exists while the new DB is absent.
-    pub(super) fn open_profile(
-        app_root: &Path,
-        seed: &StagedArchive,
-        clock: Duration,
-    ) -> Result<Self> {
+    pub(super) fn open_profile(app_root: &Path, seed: SeedLoader, clock: Duration) -> Result<Self> {
         check_plain_dir(app_root)?;
         let catalog_dir = app_root.join("catalog");
         check_plain_dir(&catalog_dir)?;
@@ -408,7 +405,7 @@ impl CatalogDatabase {
     fn open_internal(
         target: &Path,
         app_root: Option<&Path>,
-        initial_seed: Option<(&StagedArchive, Duration)>,
+        initial_seed: Option<(SeedLoader, Duration)>,
         diagnostic_budget: u64,
     ) -> Result<Self> {
         if plain_file_exists(&target.with_extension("recovery-required"))? {
@@ -440,7 +437,14 @@ impl CatalogDatabase {
                     ));
                 }
             }
-            let connection = Self::create_fresh(target, initial_seed)?;
+            let initial_seed = match initial_seed {
+                Some((load, clock)) => Some((load(clock)?, clock)),
+                None => None,
+            };
+            let connection = Self::create_fresh(
+                target,
+                initial_seed.as_ref().map(|(seed, clock)| (seed, *clock)),
+            )?;
             return Ok(Self {
                 connection: Mutex::new(Some(connection)),
                 closing: AtomicBool::new(false),
@@ -580,7 +584,12 @@ impl CatalogDatabase {
         Ok(ConnectionGuard(guard))
     }
 
-    #[cfg(windows)]
+    #[cfg(any(test, all(windows, not(feature = "workbench-validation"))))]
+    pub(super) fn active_target(&self) -> &Path {
+        &self.target
+    }
+
+    #[cfg(any(windows, test))]
     pub(super) fn enable_wal(&self) -> Result<()> {
         let connection = self.lock()?;
         catalog_schema::verify_full(&connection)?;

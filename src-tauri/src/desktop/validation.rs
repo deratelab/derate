@@ -25,10 +25,10 @@ pub(super) fn run() {
             local_commands::catalog_local_history_preview,
             local_commands::catalog_local_history_confirm,
             local_commands::catalog_local_seed_restore,
-            host::material_file_choose,
-            host::material_file_consume,
-            host::material_file_cancel,
-            host::material_file_export
+            super::commands::material_files::material_file_choose,
+            super::commands::material_files::material_file_consume,
+            super::commands::material_files::material_file_cancel,
+            super::commands::material_files::material_file_export
         ])
         .build(tauri::generate_context!())
         .expect("error while building validation application")

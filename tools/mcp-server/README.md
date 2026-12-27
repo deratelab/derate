@@ -53,27 +53,13 @@ Discovery checks local paths without executing candidates. Only selection
 by single-use token or the native file picker permits self-check. A bare
 Cargo build without assets allows path preview only. There is no startup
 probing, shell execution, or automatic download. It uses its own Job, a monotonic authority generation
-and per-session identity. Real stdout delivery requires a supported
-nonblocking pipe; unsupported pipes fail closed. Revocation stops delivery
+and per-session identity. Real stdout delivery uses bounded cancellable standard I/O on synchronous or overlapped local byte pipes; unsupported pipes fail closed. Revocation stops delivery
 and drains only the owned child, never an external client. This cooperative
 same-user boundary is not protection against a
 malicious account owner, administrator or OS.
 See [development verification](../../docs/development.md#windows-managed-stdio-isolation).
 
-When Windows read-only local Catalog sharing is enabled while Derate is
-running, the desktop host activates WAL mode with a bounded local permit bridge
-and isolated `derate-catalog managed-mcp-reader` subprocesses guarded by a
-strict read-only SQLite VFS (zero writes, zero local trust granted, no original
-datasheet evidence). Public RPC bytes cannot issue internal typed messages or
-supply a profile/path, SQL, process or permission. The native operation token,
-original RPC ID, protected authority epoch/session and host liveness are
-checked independently of the Node Worker. Raw reader frames are never forwarded
-as client responses. Turning off Catalog sharing revokes active Catalog queries
-immediately without interrupting offline circuit calculators or rule parsing;
-normal desktop exit revokes sharing, drains reader leases, and checkpoints WAL
-within its exit budget. Ordinary Catalog generations are separate from
-permission epochs. Abrupt host loss is observed on the next liveness check;
-already emitted bytes cannot be retracted.
+When optional Windows read-only local Catalog sharing is explicitly enabled, the desktop host keeps its exclusive profile lock and single writer, qualifies standard SQLite WAL, and serves at most four independent short read-only transactions. Only one authenticated bounded local control stream per console session is needed; the launcher and Node worker never open the database. Requests fix their generation and release their read slot before any response delivery. Public RPC bytes cannot issue internal typed messages, choose a profile/path, SQL, process or permission. The operation token, original RPC ID, protected authority epoch and host liveness remain independent of the Worker. Revocation denies further old-epoch delivery, cancels in-flight readers and preserves offline pure tools; a bounded partly emitted frame closes its own stream rather than reporting success. Normal host exit drains requests, checkpoints WAL and releases the exclusive lock. Already emitted bytes cannot be retracted. Windows-native qualification is distinct from cross-platform SQLite tests.
 See [managed Catalog isolation](../../docs/development.md#windows-managed-catalog-isolation).
 The standalone instructions below remain unchanged.
 
@@ -119,7 +105,7 @@ The [database and host lock](../../docs/catalog-package.md#optional-read-only-lo
 must already exist. An active, legacy, damaged or recovery-pending profile
 is refused. All companion files must be absent, even if empty. Windows can also
 read a healthy, fully checkpointed, closed 2/2 (WAL-format) database on a
-protected local NTFS volume, as specified in the linked Catalog query contract;
+protected local volume with actual exclusion guarantees, as specified in the linked Catalog query contract;
 other platforms refuse 2/2 until separately validated. Each request still
 performs full integrity verification in one transaction. Neither the standalone
 service nor its CLI grants permission to read an active database. Do not

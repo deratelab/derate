@@ -79,13 +79,13 @@ node tools/part-number-routing/verify-browser-managed-mcp.cjs
 
 ### 实验性受管 Catalog 隔离测试（Windows）
 
-生产态下受管 MCP 的本地器件库实时共享仍默认关闭；相关实验性隔离测试（含封闭 WAL、生命周期锁、活动只读 VFS 与受管经纪路径）均仅面向可丢弃的临时合成 profile，不适用于真实用户库：
+生产态下受管 MCP 的本地器件库实时共享默认关闭，仅 Windows 桌面显式启用。宿主独占 profile 锁及写连接，四个短只读 WAL 事务与信号撤销的生产实现可在 Linux 合成库上直接验证；认证管道、进程/Job、同步及 overlapped stdout、旧锁兼容与真实受管端到端则属于 Windows 原生专项。所有测试只用可丢弃临时合成 profile，不适用于真实用户库：
 
 ```sh
 cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_closed_wal_cli
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::host::lifecycle_tests
-cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_active_tests
-cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_managed_tests
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_active_pool::tests
+cargo test --locked --manifest-path src-tauri/Cargo.toml --lib catalog::catalog_managed_tests -- --include-ignored
 pnpm exec vitest run tests/developer-cli/managed-transport.spec.ts
 ```
 

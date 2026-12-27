@@ -6,7 +6,7 @@ use super::{
 use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 const PROTOCOL: &str = "derate.catalog/1.0";
 const PAGE_ROWS: u32 = 200;
@@ -224,8 +224,7 @@ fn native_record(row: &Row<'_>) -> rusqlite::Result<NativeRecord> {
 
 const NATIVE_PROJECTION: &str =
     "json_remove(r.raw_json,'$.documents','$.evidence','$.verification')";
-const PUBLIC_PROJECTION: &str = "json_remove(r.raw_json,'$.documents','$.evidence','$.verification'),
-    CASE WHEN json_type(r.raw_json,'$.evidence')='array' THEN
+const PUBLIC_EVIDENCE_PROJECTION: &str = "CASE WHEN json_type(r.raw_json,'$.evidence')='array' THEN
        EXISTS(SELECT 1 FROM json_each(r.raw_json,'$.evidence') ev
        WHERE CASE WHEN ev.type='object' THEN json_type(ev.value,'$.needsRecheck')='true' ELSE 0 END) ELSE 0 END";
 #[derive(Serialize)]
@@ -328,7 +327,7 @@ pub(super) fn read_public_page(
         expected_generation,
         offset,
         limit,
-        PUBLIC_PROJECTION,
+        &format!("{NATIVE_PROJECTION}, {PUBLIC_EVIDENCE_PROJECTION}"),
         public_record,
     )?;
     Ok(
@@ -400,25 +399,47 @@ pub(super) fn read_public_summary(tx: &Connection, legacy_detected: bool) -> Res
 
 fn read_effective_lookup(tx: &Connection, part_key: &str) -> Result<Option<NativeRecord>> {
     check_part_key(part_key)?;
-    let query = format!(
-        "SELECT {FIELDS},
-           json_remove(r.raw_json,'$.documents','$.evidence','$.verification')
-           {ROW_FROM} WHERE e.part_key=?1"
-    );
+    let query = format!("SELECT {FIELDS}, {NATIVE_PROJECTION} {ROW_FROM} WHERE e.part_key=?1");
     Ok(tx.query_row(&query, [part_key], native_record).optional()?)
 }
 
 pub(super) fn read_public_lookup(tx: &Connection, expected: u64, keys: &[String]) -> Result<Value> {
     check_generation(tx, expected)?;
+    // CLI and batch callers bound each lookup to at most 50 keys.
+    if keys.len() > 50 {
+        return Err(failure("query-invalid", "lookup exceeds the key budget"));
+    }
+    for key in keys {
+        check_public_key(key)?;
+    }
+    let placeholders = std::iter::repeat_n("?", keys.len())
+        .collect::<Vec<_>>()
+        .join(",");
+    let query = format!(
+        "SELECT {FIELDS}, {NATIVE_PROJECTION}, {PUBLIC_EVIDENCE_PROJECTION} {ROW_FROM}
+         WHERE e.part_key IN ({placeholders})"
+    );
+    let mut stmt = tx.prepare(&query)?;
+    let rows = stmt.query_map(rusqlite::params_from_iter(keys), public_record)?;
+    let mut by_key = HashMap::new();
+    let mut unique_bytes = 256usize;
+    for row in rows {
+        let row = row?;
+        let encoded_bytes = serde_json::to_vec(&row)?.len() + 1;
+        unique_bytes += encoded_bytes;
+        if unique_bytes > PAGE_BYTES {
+            return Err(failure("package-limit", "lookup exceeds the byte budget"));
+        }
+        by_key.insert(row.native.part_key.clone(), (row, encoded_bytes));
+    }
     let mut parts = Vec::new();
     let mut missing = Vec::new();
     let mut bytes = 256usize;
+    // Preserve input order, repeated keys, missing order and the serialized byte budget.
     for key in keys {
-        check_public_key(key)?;
-        let query = format!("SELECT {FIELDS}, {PUBLIC_PROJECTION} {ROW_FROM} WHERE e.part_key=?1");
-        match tx.query_row(&query, [key], public_record).optional()? {
-            Some(row) => {
-                bytes += serde_json::to_vec(&row)?.len() + 1;
+        match by_key.get(key) {
+            Some((row, encoded_bytes)) => {
+                bytes += encoded_bytes;
                 parts.push(row);
             }
             None => {

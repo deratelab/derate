@@ -7,7 +7,7 @@ const RELEASES_URL: &str = "https://github.com/deratelab/derate/releases";
 
 #[cfg(any(test, not(feature = "workbench-validation")))]
 fn authorize_main(label: &str) -> Result<(), &'static str> {
-    if label == "main" {
+    if super::is_main_window(label) {
         Ok(())
     } else {
         Err("window-denied")

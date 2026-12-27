@@ -2,8 +2,9 @@
 use super::{
     catalog_native_store::{DetailIdentity, HistoryRecovery, NativeDetail, NativeRecord},
     catalog_store::{
-        check_generation, plan_version, upgrade_can_reauthorize, CatalogDatabase, ImportApproval,
-        Mutation, Source, StagedArchive, VersionPlan, VersionPoint, LEGACY_CONVERSION_ID,
+        check_generation, plan_version, reserved, upgrade_can_reauthorize, CatalogDatabase,
+        ImportApproval, Mutation, Source, StagedArchive, VersionPlan, VersionPoint,
+        LEGACY_CONVERSION_ID, SEED_ID,
     },
     error::{CatalogError, Result},
 };
@@ -91,7 +92,7 @@ enum Pending {
     Import {
         expected: u64,
         source: Source,
-        staged: StagedArchive,
+        staged: Box<StagedArchive>,
         older: bool,
         can_reauthorize_selection: bool,
     },
@@ -142,15 +143,15 @@ impl LocalPipeline {
     }
 
     pub(super) fn open_profile(app_root: &Path, clock: Duration) -> Result<Self> {
-        // Validate any build-time override before opening or initializing persistent data.
-        let seed = Self::bundled_seed(clock)?;
-        let db = CatalogDatabase::open_profile(app_root, &seed, clock)?;
+        // Existing profiles are independent of the embedded archive. Only fresh
+        // creation loads and validates the seed before publishing persistent data.
+        let db = CatalogDatabase::open_profile(app_root, Self::bundled_seed, clock)?;
         Ok(Self::from_database(db))
     }
 
     fn bundled_seed(now: Duration) -> Result<StagedArchive> {
         let seed = StagedArchive::read(&mut std::io::Cursor::new(BUNDLED_SEED), now)?;
-        if seed.receipt.package_id != "deratereference-seed" {
+        if seed.receipt.package_id != SEED_ID {
             return Err(error(
                 "catalog-source-conflict",
                 "Built-in Catalog 1.0 Seed has unexpected identity",
@@ -178,7 +179,7 @@ impl LocalPipeline {
         expected: u64,
         utc_now: Duration,
     ) -> Result<u64> {
-        if seed.receipt.package_id != "deratereference-seed" {
+        if seed.receipt.package_id != SEED_ID {
             return Err(error(
                 "catalog-source-conflict",
                 "Built-in Catalog 1.0 Seed has unexpected identity",
@@ -309,10 +310,7 @@ impl LocalPipeline {
                 "archive exceeds the isolated full-snapshot budget",
             ));
         }
-        if r.package_id == "deratereference-seed"
-            || r.package_id.starts_with("deratereference-seed-")
-            || r.package_id == LEGACY_CONVERSION_ID
-        {
+        if reserved(&r.package_id) || r.package_id == LEGACY_CONVERSION_ID {
             return Err(error(
                 "catalog-source-conflict",
                 "reserved package identity cannot be imported from a file",
@@ -343,7 +341,7 @@ impl LocalPipeline {
             Pending::Import {
                 expected,
                 source: Source::External(source),
-                staged,
+                staged: Box::new(staged),
                 older: version.older,
                 can_reauthorize_selection,
             },
@@ -648,12 +646,10 @@ fn preview_impact(
             |x| Ok((x.get(0)?, x.get(1)?)),
         )
         .optional()?;
-    let priority = existing.as_ref().map(|(_, _, p)| *p).or_else(|| {
-        tail.and_then(|(tail_id, p)| {
-            (tail_id == "deratereference-seed" || tail_id.starts_with("deratereference-seed-"))
-                .then_some(p)
-        })
-    });
+    let priority = existing
+        .as_ref()
+        .map(|(_, _, p)| *p)
+        .or_else(|| tail.and_then(|(tail_id, p)| reserved(&tail_id).then_some(p)));
     let mut impact = Impact::default();
     let mut incoming = HashSet::new();
     let mut rows = staged

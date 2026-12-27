@@ -1,30 +1,34 @@
-//! Sole managed Windows client stdout writer. No asynchronous write queue is
-//! permitted across the authorization barrier. Unsupported handles fail closed.
+//! Sole managed client stdout writer. Authorization is checked on admission,
+//! with one bounded whole-frame delivery fence, never a database lock. Both synchronous and
+//! overlapped inherited byte pipes are supported; a cancelled ambiguous write
+//! closes the stream instead of promising an unobservable zero-byte result.
 use super::state::{Authorization, StateStore};
-use crate::catalog_format::{CatalogError, Result};
+use super::{ManagedMcpError, Result};
 use std::{
     ffi::c_void,
+    os::windows::io::AsRawHandle,
     ptr::{null, null_mut},
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+    thread,
     time::{Duration, Instant},
 };
 
 type Handle = *mut c_void;
 const STD_OUTPUT_HANDLE: u32 = (-11i32) as u32;
 const FILE_TYPE_PIPE: u32 = 3;
-const PIPE_NOWAIT: u32 = 1;
 const PIPE_TYPE_MESSAGE: u32 = 4;
-const FILE_SYNCHRONOUS_IO_ALERT: u32 = 0x10;
-const FILE_SYNCHRONOUS_IO_NONALERT: u32 = 0x20;
-const FILE_MODE_INFORMATION: u32 = 16;
-const CHUNK_BYTES: usize = 4096;
+const ERROR_IO_PENDING: i32 = 997;
 const MAX_FRAME_BYTES: usize = 262_144;
+// Only used while a frame is actually in flight. The launcher should wake
+// this owner on its shared stop/epoch notification; no idle polling occurs.
+const CANCEL_SAMPLE: Duration = Duration::from_millis(25);
+const TERMINAL_GRACE: Duration = Duration::from_secs(1);
 
-#[repr(C)]
-struct IoStatusBlock {
-    status_or_pointer: usize,
-    information: usize,
-}
+use crate::desktop::win32::pipe::{CancelIoEx, CreateEventW, GetOverlappedResult, WriteFile};
+use crate::desktop::win32::{Overlapped, OwnedHandle as OwnedOutput};
 #[link(name = "kernel32")]
 extern "system" {
     fn GetStdHandle(which: u32) -> Handle;
@@ -37,178 +41,111 @@ extern "system" {
         input: *mut u32,
         max_instances: *mut u32,
     ) -> i32;
-    fn SetNamedPipeHandleState(
-        handle: Handle,
-        mode: *const u32,
-        max_count: *const u32,
-        timeout: *const u32,
-    ) -> i32;
-    fn GetNamedPipeHandleStateW(
-        handle: Handle,
-        state: *mut u32,
-        instances: *mut u32,
-        max_count: *mut u32,
-        timeout: *mut u32,
-        username: *mut u16,
-        max_len: u32,
-    ) -> i32;
-    fn WriteFile(
-        handle: Handle,
-        buffer: *const c_void,
-        len: u32,
-        written: *mut u32,
-        overlapped: *mut c_void,
-    ) -> i32;
-    fn CloseHandle(handle: Handle) -> i32;
+    fn CancelSynchronousIo(thread: Handle) -> i32;
 }
-#[link(name = "ntdll")]
-extern "system" {
-    fn NtQueryInformationFile(
-        handle: Handle,
-        io: *mut IoStatusBlock,
-        info: *mut c_void,
-        size: u32,
-        class: u32,
-    ) -> i32;
-}
-fn unavailable() -> CatalogError {
-    CatalogError::new(
+
+fn unavailable() -> ManagedMcpError {
+    ManagedMcpError::new(
         "managed-pipe-unavailable",
         "Managed output cannot be safely delivered",
     )
 }
-fn qualification_failure(_stage: &str, _detail: u64) -> CatalogError {
-    #[cfg(test)]
-    return CatalogError::new(
-        "managed-pipe-unavailable",
-        format!(
-            "{_stage}; last_os={:?}; details={_detail:#x}",
-            std::io::Error::last_os_error().raw_os_error()
-        ),
-    );
-    #[cfg(not(test))]
-    unavailable()
+fn cancelled() -> ManagedMcpError {
+    ManagedMcpError::new("cancelled", "Managed output authorization ended")
 }
-fn cancelled() -> CatalogError {
-    CatalogError::new("cancelled", "Managed output authorization ended")
-}
-fn timed_out() -> CatalogError {
-    CatalogError::new("timeout", "Managed output timed out")
+fn timed_out() -> ManagedMcpError {
+    ManagedMcpError::new("timeout", "Managed output timed out")
 }
 
-/// The launcher transfers exclusive ownership of its inherited stdout to this
-/// object. On any delivery fault (including a partial frame) it closes stdout;
-/// no caller may attempt to append an error or complete the truncated frame.
+#[derive(Default)]
+struct WriteReceipt {
+    completed_bytes: usize,
+    // Failed/cancelled WriteFile may have transferred an unreported prefix.
+    uncertain: bool,
+    complete: bool,
+}
+
+/// No shared stdout writer, no database transaction during delivery. An
+/// OVERLAPPED is valid for the life of each call; synchronous inherited pipes
+/// can block the dedicated worker, not the cancelling owner.
+fn write_owned(output: Arc<OwnedOutput>, bytes: Vec<u8>, stop: Arc<AtomicBool>) -> WriteReceipt {
+    let mut receipt = WriteReceipt::default();
+    while receipt.completed_bytes < bytes.len() {
+        if stop.load(Ordering::Acquire) {
+            return receipt;
+        }
+        // SAFETY: unnamed event is private to this write and owns no authority.
+        let raw_event = unsafe { CreateEventW(null(), 1, 0, null()) };
+        if raw_event.is_null() {
+            return receipt;
+        }
+        let event = OwnedOutput(raw_event);
+        let mut overlapped = Overlapped {
+            internal: 0,
+            internal_high: 0,
+            offset: 0,
+            offset_high: 0,
+            event: event.0,
+        };
+        let mut written = 0u32;
+        let remaining = &bytes[receipt.completed_bytes..];
+        // SAFETY: bounded frame memory and its OVERLAPPED remain alive until
+        // the synchronous call or GetOverlappedResult reports terminal status.
+        let mut ok = unsafe {
+            WriteFile(
+                output.0,
+                remaining.as_ptr().cast(),
+                remaining.len() as u32,
+                &mut written,
+                &mut overlapped,
+            )
+        };
+        if ok == 0 && std::io::Error::last_os_error().raw_os_error() == Some(ERROR_IO_PENDING) {
+            // Standard asynchronous pipe completion, cancellable by CancelIoEx.
+            ok = unsafe { GetOverlappedResult(output.0, &mut overlapped, &mut written, 1) };
+        }
+        if ok == 0 || written == 0 || written as usize > remaining.len() {
+            receipt.uncertain = true;
+            return receipt;
+        }
+        receipt.completed_bytes += written as usize;
+    }
+    receipt.complete = true;
+    receipt
+}
+
 pub(super) struct Egress {
-    handle: Handle,
+    handle: Option<Arc<OwnedOutput>>,
     committed: usize,
+    faulted: bool,
 }
 impl Egress {
     pub(super) fn stdout() -> Result<Self> {
-        // SAFETY: launcher is the sole client stdout owner. Transfer its valid
-        // inherited handle; no other code may use stdout after this point.
+        // SAFETY: the launcher is the exclusive inherited stdout owner.
         let handle = unsafe { GetStdHandle(STD_OUTPUT_HANDLE) };
         if handle.is_null() || handle as isize == -1 {
             return Err(unavailable());
         }
-        let mut output = Self {
-            handle,
+        let output = Self {
+            handle: Some(Arc::new(OwnedOutput(handle))),
             committed: 0,
+            faulted: false,
         };
-        if let Err(error) = output.qualify() {
-            output.close();
-            return Err(error);
-        }
-        // Do not expose this handle to subsequent generic stdout calls. Child
-        // Node is spawned with its own redirected stdout, never inherited.
-        // SAFETY: clear the process standard stdout slot; the native handle is retained here.
-        if unsafe { SetStdHandle(STD_OUTPUT_HANDLE, null_mut()) } == 0 {
-            output.close();
+        let mut flags = 0u32;
+        // SAFETY: valid pipe and flags out pointer. No undocumented file-mode
+        // query and no changes to the owner's inherited wait mode.
+        if unsafe { GetFileType(handle) } != FILE_TYPE_PIPE
+            || unsafe { GetNamedPipeInfo(handle, &mut flags, null_mut(), null_mut(), null_mut()) }
+                == 0
+            || flags & PIPE_TYPE_MESSAGE != 0
+            || unsafe { SetStdHandle(STD_OUTPUT_HANDLE, null_mut()) } == 0
+        {
             return Err(unavailable());
         }
         Ok(output)
     }
-    fn qualify(&self) -> Result<()> {
-        // SAFETY: live inherited standard handle. No write occurs in qualification.
-        if unsafe { GetFileType(self.handle) } != FILE_TYPE_PIPE {
-            return Err(qualification_failure("GetFileType", 0));
-        }
-        let mut flags = 0u32;
-        // SAFETY: only the flags out pointer requested; live pipe.
-        if unsafe { GetNamedPipeInfo(self.handle, &mut flags, null_mut(), null_mut(), null_mut()) }
-            == 0
-            || flags & PIPE_TYPE_MESSAGE != 0
-        {
-            return Err(qualification_failure(
-                "GetNamedPipeInfo/type",
-                u64::from(flags),
-            ));
-        }
-        // A synchronous WriteFile with null OVERLAPPED is safe only on a
-        // synchronous handle. Refuse inherited overlapped/unknown handles.
-        let mut io = IoStatusBlock {
-            status_or_pointer: 0,
-            information: 0,
-        };
-        let mut mode = 0u32;
-        // SAFETY: documented FileModeInformation layout is one ULONG; live
-        // IO_STATUS_BLOCK and returned mode buffer. STATUS_SUCCESS only.
-        let status = unsafe {
-            NtQueryInformationFile(
-                self.handle,
-                &mut io,
-                (&mut mode as *mut u32).cast(),
-                4,
-                FILE_MODE_INFORMATION,
-            )
-        };
-        if status != 0
-            || io.information != 4
-            || mode & (FILE_SYNCHRONOUS_IO_ALERT | FILE_SYNCHRONOUS_IO_NONALERT) == 0
-        {
-            return Err(qualification_failure(
-                "NtQueryInformationFile",
-                (u64::from(status as u32) << 32)
-                    | ((io.information as u64) << 16)
-                    | u64::from(mode),
-            ));
-        }
-        let mode = PIPE_NOWAIT;
-        // SAFETY: valid byte pipe and initialized wait mode buffer.
-        if unsafe { SetNamedPipeHandleState(self.handle, &mode, null(), null()) } == 0 {
-            return Err(qualification_failure("SetNamedPipeHandleState", 0));
-        }
-        let mut state = 0u32;
-        // SAFETY: live byte pipe and state out pointer; other optional pointers null.
-        if unsafe {
-            GetNamedPipeHandleStateW(
-                self.handle,
-                &mut state,
-                null_mut(),
-                null_mut(),
-                null_mut(),
-                null_mut(),
-                0,
-            )
-        } == 0
-            || state & PIPE_NOWAIT == 0
-        {
-            return Err(qualification_failure(
-                "GetNamedPipeHandleStateW/mode",
-                u64::from(state),
-            ));
-        }
-        Ok(())
-    }
     fn close(&mut self) {
-        if !self.handle.is_null() {
-            // SAFETY: ownership of the inherited handle was transferred to this
-            // object and it is closed exactly once. No queued writes exist.
-            unsafe {
-                CloseHandle(self.handle);
-            }
-            self.handle = null_mut();
-        }
+        self.handle.take();
     }
     pub(super) fn write_frame(
         &mut self,
@@ -218,17 +155,14 @@ impl Egress {
         deadline: Instant,
         cancel: &AtomicBool,
     ) -> Result<()> {
-        if self.handle.is_null() {
-            return Err(unavailable());
-        }
         let outcome = self.write_checked(frame, store, expected, deadline, cancel, || true);
         if outcome.is_err() {
             self.close();
         }
         outcome
     }
-    /// A denial before the first byte can be reported as a bounded control
-    /// error; a partial frame must always close the inherited output.
+    /// An observable denial before any OS write was started can send a bounded
+    /// control error. An uncertain or partial write always closes stdout.
     pub(super) fn write_request_frame(
         &mut self,
         frame: &[u8],
@@ -238,13 +172,10 @@ impl Egress {
         cancel: &AtomicBool,
         live: impl Fn() -> bool,
     ) -> Result<Option<&'static str>> {
-        if self.handle.is_null() {
-            return Err(unavailable());
-        }
         let before = self.committed;
         match self.write_checked(frame, store, expected, deadline, cancel, live) {
             Ok(()) => Ok(None),
-            Err(e) if self.committed == before => match e.code.as_str() {
+            Err(e) if self.committed == before && !self.faulted => match e.code.as_str() {
                 "managed-stale" | "cancelled" => Ok(Some("cancelled")),
                 "query-unavailable" => Ok(Some("query-unavailable")),
                 "timeout" => Ok(Some("timeout")),
@@ -268,7 +199,6 @@ impl Egress {
         cancel: &AtomicBool,
         live: impl Fn() -> bool,
     ) -> Result<()> {
-        // A complete JSON-RPC line only, with a single final transport LF.
         if frame.len() < 2
             || frame.len() > MAX_FRAME_BYTES + 1
             || frame.last() != Some(&b'\n')
@@ -278,67 +208,107 @@ impl Egress {
         {
             return Err(unavailable());
         }
-        let mut offset = 0;
-        while offset < frame.len() {
+        let output = self.handle.as_ref().ok_or_else(unavailable)?.clone();
+        // A whole-frame guard linearizes delivery against a grant change.
+        // The maximum wait is bounded even if a caller supplied a long RPC
+        // deadline; a revoke cannot be reported complete with an in-flight
+        // old frame. Never hold a read slot or writer connection here.
+        let deadline = deadline.min(Instant::now() + Duration::from_millis(1500));
+        let _authority = store.delivery_snapshot(expected, deadline)?;
+        let check = || -> Result<()> {
             if cancel.load(Ordering::Acquire) {
                 return Err(cancelled());
             }
             if Instant::now() >= deadline {
                 return Err(timed_out());
             }
-            let n = {
-                // Acquire the exact authority/epoch guard used by revoke.
-                // Under it perform at most one proven nonblocking *actual*
-                // OS write, never a stream enqueue or detached asynchronous IO.
-                let _guard = store.delivery_snapshot(expected, deadline)?;
-                if !live() {
-                    return Err(super::state::error("query-unavailable"));
-                }
-                if cancel.load(Ordering::Acquire) {
-                    return Err(cancelled());
-                }
-                if Instant::now() >= deadline {
-                    return Err(timed_out());
-                }
-                let end = (offset + CHUNK_BYTES).min(frame.len());
-                let slice = &frame[offset..end];
-                let mut written = 0u32;
-                // SAFETY: qualified synchronous byte-mode PIPE_NOWAIT handle,
-                // bounded borrowed slice, initialized count, no OVERLAPPED.
-                let ok = unsafe {
-                    WriteFile(
-                        self.handle,
-                        slice.as_ptr().cast(),
-                        slice.len() as u32,
-                        &mut written,
-                        null_mut(),
-                    )
-                };
-                if ok == 0 || written as usize > slice.len() {
+            if !live() {
+                return Err(super::state::error("query-unavailable"));
+            }
+            Ok(())
+        };
+        // Only one authority check per frame. A bounded local cancellation
+        // check never reopens ACL/state or revalidates individual chunks.
+        check()?;
+        let stop = Arc::new(AtomicBool::new(false));
+        let worker_stop = stop.clone();
+        let worker_output = output.clone();
+        let bytes = frame.to_vec();
+        let (send, receive) = mpsc::sync_channel(1);
+        let worker = thread::Builder::new()
+            .name("managed-output".to_owned())
+            .spawn(move || {
+                let receipt = write_owned(worker_output, bytes, worker_stop);
+                let _ = send.send(receipt);
+            })
+            .map_err(|_| unavailable())?;
+        let mut denial = None;
+        let mut terminal = None;
+        let receipt = loop {
+            let wait = match terminal {
+                Some(end) => end,
+                None => deadline,
+            };
+            let remaining = wait.saturating_duration_since(Instant::now());
+            let delay = CANCEL_SAMPLE.min(remaining);
+            match receive.recv_timeout(delay) {
+                Ok(receipt) => break receipt,
+                Err(mpsc::RecvTimeoutError::Disconnected) => {
+                    self.faulted = true;
+                    let _ = worker.join();
                     return Err(unavailable());
                 }
-                written as usize
-            }; // authorization lock released before waiting or retrying
-            offset += n;
-            self.committed = self.committed.checked_add(n).ok_or_else(unavailable)?;
-            if n == 0 {
-                let remaining = deadline.saturating_duration_since(Instant::now());
-                if remaining.is_zero() {
-                    return Err(timed_out());
-                }
-                std::thread::sleep(Duration::from_millis(5).min(remaining));
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
+            if denial.is_none() {
+                if let Err(error) = check() {
+                    denial = Some(error);
+                    stop.store(true, Ordering::Release);
+                    terminal = Some(Instant::now() + TERMINAL_GRACE);
+                }
+            }
+            if denial.is_some() {
+                // SAFETY: this exact worker and pipe are still owned. Cancel
+                // both synchronous and overlapped I/O (one may be absent).
+                // A retry covers cancellation racing with WriteFile entry.
+                unsafe {
+                    CancelSynchronousIo(worker.as_raw_handle());
+                    CancelIoEx(output.0, null());
+                }
+                if terminal.is_some_and(|end| Instant::now() >= end) {
+                    // This is a dedicated console launcher. It cannot safely
+                    // report the operation retired while the OS still owns
+                    // an uncertain write. Its actual process exit is the
+                    // emergency terminal proof; durable Job receipts remain.
+                    #[cfg(not(test))]
+                    std::process::exit(1);
+                    #[cfg(test)]
+                    panic!("native output cancellation failed to reach terminal status");
+                }
+            }
+        };
+        // Receipt follows native completion, so these handles and frame
+        // storage can now be released. A completed prefix is never reclaimed.
+        if worker.join().is_err() {
+            self.faulted = true;
+            return Err(unavailable());
+        }
+        self.committed = self
+            .committed
+            .checked_add(receipt.completed_bytes)
+            .ok_or_else(unavailable)?;
+        self.faulted |= receipt.uncertain;
+        if let Some(error) = denial {
+            return Err(error);
+        }
+        if !receipt.complete {
+            return Err(unavailable());
         }
         Ok(())
     }
     #[cfg(test)]
     fn committed(&self) -> usize {
         self.committed
-    }
-}
-impl Drop for Egress {
-    fn drop(&mut self) {
-        self.close();
     }
 }
 
@@ -349,28 +319,20 @@ mod tests {
     use std::{
         fs,
         io::Read,
-        os::windows::io::AsRawHandle,
+        os::windows::io::{AsRawHandle, FromRawHandle},
         path::{Path, PathBuf},
         process::{Child, Command, Stdio},
     };
 
+    use crate::desktop::win32::pipe::{
+        ConnectNamedPipe, CreateFileW, CreateNamedPipeW, PeekNamedPipe,
+    };
     const CHILD: &str = "DERATE_MANAGED_EGRESS_TEST_UUID";
     const MODE: &str = "DERATE_MANAGED_EGRESS_TEST_MODE";
     const EPOCH: &str = "DERATE_MANAGED_EGRESS_TEST_EPOCH";
     const TEST: &str = "desktop::managed_mcp::egress::tests::stdout_child";
     const INSTALL: &str = "isolated-managed-egress-test";
 
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn PeekNamedPipe(
-            pipe: Handle,
-            buffer: *mut c_void,
-            len: u32,
-            read: *mut u32,
-            available: *mut u32,
-            remaining: *mut u32,
-        ) -> i32;
-    }
     fn deadline() -> Instant {
         Instant::now() + Duration::from_secs(6)
     }
@@ -403,6 +365,9 @@ mod tests {
             StateStore::test_initialize(&self.path.join("state"), INSTALL).unwrap()
         }
         fn start(&self, mode: &str, auth: &Authorization) -> Owned {
+            self.start_with_stdout(mode, auth, Stdio::piped())
+        }
+        fn start_with_stdout(&self, mode: &str, auth: &Authorization, stdout: Stdio) -> Owned {
             Owned(
                 Command::new(std::env::current_exe().unwrap())
                     .args(["--exact", TEST, "--nocapture"])
@@ -410,7 +375,7 @@ mod tests {
                     .env(MODE, mode)
                     .env(EPOCH, auth.service_epoch.to_string())
                     .stdin(Stdio::null())
-                    .stdout(Stdio::piped())
+                    .stdout(stdout)
                     .stderr(Stdio::null())
                     .spawn()
                     .unwrap(),
@@ -461,7 +426,7 @@ mod tests {
             }
         }
     }
-    fn buffered(pipe: &std::process::ChildStdout) -> usize {
+    fn buffered(pipe: &impl AsRawHandle) -> usize {
         let mut available = 0u32;
         // SAFETY: live parent-owned read end, no data consumed, valid count out pointer.
         assert_ne!(
@@ -519,11 +484,12 @@ mod tests {
             &AtomicBool::new(false),
         );
         let committed = egress.committed();
+        let uncertain = egress.faulted;
         drop(egress);
         fs::write(
             root.join("receipt"),
             serde_json::to_vec(&json!({
-                "committed":committed,"ok":result.is_ok(),"code":result.err().map(|e|e.code)
+                "committed":committed,"uncertain":uncertain,"ok":result.is_ok(),"code":result.err().map(|e|e.code)
             }))
             .unwrap(),
         )
@@ -533,8 +499,10 @@ mod tests {
         std::process::exit(0);
     }
     fn drain_harness_prefix(fixture: &Fixture, child: &mut Owned) {
+        qualify_pipe(fixture, child.0.stdout.as_mut().unwrap());
+    }
+    fn qualify_pipe(fixture: &Fixture, pipe: &mut (impl Read + AsRawHandle)) {
         wait(&fixture.path.join("before-qualify"));
-        let pipe = child.0.stdout.as_mut().unwrap();
         let n = buffered(pipe);
         if n > 0 {
             let mut harness = vec![0; n];
@@ -553,8 +521,77 @@ mod tests {
             assert!(Instant::now() < end, "egress child qualification timed out");
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert_eq!(buffered(child.0.stdout.as_ref().unwrap()), 0);
+        assert_eq!(buffered(pipe), 0);
     }
+
+    fn overlapped_pipe() -> (fs::File, fs::File) {
+        let name = crate::desktop::win32::wide(std::ffi::OsStr::new(&format!(
+            r"\\.\pipe\derate-overlapped-egress-test-{}",
+            uuid::Uuid::new_v4().simple()
+        )));
+        // SAFETY: private random local test pipe; synchronous server reads,
+        // asynchronous client writes. The returned handles are uniquely owned.
+        let server =
+            unsafe { CreateNamedPipeW(name.as_ptr(), 0x0008_0001, 8, 1, 8192, 8192, 0, null()) };
+        assert!(!server.is_null() && server as isize != -1);
+        let reader = unsafe { fs::File::from_raw_handle(server) };
+        let client = unsafe {
+            CreateFileW(
+                name.as_ptr(),
+                0x4000_0000,
+                0,
+                null(),
+                3,
+                0x4000_0000,
+                null_mut(),
+            )
+        };
+        assert!(!client.is_null() && client as isize != -1);
+        let writer = unsafe { fs::File::from_raw_handle(client) };
+        let connected = unsafe { ConnectNamedPipe(server, null_mut()) };
+        assert!(connected != 0 || std::io::Error::last_os_error().raw_os_error() == Some(535));
+        (reader, writer)
+    }
+
+    #[test]
+    fn explicit_overlapped_inherited_stdout_delivers_and_cancels() {
+        for mode in ["small", "large"] {
+            let fixture = Fixture::new();
+            let state = fixture.state();
+            let auth = state
+                .test_enable(&std::env::current_exe().unwrap(), deadline())
+                .unwrap();
+            let (mut reader, writer) = overlapped_pipe();
+            let mut child = fixture.start_with_stdout(mode, &auth, Stdio::from(writer));
+            qualify_pipe(&fixture, &mut reader);
+            fs::write(fixture.path.join("go"), b"go").unwrap();
+            if mode == "large" {
+                let end = deadline();
+                while buffered(&reader) == 0 {
+                    assert!(Instant::now() < end, "overlapped write never started");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                // No reader progress until the cancelled operation reaches
+                // terminal status. The already admitted prefix is observable.
+                let _ = state.disable(deadline()).unwrap();
+            }
+            child.join();
+            let mut actual = Vec::new();
+            reader.read_to_end(&mut actual).unwrap();
+            let receipt: serde_json::Value =
+                serde_json::from_slice(&fs::read(fixture.path.join("receipt")).unwrap()).unwrap();
+            if mode == "small" {
+                assert_eq!(actual, frame(mode));
+                assert_eq!(receipt["ok"], true);
+            } else {
+                assert_eq!(receipt["ok"], false);
+                assert!(actual.len() < frame(mode).len());
+                assert_eq!(actual, frame(mode)[..actual.len()]);
+                assert_ne!(actual.last(), Some(&b'\n'));
+            }
+        }
+    }
+
     #[test]
     fn actual_synchronous_sta_stdout_delivers_complete_authorized_frame() {
         let fixture = Fixture::new();
@@ -630,10 +667,12 @@ mod tests {
             .test_enable(&std::env::current_exe().unwrap(), deadline())
             .unwrap();
         assert_ne!(auth.service_epoch, new.service_epoch);
+        // Do not drain the saturated pipe before the native writer reports
+        // terminal cancellation; already submitted bytes cannot be recalled.
+        child.join();
         let pipe = child.0.stdout.as_mut().unwrap();
         let mut already = vec![0; boundary];
         pipe.read_exact(&mut already).unwrap();
-        child.join();
         let mut late = Vec::new();
         child
             .0
@@ -651,6 +690,10 @@ mod tests {
         let receipt: serde_json::Value =
             serde_json::from_slice(&fs::read(fixture.path.join("receipt")).unwrap()).unwrap();
         assert_eq!(receipt["ok"], false);
-        assert_eq!(receipt["committed"], boundary);
+        let known = receipt["committed"].as_u64().unwrap() as usize;
+        assert!(known <= boundary);
+        if known != boundary {
+            assert_eq!(receipt["uncertain"], true);
+        }
     }
 }

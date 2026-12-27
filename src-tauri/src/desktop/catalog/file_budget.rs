@@ -31,14 +31,14 @@ impl FileGrants {
     pub fn grant(&mut self, file: File, name: String, window: &str) -> Result<String, String> {
         self.grant_import(file, name, window, false)
     }
-    pub(super) fn grant_import(
+    pub(in crate::desktop) fn grant_import(
         &mut self,
         file: File,
         name: String,
         window: &str,
         allow_tsv: bool,
     ) -> Result<String, String> {
-        if window != "main" {
+        if !crate::desktop::is_main_window(window) {
             return Err("file-window-denied".into());
         }
         self.grants
@@ -75,7 +75,7 @@ impl FileGrants {
     }
     pub fn take(&mut self, token: &str, window: &str) -> Result<(File, String), String> {
         let grant = self.grants.get(token).ok_or("file-grant-invalid")?;
-        if grant.window != window || window != "main" {
+        if grant.window != window || !crate::desktop::is_main_window(window) {
             return Err("file-window-denied".into());
         }
         let grant = self.grants.remove(token).ok_or("file-grant-invalid")?;
@@ -106,7 +106,7 @@ pub struct Preflight {
     pub cells: u64,
 }
 
-pub(super) fn extension(name: &str) -> Result<String, String> {
+pub(in crate::desktop) fn extension(name: &str) -> Result<String, String> {
     let ext = std::path::Path::new(name)
         .extension()
         .and_then(|v| v.to_str())

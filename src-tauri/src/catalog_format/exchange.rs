@@ -833,22 +833,40 @@ pub fn pack(
         .ok_or_else(|| invalid("parts must be an array"))?;
     map.retain(|k, v| !(v.is_null() && MANIFEST_META.contains(&k.as_str())));
     let mut files = Map::new();
-    let sets = [(DOCUMENTS, documents), (PARTS, parts)];
-    for (name, rows) in sets {
+    let mut members = Vec::with_capacity(2);
+    let mut total_bytes = 0;
+    for (name, rows) in [(DOCUMENTS, documents), (PARTS, parts)] {
         let mut hash = Sha256::new();
-        let mut byte_length = 0;
+        let mut content = Vec::new();
+        let member_limit = if name == DOCUMENTS {
+            DOCUMENT_BYTES
+        } else {
+            TOTAL_BYTES
+        };
         for (i, row) in rows.iter().enumerate() {
             let line = canonical_jsonl(row, name).map_err(|e| at(e, name, i + 1))?;
+            total_bytes += line.len() as u64;
+            if content.len() as u64 + line.len() as u64 > member_limit {
+                return Err(limit(format!(
+                    "{name} exceeds member size or compression ratio"
+                )));
+            }
+            // Pack emits STORED members: the archive cannot fit once content alone
+            // exceeds the archive byte budget. Bound retained canonical bytes too.
+            if total_bytes > ARCHIVE_BYTES {
+                return Err(limit("archive exceeds 64 MiB"));
+            }
             hash.update(&line);
-            byte_length += line.len() as u64;
+            content.extend_from_slice(&line);
         }
         files.insert(
             name.to_owned(),
             serde_json::to_value(Member {
-                byte_length,
+                byte_length: content.len() as u64,
                 sha256: format!("{:x}", hash.finalize()),
             })?,
         );
+        members.push((name, content));
     }
     map.insert("files".to_owned(), Value::Object(files));
     value.sort_all_objects();
@@ -859,11 +877,9 @@ pub fn pack(
         .unix_permissions(0o644);
     zip.start_file(MANIFEST, options).map_err(zip_error)?;
     serde_json::to_writer(&mut zip, &value)?;
-    for (name, rows) in sets {
+    for (name, content) in members {
         zip.start_file(name, options).map_err(zip_error)?;
-        for row in rows {
-            zip.write_all(&canonical_jsonl(row, name)?)?;
-        }
+        zip.write_all(&content)?;
     }
     zip.finish().map_err(zip_error)?;
     validate(target, now)

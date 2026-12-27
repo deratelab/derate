@@ -14,6 +14,29 @@ fn read_at(reader: &mut (impl Read + Seek), where_: u64, buf: &mut [u8]) -> Resu
         .read_exact(buf)
         .map_err(|_| invalid("truncated ZIP container"))
 }
+fn read_cached_at(
+    reader: &mut (impl Read + Seek),
+    cache_start: u64,
+    cache: &[u8],
+    where_: u64,
+    buf: &mut [u8],
+) -> Result<()> {
+    if let Some(bytes) = where_
+        .checked_sub(cache_start)
+        .and_then(|offset| usize::try_from(offset).ok())
+        .and_then(|offset| {
+            offset
+                .checked_add(buf.len())
+                .and_then(|end| cache.get(offset..end))
+        })
+    {
+        buf.copy_from_slice(bytes);
+        Ok(())
+    } else {
+        read_at(reader, where_, buf)
+    }
+}
+
 fn check_extra(mut raw: &[u8]) -> Result<()> {
     while !raw.is_empty() {
         if raw.len() < 4 || field16(raw, 0) == 1 {
@@ -55,7 +78,7 @@ pub(super) fn check(reader: &mut (impl Read + Seek), len: u64) -> Result<()> {
     let mut entries: Vec<Entry> = Vec::with_capacity(3);
     for _ in 0..3 {
         let mut header = [0; 46];
-        read_at(reader, position, &mut header)?;
+        read_cached_at(reader, tail_start, &tail, position, &mut header)?;
         let flags = field16(&header, 8);
         let method = field16(&header, 10);
         let name_len = field16(&header, 28) as usize;
@@ -82,7 +105,7 @@ pub(super) fn check(reader: &mut (impl Read + Seek), len: u64) -> Result<()> {
             return Err(invalid("ZIP central entry extends beyond the directory"));
         }
         let mut data = vec![0; name_len + extra_len];
-        read_at(reader, position + 46, &mut data)?;
+        read_cached_at(reader, tail_start, &tail, position + 46, &mut data)?;
         let (name, extra) = data.split_at(name_len);
         check_extra(extra)?;
         if ![MANIFEST.as_bytes(), DOCUMENTS.as_bytes(), PARTS.as_bytes()].contains(&name)
@@ -112,7 +135,7 @@ pub(super) fn check(reader: &mut (impl Read + Seek), len: u64) -> Result<()> {
     for (i, entry) in entries.iter().enumerate() {
         let next = entries.get(i + 1).map_or(start, |entry| entry.local);
         let mut header = [0; 30];
-        read_at(reader, entry.local, &mut header)?;
+        read_cached_at(reader, tail_start, &tail, entry.local, &mut header)?;
         let name_len = field16(&header, 26) as usize;
         let extra_len = field16(&header, 28) as usize;
         let data_start = entry.local + 30 + name_len as u64 + extra_len as u64;
@@ -127,7 +150,7 @@ pub(super) fn check(reader: &mut (impl Read + Seek), len: u64) -> Result<()> {
             return Err(invalid("ZIP local and central headers disagree"));
         }
         let mut data = vec![0; name_len + extra_len];
-        read_at(reader, entry.local + 30, &mut data)?;
+        read_cached_at(reader, tail_start, &tail, entry.local + 30, &mut data)?;
         if data[..name_len] != entry.name {
             return Err(invalid("ZIP local name differs from central name"));
         }
@@ -153,7 +176,13 @@ pub(super) fn check(reader: &mut (impl Read + Seek), len: u64) -> Result<()> {
                 return Err(invalid("invalid ZIP data descriptor"));
             }
             let mut descriptor = [0; 16];
-            read_at(reader, data_end, &mut descriptor[..width as usize])?;
+            read_cached_at(
+                reader,
+                tail_start,
+                &tail,
+                data_end,
+                &mut descriptor[..width as usize],
+            )?;
             let offset = if width == 16 {
                 if &descriptor[..4] != b"PK\x07\x08" {
                     return Err(invalid("invalid ZIP descriptor signature"));

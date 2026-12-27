@@ -55,6 +55,12 @@ Views (src/views/, src/app/)
 - `src/shared/<module>/index.ts` 与 `src/domain/<module>/index.ts` 声明纯模块公开入口；`node tools/architecture/check-boundaries.cjs` 检查层间依赖方向与运行时循环。料号的类型、品类规格、能力与轻量规则说明从 `@/domain/part-number` 导入。执行规则的 Worker 使用独立入口 `@/domain/part-number/rule-core`。CCTC 矩阵按封装首次使用时解码。
 
 <a id="input-contract"></a>
+### 本地 Catalog 并发与 MCP 边界
+
+- Windows 的受管 Catalog 共享默认关闭。显式开启后桌面宿主保留原 profile 独占锁和唯一串行写连接，预检 v6 后启用普通 SQLite WAL；最多四个独立只读连接，读事务首读代次固定快照，检查 `query_only` 与预算，结束事务才交付结果。写入在事务内核验预期代次并原子推进，不等待读者全部退出。
+- 独立 CLI/MCP 继续只读封闭库并做完整预检、事务和后验核对；受管启动器/Node 不接触数据库路径，无任意 SQL、路径或写入能力。认证本机单管道传递有界请求/响应，授权期与业务代次独立。撤销停止准入、取消读者，输出通过有界整帧授权栅栏；已交付内核的字节不能追回。退出先排空读写，再 checkpoint、关闭和释放原锁，超时保留所有权可重试。
+- Linux 的合成库测试直接调用与 Windows 宿主相同的 WAL 读取实现；Win32 句柄、ACL、管道与原生退出另需 Windows 专项认证。不使用私有 SQLite VFS 或额外读取进程。
+
 <a id="approved-input-pipeline"></a>
 <a id="category-boundaries"></a>
 

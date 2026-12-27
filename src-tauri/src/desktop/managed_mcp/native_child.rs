@@ -2,27 +2,22 @@
 //! job and explicit pipe handle list are both installed by CreateProcessW,
 //! eliminating the spawn-before-owned-job assignment window. No PID lookup,
 //! arbitrary executable, environment inheritance or external process kill.
+use super::Result;
 use super::{
     runtime::VerifiedRuntime,
     runtime_error,
     state::{self, JobTicket},
 };
-use crate::catalog_format::Result;
+use crate::desktop::win32::{self, OwnedHandle as Handle, SecurityAttributes};
 use std::{
     ffi::c_void,
     fs::File,
-    os::windows::{ffi::OsStrExt, io::FromRawHandle},
+    os::windows::ffi::OsStrExt,
     path::Path,
     ptr::{null, null_mut},
     time::Duration,
 };
 type Raw = *mut c_void;
-#[repr(C)]
-struct SecurityAttributes {
-    length: u32,
-    descriptor: Raw,
-    inherit: i32,
-}
 #[repr(C)]
 struct StartupInfo {
     cb: u32,
@@ -90,21 +85,8 @@ struct ExtendedLimit {
     peak_process_mem: usize,
     peak_job_mem: usize,
 }
-#[repr(C)]
-#[derive(Default)]
-struct Accounting {
-    total_user: i64,
-    total_kernel: i64,
-    period_user: i64,
-    period_kernel: i64,
-    faults: u32,
-    total: u32,
-    active: u32,
-    terminated: u32,
-}
 #[link(name = "kernel32")]
 extern "system" {
-    fn CloseHandle(handle: Raw) -> i32;
     fn CreateJobObjectW(security: *const c_void, name: *const u16) -> Raw;
     fn CreatePipe(
         read: *mut Raw,
@@ -142,59 +124,20 @@ extern "system" {
         info: *mut ProcessInfo,
     ) -> i32;
     fn SetInformationJobObject(job: Raw, class: u32, info: Raw, size: u32) -> i32;
-    fn QueryInformationJobObject(
-        job: Raw,
-        class: u32,
-        info: Raw,
-        size: u32,
-        needed: *mut u32,
-    ) -> i32;
     fn TerminateJobObject(job: Raw, code: u32) -> i32;
     fn WaitForSingleObject(handle: Raw, millis: u32) -> u32;
     fn GetExitCodeProcess(process: Raw, code: *mut u32) -> i32;
 }
-struct Handle(Raw);
-impl Handle {
-    fn new(raw: Raw) -> Result<Self> {
-        if raw.is_null() || raw as isize == -1 {
-            Err(state::error("runtime-start-failed"))
-        } else {
-            Ok(Self(raw))
-        }
-    }
-    fn into_file(self) -> File {
-        let raw = self.0;
-        std::mem::forget(self);
-        unsafe { File::from_raw_handle(raw) }
-    }
-}
-impl Drop for Handle {
-    fn drop(&mut self) {
-        unsafe {
-            CloseHandle(self.0);
-        }
-    }
-}
-// SAFETY: the owned kernel handle lives until this uniquely owned wrapper is
-// dropped; Windows handles can be transferred across threads.
-unsafe impl Send for Handle {}
-fn wide(path: &Path) -> Vec<u16> {
-    path.as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
-}
 fn pipe(parent_reads: bool) -> Result<(Handle, Handle)> {
-    let attrs = SecurityAttributes {
-        length: size_of::<SecurityAttributes>() as u32,
-        descriptor: null_mut(),
-        inherit: 1,
-    };
+    let attrs = SecurityAttributes::new(null_mut(), true);
     let (mut read, mut write) = (null_mut(), null_mut());
     if unsafe { CreatePipe(&mut read, &mut write, &attrs, 0) } == 0 {
         return Err(state::error("runtime-start-failed"));
     }
-    let (read, write) = (Handle::new(read)?, Handle::new(write)?);
+    let (read, write) = (
+        Handle::new(read).map_err(|_| state::error("runtime-start-failed"))?,
+        Handle::new(write).map_err(|_| state::error("runtime-start-failed"))?,
+    );
     let (parent, child) = if parent_reads {
         (read, write)
     } else {
@@ -254,20 +197,7 @@ impl Drop for Attributes {
     }
 }
 fn accounting(job: &Handle) -> Result<u32> {
-    let mut info = Accounting::default();
-    if unsafe {
-        QueryInformationJobObject(
-            job.0,
-            1,
-            (&mut info as *mut Accounting).cast(),
-            size_of::<Accounting>() as u32,
-            null_mut(),
-        )
-    } == 0
-    {
-        return Err(state::error("managed-child-stop-incomplete"));
-    }
-    Ok(info.active)
+    win32::job_active_processes(job.0).map_err(|_| state::error("managed-child-stop-incomplete"))
 }
 /// Owns process and job handles, and the durable query-only receipt. Dropping
 /// never silently releases the receipt until actual job active count is zero.
@@ -311,20 +241,6 @@ impl NativeChild {
         };
         Self::spawn_fixed(exe, cwd, system_root, args, ticket)
     }
-    pub(super) fn spawn_reader(runtime: &VerifiedRuntime, ticket: JobTicket) -> Result<Self> {
-        let (_, _, cwd, system_root) = runtime.launch_parts().map_err(runtime_error)?;
-        #[cfg(test)]
-        let (exe, args) = (
-            std::env::current_exe()?,
-            "--exact desktop::catalog::managed_active::reader_child --nocapture".to_owned(),
-        );
-        #[cfg(not(test))]
-        let (exe, args) = (
-            runtime.launcher_path().map_err(runtime_error)?,
-            "managed-mcp-reader".to_owned(),
-        );
-        Self::spawn_fixed(&exe, cwd, system_root, args, Some(ticket))
-    }
     fn spawn_fixed(
         exe: &Path,
         cwd: &Path,
@@ -338,7 +254,8 @@ impl NativeChild {
             Some(ticket) => ticket.create_handle()?,
             // No externally addressable object or durable authority grant.
             None => unsafe { CreateJobObjectW(null(), null()) },
-        })?;
+        })
+        .map_err(|_| state::error("runtime-start-failed"))?;
         let mut limit = ExtendedLimit::default();
         limit.basic.flags = 0x2000; // KILL_ON_JOB_CLOSE
         if unsafe {
@@ -360,8 +277,8 @@ impl NativeChild {
         let mut attrs = Attributes::new()?;
         attrs.set(0x0002_0002, &mut inherited)?; // PROC_THREAD_ATTRIBUTE_HANDLE_LIST
         attrs.set(0x0002_000d, &mut jobs)?; // PROC_THREAD_ATTRIBUTE_JOB_LIST, atomic at creation
-        let exe_wide = wide(exe);
-        let cwd_wide = wide(cwd);
+        let exe_wide = win32::wide(exe.as_os_str());
+        let cwd_wide = win32::wide(cwd.as_os_str());
         let exe_text = exe
             .to_str()
             .ok_or_else(|| state::error("runtime-path-invalid"))?;
@@ -405,8 +322,9 @@ impl NativeChild {
         if rc == 0 {
             return Err(state::error("runtime-start-failed"));
         }
-        let process = Handle::new(info.process)?;
-        let _thread = Handle::new(info.thread)?;
+        let process =
+            Handle::new(info.process).map_err(|_| state::error("runtime-start-failed"))?;
+        let _thread = Handle::new(info.thread).map_err(|_| state::error("runtime-start-failed"))?;
         drop(in_child);
         drop(out_child);
         drop(err_child);

@@ -96,6 +96,10 @@ fn version_floor_enforces_platform_and_architecture() {
     );
     assert_eq!(
         parse_probe_version(&json!({"version":"v20.19.4","platform":"win32","arch":"arm64"})),
+        Ok("20.19.4".to_owned())
+    );
+    assert_eq!(
+        parse_probe_version(&json!({"version":"v20.19.4","platform":"win32","arch":"ia32"})),
         Err("runtime-architecture-invalid")
     );
 }
@@ -158,52 +162,44 @@ fn installation_identity_binds_root_and_immutable_anchor() {
 }
 
 #[test]
-fn retained_regular_file_cannot_be_written_moved_or_hardlinked_before_open() {
+fn retained_regular_file_preserves_identity_and_denies_write_through_any_link() {
     let (fixture, _) = Scratch::new(b"test");
     let source = fixture.script();
-    let pin = PinnedFile::open(&source).unwrap();
-    assert!(fs::OpenOptions::new().write(true).open(&source).is_err());
-    assert!(fs::rename(&source, fixture.root.join("mcp/renamed.cjs")).is_err());
-    assert_eq!(pin.bytes(8).unwrap(), b"test");
-    drop(pin);
     let link = fixture.root.join("mcp/second-link.cjs");
     fs::hard_link(&source, &link).unwrap();
-    assert_eq!(error(PinnedFile::open(&source)), "runtime-path-invalid");
+    let pin = PinnedFile::open(&source).unwrap();
+    let alias = PinnedFile::open(&link).unwrap();
+    assert_eq!(pin.full_identity, alias.full_identity);
+    assert!(fs::OpenOptions::new().write(true).open(&source).is_err());
+    assert!(fs::OpenOptions::new().write(true).open(&link).is_err());
+    assert!(fs::rename(&source, fixture.root.join("mcp/renamed.cjs")).is_err());
+    assert_eq!(alias.bytes(8).unwrap(), b"test");
+    pin.verify().unwrap();
+    alias.verify().unwrap();
+    drop(alias);
+    drop(pin);
     fs::remove_file(link).unwrap();
 }
 
 #[test]
-fn only_the_matching_cargo_executable_pair_can_share_a_file() {
+fn ordinary_hardlinks_are_not_cargo_path_specific() {
     let (fixture, _) = Scratch::new(b"test");
-    let root = fixture.root.join("release");
-    let deps = root.join("deps");
-    fs::create_dir_all(&deps).unwrap();
-    for (name, target) in [
-        ("derate.exe", "derate.exe"),
-        ("derate-catalog.exe", "derate_catalog.exe"),
-        ("node.exe", "node.exe"),
-    ] {
-        let exe = root.join(name);
-        let peer = deps.join(target);
-        let other = root.join("other.exe");
-        fs::write(&exe, b"fixture").unwrap();
-        fs::hard_link(&exe, &other).unwrap();
-        fs::write(&peer, b"fixture").unwrap();
-        assert_eq!(error(PinnedFile::open(&exe)), "runtime-path-invalid");
-        fs::remove_file(&peer).unwrap();
-        fs::hard_link(&exe, &peer).unwrap();
-        assert_eq!(error(PinnedFile::open(&exe)), "runtime-path-invalid");
-        fs::remove_file(&other).unwrap();
-        if name == "node.exe" {
-            assert_eq!(error(PinnedFile::open(&exe)), "runtime-path-invalid");
-        } else {
-            PinnedFile::open(&exe).unwrap().verify().unwrap();
-        }
-        fs::remove_file(peer).unwrap();
-        fs::remove_file(exe).unwrap();
-    }
-    fs::remove_dir(deps).unwrap();
-    fs::remove_dir(root).unwrap();
+    let exe = fixture.root.join("node.exe");
+    let alias1 = fixture.root.join("managed-node.exe");
+    let alias2 = fixture.root.join("second-managed-node.exe");
+    fs::write(&exe, b"fixture").unwrap();
+    fs::hard_link(&exe, &alias1).unwrap();
+    fs::hard_link(&exe, &alias2).unwrap();
+    let pin = PinnedFile::open(&exe).unwrap();
+    let peer = PinnedFile::open(&alias2).unwrap();
+    assert_eq!(pin.full_identity, peer.full_identity);
+    pin.verify().unwrap();
+    peer.verify().unwrap();
+    drop(peer);
+    drop(pin);
+    fs::remove_file(alias2).unwrap();
+    fs::remove_file(alias1).unwrap();
+    fs::remove_file(exe).unwrap();
 }
 
 #[test]

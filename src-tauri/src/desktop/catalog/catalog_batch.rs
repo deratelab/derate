@@ -64,14 +64,14 @@ fn count_array(value: &Value, key: &str) -> Result<usize> {
 }
 fn summary(
     tx: &rusqlite::Connection,
-    profile: &Path,
+    legacy_detected: bool,
     out: &mut impl Write,
     bytes: &mut usize,
 ) -> Result<()> {
     write_frame(
         out,
         bytes,
-        json!({"type":"summary","summary":read_public_summary(tx,catalog_schema::detect_legacy_databases(profile)?)?}),
+        json!({"type":"summary","summary":read_public_summary(tx,legacy_detected)?}),
     )
 }
 pub(super) fn parse_request(input: &[u8]) -> Result<Request> {
@@ -131,7 +131,13 @@ pub fn batch_profile(profile: &Path, input: &[u8], mut out: impl Write) -> Resul
     let mut cumulative = 0;
     // Provisional frames are internal only and MUST be discarded if postflight fails.
     let complete = read_profile(profile, |tx| {
-        execute_request(tx, profile, request, &mut out, &mut cumulative)
+        execute_request(
+            tx,
+            catalog_schema::detect_legacy_databases(profile)?,
+            request,
+            &mut out,
+            &mut cumulative,
+        )
     })
     .map_err(|e| error(&e.code))?;
     // No success marker is sent before the transaction and both file-group fences finish.
@@ -139,7 +145,7 @@ pub fn batch_profile(profile: &Path, input: &[u8], mut out: impl Write) -> Resul
 }
 fn execute_request(
     tx: &rusqlite::Connection,
-    profile: &Path,
+    legacy_detected: bool,
     request: Request,
     out: &mut impl Write,
     cumulative: &mut usize,
@@ -147,7 +153,7 @@ fn execute_request(
     match request {
         Request::Summary {} => {
             let generation = current_generation(tx)?;
-            summary(tx, profile, out, cumulative)?;
+            summary(tx, legacy_detected, out, cumulative)?;
             Ok(
                 json!({"type":"complete","generation":generation,"checkedCount":0,"returnedCount":0}),
             )
@@ -165,7 +171,7 @@ fn execute_request(
                 None => current_generation(tx)?,
             };
             if include_summary {
-                summary(tx, profile, out, cumulative)?;
+                summary(tx, legacy_detected, out, cumulative)?;
             }
             let mut returned = 0;
             for keys in part_keys.chunks(50) {
@@ -186,7 +192,7 @@ fn execute_request(
         } => {
             check_generation(tx, generation)?;
             if include_summary {
-                summary(tx, profile, out, cumulative)?;
+                summary(tx, legacy_detected, out, cumulative)?;
             }
             let mut checked = 0u32;
             let mut next = offset;
@@ -226,15 +232,15 @@ fn execute_request(
         }
     }
 }
-#[cfg(all(windows, any(test, not(feature = "workbench-validation"))))]
+#[cfg(any(test, all(windows, not(feature = "workbench-validation"))))]
 pub(super) fn collect_request(
     tx: &rusqlite::Connection,
-    profile: &Path,
+    legacy_detected: bool,
     request: Request,
 ) -> Result<Vec<u8>> {
     let mut output = Vec::new();
     let mut cumulative = 0;
-    let complete = execute_request(tx, profile, request, &mut output, &mut cumulative)?;
+    let complete = execute_request(tx, legacy_detected, request, &mut output, &mut cumulative)?;
     write_frame(&mut output, &mut cumulative, complete)?;
     Ok(output)
 }

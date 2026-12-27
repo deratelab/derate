@@ -9,6 +9,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Read, Write},
     path::{Path, PathBuf},
+    sync::OnceLock,
     time::{Duration, SystemTime},
 };
 
@@ -37,7 +38,7 @@ struct FileIdentity {
     #[cfg(windows)]
     attributes: u32,
     #[cfg(windows)]
-    file_id: (u32, u64),
+    file_id: crate::desktop::win32::FileIdentity,
     #[cfg(unix)]
     dev: u64,
     #[cfg(unix)]
@@ -45,12 +46,30 @@ struct FileIdentity {
 }
 
 impl FileIdentity {
-    fn from_meta(path: &Path, meta: &fs::Metadata) -> Result<Self> {
+    #[cfg(unix)]
+    fn from_meta(meta: &fs::Metadata) -> Result<Self> {
+        use std::os::unix::fs::MetadataExt;
+        if !meta.is_file() || meta.nlink() != 1 {
+            return Err(damaged("Catalog files cannot have hard links"));
+        }
+        Ok(Self {
+            len: meta.len(),
+            modified: meta.modified().ok(),
+            dev: meta.dev(),
+            ino: meta.ino(),
+        })
+    }
+
+    fn from_open_file(file: &File) -> Result<Self> {
+        let meta = file.metadata()?;
+        if !meta.is_file() || reparse(&meta) {
+            return Err(damaged("Catalog file is not a plain file"));
+        }
         #[cfg(windows)]
         {
             use std::os::windows::fs::MetadataExt;
             Ok(Self {
-                file_id: windows_file_id(path)?,
+                file_id: windows_handle_identity(file)?,
                 len: meta.len(),
                 modified: meta.modified().ok(),
                 creation_time: meta.creation_time(),
@@ -59,66 +78,45 @@ impl FileIdentity {
             })
         }
         #[cfg(unix)]
-        {
-            use std::os::unix::fs::MetadataExt;
-            let _ = path;
-            if meta.nlink() != 1 {
-                return Err(damaged("Catalog files cannot have hard links"));
-            }
-            Ok(Self {
-                len: meta.len(),
-                modified: meta.modified().ok(),
-                dev: meta.dev(),
-                ino: meta.ino(),
-            })
-        }
+        Self::from_meta(&meta)
     }
 }
 
 #[cfg(windows)]
-pub(super) fn windows_file_id(path: &Path) -> Result<(u32, u64)> {
-    use std::os::windows::io::AsRawHandle;
-    // Stable Rust's Windows MetadataExt does not expose file indices and link counts.
-    #[repr(C)]
-    #[derive(Default)]
-    struct FileInfo {
-        attributes: u32,
-        times: [u32; 6],
-        volume: u32,
-        size: [u32; 2],
-        links: u32,
-        index_high: u32,
-        index_low: u32,
+pub(super) fn windows_handle_identity(file: &File) -> Result<crate::desktop::win32::FileIdentity> {
+    let info = crate::desktop::win32::file_info(file)?;
+    if info.links != 1 || info.reparse || info.directory {
+        return Err(damaged(
+            "Catalog files must be plain, individually linked files",
+        ));
     }
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetFileInformationByHandle(
-            handle: std::os::windows::io::RawHandle,
-            info: *mut std::ffi::c_void,
-        ) -> i32;
-    }
-    let file = File::open(path)?;
-    let mut info = FileInfo::default();
-    // SAFETY: the file remains open and FileInfo matches BY_HANDLE_FILE_INFORMATION.
-    if unsafe {
-        GetFileInformationByHandle(file.as_raw_handle(), (&mut info as *mut FileInfo).cast())
-    } == 0
+    Ok(crate::desktop::win32::file_identity(file)?)
+}
+
+fn open_snapshot_file(path: &Path) -> Result<File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
     {
-        return Err(io::Error::last_os_error().into());
+        use std::os::windows::fs::OpenOptionsExt;
+        options.custom_flags(0x0020_0000); // OPEN_REPARSE_POINT
     }
-    if info.links != 1 {
-        return Err(damaged("Catalog files cannot have hard links"));
-    }
-    Ok((
-        info.volume,
-        (u64::from(info.index_high) << 32) | u64::from(info.index_low),
-    ))
+    Ok(options.open(path)?)
 }
 
 fn identity(path: &Path) -> Result<Option<FileIdentity>> {
-    plain_file_meta(path)?
-        .map(|m| FileIdentity::from_meta(path, &m))
-        .transpose()
+    let Some(meta) = plain_file_meta(path)? else {
+        return Ok(None);
+    };
+    #[cfg(windows)]
+    {
+        let _ = meta; // Windows identity comes from the actual open handle.
+        Ok(Some(FileIdentity::from_open_file(&open_snapshot_file(
+            path,
+        )?)?))
+    }
+    #[cfg(unix)]
+    Ok(Some(FileIdentity::from_meta(&meta)?))
 }
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -129,7 +127,26 @@ pub(super) struct GroupSnapshot {
 
 impl GroupSnapshot {
     pub(super) fn capture(target: &Path) -> Result<Self> {
-        let main = identity(target)?;
+        Self::capture_sidecars(target, identity(target)?)
+    }
+
+    /// The inactive-profile header check can use the same opened main file as
+    /// the snapshot identity; callers must never use this during POSIX SQLite
+    /// transactions (closing another descriptor can release process locks).
+    pub(super) fn capture_with_main_file(target: &Path) -> Result<(Self, Option<File>)> {
+        let file = if plain_file_meta(target)?.is_some() {
+            Some(open_snapshot_file(target)?)
+        } else {
+            None
+        };
+        let main = file
+            .as_ref()
+            .map(FileIdentity::from_open_file)
+            .transpose()?;
+        Ok((Self::capture_sidecars(target, main)?, file))
+    }
+
+    fn capture_sidecars(target: &Path, main: Option<FileIdentity>) -> Result<Self> {
         let mut sidecars: [Option<FileIdentity>; 3] = [None, None, None];
         for (idx, suffix) in SIDECARS.iter().enumerate() {
             sidecars[idx] = identity(&sidecar(target, suffix))?;
@@ -139,6 +156,10 @@ impl GroupSnapshot {
 
     pub(super) fn has_main(&self) -> bool {
         self.main.is_some()
+    }
+
+    pub(super) fn has_sidecars(&self) -> bool {
+        self.sidecars.iter().any(Option::is_some)
     }
 
     pub(super) fn main_len(&self) -> u64 {
@@ -303,10 +324,18 @@ pub(super) fn objects(db: &Connection) -> Result<Vec<(String, String, String)>> 
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
-fn reference_objects() -> Result<Vec<(String, String, String)>> {
+type SchemaObject = (String, String, String);
+
+fn reference_objects() -> Result<&'static [SchemaObject]> {
+    static REFERENCE: OnceLock<Vec<SchemaObject>> = OnceLock::new();
+    if let Some(reference) = REFERENCE.get() {
+        return Ok(reference);
+    }
     let reference = Connection::open_in_memory()?;
     reference.execute_batch(PURE_V6_SCHEMA)?;
-    objects(&reference)
+    // Cache only successful initialization; transient failures remain retryable.
+    let objects = objects(&reference)?;
+    Ok(REFERENCE.get_or_init(|| objects).as_slice())
 }
 
 /// Structural and package metadata verification for clean cold starts.
@@ -318,7 +347,7 @@ pub(super) fn verify_lightweight(db: &Connection) -> Result<()> {
             "Unsupported Catalog database version; original database preserved",
         ));
     }
-    if objects(db)? != reference_objects()? {
+    if objects(db)?.as_slice() != reference_objects()? {
         return Err(unsupported(
             "Catalog database schema does not match pure v6 layout; original database preserved",
         ));

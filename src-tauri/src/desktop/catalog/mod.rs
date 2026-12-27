@@ -10,8 +10,8 @@ mod catalog_schema;
 mod catalog_store;
 #[cfg(test)]
 mod catalog_store_tests;
-mod file_budget;
-mod file_frame;
+pub(in crate::desktop) mod file_budget;
+pub(in crate::desktop) mod file_frame;
 pub(crate) mod host;
 
 pub(crate) mod catalog_readonly;
@@ -23,13 +23,8 @@ mod catalog_lifecycle;
 #[cfg(all(windows, any(test, not(feature = "workbench-validation"))))]
 pub(in crate::desktop) mod catalog_permit_transport;
 
-#[cfg(all(windows, any(test, not(feature = "workbench-validation"))))]
-mod catalog_active_read;
-#[cfg(all(windows, test))]
-mod catalog_active_tests;
-
-#[cfg(all(windows, any(test, not(feature = "workbench-validation"))))]
-mod catalog_active_vfs;
+#[cfg(any(test, all(windows, not(feature = "workbench-validation"))))]
+mod catalog_active_pool;
 
 #[cfg(all(windows, not(feature = "workbench-validation")))]
 mod catalog_active_bridge;
