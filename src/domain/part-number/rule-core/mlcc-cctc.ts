@@ -12,6 +12,7 @@ import {
   parseCctcTccMatrixPartNumber
 } from '../rules/mlcc/cctc-tcc-matrix'
 import { ruleBudgetStopped } from './budget'
+import { semanticRuleFingerprint } from './business-identities'
 import type {
   RuleBudget,
   RuleCandidate,
@@ -25,7 +26,7 @@ import type {
 
 export const CCTC_RULE_ID = 'cctc.tcc.mlcc'
 export const CCTC_RULE_VERSION = '1'
-export const CCTC_CONTENT_HASH = '60b11e16a159e692164298b4b94abdbdca5684b8d5facdd1ab946d32ea948a43'
+export const CCTC_CONTENT_HASH = semanticRuleFingerprint(CCTC_RULE_ID, CCTC_RULE_VERSION)
 
 function evidenceFor(fact: CctcTccMatrixFact, partNumber: string): RuleEvidence {
   const exact = CCTC_TCC_EXACT_PN_EVIDENCE[partNumber]

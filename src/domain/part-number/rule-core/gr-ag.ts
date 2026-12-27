@@ -9,11 +9,13 @@ import { PACKAGE_SIZES, getPower } from '../package-config'
 import { getPackageCode, tolToGRCode } from '../categories/resistor/encoding'
 import { ruleDefinitions } from '../rules/resistor/index.definitions'
 import { matchRuleDefinitionPatterns } from './pattern-matcher'
+import { semanticRuleFingerprint } from './business-identities'
 import { shiftDecimal } from './semantics'
 import { ruleBudgetStopped } from './budget'
 import type { RuleGenerateOutcome, RuleModule } from './types'
 
-export const GR_AG_CONTENT_HASH = 'dc1dd95fbeba016d8a1b7697079c103db865ff9ebe8f362af4743588f650117e'
+export const GR_AG_RULE_VERSION = '2'
+export const GR_AG_CONTENT_HASH = semanticRuleFingerprint('giantohm.gr-ag', GR_AG_RULE_VERSION)
 
 function decimal(value: unknown): string | null {
   if (typeof value !== 'number' && typeof value !== 'string') return null
@@ -131,7 +133,7 @@ export function createGrAgRule(series: 'GR' | 'AG'): RuleModule {
     decoderRuleId: `dingsheng-${series.toLowerCase()}`,
     identity: {
       ruleId: `giantohm.${series.toLowerCase()}`,
-      ruleVersion: '2',
+      ruleVersion: GR_AG_RULE_VERSION,
       contentHash: GR_AG_CONTENT_HASH,
       manufacturerId: 'giantohm',
       seriesCode: series,
