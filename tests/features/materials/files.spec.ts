@@ -246,10 +246,24 @@ describe('portable import layout', () => {
     expect((await parseImport(utf16, 'csv')).rows[0].cells[0].rawValue).toBe('0')
     await expect(parseImport(utf16, 'csv', { encoding: 'gbk' })).rejects.toThrow('file-encoding-conflict')
   })
-  it('does not pick between two separators without explicit input', async () => {
-    const bytes = new TextEncoder().encode('MPN,Value;Notes\nX,0;example')
-    await expect(parseImport(bytes, 'csv')).rejects.toThrow('file-delimiter-ambiguous')
-    expect((await parseImport(bytes, 'csv', { separator: ';' })).header).toEqual(['MPN,Value', 'Notes'])
+  it('does not pick between two equally consistent separators without explicit input, but accepts semicolons inside comma-CSV descriptions', async () => {
+    const ambiguous = new TextEncoder().encode('MPN,Value;Notes\nX,0;example')
+    await expect(parseImport(ambiguous, 'csv')).rejects.toThrow('file-delimiter-ambiguous')
+    expect((await parseImport(ambiguous, 'csv', { separator: ';' })).header).toEqual(['MPN,Value', 'Notes'])
+
+    const realBom = new TextEncoder().encode(
+      'Reference,MPN,Description,Qty\nR1,RC0402FR-0710KL,10k; 1%; 0402,2\nR2,RC0402FR-07100KL,100k 1% 0402,1'
+    )
+    const parsedBom = await parseImport(realBom, 'csv')
+    expect(parsedBom.header).toEqual(['Reference', 'MPN', 'Description', 'Qty'])
+    expect(parsedBom.rows[0].cells[2].display).toBe('10k; 1%; 0402')
+
+    const quotedBom = new TextEncoder().encode(
+      'Reference,Description,Qty\nR1,"10k; 1%; 0402",2\nR2,"22k; 5%; 0603",1'
+    )
+    const parsedQuoted = await parseImport(quotedBom, 'csv')
+    expect(parsedQuoted.header).toEqual(['Reference', 'Description', 'Qty'])
+    expect(parsedQuoted.rows[0].cells[1].display).toBe('10k; 1%; 0402')
   })
   it('selects a second worksheet and a physical header after a title', async () => {
     const workbook = new ExcelJS.Workbook()

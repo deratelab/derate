@@ -102,6 +102,61 @@ function delimited(text: string, separator: string): { fields: string[]; line: n
   if (value || row.length || closed) line()
   return rows
 }
+function inferDelimiter(text: string, fallback: ',' | ';' | '\t'): { fields: string[]; line: number }[] {
+  type Candidate = {
+    rows: { fields: string[]; line: number }[]
+    headerCols: number
+    consistentFromHeader: boolean
+    consistentAll: boolean
+    matchRatio: number
+  }
+  const candidates: Candidate[] = []
+  for (const separator of [',', ';', '\t'] as const) {
+    try {
+      const rows = delimited(text, separator)
+      const nonEmpty = rows.filter((row) => row.fields.some((cell) => cell.trim() !== ''))
+      if (!nonEmpty.some((row) => row.fields.length > 1)) continue
+      const headerIdx = inferBomHeader(rows.slice(0, 16).map((row) => row.fields))
+      const headerCols = rows[headerIdx]?.fields.length ?? 0
+      const bodyFromHeader = rows
+        .slice(headerIdx)
+        .filter((row) => row.fields.some((cell) => cell.trim() !== ''))
+      const matchedFromHeader =
+        headerCols > 1
+          ? bodyFromHeader.filter((row) => row.fields.length === headerCols).length
+          : 0
+      const matchedAll =
+        headerCols > 1
+          ? nonEmpty.filter((row) => row.fields.length === headerCols).length
+          : 0
+      candidates.push({
+        rows,
+        headerCols,
+        consistentFromHeader:
+          headerCols > 1 && bodyFromHeader.length > 0 && matchedFromHeader === bodyFromHeader.length,
+        consistentAll: headerCols > 1 && nonEmpty.length > 0 && matchedAll === nonEmpty.length,
+        matchRatio: nonEmpty.length ? matchedAll / nonEmpty.length : 0
+      })
+    } catch (reason) {
+      if (!(reason instanceof Error) || reason.message !== 'file-delimited-invalid') throw reason
+    }
+  }
+  if (candidates.length === 0) return delimited(text, fallback)
+  if (candidates.length === 1) return candidates[0].rows
+
+  const pickUnique = (pool: Candidate[]): Candidate[] => (pool.length ? pool : candidates)
+  const withHeader = pickUnique(candidates.filter((c) => c.headerCols > 1))
+  const consistent = pickUnique(withHeader.filter((c) => c.consistentFromHeader))
+  const fullyConsistent = consistent.filter((c) => c.consistentAll)
+  const pool = fullyConsistent.length ? fullyConsistent : consistent
+  if (pool.length === 1) return pool[0].rows
+
+  const bestRatio = Math.max(...pool.map((c) => c.matchRatio))
+  const tied = pool.filter((c) => Math.abs(c.matchRatio - bestRatio) < 1e-9)
+  if (tied.length === 1) return tied[0].rows
+  throw new Error('file-delimiter-ambiguous')
+}
+
 export async function parseImport(bytes: Uint8Array, format: FileFormat, layout: ImportLayout = {}): Promise<ImportedSheet> {
   if (bytes.byteLength > FILE_LIMITS.bytes) throw new Error('file-limit')
   rejectLegacyXls(bytes, format)
@@ -112,21 +167,10 @@ export async function parseImport(bytes: Uint8Array, format: FileFormat, layout:
   if (format !== 'csv' && format !== 'tsv') throw new Error('file-format-unsupported')
   const text = decodeText(bytes, layout.encoding)
   const fallback = format === 'csv' ? ',' : '\t'
-  let data: ReturnType<typeof delimited>
-  if (layout.separator || format === 'tsv') data = delimited(text, layout.separator ?? fallback)
-  else {
-    const plausible = []
-    for (const separator of [',', ';', '\t']) {
-      try {
-        const rows = delimited(text, separator)
-        if (rows.some((row) => row.fields.length > 1)) plausible.push(rows)
-      } catch (reason) {
-        if (!(reason instanceof Error) || reason.message !== 'file-delimited-invalid') throw reason
-      }
-    }
-    if (plausible.length > 1) throw new Error('file-delimiter-ambiguous')
-    data = plausible[0] ?? delimited(text, fallback)
-  }
+  const data =
+    layout.separator || format === 'tsv'
+      ? delimited(text, layout.separator ?? fallback)
+      : inferDelimiter(text, fallback)
   const columnCount = data.reduce((max, row) => Math.max(max, row.fields.length), 0)
   checkShape(data.length, columnCount)
   const index = layout.headerRow === undefined ? inferBomHeader(data.slice(0, 16).map(row => row.fields)) : data.findIndex((row) => row.line === layout.headerRow)
