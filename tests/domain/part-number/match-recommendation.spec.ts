@@ -18,47 +18,21 @@ import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types
 import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
 import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
-import { evaluateMaterialLibraryText, evaluateMaterialLibrarySpec, evaluateMaterialLibraryBom, evaluateMaterialLibraryRequest, runMaterialBusiness } from '../../part-number/support/material-business'
+import {
+  candidateView,
+  evaluateMaterialLibraryText,
+  evaluateMaterialLibrarySpec,
+  evaluateMaterialLibraryBom,
+  evaluateMaterialLibraryRequest,
+  runMaterialBusiness,
+  type CandidateMatchView
+} from '../../part-number/support/material-business'
 import { factSets } from '../../part-number/support/editable-fixtures'
 import { registerEditablePoolCases } from '../../part-number/support/pool-fixture-runner'
 
-
-type MaterialDecision = ReturnType<typeof evaluateMaterialLibraryText>['decisions'][number]
-
-interface MatchResult {
-  entry: PartDatabaseEntry
-  source: 'library' | 'generated'
-  disposition: 'compatible' | 'reference'
-  compatible: boolean
-  automaticApplication: boolean
-  relevance: 'strong' | 'partial'
-  referenceReasons?: readonly { field: string; text: string; actual?: string; required?: string; code?: string }[]
-  score: number
-}
-
-interface EvaluationOutcome {
-  request: any
-  candidates: MatchResult[]
-  requestErrors: readonly { code: string }[]
-  missingCoreParameter: boolean
-  displayPool?: MatchResult[]
-  blocked?: boolean
-  understanding?: any
-  [key: string]: any
-}
-
-function candidateView(decision: MaterialDecision): MatchResult {
-  return {
-    entry: decision.fact.entry,
-    source: decision.fact.source === 'rule-generated' ? 'generated' : 'library',
-    compatible: decision.compatible,
-    disposition: decision.compatible ? 'compatible' : 'reference',
-    automaticApplication: decision.automaticApplication,
-    relevance: decision.relevance,
-    referenceReasons: decision.comparison.capabilityReasons,
-    score: decision.comparison.specMatch?.score ?? 0
-  }
-}
+type MaterialContextInput =
+  | { readonly context: 'FREE_TEXT_SEARCH'; readonly category: PartCategory; readonly text: string }
+  | Parameters<typeof evaluateMaterialLibraryBom>[0]
 
 function evaluateSearch(
   category: PartCategory,
@@ -68,21 +42,26 @@ function evaluateSearch(
   entries: readonly PartDatabaseEntry[] = library,
   _policy?: unknown,
   _allowGenerated?: boolean
-): EvaluationOutcome {
+) {
   const out = evaluateMaterialLibraryText(text, category, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
-  return { ...out, request: out.request, candidates, missingCoreParameter: out.missingCore }
+  return { ...out, candidates, missingCoreParameter: out.missingCore }
 }
 
-function evaluateContext(input: any, limit = 100, _policy?: unknown, entries: readonly PartDatabaseEntry[] = library): EvaluationOutcome {
-  if (input?.context === 'FREE_TEXT_SEARCH') return evaluateSearch(input.category, input.text, limit, undefined, entries)
+function evaluateContext(
+  input: MaterialContextInput,
+  limit = 100,
+  _policy?: unknown,
+  entries: readonly PartDatabaseEntry[] = library
+) {
+  if (input.context === 'FREE_TEXT_SEARCH') return evaluateSearch(input.category, input.text, limit, undefined, entries)
   const out = evaluateMaterialLibraryBom(input, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
-  return { ...out, request: out.request, candidates, missingCoreParameter: out.missingCore }
+  return { ...out, candidates, missingCoreParameter: out.missingCore }
 }
 
 /** 显式构造系列 hard 约束的池单元；不经过 text 入口身份重写。 */
-function seriesPool(series: string, entries: readonly PartDatabaseEntry[]) {
+function seriesPool(series: string, entries: readonly PartDatabaseEntry[]): CandidateMatchView[] {
   const pool = evaluateMaterialLibraryRequest(
     {
       category: 'resistor',
@@ -98,10 +77,16 @@ function seriesPool(series: string, entries: readonly PartDatabaseEntry[]) {
   return pool.page(0, 100).map(candidateView)
 }
 
-function evaluateSpec(category: PartCategory, spec: object, limit = 100, entries: readonly PartDatabaseEntry[] = library, _policy?: unknown): EvaluationOutcome {
+function evaluateSpec(
+  category: PartCategory,
+  spec: object,
+  limit = 100,
+  entries: readonly PartDatabaseEntry[] = library,
+  _policy?: unknown
+) {
   const out = evaluateMaterialLibrarySpec(category, spec, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
-  return { ...out, request: out.request, candidates, missingCoreParameter: out.missingCore }
+  return { ...out, candidates, missingCoreParameter: out.missingCore }
 }
 
 function entry(
@@ -132,7 +117,7 @@ function entry(
 const library: PartDatabaseEntry[] = factSets.matchRecommendation as unknown as PartDatabaseEntry[]
 
 /** 取候选（按料号） */
-function pick(results: readonly MatchResult[], pn: string): MatchResult | undefined {
+function pick(results: readonly CandidateMatchView[], pn: string): CandidateMatchView | undefined {
   return results.find((r) => r.entry.partNumber === pn)
 }
 
@@ -368,7 +353,7 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
     for (const outcome of [row, structured]) {
       expect(normalizedRequest(outcome)).toBe(normalizedRequest(free))
     }
-    const fingerprint = (results: MatchResult[]): string =>
+    const fingerprint = (results: readonly CandidateMatchView[]): string =>
       JSON.stringify(
         results.map((r) => [
           r.entry.partNumber,
@@ -481,7 +466,7 @@ describe('MR-16..MR-20：一致性、相关度与排序', () => {
 describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
   it('MR-C01 无修饰 current / 1A → effectiveCurrentLimit（不得自动改成 ratedCurrent）', () => {
     const outcome = evaluateSearch('inductor', '10uH 4x4 1A', 10, undefined, library)
-    const current = outcome.request.capability.current
+    const current = outcome.request?.capability.current
     if (!current) throw new Error('无修饰 current 应形成 current 请求')
     expect(current.effective).toBeCloseTo(1, 12)
     expect(current.rated).toBeUndefined()
@@ -508,7 +493,7 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
     ]
     for (const [text, dim] of cases) {
       const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, undefined, library)
-      const current = outcome.request.capability.current
+      const current = outcome.request?.capability.current
       if (!current) throw new Error(`${text} 应形成 current 请求`)
       expect(current[dim], `${text} → ${dim}`).toBeCloseTo(1, 12)
       const others = (['effective', 'rated', 'saturation', 'rms'] as const).filter((d) => d !== dim)
@@ -553,7 +538,7 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
 
   it('MR-C04b 显式 Irated 请求仍按 rated 维度比较（lone rated 只影响 effective，不影响显式维度）', () => {
     const outcome = evaluateSearch('inductor', '10uH 4x4 Irated 1A', 10, undefined, library)
-    const current = outcome.request.capability.current
+    const current = outcome.request?.capability.current
     if (!current) throw new Error('Irated 应形成 current 请求')
     expect(current.rated, 'Irated 请求应落 rated 维度').toBeCloseTo(1, 12)
     expect(current.effective).toBeUndefined()
@@ -591,7 +576,7 @@ describe('MR-C01..MR-C06：current 四维映射与 effective limit', () => {
 describe('MR-T01..MR-T05：temperature 单点 / 范围', () => {
   it('MR-T01 请求单点 85℃，候选 range -40~125℃ → satisfied（含端点）', () => {
     const outcome = evaluateSearch('inductor', '10uH 4x4 85℃', 10, undefined, library)
-    expect(outcome.request.capability.temperature).toEqual({ kind: 'point', value: 85, raw: '85℃' })
+    expect(outcome.request?.capability.temperature).toEqual({ kind: 'point', value: 85, raw: '85℃' })
     expect(pick(outcome.candidates, 'IND-FULL')?.compatible).toBe(true)
   })
 
@@ -607,7 +592,7 @@ describe('MR-T01..MR-T05：temperature 单点 / 范围', () => {
 
   it('MR-T03 请求 range -40~125℃，候选 range -55~150℃ → satisfied', () => {
     const outcome = evaluateSearch('inductor', '10uH 4x4 -40~125℃', 10, undefined, library)
-    expect(outcome.request.capability.temperature).toEqual({ kind: 'range', min: -40, max: 125, raw: '-40~125℃' })
+    expect(outcome.request?.capability.temperature).toEqual({ kind: 'range', min: -40, max: 125, raw: '-40~125℃' })
     expect(pick(outcome.candidates, 'IND-ISAT')?.compatible).toBe(true)
   })
 
@@ -636,7 +621,7 @@ describe('MR-T01..MR-T05：temperature 单点 / 范围', () => {
 describe('MR-R01..MR-R06：TCR 归一化、unsupported 与 unknown', () => {
   it('MR-R01 请求 ±100 ppm/℃，候选 ±80 ppm/℃ → satisfied（80 <= 100）', () => {
     const outcome = evaluateSearch('inductor', '10uH 4x4 ±100 ppm/℃', 10, undefined, library)
-    expect(outcome.request.capability.tcr).toEqual({ kind: 'value', upper: 100, raw: '±100 ppm/℃' })
+    expect(outcome.request?.capability.tcr).toEqual({ kind: 'value', upper: 100, raw: '±100 ppm/℃' })
     expect(pick(outcome.candidates, 'IND-FULL')?.compatible).toBe(true)
   })
 
@@ -660,7 +645,7 @@ describe('MR-R01..MR-R06：TCR 归一化、unsupported 与 unknown', () => {
 
   it('MR-R03 请求为可解析非对称范围 → 请求归一化上限为 max(abs(lower), abs(upper))', () => {
     const outcome = evaluateSearch('inductor', '10uH 4x4 -50~100 ppm/℃', 10, undefined, library)
-    expect(outcome.request.capability.tcr).toEqual({ kind: 'value', upper: 100, raw: '-50~100 ppm/℃' })
+    expect(outcome.request?.capability.tcr).toEqual({ kind: 'value', upper: 100, raw: '-50~100 ppm/℃' })
     expect(pick(outcome.candidates, 'IND-FULL')?.compatible).toBe(true)
   })
 
@@ -767,7 +752,7 @@ describe('REWORK-2：capability 输入别名收敛到长期契约', () => {
     ]
     for (const [text, dim] of approved) {
       const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, undefined, library)
-      const current = outcome.request.capability.current
+      const current = outcome.request?.capability.current
       expect(current?.[dim], `${text} → ${dim}`).toBeCloseTo(1, 12)
       const others = (['effective', 'rated', 'saturation', 'rms'] as const).filter((d) => d !== dim)
       for (const other of others) {
@@ -787,11 +772,11 @@ describe('REWORK-2：capability 输入别名收敛到长期契约', () => {
     ]
     for (const [text, dim] of unfrozen) {
       const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, undefined, library)
-      expect(outcome.request.capability.current?.[dim], `${text} 不得产生 ${dim} 请求`).toBeUndefined()
+      expect(outcome.request?.capability.current?.[dim], `${text} 不得产生 ${dim} 请求`).toBeUndefined()
     }
     // 未冻结标签之后的裸电流值仍按冻结规则落 effectiveCurrentLimit（不被标签改写）
     const bare = evaluateSearch('inductor', '10uH 4x4 rated 1A', 10, undefined, library)
-    expect(bare.request.capability.current?.effective).toBeCloseTo(1, 12)
+    expect(bare.request?.capability.current?.effective).toBeCloseTo(1, 12)
   })
 
   it('TCR：仅接受 ±N ppm/℃ 与可明确解析的非对称数值范围', () => {
@@ -804,7 +789,7 @@ describe('REWORK-2：capability 输入别名收敛到长期契约', () => {
     for (const [text, upper] of approved) {
       const outcome = evaluateSearch('inductor', `10uH 4x4 ${text}`, 10, undefined, library)
       expect(outcome.requestErrors, text).toEqual([])
-      expect(outcome.request.capability.tcr, text).toEqual({ kind: 'value', upper, raw: text })
+      expect(outcome.request?.capability.tcr, text).toEqual({ kind: 'value', upper, raw: text })
     }
   })
 

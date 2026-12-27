@@ -7,7 +7,14 @@
  * 说明：为得到确定性夹具，全部用例通过 fuzzySearch 的 entries 参数注入受控库；
  * 夹具即该用例的「未验证参考库」，不依赖随包数据库的具体内容。
  */
-import { evaluateMaterialLibraryBom, evaluateMaterialLibraryText, evaluateMaterialLibraryRequest, runMaterialBusiness } from '../../part-number/support/material-business'
+import {
+  candidateView,
+  evaluateMaterialLibraryBom,
+  evaluateMaterialLibraryText,
+  evaluateMaterialLibraryRequest,
+  runMaterialBusiness,
+  type CandidateMatchView
+} from '../../part-number/support/material-business'
 import { normalizeSeriesToken, normalizeQueryTokenSpans } from '@/domain/part-number/query-tokens'
 import { describe, expect, it } from 'vitest'
 import {
@@ -62,20 +69,12 @@ const factsOf = (entries: readonly PartDatabaseEntry[]) =>
 function requestPool(
   request: Parameters<typeof evaluateMaterialLibraryRequest>[0],
   entries: readonly PartDatabaseEntry[]
-) {
+): CandidateMatchView[] {
   const pool = evaluateMaterialLibraryRequest(request, entries, request.exactPartNumber ? 'identity' : 'spec')
-  return pool.page(0, 100).map((decision) => ({
-    entry: decision.fact.entry,
-    source: decision.fact.source === 'rule-generated' ? ('generated' as const) : ('library' as const),
-    compatible: decision.compatible,
-    disposition: decision.compatible ? ('compatible' as const) : ('reference' as const),
-    automaticApplication: decision.automaticApplication,
-    relevance: decision.relevance,
-    referenceReasons: decision.comparison.capabilityReasons
-  }))
+  return pool.page(0, 100).map(candidateView)
 }
 
-/** 断言视图：字段名沿用旧矩阵，但输入/判定/排序全部来自真实 V2 文本理解与候选池。 */
+/** 断言视图：输入、判定与排序全部来自真实文本理解与候选池，displayPool 与 candidates 共用同一切片。 */
 function evaluateSearch(
   category: 'resistor' | 'inductor' | 'mlcc',
   text: string,
@@ -86,16 +85,7 @@ function evaluateSearch(
   _allowGenerated?: boolean
 ) {
   const out = evaluateMaterialLibraryText(text, category, entries)
-  const candidates = out.decisions.slice(0, limit).map((decision) => ({
-    entry: decision.fact.entry,
-    source: decision.fact.source === 'rule-generated' ? ('generated' as const) : ('library' as const),
-    compatible: decision.compatible,
-    disposition: decision.compatible ? ('compatible' as const) : ('reference' as const),
-    automaticApplication: decision.automaticApplication,
-    relevance: decision.relevance,
-    referenceReasons: decision.comparison.capabilityReasons,
-    score: decision.comparison.specMatch?.score ?? 0
-  }))
+  const candidates = out.decisions.slice(0, limit).map(candidateView)
   return {
     ...out,
     candidates,
@@ -117,7 +107,7 @@ const inductorDb: PartDatabaseEntry[] = factSetEntries('searchInductor')
 const mlccDb: PartDatabaseEntry[] = factSetEntries('searchMlcc')
 
 /** 取指定料号的结果 */
-function pick(results: readonly any[], pn: string) {
+function pick(results: readonly CandidateMatchView[], pn: string): CandidateMatchView | undefined {
   return results.find((r) => r.entry.partNumber === pn)
 }
 
