@@ -159,13 +159,33 @@ export function parseBareDcrValue(text: string): number {
   return BARE_DCR_MILLIOHM_SHAPE.test(mapped) ? parseDcrValue(mapped) : 0
 }
 
-/** 解析电流文本为 A（兼容「额定电流：」等前缀） */
+const CURRENT_LABEL_PATTERN =
+  /(?:^|[^0-9A-Za-z._-])(?:额定电流|饱和电流|温升电流|有效电流|电流|Irated|Isat|Irms|rated\s*current|saturation\s*current|heat\s*rating\s*current)\s*[:：=]?\s*(\d+(?:\.\d+)?)\s*(u|µ|μ|m)?A(?![0-9A-Za-z_-])/i
+const CURRENT_BARE_PATTERN =
+  /(?:^|[^0-9A-Za-z._-])(\d+(?:\.\d+)?)\s*(u|µ|μ|m)?A(?![0-9A-Za-z_-])/i
+
+function currentScaleExponent(prefix: string | undefined): number {
+  if (!prefix) return 0
+  const lower = prefix.toLowerCase()
+  if (lower === 'm') return -3
+  if (lower === 'u' || lower === 'µ' || lower === 'μ') return -6
+  return 0
+}
+
+/** 解析电流文本为 A（统一支持 uA/µA/μA/mA/A 与额定/饱和/温升电流前缀，防止型号误匹配） */
 export function parseCurrent(text: string): number {
   if (!text) return 0
-  const m = text.match(/(?:额定电流|饱和电流|Irated|Isat)\s*[:：]?\s*(\d+\.?\d*)\s*A/i)
-  if (m) return parseFloat(m[1])
-  const fallback = text.match(/(\d+\.?\d*)\s*A\b/i)
-  return fallback ? parseFloat(fallback[1]) : 0
+  const labeled = text.match(CURRENT_LABEL_PATTERN)
+  if (labeled) {
+    const value = Number(`${labeled[1]}e${currentScaleExponent(labeled[2])}`)
+    return Number.isFinite(value) && value > 0 ? value : 0
+  }
+  const bare = text.match(CURRENT_BARE_PATTERN)
+  if (!bare) return 0
+  const start = (bare.index ?? 0) + bare[0].indexOf(bare[1])
+  if (/[-−－]$/.test(text.slice(0, start).trimEnd())) return 0
+  const value = Number(`${bare[1]}e${currentScaleExponent(bare[2])}`)
+  return Number.isFinite(value) && value > 0 ? value : 0
 }
 
 // ═══════════════════════════════════════════════════════
@@ -395,7 +415,7 @@ const SPEC_ATOM_SHAPE = new RegExp(
     // 分数功率（1/16W；仅 ASCII 斜杠属于既有语法）
     '|\\d+(?:\\.\\d+)?\\s*\\/\\s*\\d+(?:\\.\\d+)?\\s*m?[Ww]' +
     // 既有数值单位：H/F/V/A/W（含 mH/mF 与三种微前缀；大小写在映射时保留）
-    '|\\d+(?:\\.\\d+)?\\s*(?:[pPnNuUmMµμ]?[FH]|[mMµμ]?[Aa]|[mM]?[Ww]|[kK]?[Vv])' +
+    '|\\d+(?:\\.\\d+)?\\s*(?:[pPnNuUmMµμ]?[FH]|[uUmMµμ]?[Aa]|[mM]?[Ww]|[kK]?[Vv])' +
     // 尺寸表达式（4×4 / 2.5×2.0mm；x 的大写形式仅用于既有尺寸写法）
     '|\\d+(?:\\.\\d+)?(?:\\s*[xX×*]\\s*\\d+(?:\\.\\d+)?){1,2}(?:\\s*mm)?' +
     // 裸数字（裸封装/裸值沿用既有分类；不在此处升格）

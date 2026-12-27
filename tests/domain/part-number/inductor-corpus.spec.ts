@@ -20,6 +20,7 @@ import { evaluateBusinessPool } from '@/features/materials/part-number/candidate
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import { parseMaterialPartNumberOrNull as parsePartNumber } from '../../part-number/support/parsed-part'
 import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
+import { parseSearchQuery } from '@/features/materials/part-number/search-query'
 import { pnForcedCategoryCases, pnParamCases, type PnParamCase } from '../../part-number/support/editable-fixtures'
 
 // 副作用：注册全部厂商规则（含电感 Murata / TDK / Würth / Sunlord）
@@ -189,4 +190,14 @@ describe('PN 解码不能替代厂家电气事实', () => {
       }
     })
   }
+})
+
+describe('电感电流查询解析回归', () => {
+  it('电感查询中裸 500mA 与 250uA/µA/μA 均正确解析为有效电流限制', () => {
+    expect(parseSearchQuery('inductor', '10uH 500mA', []).current).toEqual({ effective: 0.5 })
+    expect(parseSearchQuery('inductor', '10uH 250uA', []).current).toEqual({ effective: 0.00025 })
+    expect(parseSearchQuery('inductor', '10uH 250µA', []).current).toEqual({ effective: 0.00025 })
+    expect(parseSearchQuery('inductor', '10uH 250μA', []).current).toEqual({ effective: 0.00025 })
+    expect(parseSearchQuery('inductor', '10uH Irated 500mA', []).current).toEqual({ rated: 0.5 })
+  })
 })

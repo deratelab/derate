@@ -15,6 +15,7 @@
 import type { PartDatabaseEntry } from './types'
 import type { ReferenceReason } from './types'
 import { normalizeQueryTokens } from './query-tokens'
+import { parseCurrent } from '@/shared/units/component-units'
 
 /** current 请求维度（四维固定，不得互相替代） */
 export type CurrentDimension = 'effective' | 'rated' | 'saturation' | 'rms'
@@ -103,12 +104,9 @@ const TCR_RANGE = new RegExp(
   `^\\s*([-+]?\\d+(?:\\.\\d+)?)\\s*(?:~|～|至)\\s*([-+]?\\d+(?:\\.\\d+)?)\\s*ppm\\s*\\/\\s*${TCR_UNIT}\\s*$`
 )
 
-/** 数值 token → 安培（`1A` / `0.85A` / `Irated 1A` 的值部分） */
+/** 数值 token → 安培（委托唯一电流解析实现，支持 uA/µA/μA/mA/A） */
 export function parseCurrentAmps(text: string): number {
-  const m = text.match(/(\d+(?:\.\d+)?)\s*(m?A)\b/i)
-  if (!m) return 0
-  const value = parseFloat(m[1])
-  return m[2].toLowerCase() === 'ma' ? value / 1000 : value
+  return parseCurrent(text)
 }
 
 /** 归一化标签（去空格/下划线/连字符/冒号、小写） */
@@ -204,7 +202,7 @@ export interface CurrentFieldParse {
 }
 
 /** 电流数值 token 边界，字段与自由文本分类共用。 */
-export const CURRENT_VALUE = /^\d+(?:\.\d+)?\s*[m\u00b5\u03bc]?A$/i
+export const CURRENT_VALUE = /^\d+(?:\.\d+)?\s*(?:u|\u00b5|\u03bc|m)?A$/i
 
 export interface CurrentTokenState {
   pending: CurrentDimension | null
