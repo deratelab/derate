@@ -16,8 +16,6 @@ export function createToolRoutes(): RouteRecordRaw[] {
       meta: {
         title: tool.name,
         icon: tool.icon,
-        hidden: true,
-        noTagsView: true,
         toolId: tool.id,
         toolCategory: tool.category
       }
@@ -33,8 +31,6 @@ const settingsRoute: RouteRecordRaw = {
   meta: {
     title: SETTINGS_ENTRY.title,
     icon: SETTINGS_ENTRY.icon,
-    hidden: true,
-    noTagsView: true,
     systemRoute: 'settings'
   }
 }
@@ -56,9 +52,7 @@ const unknownToolRoute: RouteRecordRaw = {
   name: 'Tool_UnknownPath',
   component: () => import('@/views/tools/UnknownToolPath.vue'),
   meta: {
-    title: '页面不存在',
-    hidden: true,
-    noTagsView: true
+    title: '页面不存在'
   }
 }
 
@@ -70,9 +64,7 @@ export const toolLayoutRoute: RouteRecordRaw = {
   redirect: DEFAULT_TOOL_ROUTE,
   children: [...createToolRoutes(), legacyRippleRedirectRoute, settingsRoute, unknownToolRoute],
   meta: {
-    title: '工具台',
-    hidden: true,
-    noTagsView: true
+    title: '工具台'
   }
 }
 
@@ -80,10 +72,7 @@ export const toolLayoutRoute: RouteRecordRaw = {
 export const toolRouter: Router = createRouter({
   history: createWebHistory(import.meta.env.VITE_BASE_PATH),
   strict: true,
-  routes: [
-    { path: '/', redirect: DEFAULT_TOOL_ROUTE },
-    toolLayoutRoute
-  ],
+  routes: [{ path: '/', redirect: DEFAULT_TOOL_ROUTE }, toolLayoutRoute],
   scrollBehavior: () => ({ left: 0, top: 0 })
 })
 

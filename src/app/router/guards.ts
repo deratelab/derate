@@ -13,7 +13,11 @@ export function installDesktopGuards(router: Router): void {
 
   // 路由加载前
   router.beforeEach(
-    (to: RouteLocationNormalizedLoaded, _from: RouteLocationNormalizedLoaded, next: NavigationGuardNext) => {
+    (
+      to: RouteLocationNormalizedLoaded,
+      _from: RouteLocationNormalizedLoaded,
+      next: NavigationGuardNext
+    ) => {
       if (to.path === '/' || to.path.startsWith(TOOL_PREFIX)) {
         next()
         return
@@ -24,9 +28,14 @@ export function installDesktopGuards(router: Router): void {
   )
 
   function updateTitle(to: RouteLocationNormalizedLoaded) {
-    const tool = toolRegistry.find(item => item.id === to.meta.toolId)
-    useTitle(tool ? translatedTool(tool).name : to.meta.systemRoute === 'settings'
-      ? t('app.settings') : to.meta?.title as string)
+    const tool = toolRegistry.find((item) => item.id === to.meta.toolId)
+    useTitle(
+      tool
+        ? translatedTool(tool).name
+        : to.meta.systemRoute === 'settings'
+          ? t('app.settings')
+          : (to.meta?.title as string)
+    )
   }
   router.afterEach(updateTitle)
   watch(locale, () => updateTitle(router.currentRoute.value))

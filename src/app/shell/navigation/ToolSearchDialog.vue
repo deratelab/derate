@@ -47,10 +47,14 @@ function shortcutText(toolId: string): string {
   return quickToolShortcutLabel(slot)
 }
 
-watch([() => props.activeIndex, () => props.tools], () => {
-  const active = resultsScrollbar.value?.wrapRef?.querySelector('.search-item.is-active')
-  active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-}, { flush: 'post' })
+watch(
+  [() => props.activeIndex, () => props.tools],
+  () => {
+    const active = resultsScrollbar.value?.wrapRef?.querySelector('.search-item.is-active')
+    active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  },
+  { flush: 'post' }
+)
 </script>
 
 <template>
@@ -74,7 +78,11 @@ watch([() => props.activeIndex, () => props.tools], () => {
     </div>
 
     <el-scrollbar ref="resultsScrollbar" class="search-list" max-height="360px">
-      <el-empty v-if="tools.length === 0" :description="t('app.no-matching-tools-or-settings')" :image-size="72" />
+      <el-empty
+        v-if="tools.length === 0"
+        :description="t('app.no-matching-tools-or-settings')"
+        :image-size="72"
+      />
       <div
         v-for="(tool, index) in tools"
         v-else
@@ -93,9 +101,22 @@ watch([() => props.activeIndex, () => props.tools], () => {
         </span>
         <span class="search-item-meta">
           <el-tag size="small" type="info" effect="plain">
-            {{ tool.category ? tr(TOOL_CATEGORY_LABELS[tool.category], ({ 'part-number': 'Part selection', 'circuit-calc': 'Circuits', communication: 'Communication' })[tool.category]) : t('app.settings-2') }}
+            {{
+              tool.category
+                ? tr(
+                    TOOL_CATEGORY_LABELS[tool.category],
+                    {
+                      'part-number': 'Part selection',
+                      'circuit-calc': 'Circuits',
+                      communication: 'Communication'
+                    }[tool.category]
+                  )
+                : t('app.settings-2')
+            }}
           </el-tag>
-          <kbd v-if="shortcutText(tool.id)" class="search-item-kbd">{{ shortcutText(tool.id) }}</kbd>
+          <kbd v-if="shortcutText(tool.id)" class="search-item-kbd">{{
+            shortcutText(tool.id)
+          }}</kbd>
         </span>
       </div>
     </el-scrollbar>

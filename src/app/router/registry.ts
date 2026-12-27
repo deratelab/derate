@@ -14,7 +14,6 @@ export const toolRegistry: ToolModule[] = [
     route: DEFAULT_TOOL_ROUTE,
     description: '电阻/电感/电容三模块选型：解析 / 规格匹配 / BOM 批量匹配（本地导出）',
     category: ToolCategory.PART_NUMBER,
-    offlineCompatible: true,
     priority: 10,
     features: ['offline', 'excel'],
     component: () => import('@/views/tools/part-number/PartSelectionTool.vue')
@@ -30,7 +29,6 @@ export const toolRegistry: ToolModule[] = [
     route: '/tools/circuit-calc/buck',
     description: 'DCDC Buck 降压电路参数计算：电感/电容/反馈电阻',
     category: ToolCategory.CIRCUIT_CALC,
-    offlineCompatible: true,
     priority: 20,
     features: ['offline'],
     component: () => import('@/features/calculator/BuckCalculator.vue')
@@ -42,7 +40,6 @@ export const toolRegistry: ToolModule[] = [
     route: '/tools/circuit-calc/boost',
     description: 'DCDC Boost 升压电路参数计算：占空比/电感/电容',
     category: ToolCategory.CIRCUIT_CALC,
-    offlineCompatible: true,
     priority: 21,
     features: ['offline'],
     component: () => import('@/features/calculator/BoostCalculator.vue')
@@ -54,7 +51,6 @@ export const toolRegistry: ToolModule[] = [
     route: '/tools/circuit-calc/lc-filter',
     description: 'LC 特征频率与元件值互算、带载低通频响',
     category: ToolCategory.CIRCUIT_CALC,
-    offlineCompatible: true,
     priority: 22,
     features: ['offline'],
     component: () => import('@/features/calculator/LcFilterCalculator.vue')
@@ -66,7 +62,6 @@ export const toolRegistry: ToolModule[] = [
     route: '/tools/circuit-calc/rc-snubber',
     description: 'RC Snubber 吸收电路 R/C 值计算',
     category: ToolCategory.CIRCUIT_CALC,
-    offlineCompatible: true,
     priority: 23,
     features: ['offline'],
     component: () => import('@/features/calculator/RcSnubberCalculator.vue')
@@ -78,7 +73,6 @@ export const toolRegistry: ToolModule[] = [
     route: '/tools/circuit-calc/class-d-lc',
     description: '扬声器输出滤波器选值与多负载幅频比较',
     category: ToolCategory.CIRCUIT_CALC,
-    offlineCompatible: true,
     priority: 25,
     features: ['offline'],
     component: () => import('@/features/calculator/ClassDFilterDesigner.vue')
@@ -90,7 +84,6 @@ export const toolRegistry: ToolModule[] = [
     route: '/tools/circuit-calc/ldo',
     description: '固定/可调 LDO 压差、功耗、结温与外围电容/分压电阻计算',
     category: ToolCategory.CIRCUIT_CALC,
-    offlineCompatible: true,
     priority: 26,
     features: ['offline'],
     component: () => import('@/features/calculator/LdoCalculator.vue')
@@ -102,7 +95,6 @@ export const toolRegistry: ToolModule[] = [
     route: '/tools/circuit-calc/resistor-network',
     description: '分压网络、限流与电流采样电阻的 E24/E96 标准值及功耗降额计算',
     category: ToolCategory.CIRCUIT_CALC,
-    offlineCompatible: true,
     priority: 27,
     features: ['offline'],
     component: () => import('@/features/calculator/ResistorNetworkCalculator.vue')
@@ -118,7 +110,6 @@ export const toolRegistry: ToolModule[] = [
     route: '/tools/communication/serial-port',
     description: '串口通讯调试：扫描/打开/收发数据/Hex 显示',
     category: ToolCategory.COMMUNICATION,
-    offlineCompatible: true,
     priority: 30,
     features: ['offline', 'hardware'],
     component: () => import('@/features/serial/SerialPortTool.vue')

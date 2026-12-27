@@ -5,7 +5,6 @@ import { setupStore } from '@/app/pinia'
 import { useAppStore, useAppStoreWithOut } from '@/stores/app'
 import { useDesktopSettingsStore, useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { useSerialToolStore, useSerialToolStoreWithOut } from '@/features/serial/serialTool'
-import { useTauriAppStore, useTauriAppStoreWithOut } from '@/stores/tauriApp'
 import { setTheme } from '@/composables/useDesktopTheme'
 import { useTitle } from '@/app/router/useTitle'
 
@@ -14,11 +13,11 @@ it('组件与组件外入口共享同一组桌面状态并保留原有 ID', () =
   setupStore(app)
   const outside = [
     useAppStoreWithOut(), useDesktopSettingsStoreWithOut(),
-    useSerialToolStoreWithOut(), useTauriAppStoreWithOut()
+    useSerialToolStoreWithOut()
   ]
-  expect(outside.map((item) => item.$id)).toEqual(['app', 'desktop-settings', 'serial-tool', 'tauri-app'])
+  expect(outside.map((item) => item.$id)).toEqual(['app', 'desktop-settings', 'serial-tool'])
   const inside = app.runWithContext(() => [
-    useAppStore(), useDesktopSettingsStore(), useSerialToolStore(), useTauriAppStore()
+    useAppStore(), useDesktopSettingsStore(), useSerialToolStore()
   ])
   inside.forEach((item, i) => expect(item).toBe(outside[i]))
 })

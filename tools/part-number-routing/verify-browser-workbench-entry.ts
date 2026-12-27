@@ -1,6 +1,5 @@
 // Workbench 会话与导航浏览器 host：以根 RouterView + 原 toolRouter 加载真实 ToolShell 及子页。
 // 复用真实 App（窗口外壳/快捷键）和路由；仅 Playwright 桥接不可用的原生 IPC。
-import 'virtual:uno.css'
 import '@/styles/index.scss'
 import { createApp } from 'vue'
 import App from '@/app/shell/DesktopApp.vue'

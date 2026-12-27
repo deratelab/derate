@@ -2,7 +2,6 @@
 import { provide, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDesktopTheme } from '@/composables/useDesktopTheme'
-import { useOfflineMode } from './useOfflineMode'
 import { openToolSearchKey, useGlobalShortcuts } from './useGlobalShortcuts'
 import {
   registerLinkageNavigator,
@@ -14,9 +13,6 @@ import ToolSearchDialog from './navigation/ToolSearchDialog.vue'
 defineOptions({ name: 'TauriApp' })
 
 useDesktopTheme()
-
-// 离线模式监测
-useOfflineMode()
 
 const route = useRoute()
 const router = useRouter()
@@ -64,23 +60,6 @@ watch(
 </template>
 
 <style lang="scss">
-.size {
-  width: 100%;
-  height: 100%;
-}
-
-html, body {
-  @extend .size;
-
-  padding: 0 !important;
-  margin: 0;
-  overflow: hidden;
-
-  #app {
-    @extend .size;
-  }
-}
-
 .tauri-app-shell {
   display: flex;
   width: 100vw;

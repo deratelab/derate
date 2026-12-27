@@ -11,7 +11,16 @@ const emit = defineEmits<{
 const desktop = '__TAURI_INTERNALS__' in window ? getCurrentWindow() : null
 const maximized = ref(false)
 // 边缘仅发起原生缩放，坐标、DPI 和贴靠由窗口系统处理。
-const edges = ['North', 'East', 'South', 'West', 'NorthWest', 'NorthEast', 'SouthWest', 'SouthEast'] as const
+const edges = [
+  'North',
+  'East',
+  'South',
+  'West',
+  'NorthWest',
+  'NorthEast',
+  'SouthWest',
+  'SouthEast'
+] as const
 
 async function syncWindow() {
   if (!desktop) return
@@ -20,7 +29,10 @@ async function syncWindow() {
 
 function startResize(edge: (typeof edges)[number]) {
   const active = document.activeElement
-  if (active instanceof HTMLElement && !active.matches('input, textarea, select, [contenteditable]')) {
+  if (
+    active instanceof HTMLElement &&
+    !active.matches('input, textarea, select, [contenteditable]')
+  ) {
     active.blur()
   }
   window.dispatchEvent(new CustomEvent('derate:window-resize-start'))
@@ -51,7 +63,12 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
     </button>
     <div class="titlebar-drag-spacer" data-tauri-drag-region></div>
     <div class="window-controls">
-      <button type="button" class="window-control" :aria-label="t('app.minimize')" @click="desktop?.minimize()">
+      <button
+        type="button"
+        class="window-control"
+        :aria-label="t('app.minimize')"
+        @click="desktop?.minimize()"
+      >
         <svg viewBox="0 0 12 12"><path d="M1 6.5h10" /></svg>
       </button>
       <button
@@ -115,7 +132,10 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
   background: var(--tool-wb-surface);
   border: 1px solid var(--tool-wb-border);
   border-radius: 999px;
-  transition: background-color 0.15s, border-color 0.15s, color 0.15s;
+  transition:
+    background-color 0.15s,
+    border-color 0.15s,
+    color 0.15s;
   align-items: center;
   gap: 8px;
   flex: 0 1 auto;
@@ -174,7 +194,9 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
   place-items: center;
 }
 
-.window-control:hover { background: var(--tool-wb-selected); }
+.window-control:hover {
+  background: var(--tool-wb-selected);
+}
 
 .window-control:focus-visible {
   outline: 2px solid var(--tool-wb-accent);
@@ -223,13 +245,32 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
   cursor: nwse-resize;
 }
 
-.NorthEast, .SouthWest { cursor: nesw-resize; }
+.NorthEast,
+.SouthWest {
+  cursor: nesw-resize;
+}
 
-.North, .NorthEast, .NorthWest { top: 0; }
+.North,
+.NorthEast,
+.NorthWest {
+  top: 0;
+}
 
-.South, .SouthEast, .SouthWest { bottom: 0; }
+.South,
+.SouthEast,
+.SouthWest {
+  bottom: 0;
+}
 
-.East, .NorthEast, .SouthEast { right: 0; }
+.East,
+.NorthEast,
+.SouthEast {
+  right: 0;
+}
 
-.West, .NorthWest, .SouthWest { left: 0; }
+.West,
+.NorthWest,
+.SouthWest {
+  left: 0;
+}
 </style>

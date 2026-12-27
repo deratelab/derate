@@ -160,7 +160,7 @@ afterEach(() => {
 
 describe('导航投影（workspaceNav）', () => {
   it('三个一级 Workspace 映射到原 category/默认 tool id，且含全部工具', () => {
-    const ws = buildWorkspaces(toolRegistry.filter((t) => t.offlineCompatible))
+    const ws = buildWorkspaces(toolRegistry)
     expect(ws.map((w) => w.label)).toEqual(['物料选型', '电路计算', '通讯调试'])
     expect(ws.map((w) => w.icon)).toEqual(['ep:cpu', 'ep:odometer', 'ep:connection'])
     expect(new Set(ws.map((w) => w.icon)).size).toBe(3)
