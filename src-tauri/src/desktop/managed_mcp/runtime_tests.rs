@@ -257,21 +257,13 @@ fn exact_local_node_runs_bounded_real_protocol_without_grant() {
     );
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let script = fs::read(repo.join(".agent/release-mcp/derate-mcp.cjs")).unwrap();
-    assert_eq!(script.len(), 1_029_629);
-    assert_eq!(
-        hash(&script),
-        "812add960cdeaeba1cd6ce66bf3db61376291f5dc90c1a263c097e13488411a0"
-    );
     let manifest = fs::read(repo.join(".agent/release-mcp/manifest.json")).unwrap();
-    assert_eq!(
-        hash(&manifest),
-        "88cc111806e5af2982bf4fc39c7ee77a5899051147c17ca0d8181c9ea180ba92"
-    );
-    #[cfg(derate_mcp_dev)]
+    // Scratch independently reconstructs the version, length and digest.
+    // Pin both staged files to the verified build before executing Node.
     assert_eq!(
         ANCHOR,
         manifest.as_slice(),
-        "development anchor must match staged resources"
+        "build anchor must match staged resources"
     );
     let (fixture, anchor) = Scratch::new(&script);
     assert_eq!(anchor, manifest);

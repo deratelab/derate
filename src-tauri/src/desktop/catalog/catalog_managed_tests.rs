@@ -1001,8 +1001,13 @@ fn managed_catalog_production_bridge_concurrent_clients_and_revoke_keeps_offline
     client_b.init();
     assert_pure(&mut client_a, 3);
     assert_pure(&mut client_b, 3);
+    let off = Instant::now();
     client_a.call(4, "catalog_overview", json!({}));
     let denied_off = client_a.reply(4);
+    assert!(
+        off.elapsed() < Duration::from_secs(1),
+        "slow default denial"
+    );
     assert_query_denied(&denied_off);
     assert!(
         denied_off.to_string().contains("catalog-not-configured"),
@@ -1059,10 +1064,15 @@ fn managed_catalog_production_bridge_concurrent_clients_and_revoke_keeps_offline
     assert!(host.active_catalog_pipe().is_none());
     f.assert_no_external_reader_assets();
 
+    let revoked = Instant::now();
     client_a.call(6, "catalog_overview", json!({}));
     client_b.call(6, "catalog_overview", json!({}));
     assert_query_denied(&client_a.reply(6));
     assert_query_denied(&client_b.reply(6));
+    assert!(
+        revoked.elapsed() < Duration::from_secs(1),
+        "slow revocation denial"
+    );
     assert_pure(&mut client_a, 7);
     assert_pure(&mut client_b, 7);
 

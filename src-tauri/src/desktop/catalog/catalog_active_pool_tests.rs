@@ -95,7 +95,20 @@ fn held(pool: Arc<ActiveReadPool>, g: u64) -> Pending {
     let (reached, ready) = mpsc::sync_channel(0);
     let (resume, release) = mpsc::channel();
     let join = thread::spawn(move || {
-        pool.read_with_snapshot(&request(Some(g)), deadline(), signal, |actual, _| {
+        pool.read_with_snapshot(&request(Some(g)), deadline(), signal, |actual, conn| {
+            let query_only: i64 = conn
+                .pragma_query_value(None, "query_only", |r| r.get(0))
+                .unwrap();
+            assert_eq!(query_only, 1);
+            assert!(conn.is_readonly(rusqlite::MAIN_DB).unwrap());
+            let denied = conn
+                .execute("CREATE TABLE forbidden_write (id INTEGER)", [])
+                .unwrap_err();
+            assert_eq!(
+                denied.sqlite_error_code(),
+                Some(rusqlite::ErrorCode::ReadOnly)
+            );
+            assert_eq!(conn.total_changes(), 0);
             reached.send(actual).unwrap();
             release.recv_timeout(Duration::from_secs(8)).unwrap();
         })
