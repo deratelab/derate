@@ -597,10 +597,15 @@ const progress = (stage) =>
             .some(
               (view) =>
                 view.inputEvidence?.kind === 'parse' &&
-                view.availableCount > 0 &&
+                view.inputEvidence?.partNumber === 'LQH32PN100MGR0' &&
+                view.inputEvidence?.category === 'inductor' &&
+                view.blocked === true &&
+                view.request === null &&
+                view.availableCount === 0 &&
                 view.ruleEvidence.some(
                   (parsed) =>
                     parsed.status === 'ambiguous' &&
+                    parsed.matches.length >= 2 &&
                     parsed.matches.some((match) => match.partNumber === 'LQH32PN100MGR0')
                 )
             ),
@@ -659,10 +664,10 @@ const progress = (stage) =>
     await importedNotice.waitFor()
     assert.equal(await bomRows.count(), 17)
     await bom.getByRole('button', { name: '批量匹配', exact: true }).click()
-    const mixedSummary = bom.getByText(/^BOM 匹配未全部完成：共 11 行，/)
+    const mixedSummary = bom.getByText(/^BOM 匹配未全部完成：共 11 行，.*（自动填入草稿 \d+ 行/)
     await mixedSummary.waitFor()
     const counts = (await mixedSummary.innerText()).match(
-      /完成 (\d+)、部分完成 (\d+)、受阻 (\d+)、失败 (\d+)、取消 (\d+)、未处理 (\d+)$/
+      /完成 (\d+)、部分完成 (\d+)、受阻 (\d+)、失败 (\d+)、取消 (\d+)、未处理 (\d+)（/
     )
     assert(counts, 'all disjoint outcome counts must be visible')
     const [complete, partial, blocked, failed, cancelled, unprocessed] = counts.slice(1).map(Number)
@@ -675,7 +680,6 @@ const progress = (stage) =>
       const raw = await imported(index).innerText()
       for (const cell of structuredInput[index + 1].filter(Boolean))
         assert(raw.includes(cell), 'source cell preserved: ' + cell)
-      assert.equal(await imported(index).getByText('当前目标', { exact: true }).count(), 0)
     }
     for (const [index, category] of [
       [0, '电阻'],
@@ -689,11 +693,36 @@ const progress = (stage) =>
         .filter(row => row.entry === 'import' && typeof row.source.selectionOf !== 'string')
         .map(row => row.selection)
     })
-    assert.deepEqual(await readImportedSelections(), Array(11).fill(null), 'a mixed result must not auto-apply')
+    const initialImportedSelections = await readImportedSelections()
+    // Row-level isolation: completed eligible rows may receive unverified rule drafts,
+    // while blocked rows, missing-voltage MLCC rows, and zero-candidate inductor rows stay unselected.
+    for (const index of [2, 4, 6, 7, 8, 10])
+      assert.equal(initialImportedSelections[index], null, 'row ' + index + ' must remain unselected')
+    assert.equal(initialImportedSelections[0]?.fact?.entry?.partNumber, 'GR0603F10KT5G00')
+    assert.equal(initialImportedSelections[9]?.fact?.entry?.partNumber, 'GR0603F2KT5G00')
+    const initialDrafts = initialImportedSelections.filter(Boolean)
+    assert.equal(initialDrafts.length, 4)
+    assert((await mixedSummary.innerText()).includes('（自动填入草稿 4 行'))
+    for (const [index, selection] of initialImportedSelections.entries()) {
+      assert.equal(
+        await imported(index).getByText('当前目标', { exact: true }).count(),
+        selection ? 1 : 0,
+        'visible target must match workspace row ' + index
+      )
+    }
+    assert(
+      initialDrafts.every(
+        (item) => item.trust === 'unverified' && item.manual === false && item.recommended === false
+      ),
+      'automatic BOM drafts must stay unverified and unrecommended'
+    )
     await imported(2).getByText('判定受阻', { exact: true }).waitFor()
-    await imported(0).getByRole('button', { name: '自动选型', exact: true }).click()
+    await imported(6).getByRole('button', { name: '自动选型', exact: true }).click()
     await bom.getByText('没有全部合格的自动候选', { exact: true }).waitFor()
-    assert.equal((await readImportedSelections())[0], null, 'a blocked BOM row must remain unselected')
+    assert.equal((await readImportedSelections())[6], null, 'a zero-candidate BOM row must remain unselected')
+    await imported(4).getByRole('button', { name: '自动选型', exact: true }).click()
+    await bom.getByText('请先确认所需耐压', { exact: true }).waitFor()
+    assert.equal((await readImportedSelections())[4], null, 'an MLCC row without voltage must remain unselected')
     const applyTarget = async (index, partNumber, failure) => {
       progress('manual-target:' + index)
       const row = imported(index)
@@ -772,7 +801,7 @@ const progress = (stage) =>
     await applyTarget(9, 'RC0603FR-0710KL', 'target-request-mismatch')
     await applyTarget(9, 'GR0603F2KT5G00')
     await applyTarget(10, 'SKFB160808PB2R2M')
-    for (const index of [2, 3, 6, 7, 8])
+    for (const index of [2, 6, 7, 8])
       assert.equal(await imported(index).getByText('当前目标', { exact: true }).count(), 0)
     assert.deepEqual(await page.evaluate(() => window.__routingFileCalls), {
       choose: 1,
@@ -785,7 +814,7 @@ const progress = (stage) =>
       descriptionPriority: '2k remains 2k despite source RC 10k',
       unknownSourceSelected: false,
       outcomes: { complete, partial, blocked, failed, cancelled, unprocessed },
-      automaticDrafts: 0,
+      automaticDrafts: initialDrafts.length,
       verifiedSelections: 0
     })
     phase = 'export'

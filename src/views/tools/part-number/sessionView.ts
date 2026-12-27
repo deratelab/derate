@@ -207,8 +207,13 @@ export function syncMaterialSessionView(view: ReturnType<typeof createSessionVie
   for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
     for (const kind of ['match', 'fuzzy', 'parse'] as const) if (!current(view.categoryRuns[category][kind])) view.categoryRuns[category][kind] = null
   }
-  view.bomCandidateOptions.value = Object.fromEntries(Object.entries(view.bomCandidateOptions.value).filter(([id]) => runs.has(id)))
-  view.bomDraft.selected = view.bomDraft.selected.filter(id => runs.has(id))
+  // Keep the paged table stable while draft publication updates individual rows.
+  const options = view.bomCandidateOptions.value
+  if (Object.keys(options).some(id => !runs.has(id)))
+    view.bomCandidateOptions.value = Object.fromEntries(Object.entries(options).filter(([id]) => runs.has(id)))
+  const selected = view.bomDraft.selected
+  if (selected.some(id => !runs.has(id)))
+    view.bomDraft.selected = selected.filter(id => runs.has(id))
   if (view.generation !== session.generationToken) {
     view.generation = session.generationToken
     view.feedbackRevision++

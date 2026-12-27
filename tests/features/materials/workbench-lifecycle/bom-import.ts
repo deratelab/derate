@@ -8,6 +8,27 @@ import { mocks, completedView, mountPage, deferred } from './workbench'
 import { importHistoryForOutput, openOutput } from './output-drawer'
 
 export function bomImportCases(): void {
+  it('keeps BOM table inputs stable across row updates and prunes only deleted rows', async () => {
+    await mountPage()
+    const { application, workspace } = getMaterialService()
+    const sheet = await parseImport(new TextEncoder().encode('MPN\nABC\nDEF'), 'csv')
+    const ids = await application.importSheet({
+      id: 'parts', name: 'parts.csv', sha256: 'd'.repeat(64), format: 'csv', evidence: {}
+    }, sheet)
+    expect(ids).toHaveLength(2)
+    const view = materialSessionView(workspace)
+    view.bomDraft.selected = [...ids]
+    view.bomCandidateOptions.value = { [ids[0]]: [], [ids[1]]: [] }
+    const selected = view.bomDraft.selected
+    const options = view.bomCandidateOptions.value
+    await workspace.update(doc => ({ ...doc, rows: doc.rows.map(row => ({ ...row })) }))
+    expect(view.bomDraft.selected).toBe(selected)
+    expect(view.bomCandidateOptions.value).toBe(options)
+    await workspace.update(doc => ({ ...doc, rows: doc.rows.slice(1) }))
+    expect(view.bomDraft.selected).toEqual([ids[1]])
+    expect(view.bomCandidateOptions.value).toEqual({ [ids[1]]: [] })
+  })
+
   it('keeps EDA exclusions in the source but does not send them to the matcher or auto-select disputed rows', async () => {
     const page = await mountPage()
     const { application, workspace } = getMaterialService()
