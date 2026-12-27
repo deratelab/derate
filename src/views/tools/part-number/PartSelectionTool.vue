@@ -837,7 +837,6 @@ onUnmounted(() => {
 
     <el-drawer
       v-model="resultDrawerVisible"
-      class="wb-overlay"
       :title="t('materials.selection-results')"
       size="92%"
       append-to-body
@@ -859,7 +858,6 @@ onUnmounted(() => {
 
     <el-drawer
       v-model="detailDrawerOpen"
-      class="wb-overlay"
       :title="t('materials.candidate-details')"
       size="460px"
       append-to-body

@@ -90,8 +90,7 @@ function onColumnToggle(key: SelectionColumnKey): void {
         ? tr(`「${def.label}」列始终显示，不能隐藏`, `The ${materialViewLabel(def.label)} column cannot be hidden`)
         : def && !defAvailable(def)
           ? tr(`「${def.label}」列仅在集合含 BOM 来源行时可用`, `The ${materialViewLabel(def.label)} column is available only for selections with BOM source rows`)
-          : t('materials.keep-at-least-one-data-column'),
-      customClass: 'wb-message'
+          : t('materials.keep-at-least-one-data-column')
     })
     return
   }
@@ -108,7 +107,6 @@ async function handleClear(): Promise<void> {
       t('materials.clear-all-current-selections-verified-selections-stay-in-history-under'),
       t('materials.confirm-clearing'),
       {
-        customClass: 'wb-overlay',
         type: 'warning',
         confirmButtonText: t('materials.clear-current-selections'),
         cancelButtonText: t('materials.cancel')
@@ -124,10 +122,10 @@ async function copyCellText(text: string, label: string): Promise<void> {
   if (!text) return
   const outcome = await writeTextToClipboard(text)
   if (outcome.ok) {
-    ElMessage.success({ message: tr(`已复制${label}`, `Copied ${materialViewLabel(label)}`), customClass: 'wb-message' })
+    ElMessage.success(tr(`已复制${label}`, `Copied ${materialViewLabel(label)}`))
     return
   }
-  ElMessage.error({ message: t('materials.copy-failed-retry-or-copy-manually'), customClass: 'wb-message' })
+  ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
 }
 
 function onExportCommand(command: string | number | object): void {

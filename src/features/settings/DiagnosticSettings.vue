@@ -34,9 +34,9 @@ async function exportDiagnosticBundle(): Promise<void> {
   exportingDiagnostics.value = true
   const result = await exportDiagnostics()
   diagnosticsAvailable.value = result !== 'unavailable'
-  if (result === 'exported') ElMessage.success({ message: t('settings.diagnostics-saved'), customClass: 'wb-message' })
-  else if (result === 'cancelled') ElMessage.info({ message: t('settings.export-cancelled'), customClass: 'wb-message' })
-  else ElMessage.warning({ message: t('settings.diagnostics-unavailable'), customClass: 'wb-message' })
+  if (result === 'exported') ElMessage.success(t('settings.diagnostics-saved'))
+  else if (result === 'cancelled') ElMessage.info(t('settings.export-cancelled'))
+  else ElMessage.warning(t('settings.diagnostics-unavailable'))
   exportingDiagnostics.value = false
   diagnosticsDropped.value = diagnosticState().dropped
 }

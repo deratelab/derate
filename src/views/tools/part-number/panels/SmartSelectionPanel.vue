@@ -276,10 +276,10 @@ function runQuickExample(example: string): void {
 async function copyCommittedSource(): Promise<void> {
   const outcome = await writeTextToClipboard(props.submitted)
   if (outcome.ok) {
-    ElMessage.success({ message: t('materials.copied-submitted-input'), customClass: 'wb-message' })
+    ElMessage.success(t('materials.copied-submitted-input'))
     return
   }
-  ElMessage.error({ message: t('materials.copy-failed-retry-or-copy-manually'), customClass: 'wb-message' })
+  ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
 }
 
 function enterCategory(): void {

@@ -225,11 +225,11 @@ function clearAllBindings() {
 function adoptEstimate(capacitance: number): void {
   const value = capacitance / unitScales.cp
   if (!inputPanel.value?.replaceNumericDraft('cp', value)) {
-    ElMessage.error({ message: '当前单位下无法填写 Cp 估算值', customClass: 'wb-message' })
+    ElMessage.error('当前单位下无法填写 Cp 估算值')
     return
   }
   decoupleAll('已采用估算 Cp，解除原绑定料号')
-  ElMessage.success({ message: '已采用估算值到 Cp，结果已实时更新', customClass: 'wb-message' })
+  ElMessage.success('已采用估算值到 Cp，结果已实时更新')
 }
 
 function canCopyResult(): boolean {

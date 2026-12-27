@@ -58,7 +58,7 @@ watch([() => props.activeIndex, () => props.tools], () => {
     :model-value="modelValue"
     :title="t('app.tool-search')"
     width="560px"
-    class="tool-search-dialog wb-overlay"
+    class="tool-search-dialog"
     :close-on-click-modal="true"
     @update:model-value="emit('update:modelValue', $event)"
     @opened="onDialogOpened"

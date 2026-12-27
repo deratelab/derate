@@ -115,8 +115,7 @@ onBeforeRouteLeave(() => {
       confirmButtonText: t('settings.discard-and-leave'),
       cancelButtonText: t('settings.keep-editing'),
       type: 'warning',
-      closeOnClickModal: false,
-      customClass: 'wb-overlay'
+      closeOnClickModal: false
     }
   ).then(() => true, () => false).finally(() => { pendingLeave = null })
   return pendingLeave
@@ -149,11 +148,11 @@ function save(): void {
   })
   resetDraft()
   if (result.persisted) {
-    ElMessage.success({ message: t('settings.saved-and-applied'), customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.success({ message: t('settings.saved-and-applied'), showClose: true, duration: 3500 })
   } else {
     ElMessage.warning({
       message: t('settings.applied-for-this-session-but-not-saved-to-local-storage'),
-      customClass: 'wb-message', showClose: true, duration: 3500
+      showClose: true, duration: 3500
     })
   }
 }
@@ -171,9 +170,9 @@ function restoreDefault(): void {
 
 function retryPersist(): void {
   if (settingsStore.retryPersist()) {
-    ElMessage.success({ message: t('settings.saved-to-local-storage'), customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.success({ message: t('settings.saved-to-local-storage'), showClose: true, duration: 3500 })
   } else {
-    ElMessage.warning({ message: t('settings.still-unable-to-write-local-storage'), customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.warning({ message: t('settings.still-unable-to-write-local-storage'), showClose: true, duration: 3500 })
   }
 }
 </script>

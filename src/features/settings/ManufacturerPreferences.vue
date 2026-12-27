@@ -177,7 +177,7 @@ function save(): void {
   resetDraft()
   ElMessage[result.persisted ? 'success' : 'warning']({
     message: result.persisted ? t('settings.manufacturer-preferences-saved-and-applied') : t('settings.preferences-applied-for-this-session-only'),
-    customClass: 'wb-message', showClose: true, duration: 3500
+    showClose: true, duration: 3500
   })
 }
 
@@ -185,7 +185,7 @@ function retryPersist(): void {
   const persisted = settingsStore.persistRecommendationConfig()
   ElMessage[persisted ? 'success' : 'warning']({
     message: persisted ? t('settings.saved-to-local-storage') : t('settings.still-unable-to-write-to-local-storage'),
-    customClass: 'wb-message', showClose: true, duration: 3500
+    showClose: true, duration: 3500
   })
 }
 

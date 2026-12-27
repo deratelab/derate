@@ -230,7 +230,7 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
       }
       if (needed.size) throw new Error('selected-candidate-unavailable')
       if (!selected.size) {
-        ElMessage.warning({ message: '请先勾选候选', customClass: 'wb-message' })
+        ElMessage.warning('请先勾选候选')
         return
       }
       for (const row of selected.values()) {

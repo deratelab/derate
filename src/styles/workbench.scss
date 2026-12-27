@@ -5,8 +5,8 @@
 @use './variables.scss' as *;
 @use './workbench-components.scss' as comps;
 
-// 工作台作用域选择器
-$wb-scope: '.tool-wb, .wb-popper, .wb-overlay, .wb-message';
+// 全局应用壳与 body 挂载的 Element Plus 浮层共享同一工作台组件外观
+$wb-scope: '.tool-wb, .el-popper, .el-overlay';
 
 @mixin wb-ep-light {
   --el-bg-color-page: var(--tool-wb-canvas);
@@ -280,6 +280,7 @@ html.dark {
 #{$wb-scope} {
   @include comps.wb-components;
 }
+@include comps.wb-global-overlays;
 
 // ── 焦点可见性（2px outline + 2px offset；通用可访问性，非 EP 覆盖） ──
 :where(a, button, [role='button'], [role='tab'], input, select, textarea, .el-input__wrapper, .el-select__wrapper, [tabindex]):focus-visible {

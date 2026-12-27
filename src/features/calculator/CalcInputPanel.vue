@@ -216,7 +216,7 @@ function onUnitChange(field: InputField, newScale: number): void {
   const key = field.key
   const rawDraft = (textFields[key] ?? '').trim()
   if (classifyNumber(rawDraft) !== 'complete') {
-    ElMessage.warning({ message: t('calculator.correct-the-current-input-before-changing-units'), customClass: 'wb-message' })
+    ElMessage.warning(t('calculator.correct-the-current-input-before-changing-units'))
     return
   }
   const value = Number(rawDraft)
@@ -225,7 +225,7 @@ function onUnitChange(field: InputField, newScale: number): void {
     !field.unitOptions?.some((option) => option.scale === oldScale) ||
     !field.unitOptions.some((option) => option.scale === newScale)
   ) {
-    ElMessage.error({ message: t('calculator.unit-conversion-failed-invalid-scale'), customClass: 'wb-message' })
+    ElMessage.error(t('calculator.unit-conversion-failed-invalid-scale'))
     return
   }
   const siBefore = value * oldScale
@@ -235,7 +235,7 @@ function onUnitChange(field: InputField, newScale: number): void {
     !Number.isFinite(newValue) ||
     (value !== 0 && (siBefore === 0 || newValue === 0))
   ) {
-    ElMessage.error({ message: t('calculator.converted-value-cannot-be-represented-original-value-kept'), customClass: 'wb-message' })
+    ElMessage.error(t('calculator.converted-value-cannot-be-represented-original-value-kept'))
     return
   }
   // 先完成本地倍率与显示文本的成对切换，再发出父级更新，避免中间态失配
@@ -250,10 +250,9 @@ function onUnitChange(field: InputField, newScale: number): void {
 /** 计算前校验：按钮与 Ctrl+Enter 共用门禁，未完成/非法/不可表示均拦截 */
 function handleCalculate(): void {
   if (!canCommit.value) {
-    ElMessage.warning({
-      message: t('calculator.check-the-highlighted-fields-for-missing-incomplete-or-invalid-values'),
-      customClass: 'wb-message'
-    })
+    ElMessage.warning(
+      t('calculator.check-the-highlighted-fields-for-missing-incomplete-or-invalid-values')
+    )
     return
   }
   emit('calculate')
@@ -302,20 +301,19 @@ const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPre
 /** 保存当前字段值与单位倍率为预设（保存同样走当前活动原文完整性门禁） */
 function savePreset() {
   if (!canCommit.value) {
-    ElMessage.error({
-      message: t('calculator.cannot-save-a-preset-with-missing-incomplete-or-invalid-values'),
-      customClass: 'wb-message'
-    })
+    ElMessage.error(
+      t('calculator.cannot-save-a-preset-with-missing-incomplete-or-invalid-values')
+    )
     return
   }
   const result = writePreset()
   if (result.ok) {
-    ElMessage.success({ message: t('calculator.preset-saved'), customClass: 'wb-message' })
+    ElMessage.success(t('calculator.preset-saved'))
     return
   }
   const detail =
     result.reason === 'storage' ? calcPresetErrorMessage(result.error) : t('calculator.incomplete-parameter-data')
-  ElMessage.error({ message: t('calculator.could-not-save-preset') + detail, customClass: 'wb-message' })
+  ElMessage.error(t('calculator.could-not-save-preset') + detail)
 }
 
 /** 恢复已保存的预设（无预设时提示，不清空当前输入；同值也替换编辑草稿并重算校验） */
@@ -323,17 +321,11 @@ async function restorePreset() {
   const result = readPreset()
   if (!result.ok) {
     if (result.reason === 'empty') {
-      ElMessage.info({ message: t('calculator.no-saved-preset'), customClass: 'wb-message' })
+      ElMessage.info(t('calculator.no-saved-preset'))
     } else if (result.reason === 'storage') {
-      ElMessage.error({
-        message: t('calculator.could-not-read-preset') + calcPresetErrorMessage(result.error),
-        customClass: 'wb-message'
-      })
+      ElMessage.error(t('calculator.could-not-read-preset') + calcPresetErrorMessage(result.error))
     } else {
-      ElMessage.error({
-        message: t('calculator.the-preset-is-invalid-for-this-tool-current-inputs-were'),
-        customClass: 'wb-message'
-      })
+      ElMessage.error(t('calculator.the-preset-is-invalid-for-this-tool-current-inputs-were'))
     }
     return
   }
@@ -355,8 +347,7 @@ async function restorePreset() {
       ? props.live
         ? t('calculator.preset-restored-and-session-settings-reset')
         : t('calculator.parameters-restored-session-choices-and-mode-reset')
-      : t('calculator.preset-restored'),
-    customClass: 'wb-message'
+      : t('calculator.preset-restored')
   })
 }
 function applyInputDraft(payload: CalcPresetPayload): void {

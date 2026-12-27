@@ -38,10 +38,10 @@ async function copyDescription(): Promise<void> {
   if (!text) return
   const outcome = await writeTextToClipboard(text)
   if (outcome.ok) {
-    ElMessage.success({ message: t('materials.copied-part-description'), customClass: 'wb-message' })
+    ElMessage.success(t('materials.copied-part-description'))
     return
   }
-  ElMessage.error({ message: t('materials.copy-failed-retry-or-copy-manually'), customClass: 'wb-message' })
+  ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
 }
 </script>
 

@@ -132,7 +132,7 @@ async function handleCopyJson(): Promise<void> {
   copying.value = false
   if (outcome.ok) {
     actionNotice.value = { tone: 'success', text: t('settings.redacted-feedback-json-copied-to-clipboard') }
-    ElMessage.success({ message: t('settings.redacted-json-copied'), customClass: 'wb-message' })
+    ElMessage.success(t('settings.redacted-json-copied'))
   } else {
     actionNotice.value = { tone: 'warning', text: tr(`复制失败：${outcome.reason ?? '请改用导出反馈文件'}`, 'Copy failed. Please export the feedback file instead.') }
   }
@@ -146,7 +146,7 @@ async function handleExportJson(): Promise<void> {
   exporting.value = false
   if (outcome === 'exported') {
     actionNotice.value = { tone: 'success', text: t('settings.feedback-exported-derate-feedback-json') }
-    ElMessage.success({ message: t('settings.feedback-exported'), customClass: 'wb-message' })
+    ElMessage.success(t('settings.feedback-exported'))
   } else if (outcome === 'cancelled') {
     actionNotice.value = { tone: 'info', text: t('settings.feedback-export-cancelled') }
   } else {
@@ -160,7 +160,7 @@ async function handleExportJson(): Promise<void> {
     v-model="visible"
     :title="title === '提交反馈' ? t('settings.give-feedback') : title"
     width="580px"
-    class="wb-overlay feedback-dialog"
+    class="feedback-dialog"
     :close-on-click-modal="false"
     destroy-on-close
   >

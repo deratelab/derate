@@ -38,7 +38,7 @@ const emit = defineEmits<{
 const railTooltip = {
   trigger: ['hover', 'focus'] as ('hover' | 'focus')[],
   triggerKeys: [],
-  popperClass: 'ws-rail-tooltip wb-popper',
+  popperClass: 'ws-rail-tooltip',
   placement: 'right' as const,
   transition: 'ws-tooltip',
   showAfter: 250,

@@ -147,7 +147,6 @@ function scoreTitle(row: BusinessCandidateRow): string {
         <template #default="{ row }">
           <span class="pn-copy">
             <el-tooltip
-              popper-class="wb-popper"
               :content="summaryOf(row) || row.decision.fact.entry.partNumber"
               placement="top"
               :show-after="200"
@@ -197,7 +196,6 @@ function scoreTitle(row: BusinessCandidateRow): string {
         <template #default="{ row }">
           <div class="spec-score-cell wb-tabular">
             <el-tooltip
-              popper-class="wb-popper"
               :content="scoreTitle(row)"
               placement="top"
               :visible="scoreTipRow === row"

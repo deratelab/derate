@@ -100,7 +100,6 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.package')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.pkg"
           clearable
           :placeholder="t('materials.e-g-0603-0402')"
@@ -112,7 +111,6 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.tolerance')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.tolerance"
           clearable
           :placeholder="t('materials.e-g-1-5')"
@@ -129,7 +127,6 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.power')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.power"
           clearable
           :placeholder="t('materials.e-g-1-10w-1-16w')"
@@ -157,7 +154,6 @@ const hasAnyValue = computed(() =>
           </span>
         </template>
         <el-select
-          popper-class="wb-popper"
           :model-value="form.voltage"
           filterable
           allow-create
@@ -186,7 +182,6 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.package')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.pkg"
           filterable
           allow-create
@@ -210,7 +205,6 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.tolerance')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.tolerance"
           clearable
           :placeholder="t('materials.e-g-20-30')"
@@ -249,7 +243,6 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.package')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.pkg"
           clearable
           :placeholder="t('materials.e-g-0603-0402')"
@@ -261,7 +254,6 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.tolerance')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.tolerance"
           clearable
           :placeholder="t('materials.e-g-10-5')"
@@ -297,7 +289,6 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.dielectric')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.dielectric"
           clearable
           :placeholder="t('materials.e-g-x7r-c0g')"

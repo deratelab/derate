@@ -144,11 +144,11 @@ function persistClassDDraft(): void {
 }
 
 function savePreset(): void {
-  reportPresetSave(writePreset(), '参数预设已保存', { customClass: 'wb-message' })
+  reportPresetSave(writePreset(), '参数预设已保存')
 }
 
 function restorePreset(): void {
-  const payload = readFormPreset(readPreset(), 'wb-message')
+  const payload = readFormPreset(readPreset())
   if (!payload) return
   const v = payload.values
   topology.value = (v.topology as ClassDTopology) || 'differential'
@@ -160,7 +160,7 @@ function restorePreset(): void {
   parts.cbtl = String(v.cbtl)
   clearAllBindings()
   persistClassDDraft()
-  ElMessage.success({ message: '已恢复参数预设', customClass: 'wb-message' })
+  ElMessage.success('已恢复参数预设')
 }
 
 function resetDefaults(): void {

@@ -333,8 +333,7 @@ async function handleBeforeRestorePreset(
       {
         confirmButtonText: '切换并恢复',
         cancelButtonText: '取消',
-        type: 'warning',
-        customClass: 'wb-overlay'
+        type: 'warning'
       }
     )
   } catch {
@@ -352,7 +351,7 @@ async function handleBeforeRestorePreset(
       }
     } catch {
       discard()
-      ElMessage.error({ message: '切换拓扑失败，未恢复预设', customClass: 'wb-message' })
+      ElMessage.error('切换拓扑失败，未恢复预设')
       return false
     }
   }
@@ -439,10 +438,9 @@ function restorePendingContexts() {
       onUpdateUnitScales(normalized.unitScales)
       applyModelUpdate(normalized.values)
     }
-    ElMessage.success({
-      message: `已切换至 ${hostTopology.value === 'boost' ? 'Boost' : 'Buck'} 快速纹波验算并恢复参数预设`,
-      customClass: 'wb-message'
-    })
+    ElMessage.success(
+      `已切换至 ${hostTopology.value === 'boost' ? 'Boost' : 'Buck'} 快速纹波验算并恢复参数预设`
+    )
     return
   }
 

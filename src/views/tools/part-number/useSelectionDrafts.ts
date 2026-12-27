@@ -128,13 +128,12 @@ export function useSelectionDrafts(
           {
             confirmButtonText: '替换并进入',
             cancelButtonText: '取消',
-            type: 'warning',
-            customClass: 'wb-overlay'
+            type: 'warning'
           }
         )
       } catch (reason) {
         if (reason === 'cancel' || reason === 'close') return
-        ElMessage.error({ message: `无法确认输入替换：${String(reason)}`, customClass: 'wb-message' })
+        ElMessage.error(`无法确认输入替换：${String(reason)}`)
         return
       }
     }

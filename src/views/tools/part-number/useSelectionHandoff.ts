@@ -46,10 +46,7 @@ export function useSelectionHandoff({
         await catalog.loadFacts()
         catalog.localProjectionForRun()
       } catch {
-        ElMessage.error({
-          message: 'Catalog 1.0 尚未就绪，未提交本次计算器匹配。',
-          customClass: 'wb-message'
-        })
+        ElMessage.error('Catalog 1.0 尚未就绪，未提交本次计算器匹配。')
         return
       }
     }
@@ -64,8 +61,7 @@ export function useSelectionHandoff({
           {
             confirmButtonText: '替换并匹配',
             cancelButtonText: '保留原草稿',
-            type: 'warning',
-            customClass: 'wb-overlay'
+            type: 'warning'
           }
         )
       } catch {
@@ -91,10 +87,7 @@ export function useSelectionHandoff({
     try {
       await commitCandidateBackToCalculator(row.decision, (to) => router.push(to))
     } catch (reason) {
-      ElMessage.error({
-        message: reason instanceof Error ? reason.message : String(reason),
-        customClass: 'wb-message'
-      })
+      ElMessage.error(reason instanceof Error ? reason.message : String(reason))
     }
   }
 

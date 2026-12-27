@@ -55,7 +55,7 @@ export function useCandidateDetails({ application, currentRowId, catalogState }:
       detailCatalog.value = page
       const source = catalogState.value.summary?.state
       if (offset === 0 && !page.catalogIdentityCount && (source === 'no-active' || source === 'no-verified')) {
-        ElMessage.info({ message: t('materials.no-verified-records-rules-still-viewable'), customClass: 'wb-message' })
+        ElMessage.info(t('materials.no-verified-records-rules-still-viewable'))
       }
     } catch (reason) {
       if (revision === detailCatalogRevision) {

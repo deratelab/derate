@@ -433,6 +433,8 @@ describe('ToolShell 呈现与交互', () => {
     expect(compiled).toMatch(/html\.dark\s*\{[^}]*--el-bg-color-overlay:/)
     expect(compiled).toMatch(/:root\s*\{[^}]*--el-bg-color-overlay:/)
     expect(compiled).not.toMatch(/html\.dark \.tool-wb,\s*\.wb-popper/)
+    expect(compiled).toMatch(/\.el-message\s*\{[^}]*--el-message-bg-color:\s*var\(--tool-wb-raised\)/)
+    expect(compiled).toMatch(/\.el-notification\s*\{[^}]*background-color:\s*var\(--tool-wb-raised\)/)
 
     const dialogSrc = readFileSync(
       resolve(process.cwd(), 'src/app/shell/navigation/ToolSearchDialog.vue'),

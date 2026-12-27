@@ -326,7 +326,6 @@ function onTargetChange(row: BomRowView, value: string): void {
           <template #default="{ row }">
             <div class="bom-target-cell">
               <el-tooltip
-                popper-class="wb-popper"
                 :content="selectedLabelOf(row)"
                 placement="top"
                 :show-after="250"
@@ -335,7 +334,7 @@ function onTargetChange(row: BomRowView, value: string): void {
                 <div class="bom-target-select-wrap wb-tabular">
                   <el-select
                     :model-value="row.selectionIdentity || ''"
-                    popper-class="wb-popper bom-target-popper"
+                    popper-class="bom-target-popper"
                     filterable
                     allow-create
                     default-first-option
@@ -430,7 +429,6 @@ function onTargetChange(row: BomRowView, value: string): void {
       :model-value="Boolean(candidateRun)"
       :title="t('materials.bom-row-candidates')"
       width="92%"
-      class="wb-overlay"
       :append-to-body="false"
       @update:model-value="closeCandidateDialog"
     >
