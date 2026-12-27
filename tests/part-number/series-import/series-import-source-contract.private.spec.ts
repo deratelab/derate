@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { replayRulePath } from '../support/workflow-replay'
 import { readReplayFile, resolveReplayPath } from '../../../tools/part-number-series-import/evidence-paths'
 import { prepareSeriesImport, SeriesImportInputError } from '../../../tools/part-number-series-import/prepare'
 import type { SeriesImportManifest } from '../../../tools/part-number-series-import/types'
@@ -14,14 +15,15 @@ const manifestRelative = `${manifestDirectory}/cctc-tcc.source-manifest.v1.json`
 const cliPath = path.resolve(frontendRoot, 'tools/part-number-series-import/cli/series-import.cjs')
 const temporaryDirectories: string[] = []
 
-// 只复用原始文本；包括破坏性反例在内，每次都拥有独立对象。
-const manifestText = readReplayFile(manifestRelative, process.env, frontendRoot).toString('utf8')
 function fixture(): SeriesImportManifest {
-  return JSON.parse(manifestText) as SeriesImportManifest
+  return loadManifest('cctc-tcc.source-manifest.v1.json')
 }
 
 function loadManifest(fileName: string): SeriesImportManifest {
-  return JSON.parse(readReplayFile(`${manifestDirectory}/${fileName}`, process.env, frontendRoot).toString('utf8')) as SeriesImportManifest
+  const bytes = readReplayFile(`${manifestDirectory}/${fileName}`, process.env, frontendRoot)
+  const manifest = JSON.parse(bytes.toString('utf8')) as SeriesImportManifest
+  manifest.parserBinding.adapterPath = replayRulePath(manifest.parserBinding.adapterPath)
+  return manifest
 }
 
 function temporaryDirectory(): string {
@@ -62,6 +64,7 @@ describe('Series Import source contract v1', () => {
       'voltage'
     ])
     expect(prepared.report.parserCoverage.mode).toBe('EXACT_ONLY')
+    expect(prepared.report.parserCoverage.adapterPath).toBe('src/domain/part-number/rules/mlcc/cctc-tcc.definitions.ts')
     expect(prepared.report.parserCoverage.status).toBe('PARTIAL')
     expect(prepared.report.catalogProposal).toEqual({ status: 'DEFERRED', entries: [] })
     expect(prepared.report.importResult.gaps.map((gap) => gap.code)).toContain('SKU_COVERAGE_OBSERVED_SUBSET')
@@ -210,6 +213,7 @@ describe('Series Import source contract v1', () => {
     for (const entry of prepared) {
       const report = entry.report
       expect(report.seriesKey, entry.key).toBe(entry.key)
+      expect(report.parserCoverage.status, entry.key).toBe('PARTIAL')
       expect(entry.deterministic, `${entry.key} 同输入必须同输出`).toBe(true)
       expect(report.normalizedSourceMetadata.sources.length, entry.key).toBeGreaterThan(0)
       for (const source of report.normalizedSourceMetadata.sources) {
@@ -452,7 +456,11 @@ describe('Series Import source contract v1', () => {
     expect(readFileSync(path.join(firstDirectory, 'normalized-manifest.json'), 'utf8')).toBe(
       readFileSync(path.join(secondDirectory, 'normalized-manifest.json'), 'utf8')
     )
-    expect(JSON.parse(firstReport).status).toBe('PARTIAL')
+    const report = JSON.parse(firstReport)
+    expect(report.status).toBe('PARTIAL')
+    // The CLI must not silently redirect a missing adapter in an unmodified archive.
+    expect(report.parserCoverage.status).toBe('BLOCKED')
+    expect(report.parserCoverage.gaps).toContainEqual(expect.objectContaining({ code: 'PARSER_ADAPTER_UNAVAILABLE' }))
   })
 
   it('CLI replays every series manifest deterministically', () => {

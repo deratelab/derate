@@ -24,8 +24,13 @@ export const BASE = 'ISOLATED_WORKFLOW_BASELINE'
 
 // 每种排除范围只初始化一次模板，模板不执行 CLI。每例独占 clone 和输出目录。
 const templates = new Map<string, Readonly<Repository>>()
+// Windows can briefly keep a just-closed Git or CLI file pending deletion.
+function removeWorkspace(root: string): void {
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+}
+
 afterAll(() => {
-  for (const { root } of templates.values()) rmSync(root, { recursive: true, force: true })
+  for (const { root } of templates.values()) removeWorkspace(root)
   templates.clear()
 })
 
@@ -61,14 +66,20 @@ function isExcludedPath(relative: string, excludedRelatives: readonly string[]):
   return excludedRelatives.some(item => relative === item || relative.startsWith(item + '/'))
 }
 
+// Only verified replay copies use the current rule locations.
+export function replayRulePath(adapterPath: string): string {
+  const prefix = 'src/data/part-number/rules/'
+  if (!adapterPath.startsWith(prefix)) return adapterPath
+  const rule = adapterPath.slice(prefix.length)
+  return 'src/domain/part-number/rules/' + (rule === 'inductor/scientic-skfb.ts' ? 'inductor/scientic-skfb.definitions.ts' : rule)
+}
+
 function replayInput(relative: string): Buffer {
   const bytes = readReplayFile(relative, process.env, frontendRoot)
   if (!relative.endsWith('.series-config.json')) return bytes
-  // Only the isolated test copy binds historical configs to the current source tree.
   const config = JSON.parse(bytes.toString('utf8'))
   const binding = config.runtimeBinding
-  const rule = binding.adapterPath.split('/part-number/rules/')[1]
-  if (rule) binding.adapterPath = 'src/domain/part-number/rules/' + rule
+  binding.adapterPath = replayRulePath(binding.adapterPath)
   return Buffer.from(JSON.stringify(config))
 }
 
@@ -122,7 +133,7 @@ function templateFor(exclude: string[]): Readonly<Repository> {
     templates.set(key, template)
     return template
   } catch (error) {
-    rmSync(root, { recursive: true, force: true })
+    removeWorkspace(root)
     throw error
   }
 }
@@ -155,7 +166,7 @@ export function workflowWorkspace({ onTestFinished }: CleanupOwner) {
 
   function temporaryDirectory(): string {
     const directory = mkdtempSync(path.join(tmpdir(), 'series-import-workflow-'))
-    onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
+    onTestFinished(() => removeWorkspace(directory))
     return directory
   }
 

@@ -78,12 +78,15 @@ function resolveScope(scope) {
 function changedFilesSince(base, scopePrefix) {
   const tracked = gitRun(['diff', '--name-only', base]).split('\n')
   const untracked = gitRun(['ls-files', '--others', '--exclude-standard']).split('\n')
-  const all = [...tracked, ...untracked]
+  const fullChangedFiles = [...tracked, ...untracked]
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
 
-  if (!scopePrefix) return all
-  return all.filter(file => file === scopePrefix || file.startsWith(scopePrefix + '/'))
+  // Both classifications must see the same tracked and untracked changes.
+  const changedFiles = scopePrefix
+    ? fullChangedFiles.filter(file => file === scopePrefix || file.startsWith(scopePrefix + '/'))
+    : fullChangedFiles
+  return { changedFiles, fullChangedFiles }
 }
 
 function currentHead() {
@@ -146,27 +149,20 @@ try {
     const workflow = require('../workflow/run.ts')
     const recipePath = path.resolve(process.cwd(), parsed.options['--input'])
     const outputDirectory = path.resolve(process.cwd(), parsed.options['--out'])
+    const base = parsed.options['--base'] ? String(parsed.options['--base']) : null
+    const changes = base
+      ? changedFilesSince(
+          resolveBase(base),
+          resolveScope(parsed.options['--scope'] || path.dirname(path.relative(frontendRoot, recipePath)))
+        )
+      : { changedFiles: [], fullChangedFiles: [] }
     const report = workflow.runWorkflow({
       frontendRoot,
       recipePath,
       outputDirectory,
       catalogEntries: readCatalogEntries(parsed.options['--catalog']),
-      base: parsed.options['--base'] ? String(parsed.options['--base']) : null,
-      changedFiles: parsed.options['--base']
-        ? changedFilesSince(
-            resolveBase(String(parsed.options['--base'])),
-            resolveScope(
-              parsed.options['--scope']
-                ? String(parsed.options['--scope'])
-                : path.dirname(path.relative(frontendRoot, recipePath))
-            )
-          )
-        : [],
-      // 未收敛的完整 diff：只用于判定「被消费依赖是否真的变了」（风险升级），
-      // 不影响用户声明范围本身。
-      fullChangedFiles: parsed.options['--base']
-        ? changedFilesSince(resolveBase(String(parsed.options['--base'])), null)
-        : [],
+      base,
+      ...changes,
       head: currentHead()
     })
     process.stdout.write(
