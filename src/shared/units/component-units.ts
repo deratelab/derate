@@ -68,8 +68,14 @@ export function formatFractionalPower(value: number): string {
   if (value >= 1) return `${value}W`
   // 常见规格书分数映射：避免 0.75 被 Math.round(1/0.75)=1 误算为 1/1W（1812/2010→3/4W）
   const common: Array<[number, string]> = [
-    [1 / 32, '1/32W'], [1 / 20, '1/20W'], [1 / 16, '1/16W'], [1 / 10, '1/10W'],
-    [1 / 8, '1/8W'], [1 / 4, '1/4W'], [1 / 3, '1/3W'], [1 / 2, '1/2W'],
+    [1 / 32, '1/32W'],
+    [1 / 20, '1/20W'],
+    [1 / 16, '1/16W'],
+    [1 / 10, '1/10W'],
+    [1 / 8, '1/8W'],
+    [1 / 4, '1/4W'],
+    [1 / 3, '1/3W'],
+    [1 / 2, '1/2W'],
     [3 / 4, '3/4W']
   ]
   for (const [v, s] of common) {
@@ -89,7 +95,9 @@ export function formatFractionalPower(value: number): string {
  */
 export function parsePower(text: string): number {
   if (!text) return 0
-  const fraction = text.match(/(?:^|[^0-9A-Za-z/._-])(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*W(?![0-9A-Za-z_-])/i)
+  const fraction = text.match(
+    /(?:^|[^0-9A-Za-z/._-])(\d+(?:\.\d+)?)\s*\/\s*(\d+(?:\.\d+)?)\s*W(?![0-9A-Za-z_-])/i
+  )
   if (fraction) {
     const start = (fraction.index ?? 0) + fraction[0].indexOf(fraction[1])
     if (/[/-]$/.test(text.slice(0, start).trimEnd())) return 0
@@ -104,7 +112,8 @@ export function parsePower(text: string): number {
     const start = (decimal.index ?? 0) + decimal[0].indexOf(decimal[1])
     // 缺分子/负值即使有空白也不能只截出末尾正数；连字符/点号型号仍是完整原子。
     if (/[/-]$/.test(text.slice(0, start).trimEnd())) return 0
-    const value = decimal[2].toLowerCase() === 'mw' ? parseFloat(decimal[1]) / 1000 : parseFloat(decimal[1])
+    const value =
+      decimal[2].toLowerCase() === 'mw' ? parseFloat(decimal[1]) / 1000 : parseFloat(decimal[1])
     return Number.isFinite(value) ? value : 0
   }
   return 0
@@ -161,8 +170,7 @@ export function parseBareDcrValue(text: string): number {
 
 const CURRENT_LABEL_PATTERN =
   /(?:^|[^0-9A-Za-z._-])(?:额定电流|饱和电流|温升电流|有效电流|电流|Irated|Isat|Irms|rated\s*current|saturation\s*current|heat\s*rating\s*current)\s*[:：=]?\s*(\d+(?:\.\d+)?)\s*(u|µ|μ|m)?A(?![0-9A-Za-z_-])/i
-const CURRENT_BARE_PATTERN =
-  /(?:^|[^0-9A-Za-z._-])(\d+(?:\.\d+)?)\s*(u|µ|μ|m)?A(?![0-9A-Za-z_-])/i
+const CURRENT_BARE_PATTERN = /(?:^|[^0-9A-Za-z._-])(\d+(?:\.\d+)?)\s*(u|µ|μ|m)?A(?![0-9A-Za-z_-])/i
 
 function currentScaleExponent(prefix: string | undefined): number {
   if (!prefix) return 0
@@ -207,15 +215,7 @@ export function parseCapacitanceValue(text: string): number | null {
   // 用原始十进制文本移位后一次转 number，避免乘法尾差；不截断有效数字，
   // 防止不同容值被舍入成相同的权威 Decimal 匹配请求。
   const exponent =
-    unit === 'pf'
-      ? -12
-      : unit === 'nf'
-        ? -9
-        : unit === 'uf'
-          ? -6
-          : unit === 'mf'
-            ? -3
-            : 0
+    unit === 'pf' ? -12 : unit === 'nf' ? -9 : unit === 'uf' ? -6 : unit === 'mf' ? -3 : 0
   return Number(`${m[1]}e${exponent}`)
 }
 
@@ -243,8 +243,21 @@ export function parseVoltage(text: string): number {
 
 /** 常见 EIA 封装码（含部分 mm 码 token，供归一化比对） */
 const EIA_SIZE_CODES = [
-  '01005', '0201', '0402', '0603', '0805', '1206', '1210',
-  '1808', '1812', '2010', '2220', '2512', '2520', '2828', '3030'
+  '01005',
+  '0201',
+  '0402',
+  '0603',
+  '0805',
+  '1206',
+  '1210',
+  '1808',
+  '1812',
+  '2010',
+  '2220',
+  '2512',
+  '2520',
+  '2828',
+  '3030'
 ]
 
 /**
@@ -252,14 +265,26 @@ const EIA_SIZE_CODES = [
  * 注：不含 '0603'（避免与 EIA 0603 歧义；metric 0603=0201 属少见写法，按 EIA 0603 优先处理）
  */
 const METRIC_TO_EIA: Record<string, string> = {
-  '1005': '0402', '1608': '0603', '2012': '0805',
-  '3216': '1206', '3225': '1210', '5025': '2010', '6432': '2512'
+  '1005': '0402',
+  '1608': '0603',
+  '2012': '0805',
+  '3216': '1206',
+  '3225': '1210',
+  '5025': '2010',
+  '6432': '2512'
 }
 
 /** Murata 等厂商的两位尺寸短码 → EIA 码 */
 const SHORT_SIZE_TO_EIA: Record<string, string> = {
-  '03': '0201', '15': '0402', '18': '0603', '21': '0805',
-  '31': '1206', '32': '1210', '42': '1808', '43': '1812', '55': '2220'
+  '03': '0201',
+  '15': '0402',
+  '18': '0603',
+  '21': '0805',
+  '31': '1206',
+  '32': '1210',
+  '42': '1808',
+  '43': '1812',
+  '55': '2220'
 }
 
 /** 容值/尺寸等格式化用：去尾零 */
@@ -366,22 +391,24 @@ export function normalizeToleranceExpression(text: string): string | null {
  * 只映射字符本身，保留大小写；不映射全角符号（负号/加号/斜杠等）与全角 PN 字母，
  * 因此不会把任意全角串改写为 ASCII 或新造语法。`x/X` 仅服务既有尺寸表达式。
  */
-const SPEC_WIDTH_MAP = new Map<string, string>((() => {
-  const entries: Array<[string, string]> = [
-    ['．', '.'],
-    ['％', '%'],
-    ['＊', '*']
-  ]
-  for (let code = 0xff10; code <= 0xff19; code++) {
-    entries.push([String.fromCharCode(code), String.fromCharCode(code - 0xfee0)])
-  }
-  for (const letter of ['A', 'F', 'H', 'K', 'M', 'N', 'O', 'P', 'R', 'U', 'V', 'W', 'X']) {
-    const code = letter.charCodeAt(0)
-    entries.push([String.fromCharCode(code + 0xfee0), letter])
-    entries.push([String.fromCharCode(code + 0x20 + 0xfee0), letter.toLowerCase()])
-  }
-  return entries
-})())
+const SPEC_WIDTH_MAP = new Map<string, string>(
+  (() => {
+    const entries: Array<[string, string]> = [
+      ['．', '.'],
+      ['％', '%'],
+      ['＊', '*']
+    ]
+    for (let code = 0xff10; code <= 0xff19; code++) {
+      entries.push([String.fromCharCode(code), String.fromCharCode(code - 0xfee0)])
+    }
+    for (const letter of ['A', 'F', 'H', 'K', 'M', 'N', 'O', 'P', 'R', 'U', 'V', 'W', 'X']) {
+      const code = letter.charCodeAt(0)
+      entries.push([String.fromCharCode(code + 0xfee0), letter])
+      entries.push([String.fromCharCode(code + 0x20 + 0xfee0), letter.toLowerCase()])
+    }
+    return entries
+  })()
+)
 
 /**
  * 一对一全角规格字符投影（不改变字符串长度）。

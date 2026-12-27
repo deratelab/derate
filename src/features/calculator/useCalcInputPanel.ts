@@ -15,11 +15,13 @@ export function useCalcInputPanel(ui: Values, unitScales: Scales, persist: () =>
   const draftValid = ref(true)
 
   function readDraft(): PanelDraft {
-    return inputPanel.value?.exportRawDraft() ?? {
-      values: { ...ui },
-      textFields: {},
-      unitScales: { ...unitScales }
-    }
+    return (
+      inputPanel.value?.exportRawDraft() ?? {
+        values: { ...ui },
+        textFields: {},
+        unitScales: { ...unitScales }
+      }
+    )
   }
 
   function onUpdateModelValue(next: Values) {

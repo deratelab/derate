@@ -35,7 +35,8 @@ function isRestorable(element: Element | null): element is HTMLElement {
  * 任何异常都转为显式失败；临时节点与焦点恢复放在 finally。
  */
 function writeViaExecCommand(text: string): ClipboardWriteResult {
-  const previousFocus = typeof document === 'undefined' ? null : (document.activeElement as Element | null)
+  const previousFocus =
+    typeof document === 'undefined' ? null : (document.activeElement as Element | null)
   const textarea = document.createElement('textarea')
   try {
     // 置于文档内、不可见但可聚焦；不改动页面既有布局
@@ -49,11 +50,16 @@ function writeViaExecCommand(text: string): ClipboardWriteResult {
     textarea.focus()
     textarea.select()
 
-    const succeeded = typeof document.execCommand === 'function' && document.execCommand('copy') === true
+    const succeeded =
+      typeof document.execCommand === 'function' && document.execCommand('copy') === true
     if (succeeded) return { ok: true, channel: 'exec-command' }
     return { ok: false, channel: 'exec-command', reason: 'execCommand 未返回 true' }
   } catch (error) {
-    return { ok: false, channel: 'exec-command', reason: error instanceof Error ? error.message : String(error) }
+    return {
+      ok: false,
+      channel: 'exec-command',
+      reason: error instanceof Error ? error.message : String(error)
+    }
   } finally {
     // 无论成败都不遗留隐藏节点，并恢复仍存活的原焦点
     textarea.remove()
@@ -73,7 +79,11 @@ export async function writeTextToClipboard(text: string): Promise<ClipboardWrite
       return { ok: true, channel: 'async-api' }
     } catch (error) {
       // 契约：拒绝后不静默改走另一条路径，只报告失败并允许用户手动复制
-      return { ok: false, channel: 'async-api', reason: error instanceof Error ? error.message : String(error) }
+      return {
+        ok: false,
+        channel: 'async-api',
+        reason: error instanceof Error ? error.message : String(error)
+      }
     }
   }
   return writeViaExecCommand(text)

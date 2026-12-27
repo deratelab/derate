@@ -67,7 +67,10 @@ export function parseBusinessPartNumber(
   const matches: BusinessParseMatch[] = []
   const conflicts = new Set<PartCategory>()
   for (const rule of assets) {
-    for (const { patternIndex: index, parameters } of matchRuleDefinitionPatterns(input.partNumber, rule)) {
+    for (const { patternIndex: index, parameters } of matchRuleDefinitionPatterns(
+      input.partNumber,
+      rule
+    )) {
       if (input.category && rule.category !== input.category) {
         conflicts.add(rule.category)
         continue

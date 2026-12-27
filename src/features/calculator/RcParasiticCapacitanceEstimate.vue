@@ -42,7 +42,9 @@ const estimate = computed(() => {
   <details class="cp-estimate" data-testid="rc-cp-estimate">
     <summary>{{ t('calculator.estimate-cp-from-two-ringing-measurements') }}</summary>
     <div class="content">
-      <p>{{ t('calculator.before-connecting-the-snubber-measure-the-original-frequency-fr0-under') }}</p>
+      <p>{{
+        t('calculator.before-connecting-the-snubber-measure-the-original-frequency-fr0-under')
+      }}</p>
       <div class="estimate-fields">
         <label for="rc-cp-before">{{ t('calculator.before-adding-cadd-fr0-mhz') }}</label>
         <el-input id="rc-cp-before" v-model="draft.before" type="text" inputmode="decimal" />
@@ -52,10 +54,13 @@ const estimate = computed(() => {
         <el-input id="rc-cp-added" v-model="draft.added" type="text" inputmode="decimal" />
       </div>
       <p>
-        {{ t('calculator.cp-cadd-fr0-fr1-2-1-200-pf-is-the') }}<span class="ref-note">Nexperia AN11160</span>
+        {{ t('calculator.cp-cadd-fr0-fr1-2-1-200-pf-is-the')
+        }}<span class="ref-note">Nexperia AN11160</span>
         {{ t('calculator.different-circuit-example-yields-about-807-pf') }}
       </p>
-      <p v-if="estimate.error" class="estimate-error" role="alert">{{ calculatorText(estimate.error) }}</p>
+      <p v-if="estimate.error" class="estimate-error" role="alert">{{
+        calculatorText(estimate.error)
+      }}</p>
       <p v-else-if="estimate.capacitance !== null" data-testid="rc-cp-value" aria-live="polite">
         {{ t('calculator.estimated-cp') }}
         <strong>{{ numericItem('', estimate.capacitance, 'F').value }}</strong>

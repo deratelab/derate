@@ -7,7 +7,8 @@ import { GR_TOLERANCE_GENERATION_TEXT_TO_CODE } from '../../rules/resistor/gr-to
  * 供规格匹配精度下拉显示带编码后缀（如 "±1% (F)"）与生成链路统一使用（实测反馈问题 4-2）。
  * 注意：`±0.1%` 已是官方码 `B`，但**不在生成集合内**（放宽需单独授权），故此处仍无对应项。
  */
-export const GR_TOL_CODE_BY_TEXT: Readonly<Record<string, string>> = GR_TOLERANCE_GENERATION_TEXT_TO_CODE
+export const GR_TOL_CODE_BY_TEXT: Readonly<Record<string, string>> =
+  GR_TOLERANCE_GENERATION_TEXT_TO_CODE
 
 /** 精度选项显示标签：有 GR 码的带后缀（"±1% (F)"），无 GR 码的原样返回（value 仍用纯文本 ±1%） */
 export function toleranceDisplayLabel(tolerance: string): string {

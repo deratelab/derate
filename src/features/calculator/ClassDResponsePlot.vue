@@ -58,13 +58,23 @@ const graph = computed(() => {
     <figcaption
       ><h3>{{ t('calculator.load-frequency-response') }}</h3
       ><div class="range" :aria-label="t('calculator.frequency-range')">
-        <button type="button" :aria-pressed="!audio" @click="audio = false">{{ t('calculator.full-range') }}</button>
-        <button type="button" :aria-pressed="audio" @click="audio = true">{{ t('calculator.audio-range') }}</button>
+        <button type="button" :aria-pressed="!audio" @click="audio = false">{{
+          t('calculator.full-range')
+        }}</button>
+        <button type="button" :aria-pressed="audio" @click="audio = true">{{
+          t('calculator.audio-range')
+        }}</button>
       </div></figcaption
     >
     <div v-if="graph" class="plot">
       <div class="plot-viewport">
-        <svg viewBox="0 0 682 218" role="img" :aria-label="t('calculator.voltage-gain-for-each-speaker-load-logarithmic-frequency-axis')">
+        <svg
+          viewBox="0 0 682 218"
+          role="img"
+          :aria-label="
+            t('calculator.voltage-gain-for-each-speaker-load-logarithmic-frequency-axis')
+          "
+        >
           <rect
             v-if="!audio"
             class="audio-band"
@@ -112,7 +122,9 @@ const graph = computed(() => {
         ></div
       >
     </div>
-    <p v-else role="status">{{ t('calculator.enter-valid-component-values-and-comparison-loads-to-view-the') }}</p>
+    <p v-else role="status">{{
+      t('calculator.enter-valid-component-values-and-comparison-loads-to-view-the')
+    }}</p>
   </figure>
 </template>
 <style scoped>

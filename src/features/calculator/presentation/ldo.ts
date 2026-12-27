@@ -1,4 +1,13 @@
-import { checkedGroups, formatCapacitance, formatCurrent, formatPercent, formatPower, formatResistance, formatVoltage, type CalcResultGroup } from './common'
+import {
+  checkedGroups,
+  formatCapacitance,
+  formatCurrent,
+  formatPercent,
+  formatPower,
+  formatResistance,
+  formatVoltage,
+  type CalcResultGroup
+} from './common'
 import {
   calculateLdo as calculateLdoWithPowerTiers,
   type LdoInput,
@@ -7,7 +16,15 @@ import {
 import { quantizeResistorPowerTier } from './e-series'
 import { formatFeedbackDeviation } from './selection-display'
 
-export { type LdoOutputMode, type LdoSystemConditions, type LdoChipParams, type LdoExternalParts, type LdoInput, type LdoThermalStatus, type LdoResult } from '@/domain/electrical'
+export {
+  type LdoOutputMode,
+  type LdoSystemConditions,
+  type LdoChipParams,
+  type LdoExternalParts,
+  type LdoInput,
+  type LdoThermalStatus,
+  type LdoResult
+} from '@/domain/electrical'
 
 /** 常见可调 LDO 反馈基准电压 Vfb 快捷档（V） */
 export const LDO_VFB_PRESETS_V: readonly number[] = [0.6, 0.8, 1.2, 1.25]

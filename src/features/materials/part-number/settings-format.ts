@@ -1,5 +1,11 @@
-import type {RuleCategory as PartCategory} from '@/domain/part-number/types'
-import {canonicalizeConfig,PART_CATEGORIES,manufacturersForCategory,type ManufacturerConfig,type ManufacturerId} from '@/domain/part-number/manufacturer-policy'
+import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
+import {
+  canonicalizeConfig,
+  PART_CATEGORIES,
+  manufacturersForCategory,
+  type ManufacturerConfig,
+  type ManufacturerId
+} from '@/domain/part-number/manufacturer-policy'
 /** 冻结存储 key */
 export const DESKTOP_SETTINGS_STORAGE_KEY = 'tool-desktop-settings:v1'
 
@@ -30,7 +36,9 @@ function parseCategory(value: unknown, category: PartCategory): ManufacturerId[]
     if (typeof item !== 'string' || !allowed.has(item as ManufacturerId)) return null
     seen.add(item as ManufacturerId)
   }
-  return canonicalizeConfig({ [category]: [...seen] } as Partial<Record<PartCategory, ManufacturerId[]>>)[category]
+  return canonicalizeConfig({ [category]: [...seen] } as Partial<
+    Record<PartCategory, ManufacturerId[]>
+  >)[category]
 }
 
 /** 解析已持久化 JSON（null/missing、合法 v1、坏值三分） */
@@ -57,7 +65,8 @@ export function parseStoredSettings(raw: string | null): ParsedStoredSettings {
   const config = {} as ManufacturerConfig
   for (const category of PART_CATEGORIES) {
     const list = parseCategory(source[category], category)
-    if (list === null) return { status: 'invalid', reason: `类别 ${category} 缺省、非数组或含未知/错类 ID` }
+    if (list === null)
+      return { status: 'invalid', reason: `类别 ${category} 缺省、非数组或含未知/错类 ID` }
     config[category] = list
   }
   return { status: 'valid', config }
@@ -75,4 +84,3 @@ export function serializeSettings(config: ManufacturerConfig): string {
     }
   })
 }
-

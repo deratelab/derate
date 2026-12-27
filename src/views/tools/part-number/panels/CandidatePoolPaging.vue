@@ -17,13 +17,21 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <nav class="pool-pagination" :aria-label="t('materials.candidate-pool-paging')" data-testid="pool-pagination">
+  <nav
+    class="pool-pagination"
+    :aria-label="t('materials.candidate-pool-paging')"
+    data-testid="pool-pagination"
+  >
     <span data-testid="pool-page-range">
-      {{ t('materials.current-batch') }} {{ loadedCount ? `${offset + 1}–${offset + loadedCount}` : '0' }} /
+      {{ t('materials.current-batch') }}
+      {{ loadedCount ? `${offset + 1}–${offset + loadedCount}` : '0' }} /
       {{
         complete && totalCount !== null
           ? tr(`${totalCount} 条`, `${totalCount} items`)
-          : tr(`已可用 ${availableCount} 条，总数未知`, `${availableCount} available; total unknown`)
+          : tr(
+              `已可用 ${availableCount} 条，总数未知`,
+              `${availableCount} available; total unknown`
+            )
       }}
       {{ t('materials.groups-cover-the-current-batch-only') }}
     </span>

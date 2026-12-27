@@ -7,7 +7,6 @@
 
 import { assertNumbers, positive } from '@/shared/numbers'
 
-
 /** Boost 计算输入参数 */
 export interface BoostInput {
   vinMin: number // 最小输入电压 (V)
@@ -33,7 +32,6 @@ export interface BoostResult {
   rfbb: number // 下端反馈电阻 (Ω)
   powerDissipation: number // 估算功耗 (W)
 }
-
 
 /** Boost 计算 */
 export function calculateBoost(input: BoostInput, referenceRb = 10e3): BoostResult {

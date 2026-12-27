@@ -5,7 +5,7 @@ describe('Materials calculation Worker boundary', () => {
   it('bundles rule and Catalog fact checks without importing desktop command transport', async () => {
     const { metafile } = await build({
       entryPoints: ['src/features/materials/worker.ts'],
-      tsconfig: 'tsconfig.strict.json',
+      tsconfig: 'tsconfig.json',
       platform: 'browser',
       bundle: true,
       metafile: true,

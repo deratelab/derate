@@ -1,8 +1,19 @@
 <script setup lang="ts">
 import { tr, t } from '@/composables/useLocale'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { catalogMaintenanceIpc, type Change, type ImportPreview, type Lookup, type Mount, type RecoveryPreview, type Summary } from '@/infrastructure/catalog/maintenance'
-import { LOCAL_CATALOG_CHANGE_EVENT, LOCAL_CATALOG_CHANGING_EVENT } from '@/features/catalog-records/events'
+import {
+  catalogMaintenanceIpc,
+  type Change,
+  type ImportPreview,
+  type Lookup,
+  type Mount,
+  type RecoveryPreview,
+  type Summary
+} from '@/infrastructure/catalog/maintenance'
+import {
+  LOCAL_CATALOG_CHANGE_EVENT,
+  LOCAL_CATALOG_CHANGING_EVENT
+} from '@/features/catalog-records/events'
 import { catalogErrorCode, formatCatalogUserError } from '@/features/catalog-records/read'
 import { formatLocalDateTime } from '@/features/catalog-records/catalog-display'
 
@@ -18,12 +29,15 @@ const olderConfirmed = ref(false)
 const selectionReauthorized = ref(false)
 const canReauthorize = computed(() => preview.value?.canReauthorizeSelection === true)
 const cancelButton = ref<{ $el: HTMLButtonElement }>()
-const olderDirectionLabels = computed(() => ({
-  backward: t('catalog.older-than-the-active-version-switches-backwards'),
-  forward: t('catalog.newer-than-the-active-version-but-older-than-the-highest'),
-  'same-time': t('catalog.same-time-as-the-active-version-but-older-than-the'),
-  unmounted: t('catalog.not-mounted-selected-package-is-older-than-the-highest-accepted')
-} as const))
+const olderDirectionLabels = computed(
+  () =>
+    ({
+      backward: t('catalog.older-than-the-active-version-switches-backwards'),
+      forward: t('catalog.newer-than-the-active-version-but-older-than-the-highest'),
+      'same-time': t('catalog.same-time-as-the-active-version-but-older-than-the'),
+      unmounted: t('catalog.not-mounted-selected-package-is-older-than-the-highest-accepted')
+    }) as const
+)
 const recoveryConfirmation = ref('')
 const selectionConfirmation = shallowRef<Mount>()
 const manufacturer = ref('')
@@ -68,12 +82,16 @@ function userError(reason: unknown) {
   const code = catalogErrorCode(reason)
   if (code === 'stale-generation' || code === 'generation-conflict')
     return t('catalog.catalog-changed-refresh-and-preview-again')
-  if (code === 'catalog-source-conflict') return t('catalog.source-conflict-verify-source-and-preview-again')
-  if (code === 'catalog-version-conflict') return t('catalog.a-different-archive-digest-is-recorded-for-this-version-no')
-  if (code === 'catalog-version-rollback') return t('catalog.this-package-is-older-than-an-accepted-version-no-changes')
+  if (code === 'catalog-source-conflict')
+    return t('catalog.source-conflict-verify-source-and-preview-again')
+  if (code === 'catalog-version-conflict')
+    return t('catalog.a-different-archive-digest-is-recorded-for-this-version-no')
+  if (code === 'catalog-version-rollback')
+    return t('catalog.this-package-is-older-than-an-accepted-version-no-changes')
   if (code === 'catalog-history-in-use' || code === 'history-in-use')
     return t('catalog.a-current-run-references-this-package-history-cannot-be-cleared')
-  if (code === 'catalog-history-mounted') return t('catalog.unmount-this-package-before-clearing-its-history')
+  if (code === 'catalog-history-mounted')
+    return t('catalog.unmount-this-package-before-clearing-its-history')
   return formatCatalogUserError(reason) || t('catalog.operation-incomplete-refresh-and-retry')
 }
 
@@ -208,7 +226,12 @@ function confirmImport() {
           : {})
       })
     )
-    await afterMutation(result, item.olderDirection ? t('catalog.switched-to-selected-historical-version') : t('catalog.import-confirmed'))
+    await afterMutation(
+      result,
+      item.olderDirection
+        ? t('catalog.switched-to-selected-historical-version')
+        : t('catalog.import-confirmed')
+    )
   })
 }
 
@@ -302,7 +325,10 @@ function confirmRecovery() {
     const generation = await commitNative(() =>
       catalogMaintenanceIpc.confirmHistory({ token: item.token })
     )
-    await afterMutation(generation, t('catalog.package-history-cleared-mounting-again-requires-new-authorization'))
+    await afterMutation(
+      generation,
+      t('catalog.package-history-cleared-mounting-again-requires-new-authorization')
+    )
   })
 }
 
@@ -334,7 +360,9 @@ onUnmounted(() => {
   <section class="cl-panel" data-testid="catalog-local-maintenance">
     <header>
       <h3>{{ t('catalog.local-catalog-catalog-1-0') }}</h3>
-      <p>{{ t('catalog.the-complete-higher-priority-record-wins-reference-only-packages-cannot') }}</p>
+      <p>{{
+        t('catalog.the-complete-higher-priority-record-wins-reference-only-packages-cannot')
+      }}</p>
     </header>
     <p v-if="notice" role="status">{{ notice }}</p>
     <p v-if="error" class="cl-error" role="alert">{{ error }}</p>
@@ -349,17 +377,27 @@ onUnmounted(() => {
       <el-button :disabled="!canManage" data-testid="catalog-local-choose" @click="choose">
         {{ t('catalog.select-zip-and-preview') }}
       </el-button>
-      <el-button :disabled="!canManage || seedEnabled" @click="restoreSeed"
-        >{{ t('catalog.restore-built-in-seed') }}</el-button
-      >
+      <el-button :disabled="!canManage || seedEnabled" @click="restoreSeed">{{
+        t('catalog.restore-built-in-seed')
+      }}</el-button>
     </div>
 
     <template v-if="summary">
-      <p v-if="summary.legacyDetected" role="status" class="cl-notice" data-testid="catalog-local-legacy-notice">
+      <p
+        v-if="summary.legacyDetected"
+        role="status"
+        class="cl-notice"
+        data-testid="catalog-local-legacy-notice"
+      >
         {{ t('catalog.legacy-catalog-backup-detected-but-not-opened-the-separate-catalog') }}
       </p>
       <p data-testid="catalog-local-counts">
-        {{ tr(`代数 ${summary.generation} · 有效记录：已核验 ${summary.counts.verified}、草稿 ${summary.counts.draft}、屏蔽 ${summary.counts.tombstone}`, `Generation ${summary.generation} · Effective records: ${summary.counts.verified} verified, ${summary.counts.draft} draft, ${summary.counts.tombstone} tombstones`) }}
+        {{
+          tr(
+            `代数 ${summary.generation} · 有效记录：已核验 ${summary.counts.verified}、草稿 ${summary.counts.draft}、屏蔽 ${summary.counts.tombstone}`,
+            `Generation ${summary.generation} · Effective records: ${summary.counts.verified} verified, ${summary.counts.draft} draft, ${summary.counts.tombstone} tombstones`
+          )
+        }}
       </p>
       <section :aria-label="t('catalog.mount-order')">
         <h4>{{ t('catalog.mount-order-high-to-low') }}</h4>
@@ -373,20 +411,37 @@ onUnmounted(() => {
             <p>
               <strong>{{ index + 1 }}. {{ item.packageId }} / {{ item.version }}</strong>
               · {{ item.enabled ? t('catalog.enabled') : t('catalog.disabled') }} ·
-              {{ item.usage === 'selection' ? t('catalog.selection-allowed') : t('catalog.reference-only') }}
+              {{
+                item.usage === 'selection'
+                  ? t('catalog.selection-allowed')
+                  : t('catalog.reference-only')
+              }}
             </p>
             <p>
-              {{ t('catalog.source') }}{{
-                embedded(item.packageId) ? t('catalog.built-in-seed-virtual-reference-not-for-procurement') : item.sourceId
+              {{ t('catalog.source')
+              }}{{
+                embedded(item.packageId)
+                  ? t('catalog.built-in-seed-virtual-reference-not-for-procurement')
+                  : item.sourceId
               }}
-              · {{ tr(`包内 ${item.partCount} 条 · 被遮蔽 ${item.shadowedCount} 条`, `${item.partCount} package records · ${item.shadowedCount} shadowed`) }} ·
+              ·
+              {{
+                tr(
+                  `包内 ${item.partCount} 条 · 被遮蔽 ${item.shadowedCount} 条`,
+                  `${item.partCount} package records · ${item.shadowedCount} shadowed`
+                )
+              }}
+              ·
               {{ formatLocalDateTime(item.generatedAt) }}
             </p>
             <p v-if="item.archiveSha256"
               >ZIP SHA-256：<code>{{ item.archiveSha256 }}</code></p
             >
             <div class="cl-actions">
-              <el-button size="small" :disabled="!canManage || index === 0" @click="move(index, -1)"
+              <el-button
+                size="small"
+                :disabled="!canManage || index === 0"
+                @click="move(index, -1)"
                 >{{ t('catalog.move-up') }}</el-button
               >
               <el-button
@@ -435,31 +490,57 @@ onUnmounted(() => {
       </section>
 
       <section v-if="selectionConfirmation" class="cl-card" data-testid="catalog-local-grant">
-        <h4>{{ tr(`允许自动选用 ${selectionConfirmation.packageId}？`, `Allow automatic selection of ${selectionConfirmation.packageId}?`) }}</h4>
-        <p>{{ t('catalog.authorization-applies-to-this-source-only-verified-records-must-still') }}</p>
+        <h4>{{
+          tr(
+            `允许自动选用 ${selectionConfirmation.packageId}？`,
+            `Allow automatic selection of ${selectionConfirmation.packageId}?`
+          )
+        }}</h4>
+        <p>{{
+          t('catalog.authorization-applies-to-this-source-only-verified-records-must-still')
+        }}</p>
         <div class="cl-actions">
-          <el-button :disabled="busy" type="warning" @click="grantSelection">{{ t('catalog.confirm-authorization') }}</el-button>
-          <el-button :disabled="busy" @click="selectionConfirmation = undefined">{{ t('catalog.cancel') }}</el-button>
+          <el-button :disabled="busy" type="warning" @click="grantSelection">{{
+            t('catalog.confirm-authorization')
+          }}</el-button>
+          <el-button :disabled="busy" @click="selectionConfirmation = undefined">{{
+            t('catalog.cancel')
+          }}</el-button>
         </div>
       </section>
 
       <section v-if="preview" class="cl-card" data-testid="catalog-local-preview">
         <h4>{{ t('catalog.preview') }} {{ preview.packageId }} / {{ preview.version }}</h4>
-        <p>{{ tr(`包内 ${preview.partCount} 条`, `${preview.partCount} package records`) }} · {{ formatLocalDateTime(preview.generatedAt) }}</p>
+        <p
+          >{{ tr(`包内 ${preview.partCount} 条`, `${preview.partCount} package records`) }} ·
+          {{ formatLocalDateTime(preview.generatedAt) }}</p
+        >
         <p
           >ZIP SHA-256：<code>{{ preview.archiveSha256 }}</code></p
         >
         <p data-testid="catalog-local-preview-impact">
-          {{ tr(`新增 ${preview.impact.added} · 覆盖 ${preview.impact.overridden} · 被遮蔽 ${preview.impact.shadowed} · 草稿 ${preview.impact.draft} · 屏蔽`, `Added ${preview.impact.added} · Overridden ${preview.impact.overridden} · Shadowed ${preview.impact.shadowed} · Draft ${preview.impact.draft} · Tombstones`) }}
+          {{
+            tr(
+              `新增 ${preview.impact.added} · 覆盖 ${preview.impact.overridden} · 被遮蔽 ${preview.impact.shadowed} · 草稿 ${preview.impact.draft} · 屏蔽`,
+              `Added ${preview.impact.added} · Overridden ${preview.impact.overridden} · Shadowed ${preview.impact.shadowed} · Draft ${preview.impact.draft} · Tombstones`
+            )
+          }}
           {{ preview.impact.tombstone }}
         </p>
-        <p v-if="preview.impact.retiredWinners">{{ tr(`不再胜出 ${preview.impact.retiredWinners} 条`, `${preview.impact.retiredWinners} retired winners`) }}</p>
+        <p v-if="preview.impact.retiredWinners">{{
+          tr(
+            `不再胜出 ${preview.impact.retiredWinners} 条`,
+            `${preview.impact.retiredWinners} retired winners`
+          )
+        }}</p>
         <div v-if="preview.olderDirection" data-testid="catalog-local-older-version">
           <p role="alert"
-            >{{ t('catalog.selected-package-is-not-the-highest-accepted-version') }}{{ olderDirectionLabels[preview.olderDirection] }}</p
+            >{{ t('catalog.selected-package-is-not-the-highest-accepted-version')
+            }}{{ olderDirectionLabels[preview.olderDirection] }}</p
           >
           <p
-            >{{ t('catalog.current') }}{{
+            >{{ t('catalog.current')
+            }}{{
               preview.current
                 ? preview.current.version + ' · ' + formatLocalDateTime(preview.current.generatedAt)
                 : t('catalog.not-mounted')
@@ -476,16 +557,32 @@ onUnmounted(() => {
           </label>
         </div>
         <label v-if="preview.sourceChanged">
-          <input v-model="replaceConfirmed" type="checkbox" :disabled="busy" @change="clearUncheckedSelectionGrant" />
-          {{ t('catalog.confirm-source-replacement-old-selection-authorization-is-revoked-new-source') }}
+          <input
+            v-model="replaceConfirmed"
+            type="checkbox"
+            :disabled="busy"
+            @change="clearUncheckedSelectionGrant"
+          />
+          {{
+            t(
+              'catalog.confirm-source-replacement-old-selection-authorization-is-revoked-new-source'
+            )
+          }}
         </label>
         <div v-if="canReauthorize" data-testid="catalog-local-reauthorize">
           <p v-if="preview.current">
-            {{ t('catalog.current-authorized-version') }}{{ preview.current.version }} · <code>{{ preview.current.archiveSha256 }}</code>
+            {{ t('catalog.current-authorized-version') }}{{ preview.current.version }} ·
+            <code>{{ preview.current.archiveSha256 }}</code>
           </p>
-          <p>{{ t('catalog.only-evidence-eligible-new-source-records-can-be-used-automatically') }}</p>
+          <p>{{
+            t('catalog.only-evidence-eligible-new-source-records-can-be-used-automatically')
+          }}</p>
           <label>
-            <input v-model="selectionReauthorized" type="checkbox" :disabled="busy || !replaceConfirmed" />
+            <input
+              v-model="selectionReauthorized"
+              type="checkbox"
+              :disabled="busy || !replaceConfirmed"
+            />
             {{ t('catalog.also-authorize-this-version-for-selection') }}
           </label>
         </div>
@@ -499,9 +596,15 @@ onUnmounted(() => {
             type="primary"
             @click="confirmImport"
           >
-            {{ preview.olderDirection ? t('catalog.confirm-switch-to-selected-version') : t('catalog.confirm-import') }}
+            {{
+              preview.olderDirection
+                ? t('catalog.confirm-switch-to-selected-version')
+                : t('catalog.confirm-import')
+            }}
           </el-button>
-          <el-button ref="cancelButton" :disabled="busy" @click="cancelImport">{{ t('catalog.cancel-preview') }}</el-button>
+          <el-button ref="cancelButton" :disabled="busy" @click="cancelImport">{{
+            t('catalog.cancel-preview')
+          }}</el-button>
         </div>
       </section>
 
@@ -509,7 +612,8 @@ onUnmounted(() => {
         <h4>{{ t('catalog.unmounted-package-history') }}</h4>
         <ul class="cl-records">
           <li v-for="item in unmounted" :key="item.packageId">
-            {{ item.packageId }} · {{ item.sourceId }} · {{ tr(`${item.versions} 个版本`, `${item.versions} versions`) }}
+            {{ item.packageId }} · {{ item.sourceId }} ·
+            {{ tr(`${item.versions} 个版本`, `${item.versions} versions`) }}
             <el-button
               v-if="external(item.packageId)"
               size="small"
@@ -523,14 +627,18 @@ onUnmounted(() => {
       </section>
 
       <section v-if="recovery" class="cl-card" data-testid="catalog-local-recovery">
-        <h4>{{ tr(`清除 ${recovery.packageId} 的包历史`, `Clear package history: ${recovery.packageId}`) }}</h4>
+        <h4>{{
+          tr(`清除 ${recovery.packageId} 的包历史`, `Clear package history: ${recovery.packageId}`)
+        }}</h4>
         <p
-          >{{ t('catalog.source') }}{{ recovery.sourceId }} · {{ t('catalog.highest-generated-time') }}{{
-            formatLocalDateTime(recovery.generatedAt)
-          }}</p
+          >{{ t('catalog.source') }}{{ recovery.sourceId }} ·
+          {{ t('catalog.highest-generated-time')
+          }}{{ formatLocalDateTime(recovery.generatedAt) }}</p
         >
         <p>{{ t('catalog.affected-versions') }}{{ recovery.versions.join('、') }}</p>
-        <p>{{ t('catalog.clearing-removes-rollback-protection-for-these-versions-reimport-requires-new') }}</p>
+        <p>{{
+          t('catalog.clearing-removes-rollback-protection-for-these-versions-reimport-requires-new')
+        }}</p>
         <label>
           {{ t('catalog.enter-package-id-to-confirm') }}
           <input v-model="recoveryConfirmation" autocomplete="off" :disabled="busy" />
@@ -543,7 +651,9 @@ onUnmounted(() => {
           >
             {{ t('catalog.confirm-clear-history') }}
           </el-button>
-          <el-button :disabled="busy" @click="cancelRecovery">{{ t('catalog.cancel-clearing-history') }}</el-button>
+          <el-button :disabled="busy" @click="cancelRecovery">{{
+            t('catalog.cancel-clearing-history')
+          }}</el-button>
         </div>
       </section>
 
@@ -568,20 +678,26 @@ onUnmounted(() => {
               @input="lookup = undefined"
             />
           </label>
-          <el-button native-type="submit" :disabled="!canManage || !exactKey">{{ t('catalog.search') }}</el-button>
+          <el-button native-type="submit" :disabled="!canManage || !exactKey">{{
+            t('catalog.search')
+          }}</el-button>
         </form>
-        <p v-if="lookup === null" role="status">{{ t('catalog.identity-not-found-in-current-snapshot') }}</p>
+        <p v-if="lookup === null" role="status">{{
+          t('catalog.identity-not-found-in-current-snapshot')
+        }}</p>
         <div v-else-if="lookup" data-testid="catalog-local-lookup" role="status">
           <p>{{ lookup.partKey }} · {{ lookup.packageId }} / {{ lookup.version }}</p>
-          <p v-if="lookup.record.status === 'tombstone'"
-            >{{ t('catalog.shadowed-by-the-source-above-unavailable-for-recommendation-or-new') }}</p
-          >
+          <p v-if="lookup.record.status === 'tombstone'">{{
+            t('catalog.shadowed-by-the-source-above-unavailable-for-recommendation-or-new')
+          }}</p>
           <p v-else>
             {{ lookup.record.status === 'verified' ? t('catalog.verified') : t('catalog.draft') }} ·
-            {{ lookup.record.seriesName || lookup.record.series || t('catalog.unspecified-series') }}
-            <template v-if="!lookup.record.series && lookup.record.seriesName"
-              >{{ t('catalog.unspecified-series-group') }}</template
-            >
+            {{
+              lookup.record.seriesName || lookup.record.series || t('catalog.unspecified-series')
+            }}
+            <template v-if="!lookup.record.series && lookup.record.seriesName">{{
+              t('catalog.unspecified-series-group')
+            }}</template>
           </p>
         </div>
       </section>

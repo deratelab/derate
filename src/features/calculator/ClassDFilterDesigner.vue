@@ -27,10 +27,7 @@ import {
   type BoundCalculatorPart,
   type LinkageNavigator
 } from '@/features/materials/calculator-linkage'
-import {
-  getCalculatorSessionDraft,
-  saveCalculatorSessionDraft
-} from './calculator-session-draft'
+import { getCalculatorSessionDraft, saveCalculatorSessionDraft } from './calculator-session-draft'
 import ClassDNetwork from './ClassDNetwork.vue'
 import ClassDResponsePlot from './ClassDResponsePlot.vue'
 
@@ -107,11 +104,12 @@ function presetDraft() {
   }
 }
 
-const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } = useCalcPreset(
-  () => presetNamespace.value,
-  presetDraft,
-  () => presetFields
-)
+const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } =
+  useCalcPreset(
+    () => presetNamespace.value,
+    presetDraft,
+    () => presetFields
+  )
 
 function clearAllBindings(): void {
   for (const key of ['l', 'cbtl', 'cg'] as const) {
@@ -292,7 +290,10 @@ if (initialReturned) {
   const slot = initialReturned.slotKey as ClassDSlotKey
   if (slot === 'l' && initialReturned.patch.inductanceH !== undefined) {
     parts.l = String(Number((initialReturned.patch.inductanceH / 1e-6).toPrecision(5)))
-  } else if ((slot === 'cbtl' || slot === 'cg') && initialReturned.patch.capacitanceF !== undefined) {
+  } else if (
+    (slot === 'cbtl' || slot === 'cg') &&
+    initialReturned.patch.capacitanceF !== undefined
+  ) {
     parts[slot] = String(Number((initialReturned.patch.capacitanceF / 1e-6).toPrecision(5)))
   }
   boundParts[slot] = initialReturned.binding
@@ -354,29 +355,40 @@ const error = computed(() =>
     <div class="designer">
       <section class="surface design" :aria-label="t('calculator.filter-design-conditions')">
         <label
-          >{{ t('calculator.output-filter-topology') }}<select v-model="topology" :aria-label="t('calculator.output-filter-topology')"
+          >{{ t('calculator.output-filter-topology')
+          }}<select v-model="topology" :aria-label="t('calculator.output-filter-topology')"
             ><option v-for="(m, key) in classDFilters" :key="key" :value="key">{{
               calculatorText(m.name)
             }}</option></select
           ></label
         >
         <label
-          >{{ t('calculator.design-load') }}<span class="field"
-            ><input v-model="design.load" :aria-label="t('calculator.design-load')" inputmode="decimal" /><span
-              >Ω</span
-            ></span
+          >{{ t('calculator.design-load')
+          }}<span class="field"
+            ><input
+              v-model="design.load"
+              :aria-label="t('calculator.design-load')"
+              inputmode="decimal"
+            /><span>Ω</span></span
           ></label
         >
         <label
-          >{{ t('calculator.target-characteristic-frequency-f0') }}<span class="field"
-            ><input v-model="design.frequency" :aria-label="t('calculator.target-characteristic-frequency')" inputmode="decimal" /><span
-              >kHz</span
-            ></span
+          >{{ t('calculator.target-characteristic-frequency-f0')
+          }}<span class="field"
+            ><input
+              v-model="design.frequency"
+              :aria-label="t('calculator.target-characteristic-frequency')"
+              inputmode="decimal"
+            /><span>kHz</span></span
           ></label
         >
         <label
-          >{{ t('calculator.target-q') }}<span class="field"
-            ><input v-model="design.q" :aria-label="t('calculator.target-q')" inputmode="decimal" /></span
+          >{{ t('calculator.target-q')
+          }}<span class="field"
+            ><input
+              v-model="design.q"
+              :aria-label="t('calculator.target-q')"
+              inputmode="decimal" /></span
         ></label>
       </section>
       <section class="surface network" :aria-label="t('calculator.actual-output-network')">
@@ -396,9 +408,7 @@ const error = computed(() =>
                 :aria-label="t('calculator.actual-inductance')"
                 inputmode="decimal"
                 @input="decoupleSlot('l')"
-              /><span
-                >µH</span
-              ></span
+              /><span>µH</span></span
             ></label
           >
           <label v-if="mode.cbtl"
@@ -409,21 +419,18 @@ const error = computed(() =>
                 :aria-label="t('calculator.actual-differential-capacitance')"
                 inputmode="decimal"
                 @input="decoupleSlot('cbtl')"
-              /><span
-                >µF</span
-              ></span
+              /><span>µF</span></span
             ></label
           >
           <label v-if="mode.cg"
-            >{{ t('calculator.each-shunt-capacitor-cg') }}<span class="field"
+            >{{ t('calculator.each-shunt-capacitor-cg')
+            }}<span class="field"
               ><input
                 v-model="parts.cg"
                 :aria-label="t('calculator.actual-shunt-capacitance')"
                 inputmode="decimal"
                 @input="decoupleSlot('cg')"
-              /><span
-                >µF</span
-              ></span
+              /><span>µF</span></span
             ></label
           >
           <div class="classd-links">
@@ -454,9 +461,29 @@ const error = computed(() =>
               @click="linkSlot('cg')"
             />
           </div>
-          <BoundPartBadge slot-key="l" :slot-label="t('calculator.inductor-l')" :binding="boundParts.l" :decoupled-note="decoupledNotes.l" @clear="delete boundParts.l" />
-          <BoundPartBadge v-if="mode.cbtl" slot-key="cbtl" :slot-label="t('calculator.capacitor-c-btl')" :binding="boundParts.cbtl" :decoupled-note="decoupledNotes.cbtl" @clear="delete boundParts.cbtl" />
-          <BoundPartBadge v-if="mode.cg" slot-key="cg" :slot-label="t('calculator.capacitor-cg')" :binding="boundParts.cg" :decoupled-note="decoupledNotes.cg" @clear="delete boundParts.cg" />
+          <BoundPartBadge
+            slot-key="l"
+            :slot-label="t('calculator.inductor-l')"
+            :binding="boundParts.l"
+            :decoupled-note="decoupledNotes.l"
+            @clear="delete boundParts.l"
+          />
+          <BoundPartBadge
+            v-if="mode.cbtl"
+            slot-key="cbtl"
+            :slot-label="t('calculator.capacitor-c-btl')"
+            :binding="boundParts.cbtl"
+            :decoupled-note="decoupledNotes.cbtl"
+            @clear="delete boundParts.cbtl"
+          />
+          <BoundPartBadge
+            v-if="mode.cg"
+            slot-key="cg"
+            :slot-label="t('calculator.capacitor-cg')"
+            :binding="boundParts.cg"
+            :decoupled-note="decoupledNotes.cg"
+            @clear="delete boundParts.cg"
+          />
         </div>
         <div class="reference" :aria-label="t('calculator.design-reference')"
           ><span>{{ t('calculator.design-reference') }}</span>
@@ -468,12 +495,17 @@ const error = computed(() =>
             <strong v-if="reference.result.cg !== null"
               >Cg {{ display(reference.result.cg) }} µF</strong
             >
-            <button type="button" @click="adopt">{{ t('calculator.use-reference-values') }}</button> </template
+            <button type="button" @click="adopt">{{
+              t('calculator.use-reference-values')
+            }}</button> </template
           ><span v-else>—</span>
         </div>
       </section>
       <p v-if="error" role="alert" class="error">{{ calculatorText(error) }}</p>
-      <dl class="surface metrics" :aria-label="t('calculator.response-of-actual-components-at-design-load')">
+      <dl
+        class="surface metrics"
+        :aria-label="t('calculator.response-of-actual-components-at-design-load')"
+      >
         <div
           ><dt>{{ t('calculator.actual-characteristic-frequency-f0') }}</dt
           ><dd data-result="natural-frequency">{{
@@ -514,7 +546,11 @@ const error = computed(() =>
         ><summary>{{ t('calculator.model-and-load-readings') }}</summary>
         <table v-if="comparison.result?.length"
           ><thead
-            ><tr><th>{{ t('calculator.load') }}</th><th>Q</th><th>{{ t('calculator.half-power-frequency') }}</th><th>20 kHz</th></tr></thead
+            ><tr
+              ><th>{{ t('calculator.load') }}</th
+              ><th>Q</th><th>{{ t('calculator.half-power-frequency') }}</th
+              ><th>20 kHz</th></tr
+            ></thead
           >
           <tbody
             ><tr v-for="r in comparison.result" :key="r.load"
@@ -532,9 +568,9 @@ const error = computed(() =>
           }}
           {{ t('calculator.the-half-power-point-is-3-0103-db-relative-to') }}</p
         >
-        <p v-if="topology === 'hybrid'"
-          >{{ t('calculator.the-mixed-topology-follows-the-reference-workbook-each-cg-is') }}</p
-        >
+        <p v-if="topology === 'hybrid'">{{
+          t('calculator.the-mixed-topology-follows-the-reference-workbook-each-cg-is')
+        }}</p>
       </details>
     </div>
   </CalculatorPageLayout>

@@ -45,7 +45,8 @@ export class CandidatePoolOwnership {
   retire(runId: string): Promise<void> {
     const existing = this.retirements.get(runId)
     if (existing) return existing
-    const release = Promise.resolve().then(() => this.computation.release(runId))
+    const release = Promise.resolve()
+      .then(() => this.computation.release(runId))
       .finally(async () => {
         try {
           const releaseDetail = this.detailLeases.get(runId)

@@ -5,11 +5,6 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    "noImplicitAny": true,
-    "strictFunctionTypes": true,
-    "paths": {
-      "@/*": ["src/*"]
-    },
     "types": ["node"]
   },
   "include": [

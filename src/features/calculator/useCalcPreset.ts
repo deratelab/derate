@@ -14,7 +14,9 @@ const savedTime = new Intl.DateTimeFormat('zh-CN', {
 })
 
 function savedStatus(savedAt: number | null): string {
-  return savedAt === null ? t('calculator.a-preset-exists-save-time-unknown') : t('calculator.saved-at') + savedTime.format(savedAt)
+  return savedAt === null
+    ? t('calculator.a-preset-exists-save-time-unknown')
+    : t('calculator.saved-at') + savedTime.format(savedAt)
 }
 
 export function useCalcPreset(

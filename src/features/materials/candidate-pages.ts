@@ -9,7 +9,7 @@ export async function* readCandidatePages(
   view: Pick<BusinessRunView, 'id' | 'availableCount'>,
   assertCurrent: () => void
 ) {
-  for (let offset = 0; offset < view.availableCount;) {
+  for (let offset = 0; offset < view.availableCount; ) {
     const limit = Math.min(offset === 0 ? 64 : 1000, view.availableCount - offset)
     const page = await computation.page(view.id, offset, limit)
     assertCurrent()

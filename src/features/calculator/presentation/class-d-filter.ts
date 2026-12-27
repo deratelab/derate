@@ -7,4 +7,9 @@ export const classDFilters = {
   hybrid: { name: '桥接 · 混合', ...classDTopologies.hybrid }
 } as const
 
-export { classDResponse, referenceClassDParts, type ClassDTopology, type ClassDResponse } from '@/domain/electrical'
+export {
+  classDResponse,
+  referenceClassDParts,
+  type ClassDTopology,
+  type ClassDResponse
+} from '@/domain/electrical'

@@ -16,7 +16,11 @@ import type {
   SpecFieldRelation,
   VoltageReference
 } from './types'
-import { normalizeSize, normalizeToleranceKey, tolerancePercentOf } from '@/shared/units/component-units'
+import {
+  normalizeSize,
+  normalizeToleranceKey,
+  tolerancePercentOf
+} from '@/shared/units/component-units'
 import {
   candidateCurrents,
   candidateTcr,
@@ -185,7 +189,10 @@ export interface PreparedCandidateValues {
   readonly package: string
 }
 
-export function prepareCandidateValues(def: CategoryEvaluation, entry: PartDatabaseEntry): PreparedCandidateValues {
+export function prepareCandidateValues(
+  def: CategoryEvaluation,
+  entry: PartDatabaseEntry
+): PreparedCandidateValues {
   return {
     coreValue: def.entryCoreValue(entry),
     package: normalizeSize(entry.specs.size ?? '')
@@ -243,7 +250,12 @@ export function computeSpecMatch(
   explicitlySubmittedFields?: ReadonlySet<SpecScoreField>
 ): SpecMatchFacts | null {
   if (!hasCategoryCore(request)) return null
-  return scoreComparison(def, request, createCandidateComparison(def, request, entry), explicitlySubmittedFields)
+  return scoreComparison(
+    def,
+    request,
+    createCandidateComparison(def, request, entry),
+    explicitlySubmittedFields
+  )
 }
 
 function scoreComparison(
@@ -274,7 +286,9 @@ function scoreComparison(
         weight: slot.weight,
         requested: true,
         ...(explicitlySubmittedFields?.has(slot.field) ? { explicitlySubmitted: true } : {}),
-        ...(explicitlySubmittedFields?.has(slot.field) && outcome.relation ? { relation: outcome.relation } : {}),
+        ...(explicitlySubmittedFields?.has(slot.field) && outcome.relation
+          ? { relation: outcome.relation }
+          : {}),
         status: outcome.status,
         required: outcome.required,
         actual: outcome.actual
@@ -316,7 +330,9 @@ export function computeCandidateFacts(
 ): CandidateFacts {
   // 异类别不解析规格；未通过 hard 的候选也不计算能力、评分和展示命中项。
   const comparison =
-    entry.category === request.category ? createCandidateComparison(def, request, entry, prepared) : null
+    entry.category === request.category
+      ? createCandidateComparison(def, request, entry, prepared)
+      : null
   const hardMatched =
     comparison !== null &&
     (!request.exactPartNumber || entry.partNumber === request.exactPartNumber) &&
@@ -335,7 +351,9 @@ export function computeCandidateFacts(
   return {
     hardMatched,
     capabilityReasons,
-    specMatch: hardMatched ? scoreComparison(def, request, comparison!, explicitlySubmittedFields) : null,
+    specMatch: hardMatched
+      ? scoreComparison(def, request, comparison!, explicitlySubmittedFields)
+      : null,
     matchedItems: hardMatched ? def.matchedItems(entry) : [],
     ...(voltageReference ? { voltageReference } : {})
   }

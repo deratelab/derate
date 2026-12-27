@@ -38,13 +38,27 @@ export function formatValue(value: number, baseUnit: string, precision = 3): str
   let prefix = ''
   let displayValue = value
 
-  if (absValue >= 1e6) { prefix = 'M'; displayValue = value / 1e6 }
-  else if (absValue >= 1e3) { prefix = 'k'; displayValue = value / 1e3 }
-  else if (absValue >= 1) { /* no prefix */ }
-  else if (absValue >= 1e-3) { prefix = 'm'; displayValue = value * 1e3 }
-  else if (absValue >= 1e-6) { prefix = 'u'; displayValue = value * 1e6 }
-  else if (absValue >= 1e-9) { prefix = 'n'; displayValue = value * 1e9 }
-  else { prefix = 'p'; displayValue = value * 1e12 }
+  if (absValue >= 1e6) {
+    prefix = 'M'
+    displayValue = value / 1e6
+  } else if (absValue >= 1e3) {
+    prefix = 'k'
+    displayValue = value / 1e3
+  } else if (absValue >= 1) {
+    /* no prefix */
+  } else if (absValue >= 1e-3) {
+    prefix = 'm'
+    displayValue = value * 1e3
+  } else if (absValue >= 1e-6) {
+    prefix = 'u'
+    displayValue = value * 1e6
+  } else if (absValue >= 1e-9) {
+    prefix = 'n'
+    displayValue = value * 1e9
+  } else {
+    prefix = 'p'
+    displayValue = value * 1e12
+  }
 
   return `${displayValue.toFixed(precision)} ${prefix}${baseUnit}`
 }
@@ -108,12 +122,16 @@ export function formatInductance(l: number): string {
 export { assertNumbers, positive } from '@/shared/numbers'
 
 /** 显示与复制共用同一组字符串；拒绝正值格式化归零及显示派生溢出。 */
-export function checkedGroups(groups: CalcResultGroup[], zeroLabels: string[] = []): CalcResultGroup[] {
-  for (const group of groups) for (const item of group.items) {
-    const value = Number.parseFloat(String(item.value))
-    if (!Number.isFinite(value) || (zeroLabels.includes(item.label) ? value < 0 : value <= 0)) {
-      throw new Error('计算结果不可表示：' + item.label + '显示值非有限或归零')
+export function checkedGroups(
+  groups: CalcResultGroup[],
+  zeroLabels: string[] = []
+): CalcResultGroup[] {
+  for (const group of groups)
+    for (const item of group.items) {
+      const value = Number.parseFloat(String(item.value))
+      if (!Number.isFinite(value) || (zeroLabels.includes(item.label) ? value < 0 : value <= 0)) {
+        throw new Error('计算结果不可表示：' + item.label + '显示值非有限或归零')
+      }
     }
-  }
   return groups
 }

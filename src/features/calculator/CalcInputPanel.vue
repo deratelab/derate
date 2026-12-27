@@ -15,7 +15,11 @@ import { reactive, computed, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
-import { calcPresetErrorMessage, resolveCalcPresetNamespace, type CalcPresetPayload } from '@/features/calculator/calcPreset'
+import {
+  calcPresetErrorMessage,
+  resolveCalcPresetNamespace,
+  type CalcPresetPayload
+} from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 
 defineOptions({ name: 'CalcInputPanel' })
@@ -275,8 +279,8 @@ function onSelect(key: string, val: string | number): void {
 // ── 参数预设保存 / 恢复（localStorage，按计算器路由命名空间隔离） ──
 const route = useRoute()
 
-const presetNamespace = computed(() =>
-  props.presetNamespace?.trim() || resolveCalcPresetNamespace(route)
+const presetNamespace = computed(
+  () => props.presetNamespace?.trim() || resolveCalcPresetNamespace(route)
 )
 
 function currentPersistedPayload() {
@@ -301,9 +305,7 @@ const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPre
 /** 保存当前字段值与单位倍率为预设（保存同样走当前活动原文完整性门禁） */
 function savePreset() {
   if (!canCommit.value) {
-    ElMessage.error(
-      t('calculator.cannot-save-a-preset-with-missing-incomplete-or-invalid-values')
-    )
+    ElMessage.error(t('calculator.cannot-save-a-preset-with-missing-incomplete-or-invalid-values'))
     return
   }
   const result = writePreset()
@@ -312,7 +314,9 @@ function savePreset() {
     return
   }
   const detail =
-    result.reason === 'storage' ? calcPresetErrorMessage(result.error) : t('calculator.incomplete-parameter-data')
+    result.reason === 'storage'
+      ? calcPresetErrorMessage(result.error)
+      : t('calculator.incomplete-parameter-data')
   ElMessage.error(t('calculator.could-not-save-preset') + detail)
 }
 
@@ -517,12 +521,20 @@ defineExpose({
       v-if="!hidePresets || !live"
       class="calc-actions"
     >
-      <summary v-if="!hidePresets && live && !inlinePresets">{{ t('calculator.parameter-presets') }}</summary>
+      <summary v-if="!hidePresets && live && !inlinePresets">{{
+        t('calculator.parameter-presets')
+      }}</summary>
       <div v-if="!hidePresets" class="calc-actions-left">
         <el-button size="small" @click="savePreset">{{ t('calculator.save-preset') }}</el-button>
-        <el-button size="small" @click="restorePreset">{{ t('calculator.restore-preset') }}</el-button>
-        <el-button v-if="defaults" size="small" @click="resetDefaults">{{ t('calculator.reset-defaults') }}</el-button>
-        <span class="calc-preset-status" role="status" data-testid="calc-preset-status">{{ presetStatus }}</span>
+        <el-button size="small" @click="restorePreset">{{
+          t('calculator.restore-preset')
+        }}</el-button>
+        <el-button v-if="defaults" size="small" @click="resetDefaults">{{
+          t('calculator.reset-defaults')
+        }}</el-button>
+        <span class="calc-preset-status" role="status" data-testid="calc-preset-status">{{
+          presetStatus
+        }}</span>
       </div>
       <el-button v-if="!live" type="primary" :disabled="!canCommit" @click="handleCalculate">
         {{ t('calculator.calculate') }}

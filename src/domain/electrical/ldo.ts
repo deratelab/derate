@@ -72,7 +72,10 @@ export interface LdoResult {
   rbPowerTier: QuantizedPowerTier | null
 }
 
-export function calculateLdo(input: LdoInput, quantizeResistorPowerTier: PowerTierQuantizer): LdoResult {
+export function calculateLdo(
+  input: LdoInput,
+  quantizeResistorPowerTier: PowerTierQuantizer
+): LdoResult {
   const { conditions, chip, parts } = input
   if (chip.mode !== 'fixed' && chip.mode !== 'adjustable') {
     throw new Error('未知 LDO 输出模式')
@@ -157,7 +160,15 @@ export function calculateLdo(input: LdoInput, quantizeResistorPowerTier: PowerTi
       tempRiseC,
       maxAllowablePowerW
     },
-    ['totalLoadCurrentA', 'inputCurrentA', 'passPowerW', 'quiescentPowerW', 'totalPowerW', 'efficiency', 'tempRiseC']
+    [
+      'totalLoadCurrentA',
+      'inputCurrentA',
+      'passPowerW',
+      'quiescentPowerW',
+      'totalPowerW',
+      'efficiency',
+      'tempRiseC'
+    ]
   )
   if (!Number.isFinite(tjEstimatedC) || !Number.isFinite(tjMarginC)) {
     throw new Error('结温估算结果不可表示')

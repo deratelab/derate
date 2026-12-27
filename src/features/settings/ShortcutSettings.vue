@@ -17,12 +17,16 @@ const searchKey = TOOL_SEARCH_KEY.toUpperCase()
     <section :aria-label="t('settings.global-navigation')">
       <h4>{{ t('settings.global-navigation') }}</h4>
       <dl>
-        <dt><kbd>Ctrl+{{ searchKey }}</kbd> / <kbd>⌘+{{ searchKey }}</kbd></dt>
+        <dt
+          ><kbd>Ctrl+{{ searchKey }}</kbd> / <kbd>⌘+{{ searchKey }}</kbd></dt
+        >
         <dd>{{ t('settings.open-or-close-tool-search') }}</dd>
         <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> <kbd>Esc</kbd></dt>
         <dd>{{ t('settings.select-open-or-close-in-tool-search') }}</dd>
         <template v-for="(tool, index) in quickTools" :key="tool.id">
-          <dt><kbd>{{ quickToolShortcutLabel(index) }}</kbd></dt>
+          <dt
+            ><kbd>{{ quickToolShortcutLabel(index) }}</kbd></dt
+          >
           <dd>{{ tr(`打开${tool.name}`, `Open ${translatedTool(tool).name}`) }}</dd>
         </template>
       </dl>

@@ -2,7 +2,10 @@
 import { tr, t } from '@/composables/useLocale'
 import { materialViewLabel } from './materialViewLabel'
 import { powerCatalogItems } from '@/features/catalog-records/local-catalog-projection'
-import { localCatalogIdentity, type LocalCatalogItem } from '@/features/catalog-records/local-catalog'
+import {
+  localCatalogIdentity,
+  type LocalCatalogItem
+} from '@/features/catalog-records/local-catalog'
 /**
  * 电子物料选型 —— 物料会话页面（恢复 437062ba 的布局与交互）。
  *
@@ -86,11 +89,7 @@ function openMissingSpecFeedback(options: {
         ? '未识别品类'
         : category
   const modeLabel =
-    options.mode === 'smart'
-      ? '智能选型'
-      : options.mode === 'spec_form'
-        ? '规格匹配'
-        : '模糊搜索'
+    options.mode === 'smart' ? '智能选型' : options.mode === 'spec_form' ? '规格匹配' : '模糊搜索'
   const submittedLine = options.submittedText?.trim()
     ? `查询条件：${options.submittedText.trim()}\n`
     : ''
@@ -142,30 +141,83 @@ const {
 } = sessionView
 const busy = computed(() => activeActions.value > 0)
 const {
-  checkRevision, candidateRowsOf, loadRun, currentRun, pageOpaque, toggleCandidate, pageRun,
-  pageGroupRun, pageCategory, addCheckedRun, addOne
-} = useCandidateRuns({ sessionView, application, workspace, act, getActiveRun: () => currentUiRun.value })
+  checkRevision,
+  candidateRowsOf,
+  loadRun,
+  currentRun,
+  pageOpaque,
+  toggleCandidate,
+  pageRun,
+  pageGroupRun,
+  pageCategory,
+  addCheckedRun,
+  addOne
+} = useCandidateRuns({
+  sessionView,
+  application,
+  workspace,
+  act,
+  getActiveRun: () => currentUiRun.value
+})
 const {
-  resultDrawerVisible, resultColumnKeys, selectionCount, updateColumns, confirmSelection,
-  removeSelection, clearSelections, exportSelection, copySelection
+  resultDrawerVisible,
+  resultColumnKeys,
+  selectionCount,
+  updateColumns,
+  confirmSelection,
+  removeSelection,
+  clearSelections,
+  exportSelection,
+  copySelection
 } = useSelectionOutput({ sessionView, application, files, saveSelectionExport, settingsStore, act })
 const actions = { sessionView, application, busy, act, loadRun, currentRun }
 const {
-  activeSmartDraft, activeSmartRecentQueries, clearSmartRecent, resetCategoryForm, replaceCategoryForm,
-  applyCategorySpecExample, runCategorySpecRecent, enterCategory, submitCategoryForm, submitActiveSmart
+  activeSmartDraft,
+  activeSmartRecentQueries,
+  clearSmartRecent,
+  resetCategoryForm,
+  replaceCategoryForm,
+  applyCategorySpecExample,
+  runCategorySpecRecent,
+  enterCategory,
+  submitCategoryForm,
+  submitActiveSmart
 } = useSelectionQueries(actions, navigate, srStatus)
 
 const {
-  bomRows, bomOptionsView, setVisibleBomRows, hasEdaRows, exportEdaReview, batchBom, importBomFile, importBomMapped, importBomToken, importSelectionImport,
-  runBomRow, openBomCandidates, closeBomCandidates, autoBomRow, autoBomSelected,
-  applyBomCandidate, manualApplyBom
+  bomRows,
+  bomOptionsView,
+  setVisibleBomRows,
+  hasEdaRows,
+  exportEdaReview,
+  batchBom,
+  importBomFile,
+  importBomMapped,
+  importBomToken,
+  importSelectionImport,
+  runBomRow,
+  openBomCandidates,
+  closeBomCandidates,
+  autoBomRow,
+  autoBomSelected,
+  applyBomCandidate,
+  manualApplyBom
 } = useBomSelection(actions, { files, saveSelectionExport, candidateRowsOf })
 
 const {
-  activeLinkageSession, consumeCalculatorHandoffIfPending,
-  handleReturnToCalculator, handleDismissLinkage, handleBringBackCandidate
-} = useSelectionHandoff({ forms, specCategory, replaceCategoryForm, navigate, submitCategoryForm, router })
-
+  activeLinkageSession,
+  consumeCalculatorHandoffIfPending,
+  handleReturnToCalculator,
+  handleDismissLinkage,
+  handleBringBackCandidate
+} = useSelectionHandoff({
+  forms,
+  specCategory,
+  replaceCategoryForm,
+  navigate,
+  submitCategoryForm,
+  router
+})
 
 const workspaceRoute = computed(() => decodeMaterialWorkspaceRoute(route.query))
 const projectedMode = computed(() => projectMaterialWorkspaceMode(workspaceRoute.value))
@@ -210,7 +262,9 @@ const activeSmartHasChecked = computed(() => {
   return hasCheckedCandidates(activeSmartRun.value)
 })
 
-const activeSpecRun = computed<UiRun | null>(() => categoryRuns[activeSpecCategory.value].match ?? null)
+const activeSpecRun = computed<UiRun | null>(
+  () => categoryRuns[activeSpecCategory.value].match ?? null
+)
 const activeSpecSubmitted = computed(() => categorySubmitted[activeSpecCategory.value].match ?? '')
 const activeSpecRawError = computed(() => categoryErrors[activeSpecCategory.value].match)
 
@@ -230,12 +284,28 @@ const recommendationChanged = computed(() => {
 const catalog = getCatalogApplication()
 const catalogState = shallowRef<CatalogApplicationState>(catalog.state)
 const {
-  detailRow, detailOpen, detailWide, detailDrawerOpen, detailCatalog,
-  detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail, openPowerDetail,
-  closeDetail, onDetailDrawerBeforeClose, onDetailDrawerChange, bindDetailViewport, unbindDetailViewport
+  detailRow,
+  detailOpen,
+  detailWide,
+  detailDrawerOpen,
+  detailCatalog,
+  detailCatalogLoading,
+  detailCatalogError,
+  loadDetailCatalog,
+  openDetail,
+  openOpaqueDetail,
+  openPowerDetail,
+  closeDetail,
+  onDetailDrawerBeforeClose,
+  onDetailDrawerChange,
+  bindDetailViewport,
+  unbindDetailViewport
 } = useCandidateDetails({ application, currentRowId, catalogState })
-const powerItems = computed(() => catalogState.value.factsState === 'ready'
-  ? powerCatalogItems(catalog.localFactsProjection?.snapshot) : [])
+const powerItems = computed(() =>
+  catalogState.value.factsState === 'ready'
+    ? powerCatalogItems(catalog.localFactsProjection?.snapshot)
+    : []
+)
 function handlePowerDetail(item: LocalCatalogItem): void {
   const generation = catalog.localFactsProjection?.snapshot.summary.generation ?? 0
   openPowerDetail(item, generation)
@@ -303,7 +373,9 @@ async function handlePowerSelect(item: LocalCatalogItem): Promise<void> {
     notice.value = t('materials.added-power-reference-selection')
   })
 }
-const catalogRecoveryRequired = computed(() => catalogState.value.summary?.state === 'recovery-required')
+const catalogRecoveryRequired = computed(
+  () => catalogState.value.summary?.state === 'recovery-required'
+)
 const catalogUnavailable = computed(() => catalogState.value.summary?.state === 'unavailable')
 const catalogHealthReason = computed(() => formatCatalogUserError(catalogState.value.error))
 const catalogActionError = computed(() =>
@@ -312,7 +384,8 @@ const catalogActionError = computed(() =>
     : ''
 )
 const hasCatalogAlert = computed(
-  () => catalogRecoveryRequired.value || catalogUnavailable.value || Boolean(catalogActionError.value)
+  () =>
+    catalogRecoveryRequired.value || catalogUnavailable.value || Boolean(catalogActionError.value)
 )
 function displayActionError(raw: string): string {
   if (!isCatalogErrorMessage(raw)) return materialViewLabel(formatSpreadsheetError(raw))
@@ -321,7 +394,9 @@ function displayActionError(raw: string): string {
 }
 const displayError = computed(() => displayActionError(error.value))
 const workspaceStatus = computed(() =>
-  workspaceLoaded.value && mainMode.value === 'bom' ? tr('BOM 输入 ' + bomRows.value.length + ' 行', 'BOM input: ' + bomRows.value.length + ' rows') : ''
+  workspaceLoaded.value && mainMode.value === 'bom'
+    ? tr('BOM 输入 ' + bomRows.value.length + ' 行', 'BOM input: ' + bomRows.value.length + ' rows')
+    : ''
 )
 let stopSession: (() => void) | undefined
 let stop: UnlistenFn | undefined
@@ -338,10 +413,14 @@ async function act(
 ): Promise<void> {
   const revision = ++sessionView.feedbackRevision
   const generation = workspace.generationToken
-  const isCurrent = () => revision === sessionView.feedbackRevision && generation === workspace.generationToken
+  const isCurrent = () =>
+    revision === sessionView.feedbackRevision && generation === workspace.generationToken
   error.value = ''
   notice.value = ''
-  if (channel === 'bom') { bomError.value = ''; bomNotice.value = '' }
+  if (channel === 'bom') {
+    bomError.value = ''
+    bomNotice.value = ''
+  }
   activeActions.value++
   try {
     workspaceLoaded.value = true
@@ -398,7 +477,8 @@ watch(
       smartMode.parseCategory = mode.smartParseCategory
     } else if (
       mode.mainMode === 'smart' &&
-      (route.query.fn !== undefined || (route.query.view !== undefined && route.query.view !== 'smart'))
+      (route.query.fn !== undefined ||
+        (route.query.view !== undefined && route.query.view !== 'smart'))
     ) {
       // 无效的显式入口不能继承上一条专业解析；普通工作区往返仍保留当前意图。
       smartMode.intent = 'auto'
@@ -468,8 +548,7 @@ onMounted(() => {
           bomNotice.value = ''
           notice.value = ''
           error.value = event.payload.error
-        }
-        else if (event.payload.token) {
+        } else if (event.payload.token) {
           if (route.path === DEFAULT_TOOL_ROUTE) navigateToMainMode('bom')
           void importBomToken(event.payload.token)
         }
@@ -515,31 +594,71 @@ onUnmounted(() => {
           :disabled="!selectionCount"
           @click="resultDrawerVisible = true"
         >
-          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true">
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 20 20"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="1.6"
+            aria-hidden="true"
+          >
             <rect x="2" y="3" width="16" height="14" rx="2" />
             <path d="M12 3v14" />
           </svg>
-          <span v-if="selectionCount" data-testid="selection-drawer-count">{{ selectionCount }}</span>
+          <span v-if="selectionCount" data-testid="selection-drawer-count">{{
+            selectionCount
+          }}</span>
         </button>
       </el-tooltip>
     </div>
 
     <div class="ps-feedback">
-      <p v-if="catalogRecoveryRequired" class="ps-feedback-danger" role="alert" data-testid="catalog-health-warning">
-        {{ t('materials.catalog-recovery-required') }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
+      <p
+        v-if="catalogRecoveryRequired"
+        class="ps-feedback-danger"
+        role="alert"
+        data-testid="catalog-health-warning"
+      >
+        {{ t('materials.catalog-recovery-required')
+        }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template
+        >。
         {{ t('materials.the-current-session-and-selections-are-preserved-and-local-rules') }}
       </p>
-      <p v-else-if="catalogUnavailable" class="ps-feedback-warning" role="status" data-testid="catalog-health-warning">
-        {{ t('materials.catalog-currently-unavailable') }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template>。
+      <p
+        v-else-if="catalogUnavailable"
+        class="ps-feedback-warning"
+        role="status"
+        data-testid="catalog-health-warning"
+      >
+        {{ t('materials.catalog-currently-unavailable')
+        }}<template v-if="catalogHealthReason">：{{ catalogHealthReason }}</template
+        >。
         {{ t('materials.local-rules-remain-available') }}
       </p>
-      <p v-else-if="catalogActionError" class="ps-feedback-danger" role="alert" data-testid="catalog-error">
+      <p
+        v-else-if="catalogActionError"
+        class="ps-feedback-danger"
+        role="alert"
+        data-testid="catalog-error"
+      >
         {{ catalogActionError }}{{ t('materials.rule-capabilities-and-existing-results-retained') }}
       </p>
-      <p v-if="displayError && !resultDrawerVisible" class="ps-feedback-danger" role="alert">{{ materialViewLabel(displayError) }}</p>
+      <p v-if="displayError && !resultDrawerVisible" class="ps-feedback-danger" role="alert">{{
+        materialViewLabel(displayError)
+      }}</p>
       <DisplaySettingsStatus />
-      <p v-if="recommendationChanged" class="ps-feedback-warning" role="status" data-testid="recommendation-changed">
-        {{ t('materials.automatic-recommendation-preferences-changed-results-retain-the-submitted-preferences-query') }}
+      <p
+        v-if="recommendationChanged"
+        class="ps-feedback-warning"
+        role="status"
+        data-testid="recommendation-changed"
+      >
+        {{
+          t(
+            'materials.automatic-recommendation-preferences-changed-results-retain-the-submitted-preferences-query'
+          )
+        }}
       </p>
     </div>
 
@@ -563,7 +682,10 @@ onUnmounted(() => {
       <div class="ps-linkage-info">
         <div class="ps-linkage-title">
           <strong>{{ t('materials.calculator-linkage') }}</strong>
-          <span>{{ t('materials.from') }}「{{ activeLinkageSession.calculatorName }} · {{ activeLinkageSession.slotLabel }}」</span>
+          <span
+            >{{ t('materials.from') }}「{{ activeLinkageSession.calculatorName }} ·
+            {{ activeLinkageSession.slotLabel }}」</span
+          >
         </div>
         <p class="ps-linkage-note">{{ activeLinkageSession.summaryNote }}</p>
         <p v-if="activeLinkageSession.advisoryNote" class="ps-linkage-advisory">
@@ -580,18 +702,17 @@ onUnmounted(() => {
         >
           {{ t('materials.return-to-calculator') }}
         </el-button>
-        <el-button
-          size="small"
-          text
-          data-testid="linkage-dismiss"
-          @click="handleDismissLinkage"
-        >
+        <el-button size="small" text data-testid="linkage-dismiss" @click="handleDismissLinkage">
           {{ t('materials.end-linkage') }}
         </el-button>
       </div>
     </div>
 
-    <nav class="ps-workspace-nav" role="tablist" :aria-label="t('materials.component-selection-mode')">
+    <nav
+      class="ps-workspace-nav"
+      role="tablist"
+      :aria-label="t('materials.component-selection-mode')"
+    >
       <button
         type="button"
         role="tab"
@@ -629,8 +750,15 @@ onUnmounted(() => {
           data-testid="opaque-catalog-results"
         >
           <div class="ps-opaque-head">
-            <h3>{{ t('materials.verified-catalog-records-identity-and-evidence-only') }} · {{ currentUiRun.view.opaqueCount }} {{ t('materials.items') }}</h3>
-            <p>{{ t('materials.this-category-displays-identity-parameters-and-manufacturer-evidence-only-it') }}</p>
+            <h3
+              >{{ t('materials.verified-catalog-records-identity-and-evidence-only') }} ·
+              {{ currentUiRun.view.opaqueCount }} {{ t('materials.items') }}</h3
+            >
+            <p>{{
+              t(
+                'materials.this-category-displays-identity-parameters-and-manufacturer-evidence-only-it'
+              )
+            }}</p>
           </div>
           <div class="ps-opaque-list">
             <div
@@ -820,7 +948,13 @@ onUnmounted(() => {
       >
         <div class="ps-details-header">
           <span class="ps-details-title">{{ t('materials.candidate-details') }}</span>
-          <el-button size="small" text :aria-label="t('materials.close-details')" @click="closeDetail">{{ t('materials.close') }}</el-button>
+          <el-button
+            size="small"
+            text
+            :aria-label="t('materials.close-details')"
+            @click="closeDetail"
+            >{{ t('materials.close') }}</el-button
+          >
         </div>
         <div class="ps-details-body">
           <CandidateDetails
@@ -841,8 +975,16 @@ onUnmounted(() => {
       size="92%"
       append-to-body
     >
-      <p v-if="notice" class="ps-notice" role="status" data-testid="selection-output-notice">{{ materialViewLabel(notice) }}</p>
-      <p v-if="displayError" class="ps-alert ps-alert--danger" role="alert" data-testid="selection-output-error">{{ materialViewLabel(displayError) }}</p>
+      <p v-if="notice" class="ps-notice" role="status" data-testid="selection-output-notice">{{
+        materialViewLabel(notice)
+      }}</p>
+      <p
+        v-if="displayError"
+        class="ps-alert ps-alert--danger"
+        role="alert"
+        data-testid="selection-output-error"
+        >{{ materialViewLabel(displayError) }}</p
+      >
       <SelectionResultPanel
         :document="document"
         :visible-columns="resultColumnKeys"
@@ -977,7 +1119,9 @@ onUnmounted(() => {
   cursor: default;
 }
 
-.ps-drawer-toggle:enabled:hover { background: var(--tool-wb-selected); }
+.ps-drawer-toggle:enabled:hover {
+  background: var(--tool-wb-selected);
+}
 
 .ps-header h2 {
   margin: 0;

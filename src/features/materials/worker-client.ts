@@ -11,7 +11,11 @@ import type { CatalogDetailPage } from '@/features/catalog-records/association'
 export interface BusinessComputationPort {
   run(request: BusinessRun): Promise<BusinessRunView>
   page(id: string, offset: number, limit: number): Promise<readonly BusinessDecision[]>
-  automaticChoice?(id: string, captured: PreferenceCapture, allowDraft: boolean): Promise<AutomaticChoice>
+  automaticChoice?(
+    id: string,
+    captured: PreferenceCapture,
+    allowDraft: boolean
+  ): Promise<AutomaticChoice>
   displayPage(
     id: string,
     captured: PreferenceCapture,
@@ -33,7 +37,10 @@ export interface BusinessComputationPort {
   reset?(): void
 }
 /** A fault ends one epoch. Only a new explicit run starts another Worker; old calls never replay. */
-export function createBusinessWorkerClient(): BusinessComputationPort & { reset(): void; dispose(): void } {
+export function createBusinessWorkerClient(): BusinessComputationPort & {
+  reset(): void
+  dispose(): void
+} {
   let worker: Worker | null = null
   let epoch = 0
   let disposed = false
@@ -138,18 +145,21 @@ export function createBusinessWorkerClient(): BusinessComputationPort & { reset(
       if (lastRun) {
         // A cancel during registration must not wait for the registration reply.
         const capturedEpoch = run.epoch
-        void context.ready.catch(() => {}).then(async () => {
-          if (epoch !== capturedEpoch || !worker) return
-          await call('releaseContext', { id: context.id })
-          if (epoch !== capturedEpoch || !worker) return
-          const snapshot = snapshots.get(context.facts)
-          // A fact registration cannot disappear until every context using it has
-          // actually been released, even if those releases finish out of order.
-          if (snapshot && --snapshot.refs === 0 && snapshot !== latestSnapshot) {
-            snapshots.delete(context.facts)
-            await call('releaseFacts', { id: snapshot.id })
-          }
-        }).catch(() => {})
+        void context.ready
+          .catch(() => {})
+          .then(async () => {
+            if (epoch !== capturedEpoch || !worker) return
+            await call('releaseContext', { id: context.id })
+            if (epoch !== capturedEpoch || !worker) return
+            const snapshot = snapshots.get(context.facts)
+            // A fact registration cannot disappear until every context using it has
+            // actually been released, even if those releases finish out of order.
+            if (snapshot && --snapshot.refs === 0 && snapshot !== latestSnapshot) {
+              snapshots.delete(context.facts)
+              await call('releaseFacts', { id: snapshot.id })
+            }
+          })
+          .catch(() => {})
       }
     }
   }
@@ -158,7 +168,11 @@ export function createBusinessWorkerClient(): BusinessComputationPort & { reset(
       if (runs.has(run.id)) throw new Error('pool-identity-conflict')
       start()
       const capturedEpoch = epoch
-      const signature = JSON.stringify([run.policy, run.preferredManufacturers, run.catalogRules?.key])
+      const signature = JSON.stringify([
+        run.policy,
+        run.preferredManufacturers,
+        run.catalogRules?.key
+      ])
       let context = [...contexts.values()].find(
         (value) => value.facts === run.facts && value.signature === signature
       )
@@ -236,7 +250,8 @@ export function createBusinessWorkerClient(): BusinessComputationPort & { reset(
       existing(id, 'catalogDetails', { candidateIdentity, offset, limit }),
     verifyTarget: (id, partNumber) => existing(id, 'verifyTarget', { partNumber }),
     page: (id, offset, limit) => existing(id, 'page', { offset, limit }),
-    automaticChoice: (id, captured, allowDraft) => existing(id, 'automaticChoice', { captured, allowDraft }),
+    automaticChoice: (id, captured, allowDraft) =>
+      existing(id, 'automaticChoice', { captured, allowDraft }),
     displayPage: (id, captured, category, offsets, size) =>
       existing(id, 'displayPage', { captured, category, offsets, size }),
     opaquePage: (id, offset, limit) => existing(id, 'opaquePage', { offset, limit }),

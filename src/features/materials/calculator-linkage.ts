@@ -11,7 +11,10 @@ import { shallowRef, type ShallowRef } from 'vue'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
 import { readLocalCatalogDetail } from '@/infrastructure/catalog/read'
-import { hasVerifiedLocalCatalogFact, ruleCatalogKey } from '@/features/catalog-records/local-catalog-projection'
+import {
+  hasVerifiedLocalCatalogFact,
+  ruleCatalogKey
+} from '@/features/catalog-records/local-catalog-projection'
 import {
   sameLocalCatalogProjection,
   type CatalogCustomParameter,
@@ -163,7 +166,9 @@ export interface CalculatorContextSnapshot<
   readonly ui?: TUi
 }
 
-export type LinkageNavigator = (to: string | { path: string; query?: Record<string, string> }) => unknown
+export type LinkageNavigator = (
+  to: string | { path: string; query?: Record<string, string> }
+) => unknown
 
 let registeredNavigator: LinkageNavigator | null = null
 const activeSessionRef: ShallowRef<CalculatorLinkageSession | null> = shallowRef(null)
@@ -361,8 +366,13 @@ function resolveTrustAndSource(decision: BusinessDecision): {
   }
   if (fact.source === 'catalog-local') {
     const item = fact.evidence.localCatalogItem as LocalCatalogItem | undefined
-    return { trust: 'unverified', sourceLabel: item?.origin === 'embedded'
-      ? 'Catalog 1.0 内置虚拟参考，不可采购' : 'Catalog 1.0 本地记录 · 手动应用' }
+    return {
+      trust: 'unverified',
+      sourceLabel:
+        item?.origin === 'embedded'
+          ? 'Catalog 1.0 内置虚拟参考，不可采购'
+          : 'Catalog 1.0 本地记录 · 手动应用'
+    }
   }
   const sourceNames: Record<string, string> = {
     'rule-generated': '规则生成',
@@ -392,14 +402,24 @@ export function extractReversePassiveData(
   const specs = fact.entry.specs ?? {}
   const detail = fact.evidence?.catalogDetail as LocalCatalogDetail | undefined
   const localItem = fact.evidence?.localCatalogItem as LocalCatalogItem | undefined
-  const rawSpecs = ((detail?.record.specs ?? localItem?.record.specs ?? {}) as Record<string, unknown>)
+  const rawSpecs = (detail?.record.specs ?? localItem?.record.specs ?? {}) as Record<
+    string,
+    unknown
+  >
   const patch: ReversePassivePatch = { category }
   const sourceDcrWarning = inductorDcrWarning(fact.entry, fact.evidence.invalidDcr === true)
 
   if (category === 'resistor') {
-    if (typeof rawSpecs.resistanceOhm === 'number' && Number.isFinite(rawSpecs.resistanceOhm) && rawSpecs.resistanceOhm >= 0) {
+    if (
+      typeof rawSpecs.resistanceOhm === 'number' &&
+      Number.isFinite(rawSpecs.resistanceOhm) &&
+      rawSpecs.resistanceOhm >= 0
+    ) {
       patch.resistanceOhm = rawSpecs.resistanceOhm
-    } else if (fact.entry.catalogResistorFacts?.resistanceOhm !== null && fact.entry.catalogResistorFacts?.resistanceOhm !== undefined) {
+    } else if (
+      fact.entry.catalogResistorFacts?.resistanceOhm !== null &&
+      fact.entry.catalogResistorFacts?.resistanceOhm !== undefined
+    ) {
       const v = Number(fact.entry.catalogResistorFacts.resistanceOhm)
       if (Number.isFinite(v) && v >= 0) patch.resistanceOhm = v
     } else if (specs.resistance) {
@@ -409,13 +429,21 @@ export function extractReversePassiveData(
       }
     }
 
-    if (typeof rawSpecs.tolerancePercent === 'number' && Number.isFinite(rawSpecs.tolerancePercent) && rawSpecs.tolerancePercent > 0) {
+    if (
+      typeof rawSpecs.tolerancePercent === 'number' &&
+      Number.isFinite(rawSpecs.tolerancePercent) &&
+      rawSpecs.tolerancePercent > 0
+    ) {
       patch.tolerance = `±${rawSpecs.tolerancePercent}%`
     } else if (specs.tolerance?.trim()) {
       patch.tolerance = specs.tolerance.trim()
     }
 
-    if (typeof rawSpecs.ratedPowerW === 'number' && Number.isFinite(rawSpecs.ratedPowerW) && rawSpecs.ratedPowerW > 0) {
+    if (
+      typeof rawSpecs.ratedPowerW === 'number' &&
+      Number.isFinite(rawSpecs.ratedPowerW) &&
+      rawSpecs.ratedPowerW > 0
+    ) {
       patch.ratedPowerW = rawSpecs.ratedPowerW
     } else if (fact.entry.catalogResistorFacts?.ratedPowerW) {
       const p = Number(fact.entry.catalogResistorFacts.ratedPowerW)
@@ -425,7 +453,11 @@ export function extractReversePassiveData(
       if (Number.isFinite(p) && p > 0) patch.ratedPowerW = p
     }
   } else if (category === 'mlcc') {
-    if (typeof rawSpecs.capacitanceF === 'number' && Number.isFinite(rawSpecs.capacitanceF) && rawSpecs.capacitanceF > 0) {
+    if (
+      typeof rawSpecs.capacitanceF === 'number' &&
+      Number.isFinite(rawSpecs.capacitanceF) &&
+      rawSpecs.capacitanceF > 0
+    ) {
       patch.capacitanceF = rawSpecs.capacitanceF
     } else if (fact.entry.catalogFacts?.capacitanceF) {
       const c = Number(fact.entry.catalogFacts.capacitanceF)
@@ -435,7 +467,11 @@ export function extractReversePassiveData(
       if (Number.isFinite(c) && c > 0) patch.capacitanceF = c
     }
 
-    if (typeof rawSpecs.esrOhm === 'number' && Number.isFinite(rawSpecs.esrOhm) && rawSpecs.esrOhm >= 0) {
+    if (
+      typeof rawSpecs.esrOhm === 'number' &&
+      Number.isFinite(rawSpecs.esrOhm) &&
+      rawSpecs.esrOhm >= 0
+    ) {
       patch.esrOhm = rawSpecs.esrOhm
     } else if (specs.esr) {
       const esr = parseDcr(specs.esr)
@@ -445,7 +481,11 @@ export function extractReversePassiveData(
       if (customEsr !== undefined) patch.esrOhm = customEsr
     }
 
-    if (typeof rawSpecs.ratedVoltageV === 'number' && Number.isFinite(rawSpecs.ratedVoltageV) && rawSpecs.ratedVoltageV > 0) {
+    if (
+      typeof rawSpecs.ratedVoltageV === 'number' &&
+      Number.isFinite(rawSpecs.ratedVoltageV) &&
+      rawSpecs.ratedVoltageV > 0
+    ) {
       patch.ratedVoltageV = rawSpecs.ratedVoltageV
     } else if (fact.entry.catalogFacts?.ratedVoltageV) {
       const v = Number(fact.entry.catalogFacts.ratedVoltageV)
@@ -462,7 +502,11 @@ export function extractReversePassiveData(
     }
   } else {
     // inductor
-    if (typeof rawSpecs.inductanceH === 'number' && Number.isFinite(rawSpecs.inductanceH) && rawSpecs.inductanceH > 0) {
+    if (
+      typeof rawSpecs.inductanceH === 'number' &&
+      Number.isFinite(rawSpecs.inductanceH) &&
+      rawSpecs.inductanceH > 0
+    ) {
       patch.inductanceH = rawSpecs.inductanceH
     } else if (specs.inductance) {
       const l = parseInductance(specs.inductance)
@@ -471,7 +515,11 @@ export function extractReversePassiveData(
 
     if (sourceDcrWarning !== 'invalid-dcr') {
       if (rawSpecs.dcrOhm !== undefined) {
-        if (typeof rawSpecs.dcrOhm === 'number' && Number.isFinite(rawSpecs.dcrOhm) && rawSpecs.dcrOhm >= 0) {
+        if (
+          typeof rawSpecs.dcrOhm === 'number' &&
+          Number.isFinite(rawSpecs.dcrOhm) &&
+          rawSpecs.dcrOhm >= 0
+        ) {
           patch.dcrOhm = rawSpecs.dcrOhm
         }
       } else {
@@ -480,7 +528,11 @@ export function extractReversePassiveData(
       }
     }
 
-    if (typeof rawSpecs.saturationCurrentA === 'number' && Number.isFinite(rawSpecs.saturationCurrentA) && rawSpecs.saturationCurrentA > 0) {
+    if (
+      typeof rawSpecs.saturationCurrentA === 'number' &&
+      Number.isFinite(rawSpecs.saturationCurrentA) &&
+      rawSpecs.saturationCurrentA > 0
+    ) {
       patch.saturationCurrentA = rawSpecs.saturationCurrentA
     } else if (specs.saturationCurrent) {
       const isat = parseCurrent(specs.saturationCurrent)
@@ -490,7 +542,11 @@ export function extractReversePassiveData(
       if (customIsat !== undefined) patch.saturationCurrentA = customIsat
     }
 
-    if (typeof rawSpecs.rmsCurrentA === 'number' && Number.isFinite(rawSpecs.rmsCurrentA) && rawSpecs.rmsCurrentA > 0) {
+    if (
+      typeof rawSpecs.rmsCurrentA === 'number' &&
+      Number.isFinite(rawSpecs.rmsCurrentA) &&
+      rawSpecs.rmsCurrentA > 0
+    ) {
       patch.rmsCurrentA = rawSpecs.rmsCurrentA
     } else if (specs.rmsCurrent) {
       const irms = parseCurrent(specs.rmsCurrent)
@@ -500,7 +556,11 @@ export function extractReversePassiveData(
       if (customIrms !== undefined) patch.rmsCurrentA = customIrms
     }
 
-    if (typeof rawSpecs.ratedCurrentA === 'number' && Number.isFinite(rawSpecs.ratedCurrentA) && rawSpecs.ratedCurrentA > 0) {
+    if (
+      typeof rawSpecs.ratedCurrentA === 'number' &&
+      Number.isFinite(rawSpecs.ratedCurrentA) &&
+      rawSpecs.ratedCurrentA > 0
+    ) {
       patch.ratedCurrentA = rawSpecs.ratedCurrentA
     } else if (specs.ratedCurrent) {
       const irated = parseCurrent(specs.ratedCurrent)
@@ -545,10 +605,17 @@ export function extractReversePassiveData(
   }
 
   const { trust, sourceLabel } = resolveTrustAndSource(decision)
-  const dcrWarning = category !== 'inductor' ? undefined
-    : sourceDcrWarning === 'invalid-dcr' || (rawSpecs.dcrOhm !== undefined && patch.dcrOhm === undefined) ? 'invalid-dcr'
-      : patch.dcrOhm === 0 ? (expectedFields.includes('dcr') && appliedKeys.includes('dcr') ? 'zero-applied' : 'zero-reference')
-        : undefined
+  const dcrWarning =
+    category !== 'inductor'
+      ? undefined
+      : sourceDcrWarning === 'invalid-dcr' ||
+          (rawSpecs.dcrOhm !== undefined && patch.dcrOhm === undefined)
+        ? 'invalid-dcr'
+        : patch.dcrOhm === 0
+          ? expectedFields.includes('dcr') && appliedKeys.includes('dcr')
+            ? 'zero-applied'
+            : 'zero-reference'
+          : undefined
   const binding: BoundCalculatorPart = {
     partNumber: fact.entry.partNumber,
     manufacturer: canonicalManufacturerName(fact.entry.manufacturer, category),
@@ -566,7 +633,15 @@ export function extractReversePassiveData(
 }
 
 // 只有实际写入计算模型的字段可标为已带入，其余候选参数仅供核对。
-const converterInputs = ['inductance', 'dcr', 'isat', 'irms', 'capacitance', 'esr', 'resistance'] as const
+const converterInputs = [
+  'inductance',
+  'dcr',
+  'isat',
+  'irms',
+  'capacitance',
+  'esr',
+  'resistance'
+] as const
 const calculatorInputs: Record<CalculatorId, readonly ReverseSlotFieldKey[]> = {
   'buck-calculator': converterInputs,
   'boost-calculator': converterInputs,
@@ -600,21 +675,32 @@ export async function commitCandidateBackToCalculator(
       const item = current.evidence.localCatalogItem as LocalCatalogItem
       const { partKey, packageId, version, archiveSha256 } = item
       const detail = await readLocalCatalogDetail({
-        generation: local.snapshot.summary.generation, partKey, packageId, version, archiveSha256
+        generation: local.snapshot.summary.generation,
+        partKey,
+        packageId,
+        version,
+        archiveSha256
       })
-      if (catalog.localProjectionForRun() !== local || activeSessionRef.value !== session ||
-        !sameLocalCatalogProjection(item, detail)) throw new Error('catalog-local-refresh-required')
+      if (
+        catalog.localProjectionForRun() !== local ||
+        activeSessionRef.value !== session ||
+        !sameLocalCatalogProjection(item, detail)
+      )
+        throw new Error('catalog-local-refresh-required')
       effectiveDecision = {
         ...decision,
         fact: { ...fact, evidence: { ...fact.evidence, catalogDetail: detail } }
       }
     } else {
       const key = ruleCatalogKey(fact)
-      if (key && local.rules.ownedKeys.includes(key)) throw new Error('catalog-local-refresh-required')
+      if (key && local.rules.ownedKeys.includes(key))
+        throw new Error('catalog-local-refresh-required')
     }
   }
   const { patch, binding } = extractReversePassiveData(
-    effectiveDecision, session.expectedReverseFields, calculatorInputs[session.calculatorId]
+    effectiveDecision,
+    session.expectedReverseFields,
+    calculatorInputs[session.calculatorId]
   )
   const payload: SelectionReturnPayload = {
     id: crypto.randomUUID(),

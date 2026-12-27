@@ -41,12 +41,9 @@ function createService(): MaterialService {
   const files = new FileService(businessImportPort)
   const catalog = getCatalogApplication()
 
-  const application = new MaterialApplication(
-    workspace,
-    computation,
-    (): BusinessContext => {
-      const local = catalog.localProjectionForRun()
-      return {
+  const application = new MaterialApplication(workspace, computation, (): BusinessContext => {
+    const local = catalog.localProjectionForRun()
+    return {
       facts: local?.facts ?? EMPTY_FACTS,
       catalogRules: local?.rules,
       policy: createManufacturerPolicySnapshot(
@@ -57,9 +54,8 @@ function createService(): MaterialService {
       // 唯一设置 owner：每次提交读取一次不可变偏好快照，不在此复制配置状态。
       recommendation: useDesktopSettingsStoreWithOut().recommendationSnapshot,
       recommendationNamespace: { kind: 'bundled' }
-      }
     }
-  )
+  })
 
   return {
     workspace,

@@ -97,7 +97,10 @@ export function candidatePoolSummary(
 ): string {
   return view.complete && view.totalCount !== null
     ? tr('共 ' + view.totalCount + ' 条候选', view.totalCount + ' candidates')
-    : tr('已可用 ' + view.availableCount + ' 条候选，总数未知', view.availableCount + ' candidates available; total unknown')
+    : tr(
+        '已可用 ' + view.availableCount + ' 条候选，总数未知',
+        view.availableCount + ' candidates available; total unknown'
+      )
 }
 
 /** Whether the current run has at least one checked candidate on this page or across pages. */

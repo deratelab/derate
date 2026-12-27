@@ -28,10 +28,7 @@ import {
   type BoundCalculatorPart,
   type LinkageNavigator
 } from '@/features/materials/calculator-linkage'
-import {
-  getCalculatorSessionDraft,
-  saveCalculatorSessionDraft
-} from './calculator-session-draft'
+import { getCalculatorSessionDraft, saveCalculatorSessionDraft } from './calculator-session-draft'
 
 defineOptions({ name: 'LcFilterCalculator' })
 
@@ -99,7 +96,14 @@ const presetFields = [modeField, ...Object.values(lcFields)]
 const defaultLoad = 50
 const base = defaultLcInput()
 const defaults = {
-  values: { mode: base.mode, fc: 100, l: 10, c: 0.1, responseMode: 'on', loadResistance: defaultLoad },
+  values: {
+    mode: base.mode,
+    fc: 100,
+    l: 10,
+    c: 0.1,
+    responseMode: 'on',
+    loadResistance: defaultLoad
+  },
   unitScales: { fc: 1e3, l: 1e-6, c: 1e-6 }
 }
 const ui = reactive<Record<string, number | string>>({ ...defaults.values })
@@ -132,8 +136,19 @@ interface LcSessionDraft extends PanelDraft {
 }
 
 const {
-  inputPanel, draftValid, readDraft, onUpdateModelValue, onUpdateUnitScales, onDraftValidity,
-  presetStatus, hasPreset, canRestore, refreshPreset, savePreset, restorePreset, resetDefaults
+  inputPanel,
+  draftValid,
+  readDraft,
+  onUpdateModelValue,
+  onUpdateUnitScales,
+  onDraftValidity,
+  presetStatus,
+  hasPreset,
+  canRestore,
+  refreshPreset,
+  savePreset,
+  restorePreset,
+  resetDefaults
 } = useCalcInputPanel(ui, unitScales, persistLcDraft)
 
 let draftReady = false
@@ -188,7 +203,12 @@ async function linkSlot(slot: 'l' | 'c') {
     snapshot: {
       calculatorId: CALCULATOR_ID,
       savedAt: Date.now(),
-      conditions: { mode: ui.mode, fc: ui.fc, responseMode: ui.responseMode, loadResistance: ui.loadResistance },
+      conditions: {
+        mode: ui.mode,
+        fc: ui.fc,
+        responseMode: ui.responseMode,
+        loadResistance: ui.loadResistance
+      },
       chip: {},
       parts: { l: ui.l, c: ui.c, unitScales: { ...unitScales } },
       boundParts: { ...boundParts }
@@ -390,8 +410,20 @@ const live = computed(() => {
             @click="linkSlot('c')"
           />
         </div>
-        <BoundPartBadge slot-key="l" :slot-label="t('calculator.inductor-l')" :binding="boundParts.l" :decoupled-note="decoupledNotes.l" @clear="delete boundParts.l" />
-        <BoundPartBadge slot-key="c" :slot-label="t('calculator.capacitor-c')" :binding="boundParts.c" :decoupled-note="decoupledNotes.c" @clear="delete boundParts.c" />
+        <BoundPartBadge
+          slot-key="l"
+          :slot-label="t('calculator.inductor-l')"
+          :binding="boundParts.l"
+          :decoupled-note="decoupledNotes.l"
+          @clear="delete boundParts.l"
+        />
+        <BoundPartBadge
+          slot-key="c"
+          :slot-label="t('calculator.capacitor-c')"
+          :binding="boundParts.c"
+          :decoupled-note="decoupledNotes.c"
+          @clear="delete boundParts.c"
+        />
       </section>
       <LcResponseChart v-if="live.data?.response" :response="live.data.response" />
       <p v-else-if="live.data && !loaded" class="notice" data-testid="lc-open-load">
@@ -401,12 +433,8 @@ const live = computed(() => {
         <summary>{{ t('calculator.detailed-calculation-and-model') }}</summary>
         <div class="details-body">
           <CalcResultPanel v-if="live.data" :groups="live.data.groups" />
-          <p
-            >{{ t('calculator.the-model-assumes-an-ideal-voltage-source-series-l-and') }}</p
-          >
-          <p
-            >{{ t('calculator.characteristic-frequency-f0-1-2-lc-the-half-power-point') }}</p
-          >
+          <p>{{ t('calculator.the-model-assumes-an-ideal-voltage-source-series-l-and') }}</p>
+          <p>{{ t('calculator.characteristic-frequency-f0-1-2-lc-the-half-power-point') }}</p>
         </div>
       </details>
     </div>

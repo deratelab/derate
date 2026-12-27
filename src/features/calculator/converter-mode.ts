@@ -74,7 +74,8 @@ export function createRippleSessionState(topology: Topology): RippleSessionState
 }
 
 /** 跨拓扑确认恢复旧纹波预设的一次性内存交接槽（消费即清，不落盘、不写粘性 query） */
-let stagedCrossTopologyPreset: { targetTopology: Topology; payload: CalcPresetPayload } | null = null
+let stagedCrossTopologyPreset: { targetTopology: Topology; payload: CalcPresetPayload } | null =
+  null
 
 export function stageCrossTopologyRipplePreset(
   targetTopology: Topology,
@@ -93,7 +94,9 @@ export function stageCrossTopologyRipplePreset(
   }
 }
 
-export function consumeCrossTopologyRipplePreset(targetTopology: Topology): CalcPresetPayload | null {
+export function consumeCrossTopologyRipplePreset(
+  targetTopology: Topology
+): CalcPresetPayload | null {
   if (!stagedCrossTopologyPreset || stagedCrossTopologyPreset.targetTopology !== targetTopology) {
     return null
   }

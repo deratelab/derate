@@ -34,9 +34,13 @@ const emit = defineEmits<{
 }>()
 
 const buttonText = computed(() =>
-  props.variant === 'bar' ? calculatorText(props.slotLabel) + ' · ' + t('calculator.find-parts') : t('calculator.find-parts')
+  props.variant === 'bar'
+    ? calculatorText(props.slotLabel) + ' · ' + t('calculator.find-parts')
+    : t('calculator.find-parts')
 )
-const accessibleLabel = computed(() => tr(`${props.slotLabel} 去选型`, `Find parts for ${calculatorText(props.slotLabel)}`))
+const accessibleLabel = computed(() =>
+  tr(`${props.slotLabel} 去选型`, `Find parts for ${calculatorText(props.slotLabel)}`)
+)
 </script>
 
 <template>
@@ -70,7 +74,10 @@ const accessibleLabel = computed(() => tr(`${props.slotLabel} 去选型`, `Find 
   background: var(--el-fill-color-blank);
   border: 1px solid var(--el-border-color);
   border-radius: 6px;
-  transition: border-color 0.14s, color 0.14s, background-color 0.14s;
+  transition:
+    border-color 0.14s,
+    color 0.14s,
+    background-color 0.14s;
   align-items: center;
   gap: 4px;
 }

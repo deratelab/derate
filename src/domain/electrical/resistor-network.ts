@@ -4,7 +4,12 @@
  * 保持「系统工况 / 芯片或目标参数 / 外围元件槽位」三层结构，便于与选型页双向联动。
  */
 import { assertNumbers, positive } from '@/shared/numbers'
-import { E_SERIES_TABLES, quantizeESeries, type ESeriesName, type ESeriesQuantization } from './e-series'
+import {
+  E_SERIES_TABLES,
+  quantizeESeries,
+  type ESeriesName,
+  type ESeriesQuantization
+} from './e-series'
 import type { PowerTierQuantizer, QuantizedPowerTier } from './power-tier'
 
 export type ResistorNetworkMode = 'divider' | 'current-limit' | 'current-sense'
@@ -164,7 +169,8 @@ export function calculateCurrentLimit(
   const voltageAcrossV = positive(conditions.vSupply - conditions.vForward, '电阻压降')
   const rIdeal = positive(voltageAcrossV / conditions.iTarget, '理想限流阻值')
   const standard = quantizeESeries(rIdeal, conditions.series)
-  const rActual = actualResistance !== undefined ? positive(actualResistance, '实际选用阻值') : standard.nominal
+  const rActual =
+    actualResistance !== undefined ? positive(actualResistance, '实际选用阻值') : standard.nominal
   const iActualA = positive(voltageAcrossV / rActual, '实际电流')
   const currentErrorPct = ((iActualA - conditions.iTarget) / conditions.iTarget) * 100
   const powerW = positive(iActualA * iActualA * rActual, '电阻功耗')
@@ -211,9 +217,11 @@ export function calculateCurrentSense(
   })
   const rIdeal = positive(conditions.vSenseTarget / conditions.iMax, '理想采样阻值')
   const standard = quantizeESeries(rIdeal, conditions.series)
-  const rActual = actualResistance !== undefined ? positive(actualResistance, '实际采样阻值') : standard.nominal
+  const rActual =
+    actualResistance !== undefined ? positive(actualResistance, '实际采样阻值') : standard.nominal
   const vSenseActualV = positive(conditions.iMax * rActual, '实际满量程压降')
-  const voltageErrorPct = ((vSenseActualV - conditions.vSenseTarget) / conditions.vSenseTarget) * 100
+  const voltageErrorPct =
+    ((vSenseActualV - conditions.vSenseTarget) / conditions.vSenseTarget) * 100
   const powerW = positive(conditions.iMax * conditions.iMax * rActual, '采样电阻功耗')
   return {
     rIdeal,

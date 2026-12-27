@@ -7,7 +7,6 @@
 
 import { assertNumbers, positive } from '@/shared/numbers'
 
-
 /** Buck 计算输入参数 */
 export interface BuckInput {
   vin: number // 输入电压 (V)
@@ -33,7 +32,6 @@ export interface BuckResult {
   rfbb: number // 下端反馈电阻 (Ω)，假设 Rfbb=10k
   powerDissipation: number // 估算功耗 (W)
 }
-
 
 /** Buck 计算 */
 export function calculateBuck(input: BuckInput, referenceRb = 10e3): BuckResult {

@@ -8,7 +8,10 @@
  */
 import { parseCapacitance, parseVoltage } from '@/shared/units/component-units'
 import type { CategoryRequestFields } from '@/features/materials/part-number/category-contract'
-import { applyRequestContext, firstNamedParams } from '@/features/materials/part-number/field-semantics'
+import {
+  applyRequestContext,
+  firstNamedParams
+} from '@/features/materials/part-number/field-semantics'
 import type { RequestContext } from '@/domain/part-number/request'
 import type { ParsedParam } from '@/domain/part-number/types'
 import { normalizeDielectricKey, type MlccSpec } from './spec'
@@ -88,7 +91,9 @@ export interface MlccParamFields {
 export function readMlccParams(params: readonly ParsedParam[]): MlccParamFields {
   const fields: MlccParamFields = {}
   // 封装代号仅为来源补缺读取，不扩展 Parse 身份请求的原白名单。
-  for (const entry of readMlccParamSequence(firstNamedParams(params).filter(param => param.name !== '封装代号'))) {
+  for (const entry of readMlccParamSequence(
+    firstNamedParams(params).filter((param) => param.name !== '封装代号')
+  )) {
     if (entry.field === 'value' && !fields.value) {
       fields.value = { value: entry.value, display: entry.display }
     } else if (entry.field === 'package' && !fields.package) fields.package = entry.value

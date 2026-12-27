@@ -5,7 +5,12 @@ import type { SpecFormState } from './panels/spec-form-state'
 import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import type { MaterialWorkspaceTarget } from './materialWorkspaceNavigation'
-import { emptySpecForm, type CategoryRecentQuery, type SmartRecentQuery, type materialSessionView } from './sessionView'
+import {
+  emptySpecForm,
+  type CategoryRecentQuery,
+  type SmartRecentQuery,
+  type materialSessionView
+} from './sessionView'
 
 export function useSelectionDrafts(
   view: ReturnType<typeof materialSessionView>,
@@ -13,7 +18,15 @@ export function useSelectionDrafts(
   navigate: (target: MaterialWorkspaceTarget) => Promise<void>
 ) {
   const recentLimit = 5
-  const { forms, smartMode, categoryDrafts, smartDraft, smartParseDraft, smartRecentQueries, smartParseRecentQueries } = view
+  const {
+    forms,
+    smartMode,
+    categoryDrafts,
+    smartDraft,
+    smartParseDraft,
+    smartRecentQueries,
+    smartParseRecentQueries
+  } = view
 
   const activeSmartDraft = computed({
     get(): string {
@@ -54,10 +67,7 @@ export function useSelectionDrafts(
     recordRecentInput(target === smartRecentQueries ? 'auto' : 'parse/auto', text)
   }
 
-  function recordCategoryRecent(
-    category: PartCategory,
-    entry: CategoryRecentQuery
-  ): void {
+  function recordCategoryRecent(category: PartCategory, entry: CategoryRecentQuery): void {
     const label = entry.label.trim()
     if (!label) return
     const list = categoryDrafts[category].recentQueries
@@ -79,18 +89,12 @@ export function useSelectionDrafts(
     Object.assign(forms[category], fields)
   }
 
-  function applyCategorySpecExample(
-    category: PartCategory,
-    fields: Partial<SpecFormState>
-  ): void {
+  function applyCategorySpecExample(category: PartCategory, fields: Partial<SpecFormState>): void {
     replaceCategoryForm(category, fields)
     void submitCategoryForm(category, { skipRecent: true })
   }
 
-  function runCategorySpecRecent(
-    category: PartCategory,
-    fields: Partial<SpecFormState>
-  ): void {
+  function runCategorySpecRecent(category: PartCategory, fields: Partial<SpecFormState>): void {
     replaceCategoryForm(category, fields)
     void submitCategoryForm(category)
   }
@@ -153,13 +157,21 @@ export function useSelectionDrafts(
     smartRecentQueries.value = []
     smartParseRecentQueries.value = []
     for (const draft of Object.values(categoryDrafts))
-      draft.recentQueries = draft.recentQueries.filter(item => item.mode === 'match')
+      draft.recentQueries = draft.recentQueries.filter((item) => item.mode === 'match')
     clearStoredRecentInputs()
   }
 
   return {
-    activeSmartDraft, activeSmartRecentQueries, clearSmartRecent, recordSmartRecent, recordCategoryRecent,
-    resetCategoryForm, replaceCategoryForm, applyCategorySpecExample, runCategorySpecRecent,
-    formSummary, enterCategory
+    activeSmartDraft,
+    activeSmartRecentQueries,
+    clearSmartRecent,
+    recordSmartRecent,
+    recordCategoryRecent,
+    resetCategoryForm,
+    replaceCategoryForm,
+    applyCategorySpecExample,
+    runCategorySpecRecent,
+    formSummary,
+    enterCategory
   }
 }

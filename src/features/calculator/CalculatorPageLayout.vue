@@ -128,7 +128,10 @@ onBeforeUnmount(() => {
   background: var(--tool-wb-surface);
   border: 1px solid var(--tool-wb-border);
   border-radius: 6px;
-  transition: background-color 0.14s, border-color 0.14s, color 0.14s;
+  transition:
+    background-color 0.14s,
+    border-color 0.14s,
+    color 0.14s;
   appearance: none;
   flex: 0 0 30px;
   align-items: center;

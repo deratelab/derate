@@ -84,7 +84,25 @@ function extractSize(input: string | readonly string[], wholeToken = false): str
 /** 从描述中提取介质代码（归一化后返回） */
 function extractDielectric(text: string): string {
   const t = text.toUpperCase()
-  const codes = ['C0G', 'NP0', 'NPO', 'COG', 'X7R', 'X7T', 'X6R', 'X6T', 'X5R', 'X6S', 'X7S', 'X8R', 'X5V', 'Y5V', 'Y5U', 'Z5U', 'U2J']
+  const codes = [
+    'C0G',
+    'NP0',
+    'NPO',
+    'COG',
+    'X7R',
+    'X7T',
+    'X6R',
+    'X6T',
+    'X5R',
+    'X6S',
+    'X7S',
+    'X8R',
+    'X5V',
+    'Y5V',
+    'Y5U',
+    'Z5U',
+    'U2J'
+  ]
   for (const c of codes) {
     if (t.includes(c)) return normalizeMlccDielectric(c)
   }
@@ -123,7 +141,6 @@ export function extractMlccSpec(desc: string): MlccSpec | null {
 
   return { capacitance, voltage, package_, dielectric, tolerance, raw }
 }
-
 
 /** 规格表单字段（与 `SpecFormState` 对应；`raw` 仅用于展示/来源快照，不参与判定） */
 export interface MlccFormFields {
@@ -167,8 +184,8 @@ export function specFromMlccFormFields(fields: MlccFormFields): MlccSpec | null 
   const capacitanceComplete = !capacitanceText || RE_MLCC_FORM_CORE.test(capacitanceText)
   const parsedCapacitance = capacitanceComplete ? parseCapacitanceValue(capacitanceText) : null
   // 超长数字可被 Number 提升为 Infinity；非有限值不是合法核心值。
-  const capacitanceValid = capacitanceComplete &&
-    (parsedCapacitance === null || Number.isFinite(parsedCapacitance))
+  const capacitanceValid =
+    capacitanceComplete && (parsedCapacitance === null || Number.isFinite(parsedCapacitance))
   const capacitance = capacitanceValid ? (parsedCapacitance ?? 0) : 0
   const voltage = parseVoltage(widthText(fields.voltage))
   const packageValue = widthText(fields.package).trim()

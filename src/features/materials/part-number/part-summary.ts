@@ -95,7 +95,10 @@ export function missingResistorParseFields(parsed: ParsedPart): string[] {
  * - 只显示当前类别已有字段，不从 PN 补造缺失规格；电容/电感无对应字段时返回空串。
  */
 // export 仅供 BOM 备注兼容投影，不影响 params 的标准十列序列化。
-export function buildPartSummary(parsed: ParsedPart, order: 'display' | 'export' = 'display'): string {
+export function buildPartSummary(
+  parsed: ParsedPart,
+  order: 'display' | 'export' = 'display'
+): string {
   const byName = (name: string): string => parsed.params.find((p) => p.name === name)?.value || ''
   if (parsed.category === 'mlcc' && order === 'display') {
     const dielectric = byName('介质')
@@ -113,11 +116,14 @@ export function buildPartSummary(parsed: ParsedPart, order: 'display' | 'export'
   const sizeCode = (formatPackageSummary(sizeRaw).match(/^(01005|\d{4})/) || [])[1] || ''
   const power = order === 'display' ? formatPowerSummary(byName('功率')) : byName('功率')
   const tolerance = byName('精度')
-  const resistance = order === 'display'
-    ? formatResistanceSummary(byName('阻值'))
-    : compactResistanceText(byName('阻值'))
+  const resistance =
+    order === 'display'
+      ? formatResistanceSummary(byName('阻值'))
+      : compactResistanceText(byName('阻值'))
   const fields = (
-    parsed.category === 'resistor' && order === 'display' ? [sizeCode, resistance, tolerance, power] : [sizeCode, power, tolerance, resistance]
+    parsed.category === 'resistor' && order === 'display'
+      ? [sizeCode, resistance, tolerance, power]
+      : [sizeCode, power, tolerance, resistance]
   ).filter(Boolean)
   if (fields.length === 0) return ''
   const isAg = isGiantohmAgParsedPart(parsed)
@@ -153,7 +159,10 @@ export function buildPackingText(sizeRaw: string): string {
  * 仅做展示层转换，不改动 entry.description 数据本身。
  */
 // export 保留既有 BOM 备注字段顺序；其他调用默认使用界面顺序。
-export function buildEntrySummary(entry: PartDatabaseEntry, order: 'display' | 'export' = 'display'): string {
+export function buildEntrySummary(
+  entry: PartDatabaseEntry,
+  order: 'display' | 'export' = 'display'
+): string {
   if (
     entry.category === 'mcu' ||
     entry.category === 'dcdc' ||
@@ -175,15 +184,29 @@ export function buildEntrySummary(entry: PartDatabaseEntry, order: 'display' | '
       .join(' ')
     return summary || entry.description
   }
-  if (entry.category === 'inductor' && order === 'display') return [formatPackageSummary(entry.specs.size ?? ''), formatReactiveSummary(entry.specs.inductance ?? ''), entry.specs.tolerance ?? '', entry.specs.dcr ?? '', entry.specs.ratedCurrent ?? ''].filter(Boolean).join(' ') || entry.description
+  if (entry.category === 'inductor' && order === 'display')
+    return (
+      [
+        formatPackageSummary(entry.specs.size ?? ''),
+        formatReactiveSummary(entry.specs.inductance ?? ''),
+        entry.specs.tolerance ?? '',
+        entry.specs.dcr ?? '',
+        entry.specs.ratedCurrent ?? ''
+      ]
+        .filter(Boolean)
+        .join(' ') || entry.description
+    )
   const { size: rawSize = '', power: rawPower = '', tolerance = '' } = entry.specs
   const size = order === 'display' ? formatPackageSummary(rawSize) : rawSize
   const power = order === 'display' ? formatPowerSummary(rawPower) : rawPower
-  const resistance = order === 'display'
-    ? formatResistanceSummary(entry.specs.resistance ?? '')
-    : compactResistanceText(entry.specs.resistance ?? '')
+  const resistance =
+    order === 'display'
+      ? formatResistanceSummary(entry.specs.resistance ?? '')
+      : compactResistanceText(entry.specs.resistance ?? '')
   const fields = (
-    entry.category === 'resistor' && order === 'display' ? [size, resistance, tolerance, power] : [size, power, tolerance, resistance]
+    entry.category === 'resistor' && order === 'display'
+      ? [size, resistance, tolerance, power]
+      : [size, power, tolerance, resistance]
   ).filter(Boolean)
   if (fields.length === 0) return entry.description
   const isAg = resolveGiantohmResistorSeries(entry) === 'AG'
@@ -196,7 +219,15 @@ export function formatPackageSummary(value: string): string {
 }
 export function formatPowerSummary(value: string): string {
   const compact = value.replace(/\s+/g, '')
-  const powers: Record<string, string> = { '0.03125W': '1/32W', '0.05W': '1/20W', '0.0625W': '1/16W', '0.1W': '1/10W', '0.125W': '1/8W', '0.25W': '1/4W', '0.5W': '1/2W' }
+  const powers: Record<string, string> = {
+    '0.03125W': '1/32W',
+    '0.05W': '1/20W',
+    '0.0625W': '1/16W',
+    '0.1W': '1/10W',
+    '0.125W': '1/8W',
+    '0.25W': '1/4W',
+    '0.5W': '1/2W'
+  }
   return powers[compact] ?? compact
 }
 
@@ -207,7 +238,16 @@ export function formatReactiveSummary(value: string): string {
   const shifts: Record<string, number> = { '': 0, m: -3, u: -6, μ: -6, µ: -6, n: -9, p: -12 }
   const scalar = shiftDecimal(match[1], shifts[match[2]])
   const magnitude = Number(scalar)
-  const power = magnitude >= 1 || magnitude === 0 ? 0 : magnitude >= 1e-3 ? -3 : magnitude >= 1e-6 ? -6 : magnitude >= 1e-9 ? -9 : -12
+  const power =
+    magnitude >= 1 || magnitude === 0
+      ? 0
+      : magnitude >= 1e-3
+        ? -3
+        : magnitude >= 1e-6
+          ? -6
+          : magnitude >= 1e-9
+            ? -9
+            : -12
   const prefix: Record<number, string> = { 0: '', [-3]: 'm', [-6]: 'μ', [-9]: 'n', [-12]: 'p' }
   return shiftDecimal(scalar, -power) + prefix[power] + match[3]
 }

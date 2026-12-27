@@ -13,7 +13,8 @@ export function useSelectionQueries(
   navigate: (target: MaterialWorkspaceTarget) => Promise<void>,
   srStatus: Ref<string>
 ) {
-  const { forms, smartMode, categoryDrafts, categoryErrors, categorySubmitted, categoryRuns } = sessionView
+  const { forms, smartMode, categoryDrafts, categoryErrors, categorySubmitted, categoryRuns } =
+    sessionView
   const drafts = useSelectionDrafts(sessionView, submitCategoryForm, navigate)
   const { recordCategoryRecent, recordSmartRecent, formSummary } = drafts
 
@@ -78,7 +79,10 @@ export function useSelectionQueries(
           recordCategoryRecent(category, { mode: 'match', label: summary, fields: snapshotFields })
         }
         if (!isCurrent()) return
-        srStatus.value = tr(`已提交 ${PART_CATEGORY_LABELS[category]}规格请求`, `Submitted ${materialViewLabel(PART_CATEGORY_LABELS[category])} specification request`)
+        srStatus.value = tr(
+          `已提交 ${PART_CATEGORY_LABELS[category]}规格请求`,
+          `Submitted ${materialViewLabel(PART_CATEGORY_LABELS[category])} specification request`
+        )
       },
       (reason) => {
         categoryErrors[category].match = reason
@@ -101,9 +105,9 @@ export function useSelectionQueries(
     await act(
       async () => {
         categoryDrafts[category][parse ? 'parseInput' : 'fuzzyInput'] = text
-        const result = await application.submit(parse
-          ? { kind: 'parse', partNumber: text, category }
-          : { kind: 'text', text, category })
+        const result = await application.submit(
+          parse ? { kind: 'parse', partNumber: text, category } : { kind: 'text', text, category }
+        )
         categorySubmitted[category][mode] = text
         const run = currentRun(await loadRun(result.rowId))
         categoryRuns[category][mode] = run
@@ -115,7 +119,10 @@ export function useSelectionQueries(
     )
   }
 
-  async function submitActiveSmart(text: string, options?: { skipRecent?: boolean }): Promise<void> {
+  async function submitActiveSmart(
+    text: string,
+    options?: { skipRecent?: boolean }
+  ): Promise<void> {
     if (busy.value) return
     // 提交前锁定模式与写回目标，查询期间切换标签不能改变结果归属。
     const { intent, fuzzyCategory, parseCategory } = smartMode
@@ -130,16 +137,18 @@ export function useSelectionQueries(
     const target = parse ? sessionView.smartParseRun : sessionView.smartRun
     const recent = parse ? sessionView.smartParseRecentQueries : sessionView.smartRecentQueries
     if (!text.trim()) {
-      error.value = parse ? t('materials.enter-a-full-part-number') : t('materials.enter-a-full-part-number-specification-or-description')
+      error.value = parse
+        ? t('materials.enter-a-full-part-number')
+        : t('materials.enter-a-full-part-number-specification-or-description')
       return
     }
     error.value = ''
     await act(
       async () => {
         draft.value = text
-        const result = await application.submit(parse
-          ? { kind: 'parse', partNumber: text }
-          : { kind: 'smart', text })
+        const result = await application.submit(
+          parse ? { kind: 'parse', partNumber: text } : { kind: 'smart', text }
+        )
         submitted.value = text
         const run = currentRun(await loadRun(result.rowId))
         target.value = run

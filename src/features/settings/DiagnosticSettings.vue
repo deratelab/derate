@@ -4,7 +4,11 @@ import { t } from '@/composables/useLocale'
 import { ElMessage } from 'element-plus'
 import ApplicationInfo from './ApplicationInfo.vue'
 import FeedbackDialog from './FeedbackDialog.vue'
-import { diagnosticState, exportDiagnostics, refreshDiagnosticsStatus } from '@/infrastructure/desktop/diagnostics'
+import {
+  diagnosticState,
+  exportDiagnostics,
+  refreshDiagnosticsStatus
+} from '@/infrastructure/desktop/diagnostics'
 import { getCatalogApplication } from '@/features/catalog'
 defineOptions({ name: 'DiagnosticSettings' })
 
@@ -43,21 +47,36 @@ async function exportDiagnosticBundle(): Promise<void> {
 </script>
 
 <template>
-  <section class="diagnostic-settings" :aria-label="t('settings.diagnostics')" data-testid="diagnostic-settings">
+  <section
+    class="diagnostic-settings"
+    :aria-label="t('settings.diagnostics')"
+    data-testid="diagnostic-settings"
+  >
     <h3>{{ t('settings.diagnostics') }}</h3>
     <ApplicationInfo />
 
     <div class="diag-block">
       <h4>{{ t('settings.local-diagnostics-export-and-manual-feedback') }}</h4>
       <p class="diag-desc">
-        <strong>{{ t('settings.local-diagnostics-export') }}</strong>{{ t('settings.stores-redacted-runtime-logs-locally-no-automatic-uploads') }}
-        <strong>{{ t('settings.manual-feedback') }}</strong>{{ t('settings.copy-or-export-json-manually') }}
+        <strong>{{ t('settings.local-diagnostics-export') }}</strong
+        >{{ t('settings.stores-redacted-runtime-logs-locally-no-automatic-uploads') }}
+        <strong>{{ t('settings.manual-feedback') }}</strong
+        >{{ t('settings.copy-or-export-json-manually') }}
       </p>
       <div class="diagnostic-actions">
-        <el-button :disabled="!diagnosticsAvailable || exportingDiagnostics" @click="exportDiagnosticBundle">
-          {{ diagnosticsAvailable ? t('settings.export-diagnostics') : t('settings.diagnostics-unavailable') }}
+        <el-button
+          :disabled="!diagnosticsAvailable || exportingDiagnostics"
+          @click="exportDiagnosticBundle"
+        >
+          {{
+            diagnosticsAvailable
+              ? t('settings.export-diagnostics')
+              : t('settings.diagnostics-unavailable')
+          }}
         </el-button>
-        <el-button :disabled="exportingDiagnostics" @click="checkDiagnostics">{{ t('settings.check-diagnostics-status') }}</el-button>
+        <el-button :disabled="exportingDiagnostics" @click="checkDiagnostics">{{
+          t('settings.check-diagnostics-status')
+        }}</el-button>
         <el-button
           type="primary"
           data-testid="open-general-feedback"
@@ -66,9 +85,17 @@ async function exportDiagnosticBundle(): Promise<void> {
           {{ t('settings.give-feedback') }}
         </el-button>
       </div>
-      <p v-if="!diagnosticsAvailable || diagnosticsDropped" class="diag-inline-status" role="status">
-        <span v-if="!diagnosticsAvailable">{{ t('settings.diagnostics-are-unavailable-tools-remain-available') }}</span>
-        <span v-if="diagnosticsDropped">{{ t('settings.diagnostic-events-dropped', { count: diagnosticsDropped }) }}</span>
+      <p
+        v-if="!diagnosticsAvailable || diagnosticsDropped"
+        class="diag-inline-status"
+        role="status"
+      >
+        <span v-if="!diagnosticsAvailable">{{
+          t('settings.diagnostics-are-unavailable-tools-remain-available')
+        }}</span>
+        <span v-if="diagnosticsDropped">{{
+          t('settings.diagnostic-events-dropped', { count: diagnosticsDropped })
+        }}</span>
       </p>
     </div>
 
@@ -123,5 +150,4 @@ async function exportDiagnosticBundle(): Promise<void> {
   gap: 8px;
   margin: 6px 0 0 !important;
 }
-
 </style>

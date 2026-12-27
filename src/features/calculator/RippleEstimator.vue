@@ -17,7 +17,13 @@ import {
   onDeactivated
 } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { calculateRipple, recommendCapacitorVoltageV, type RippleInput, type RippleResult, type Topology } from '@/domain/electrical'
+import {
+  calculateRipple,
+  recommendCapacitorVoltageV,
+  type RippleInput,
+  type RippleResult,
+  type Topology
+} from '@/domain/electrical'
 import { formatRippleResult } from '@/features/calculator/presentation/ripple'
 import { formatSpecFormValue } from './presentation/e-series'
 import type { CalcPresetPayload } from '@/features/calculator/calcPreset'
@@ -114,11 +120,22 @@ ui.topology = hostTopology.value
 
 const fields = computed<InputField[]>(() => [
   { key: 'vin', label: '输入电压', unit: 'V', hint: hostTopology.value === 'boost' ? '5' : '12' },
-  { key: 'vout', label: '输出电压', unit: 'V', hint: hostTopology.value === 'boost' ? '12' : '3.3' },
+  {
+    key: 'vout',
+    label: '输出电压',
+    unit: 'V',
+    hint: hostTopology.value === 'boost' ? '12' : '3.3'
+  },
   { key: 'iout', label: '输出电流', unit: 'A', hint: hostTopology.value === 'boost' ? '1' : '2' },
   { key: 'fsw', label: '开关频率', unit: 'kHz', unitOptions: FREQ, hint: '500' },
   { key: 'l', label: '电感值', unit: 'μH', unitOptions: IND, hint: '10' },
-  { key: 'cout', label: '输出电容', unit: 'μF', unitOptions: CAP, hint: hostTopology.value === 'boost' ? '47' : '22' },
+  {
+    key: 'cout',
+    label: '输出电容',
+    unit: 'μF',
+    unitOptions: CAP,
+    hint: hostTopology.value === 'boost' ? '47' : '22'
+  },
   { key: 'esr', label: '电容 ESR', unit: 'Ω', hint: '0.01' },
   { key: 'numCaps', label: '并联数量', unit: '个', hint: '1' }
 ])
@@ -141,13 +158,26 @@ const draftKey = computed<CalculatorDraftKey>(() =>
 )
 
 interface RippleSessionDraft extends PanelDraft {
-  boundParts: Partial<Record<'l' | 'cout', import('@/features/materials/calculator-linkage').BoundCalculatorPart>>
+  boundParts: Partial<
+    Record<'l' | 'cout', import('@/features/materials/calculator-linkage').BoundCalculatorPart>
+  >
   decoupledNotes: Partial<Record<'l' | 'cout', string>>
 }
 
 const {
-  inputPanel, draftValid, readDraft, onUpdateModelValue, onUpdateUnitScales, onDraftValidity,
-  presetStatus, hasPreset, canRestore, refreshPreset, savePreset, restorePreset, resetDefaults
+  inputPanel,
+  draftValid,
+  readDraft,
+  onUpdateModelValue,
+  onUpdateUnitScales,
+  onDraftValidity,
+  presetStatus,
+  hasPreset,
+  canRestore,
+  refreshPreset,
+  savePreset,
+  restorePreset,
+  resetDefaults
 } = useCalcInputPanel(ui, unitScales, persistRippleDraft)
 
 let draftReady = false
@@ -318,9 +348,7 @@ function onResetDefaults() {
 }
 
 /** 跨拓扑恢复旧纹波预设前先确认：取消保留当前输入，确认则切换至目标拓扑后原子恢复 */
-async function handleBeforeRestorePreset(
-  payload: CalcPresetPayload
-): Promise<boolean | 'handled'> {
+async function handleBeforeRestorePreset(payload: CalcPresetPayload): Promise<boolean | 'handled'> {
   const presetTopology = payload.values.topology
   if (presetTopology !== 'buck' && presetTopology !== 'boost') return false
   if (presetTopology === hostTopology.value) return true
@@ -544,7 +572,10 @@ defineExpose({
         ? { class: 'ripple-embedded', 'data-testid': `ripple-workbench-${hostTopology}` }
         : {
             title: calculatorName,
-            subtitle: tr(`独立纹波模型 · 容值 + ESR 贡献 · 并联电容折算（固定 ${hostLabel}）`, `Independent ripple model · Capacitance and ESR contributions · Parallel capacitance (fixed ${hostLabel})`)
+            subtitle: tr(
+              `独立纹波模型 · 容值 + ESR 贡献 · 并联电容折算（固定 ${hostLabel}）`,
+              `Independent ripple model · Capacitance and ESR contributions · Parallel capacitance (fixed ${hostLabel})`
+            )
           }
     "
   >
@@ -564,7 +595,9 @@ defineExpose({
         <div class="ripple-topology-chip" data-testid="ripple-locked-topology">
           <span class="chip-label">{{ t('calculator.lock-topology') }}</span>
           <strong>{{ hostLabel }}</strong>
-          <span class="chip-note">{{ t('calculator.independent-ripple-model-live-calculation') }}</span>
+          <span class="chip-note">{{
+            t('calculator.independent-ripple-model-live-calculation')
+          }}</span>
         </div>
         <CalcInputPanel
           ref="inputPanel"
@@ -592,8 +625,15 @@ defineExpose({
             class="ripple-effective-bar"
             data-testid="ripple-effective-summary"
           >
-            <span>{{ t('calculator.effective-output-capacitance') }}<strong>{{ effectiveSummary.coutEffText }}</strong>（{{ effectiveSummary.numCaps }} 只并联）</span>
-            <span>{{ t('calculator.equivalent-esr') }}<strong>{{ effectiveSummary.esrEffText }}</strong></span>
+            <span
+              >{{ t('calculator.effective-output-capacitance')
+              }}<strong>{{ effectiveSummary.coutEffText }}</strong
+              >（{{ effectiveSummary.numCaps }} 只并联）</span
+            >
+            <span
+              >{{ t('calculator.equivalent-esr')
+              }}<strong>{{ effectiveSummary.esrEffText }}</strong></span
+            >
           </div>
           <CalcResultPanel :groups="results" :basis="basis" :can-copy="canCopyResult" />
           <div class="ripple-linkage" :aria-label="t('calculator.ripple-component-selection')">
@@ -642,7 +682,11 @@ defineExpose({
           />
           <el-empty
             class="calc-empty"
-            :description="errorMessage ? t('calculator.current-input-cannot-produce-results-correct-the-parameters') : t('calculator.enter-valid-parameters')"
+            :description="
+              errorMessage
+                ? t('calculator.current-input-cannot-produce-results-correct-the-parameters')
+                : t('calculator.enter-valid-parameters')
+            "
             :image-size="80"
           />
         </template>

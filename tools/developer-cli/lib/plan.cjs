@@ -253,7 +253,7 @@ function buildPlan(parsed, ctx) {
       if (!PLAN_STEP_TYPES.includes(type)) {
         throw new UsageError(2, `plan.steps[${index}] 未知 step 类型：${type}（允许：${PLAN_STEP_TYPES.join(',')}）`)
       }
-      steps.push(...buildCloseoutSteps(step, index, { receiptPath, runDir }))
+      steps.push(...buildCloseoutSteps(step, index, { receiptPath }))
     }
   }
 
@@ -286,7 +286,7 @@ function buildPlan(parsed, ctx) {
 }
 
 /** 单个 closeout step → 已登记 argv 列表（禁止任意 shell 或脚本路径）。可展开为多个 step。 */
-function buildCloseoutSteps(step, index, { receiptPath, runDir }) {
+function buildCloseoutSteps(step, index, { receiptPath }) {
   for (const key of ['tests','paths']) if (step[key] !== undefined && (!Array.isArray(step[key]) || step[key].some(value => typeof value !== 'string'))) throw new UsageError(2, `${key} 必须为路径数组`)
   const allowed = {
     tests: ['id','type','mode','tests'], typecheck: ['id','type','target'], lint: ['id','type','paths'],
@@ -304,7 +304,7 @@ function buildCloseoutSteps(step, index, { receiptPath, runDir }) {
     return [{ id, kind: 'tests', argv: vitestArgv(tests.map((t) => relPosix(t)), receiptPath(`${id}.json`)), timeoutMs: TIMEOUTS.tests, jsonReceipt: receiptPath(`${id}.json`) }]
   }
   if (step.type === 'typecheck') {
-    if (step.target === 'strict') return [{ id, kind: 'typecheck', argv: [BIN.node, '--max-old-space-size=4096', BIN.vueTsc, '--noEmit', '-p', 'tsconfig.strict.json'], timeoutMs: TIMEOUTS.typecheck }]
+    if (step.target === 'strict') return [{ id, kind: 'typecheck', argv: [BIN.node, '--max-old-space-size=4096', BIN.vueTsc, '--noEmit', '-p', 'tsconfig.json'], timeoutMs: TIMEOUTS.typecheck }]
     if (step.target === 'tools') return [{ id, kind: 'typecheck', argv: [BIN.node, '--max-old-space-size=4096', BIN.tscTools, '--noEmit', '-p', 'tsconfig.tools.json'], timeoutMs: TIMEOUTS.typecheck }]
     throw new UsageError(2, `typecheck step 需要 target=strict|tools：${id}`)
   }

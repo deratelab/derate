@@ -1,8 +1,24 @@
 import { positive } from '@/shared/numbers'
-import { checkedGroups, type CalcResultGroup, formatFreq, formatInductance, formatCapacitance, formatResistance } from './common'
+import {
+  checkedGroups,
+  type CalcResultGroup,
+  formatFreq,
+  formatInductance,
+  formatCapacitance,
+  formatResistance
+} from './common'
 import { type LcInput, type LcResult } from '@/domain/electrical'
 
-export { type LcMode, type LcInput, type LcResult, LC_READOUT_FREQUENCY, type LcResponse, calculateLc, calculateLcResponse, lcGainDb } from '@/domain/electrical'
+export {
+  type LcMode,
+  type LcInput,
+  type LcResult,
+  LC_READOUT_FREQUENCY,
+  type LcResponse,
+  calculateLc,
+  calculateLcResponse,
+  lcGainDb
+} from '@/domain/electrical'
 
 /** 默认 LC 参数 */
 export function defaultLcInput(): LcInput {
@@ -16,7 +32,9 @@ export function defaultLcInput(): LcInput {
 }
 
 export function formatLcResponseFrequency(frequency: number): string {
-  return frequency < 0.1 || frequency >= 1e9 ? `${frequency.toExponential(2)} Hz` : formatFreq(frequency)
+  return frequency < 0.1 || frequency >= 1e9
+    ? `${frequency.toExponential(2)} Hz`
+    : formatFreq(frequency)
 }
 
 /** 格式化 LC 结果 */
@@ -34,8 +52,16 @@ export function formatLcResult(r: LcResult): CalcResultGroup[] {
     {
       title: '设计参考',
       items: [
-        { label: '周期 T = 1/f₀', value: `${positive(positive(1 / r.fc, '周期') * 1e6, '显示周期').toFixed(2)}`, unit: 'μs' },
-        { label: '角频率 ω₀', value: `${(positive(2 * Math.PI * r.fc, '角频率') / 1e3).toFixed(2)}`, unit: 'k rad/s' }
+        {
+          label: '周期 T = 1/f₀',
+          value: `${positive(positive(1 / r.fc, '周期') * 1e6, '显示周期').toFixed(2)}`,
+          unit: 'μs'
+        },
+        {
+          label: '角频率 ω₀',
+          value: `${(positive(2 * Math.PI * r.fc, '角频率') / 1e3).toFixed(2)}`,
+          unit: 'k rad/s'
+        }
       ]
     }
   ])

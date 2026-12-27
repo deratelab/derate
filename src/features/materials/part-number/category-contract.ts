@@ -9,7 +9,10 @@
  */
 import type { CandidateRequest } from '@/domain/part-number/request'
 import type { CurrentRequest, RequestError } from '@/domain/part-number/capability-model'
-import type { ResistorSpec, ResistorFormFields } from '@/domain/part-number/categories/resistor/spec'
+import type {
+  ResistorSpec,
+  ResistorFormFields
+} from '@/domain/part-number/categories/resistor/spec'
 import type { InductorSpec, InductorFormFields } from './categories/inductor/spec'
 import type { MlccSpec, MlccFormFields } from './categories/mlcc/spec'
 

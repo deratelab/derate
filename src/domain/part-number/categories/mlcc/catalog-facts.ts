@@ -27,12 +27,18 @@ export function compareDecimal(a: string, b: string): -1 | 0 | 1 {
   if (x.neg !== y.neg) return x.neg ? -1 : 1
   const magnitude =
     x.int.length !== y.int.length
-      ? x.int.length < y.int.length ? -1 : 1
+      ? x.int.length < y.int.length
+        ? -1
+        : 1
       : x.int !== y.int
-        ? x.int < y.int ? -1 : 1
+        ? x.int < y.int
+          ? -1
+          : 1
         : x.frac === y.frac
           ? 0
-          : x.frac < y.frac ? -1 : 1
+          : x.frac < y.frac
+            ? -1
+            : 1
   return x.neg ? (magnitude === 0 ? 0 : magnitude === 1 ? -1 : 1) : magnitude
 }
 
@@ -74,7 +80,11 @@ export interface MlccCatalogFacts {
   /** 额定电压（V，Decimal 字符串）；null = unknown */
   readonly ratedVoltageV: string | null
   readonly dielectric: { readonly code: string; readonly standard: string } | null
-  readonly package: { readonly code: string | null; readonly name: string | null; readonly standard: string | null } | null
+  readonly package: {
+    readonly code: string | null
+    readonly name: string | null
+    readonly standard: string | null
+  } | null
   readonly operatingTemperature: MlccTemperatureFact | null
   /** 客户端无法在给定条件下证明的语义（非空即整体 unknown） */
   readonly unsupported: readonly string[]

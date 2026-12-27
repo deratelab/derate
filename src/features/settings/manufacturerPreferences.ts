@@ -4,7 +4,11 @@ import {
   autoRecommendationIdentityForEntry,
   type AutoRecommendationNamespace
 } from '@/features/materials/part-number/auto-recommendation-preferences'
-import { resolveManufacturerId, manufacturerLabel, type ManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import {
+  resolveManufacturerId,
+  manufacturerLabel,
+  type ManufacturerId
+} from '@/domain/part-number/manufacturer-policy'
 
 export interface ManufacturerPreferenceDielectric {
   key: string
@@ -34,7 +38,10 @@ export interface ManufacturerPreferenceTarget {
 }
 
 const TARGETS: Readonly<Record<PartCategory, readonly { id: ManufacturerId; label: string }[]>> = {
-  mcu: [], dcdc: [], ldo: [], charger: [],
+  mcu: [],
+  dcdc: [],
+  ldo: [],
+  charger: [],
   resistor: [{ id: 'giantohm', label: manufacturerLabel('giantohm') }],
   mlcc: [{ id: 'cctc', label: 'CCTC（三环）' }],
   inductor: [{ id: 'scientic', label: 'Scientic（三体微）' }]
@@ -82,7 +89,11 @@ export function buildManufacturerPreferenceTargets(
     const identity = autoRecommendationIdentityForEntry(entry, namespace)
     if (!identity.manufacturerKey || !identity.seriesKey) continue
     // Scientic's only supported preference is the series covered by the current SKFB rule.
-    if (!entry.localCatalog && entry.category === 'inductor' && identity.seriesLabel.trim().toUpperCase() !== 'SKFB')
+    if (
+      !entry.localCatalog &&
+      entry.category === 'inductor' &&
+      identity.seriesLabel.trim().toUpperCase() !== 'SKFB'
+    )
       continue
     const key = `${entry.category}:${identity.manufacturerKey}`
     let option = grouped.get(key)
@@ -99,10 +110,12 @@ export function buildManufacturerPreferenceTargets(
     }
     let series = option.series.get(identity.seriesKey)
     if (!series) {
-      const label = entry.localCatalog?.series === null
-        ? '未标注系列' : entry.localCatalog
-          ? identity.seriesLabel + ' · ' + entry.localCatalog.sourceId
-          : identity.seriesLabel
+      const label =
+        entry.localCatalog?.series === null
+          ? '未标注系列'
+          : entry.localCatalog
+            ? identity.seriesLabel + ' · ' + entry.localCatalog.sourceId
+            : identity.seriesLabel
       series = { label, dielectrics: new Map() }
       option.series.set(identity.seriesKey, series)
     }
@@ -111,10 +124,15 @@ export function buildManufacturerPreferenceTargets(
     }
   }
 
-  const result = { resistor: [], mlcc: [], inductor: [], mcu: [], dcdc: [], ldo: [], charger: [] } as Record<
-    PartCategory,
-    ManufacturerPreferenceTarget[]
-  >
+  const result = {
+    resistor: [],
+    mlcc: [],
+    inductor: [],
+    mcu: [],
+    dcdc: [],
+    ldo: [],
+    charger: []
+  } as Record<PartCategory, ManufacturerPreferenceTarget[]>
   for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
     for (const target of TARGETS[category]) {
       const options = [...grouped.values()]

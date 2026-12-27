@@ -9,7 +9,15 @@
  */
 import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
 import { normalizeDielectricKey } from './categories/mlcc/spec'
-import { RE_RESISTOR_FORM_CORE, extractResistorSpec, hasAmbiguousResistorSpecColumn, isGrAgPartNumberToken, isResistorSpecColumnShape, readResistorSpecColumn, resistorPackageAliasOf } from '@/domain/part-number/categories/resistor/spec'
+import {
+  RE_RESISTOR_FORM_CORE,
+  extractResistorSpec,
+  hasAmbiguousResistorSpecColumn,
+  isGrAgPartNumberToken,
+  isResistorSpecColumnShape,
+  readResistorSpecColumn,
+  resistorPackageAliasOf
+} from '@/domain/part-number/categories/resistor/spec'
 import { CATEGORY_SYNONYMS, matchCategoryName } from '@/domain/part-number/category-labels'
 import {
   parseCapacitance,
@@ -44,7 +52,8 @@ const EIA_SIZE = /^(?:01005|0100|0105|0201|0402|0603|0805|1206|1210|1812|2010|25
 /** MLCC only: 2220 is in the CCTC joint matrix; do not widen resistor/inductor package tokens. */
 const MLCC_EIA_SIZE = /^(?:01005|0100|0105|0201|0402|0603|0805|1206|1210|1812|2010|2512|2220)$/
 /** 电感封装：EIA 码、metric/mil 四位码、双轴 mm 尺寸表达式（可选 mm 后缀） */
-const INDUCTOR_SIZE = /^(?:01005|0201|0402|0603|0805|1206|1210|1812|2010|2512|\d{4}|\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?)\s*(?:mm)?)$/i
+const INDUCTOR_SIZE =
+  /^(?:01005|0201|0402|0603|0805|1206|1210|1812|2010|2512|\d{4}|\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?)\s*(?:mm)?)$/i
 
 /** 电感尺寸 token → 封装约束：去掉空白与完整 mm 后缀，保留双轴数值表达式。 */
 function inductorPackageToken(token: string): string {
@@ -99,20 +108,40 @@ export function isPnLikeAtom(value: string): boolean {
 }
 
 /** Lexical source role only. Complete scalar/series/capability atoms keep their own roles. */
-export function isPotentialSourcePnAtom(token: string, entries: readonly PartDatabaseEntry[] = []): boolean {
+export function isPotentialSourcePnAtom(
+  token: string,
+  entries: readonly PartDatabaseEntry[] = []
+): boolean {
   if (!hasPnAtomShape(token) || !/[A-Za-z]/.test(token) || !/\d/.test(token)) return false
   if (/^[-−–—－]/.test(token) || /^\d+\.\d+[Rr]\d+$/.test(token)) return false
-  if (/(?:电阻|电阻器|电容|电感|resistor|capacitor|inductor|mlcc|cap|res|ind)[-−–—](?:$|[\s+\-−–—0-9])/i.test(token)) return false
+  if (
+    /(?:电阻|电阻器|电容|电感|resistor|capacitor|inductor|mlcc|cap|res|ind)[-−–—](?:$|[\s+\-−–—0-9])/i.test(
+      token
+    )
+  )
+    return false
   if (/^\d+(?:\.\d+)?[pnuµμmk]?[FH]$/i.test(token)) return false
   if (parseTcrRequest(token) || parseTemperatureRequest(token)) return false
-  if (entries.some((entry) => entry.series && normalizeSeriesToken(entry.series) === normalizeSeriesToken(token))) return false
+  if (
+    entries.some(
+      (entry) => entry.series && normalizeSeriesToken(entry.series) === normalizeSeriesToken(token)
+    )
+  )
+    return false
   return !isSpecificationAtom(token)
 }
 
 /** 复用完整字段语法；百分号后缀的 stem 不含百分号，因此不会递归拆解型号。 */
 function isSpecificationAtom(token: string): boolean {
   return (['resistor', 'mlcc', 'inductor'] as const).some((category) => {
-    const scratch: SearchQuery = { exactPartNumber: null, crossCategoryPartNumber: null, partNumberTokens: [], tokens: [], textTokens: [], requestErrors: [] }
+    const scratch: SearchQuery = {
+      exactPartNumber: null,
+      crossCategoryPartNumber: null,
+      partNumberTokens: [],
+      tokens: [],
+      textTokens: [],
+      requestErrors: []
+    }
     return classifyToken(category, token, scratch, null, { allowBareUnitlessValue: false }) !== null
   })
 }
@@ -138,7 +167,11 @@ const WRAPPING_PAIRS: readonly (readonly [string, string])[] = [
 
 function stripWrapping(token: string): string {
   for (const [open, close] of WRAPPING_PAIRS) {
-    if (token.length > open.length + close.length && token.startsWith(open) && token.endsWith(close)) {
+    if (
+      token.length > open.length + close.length &&
+      token.startsWith(open) &&
+      token.endsWith(close)
+    ) {
       return token.slice(open.length, token.length - close.length)
     }
   }
@@ -151,7 +184,11 @@ function labeledValueOf(token: string): string {
 
 /** 整 token 是否为单一阻值核心写法（不含封装/精度/功率）；供共享理解层负值探测。 */
 export function isWholeResistanceValueToken(token: string): boolean {
-  return RE_RESISTOR_FORM_CORE.test(token) && !/^\d+(?:\.\d+)?$/.test(token) && Number.isFinite(extractResistorSpec(token)?.resistance)
+  return (
+    RE_RESISTOR_FORM_CORE.test(token) &&
+    !/^\d+(?:\.\d+)?$/.test(token) &&
+    Number.isFinite(extractResistorSpec(token)?.resistance)
+  )
 }
 
 /** 整 token 是否为可识别的电阻规格形式（供型号污染防护豁免） */
@@ -242,8 +279,15 @@ export interface SearchQuery {
 /** 缺值TCR标签后，真实规格/非法单位片段仍交回原字段流程，不能作为TCR等级吞掉。 */
 export function isResistorSpecAfterTcr(token: string): boolean {
   if (parseTcrRequest(token)) return false
-  if (parseTemperatureRequest(token) || matchCategoryName(token) || isWholeResistorSpecForm(token)) return true
-  if (parseCapacitance(token) > 0 || parseInductance(token) > 0 || parseVoltage(token) > 0 || DIELECTRIC.test(token)) return true
+  if (parseTemperatureRequest(token) || matchCategoryName(token) || isWholeResistorSpecForm(token))
+    return true
+  if (
+    parseCapacitance(token) > 0 ||
+    parseInductance(token) > 0 ||
+    parseVoltage(token) > 0 ||
+    DIELECTRIC.test(token)
+  )
+    return true
   // 明确单位但无法解析的值同样必须保留，才能由原调用方报告字段错误。
   return /[%％Ω℃]|\d.*(?:W|ohms?)$/i.test(token)
 }
@@ -272,7 +316,10 @@ export interface SeriesRegistry {
  * - 本注册表只被 inductor / mlcc 的解析路径调用：resistor 的显式系列仍走既有 GR/AG 协议，
  *   不查注册表（因此 resistor 的登记 series 不会成为查询侧 series 约束）。
  */
-export function buildSeriesRegistry(category: PartCategory, entries: readonly PartDatabaseEntry[]): SeriesRegistry {
+export function buildSeriesRegistry(
+  category: PartCategory,
+  entries: readonly PartDatabaseEntry[]
+): SeriesRegistry {
   const byToken = new Map<string, string>()
   const excluded = new Set<string>()
   for (const entry of entries) {
@@ -294,7 +341,10 @@ function lookupRegisteredSeries(registry: SeriesRegistry | null, token: string):
 }
 
 /** 公开 lookup（输入上下文分类层需要判定字段值是否为已登记系列，保持单一实现） */
-export function lookupSeriesInRegistry(registry: SeriesRegistry | null, token: string): string | null {
+export function lookupSeriesInRegistry(
+  registry: SeriesRegistry | null,
+  token: string
+): string | null {
   return lookupRegisteredSeries(registry, token)
 }
 
@@ -302,7 +352,10 @@ export function lookupSeriesInRegistry(registry: SeriesRegistry | null, token: s
  * 完整料号判定（唯一实现）：命中可信库料号，或符合已登记的 GR/AG 料号形态。
  * 供输入上下文分类层判断「编号格 / 编号字段」身份，避免各处复制料号正则。
  */
-export function isCompletePartNumberToken(token: string, entries: readonly PartDatabaseEntry[] = []): boolean {
+export function isCompletePartNumberToken(
+  token: string,
+  entries: readonly PartDatabaseEntry[] = []
+): boolean {
   const t = token.trim()
   if (!t) return false
   if (PN_GAINSHENG.test(t)) return true
@@ -315,7 +368,17 @@ export function isCompletePartNumberToken(token: string, entries: readonly PartD
  */
 export interface TokenClassification {
   kind: 'STRUCTURAL' | 'CAPABILITY'
-  field: 'category' | 'package' | 'value' | 'tolerance' | 'power' | 'current' | 'dcr' | 'voltage' | 'dielectric' | 'series'
+  field:
+    | 'category'
+    | 'package'
+    | 'value'
+    | 'tolerance'
+    | 'power'
+    | 'current'
+    | 'dcr'
+    | 'voltage'
+    | 'dielectric'
+    | 'series'
 }
 
 /** token 分类选项：上下文决定 token 能否升级为结构化条件 */
@@ -335,15 +398,33 @@ export interface TokenClassifyOptions {
  * 上下文只通过 `options` 决定「能否升级为结构化条件」，不改变合法 token 的字符含义。
  */
 /** Exact registered label followed by one adjacent ASCII separator and one whole core atom. */
-export function categoryDelimitedValue(token: string): { category: PartCategory; value: string; separator: number } | null {
+export function categoryDelimitedValue(
+  token: string
+): { category: PartCategory; value: string; separator: number } | null {
   const separator = token.indexOf('-')
   if (separator < 1 || token.indexOf('-', separator + 1) >= 0) return null
   const category = CATEGORY_SYNONYMS.get(token.slice(0, separator).toLowerCase())
   const value = token.slice(separator + 1)
   if (!category || !value || /\s/.test(value)) return null
-  const scratch: SearchQuery = { exactPartNumber: null, crossCategoryPartNumber: null, partNumberTokens: [], tokens: [], textTokens: [], requestErrors: [] }
-  if (classifyToken(category, value, scratch, null, { allowBareUnitlessValue: false })?.field !== 'value') return null
-  if (scratch.value === undefined || !Number.isFinite(scratch.value) || (category === 'resistor' ? scratch.value < 0 : scratch.value <= 0)) return null
+  const scratch: SearchQuery = {
+    exactPartNumber: null,
+    crossCategoryPartNumber: null,
+    partNumberTokens: [],
+    tokens: [],
+    textTokens: [],
+    requestErrors: []
+  }
+  if (
+    classifyToken(category, value, scratch, null, { allowBareUnitlessValue: false })?.field !==
+    'value'
+  )
+    return null
+  if (
+    scratch.value === undefined ||
+    !Number.isFinite(scratch.value) ||
+    (category === 'resistor' ? scratch.value < 0 : scratch.value <= 0)
+  )
+    return null
   return { category, value, separator }
 }
 
@@ -358,7 +439,10 @@ export function classifyToken(
   // 原文（token）仍用于错误 raw / 调用方 display，不参与 tokenizer 或身份判定。
   const delimited = categoryDelimitedValue(token)
   if (delimited) {
-    if (delimited.category !== category) { state.requestErrors.push({ code: 'CATEGORY_LABEL_CONFLICT', field: 'category', raw: token }); return null }
+    if (delimited.category !== category) {
+      state.requestErrors.push({ code: 'CATEGORY_LABEL_CONFLICT', field: 'category', raw: token })
+      return null
+    }
     return classifyToken(category, delimited.value, state, registry, options)
   }
   const atom = normalizeSpecAtomWidth(token) ?? token
@@ -575,9 +659,12 @@ export function parseSearchQuery(
     // current 四维（§4.1）：仅电感定义电流 capability（§3 三类别矩阵），其他类别不解释电流标签。
     // 多词标签（rated current / saturation current / heat rating current）必须先于单词标签判断，
     // 否则 'rated current' 会被 'current' 覆盖为 effectiveCurrentLimit。
-    const currentSpan = category === 'inductor'
-      ? consumeCurrentLabel(tokens, i, currentState, (dim, value) => applyCurrentRequest(query, dim, value))
-      : 0
+    const currentSpan =
+      category === 'inductor'
+        ? consumeCurrentLabel(tokens, i, currentState, (dim, value) =>
+            applyCurrentRequest(query, dim, value)
+          )
+        : 0
     if (currentSpan) {
       i += currentSpan - 1
       continue
@@ -611,7 +698,8 @@ export function parseSearchQuery(
     }
 
     // 自由文本：未带单位的裸数字仍按既有行为成为裸值候选
-    if (classifyToken(category, token, query, seriesRegistry, { allowBareUnitlessValue: true })) continue
+    if (classifyToken(category, token, query, seriesRegistry, { allowBareUnitlessValue: true }))
+      continue
     query.textTokens.push(token)
   }
 
@@ -635,7 +723,15 @@ export function parseSearchQuery(
  */
 export function applyResistorSpec(
   query: SearchQuery,
-  spec: { package_: string; resistance: number; tolerance: string; power: number; unitless?: boolean; resistanceSpecified?: boolean; series?: 'GR' | 'AG' }
+  spec: {
+    package_: string
+    resistance: number
+    tolerance: string
+    power: number
+    unitless?: boolean
+    resistanceSpecified?: boolean
+    series?: 'GR' | 'AG'
+  }
 ): void {
   if (spec.package_) query.package ??= spec.package_
   if (spec.tolerance) query.tolerance ??= spec.tolerance
@@ -686,7 +782,11 @@ export function applyVoltageRequest(query: SearchQuery, value: number): void {
     return
   }
   if (!sameNumber(query.voltage, value)) {
-    query.requestErrors.push({ code: 'VOLTAGE_CONFLICT', field: 'voltage', raw: `${query.voltage}V / ${value}V` })
+    query.requestErrors.push({
+      code: 'VOLTAGE_CONFLICT',
+      field: 'voltage',
+      raw: `${query.voltage}V / ${value}V`
+    })
   }
 }
 
@@ -695,11 +795,20 @@ export function consumeResistorVoltageToken(token: string, query: SearchQuery): 
   if (V_VALUE.test(token)) {
     const value = parseVoltage(token)
     if (value > 0) applyVoltageRequest(query, value)
-    else query.requestErrors.push({ code: 'UNSUPPORTED_VOLTAGE_FORMAT', field: 'voltage', raw: token.trim() })
+    else
+      query.requestErrors.push({
+        code: 'UNSUPPORTED_VOLTAGE_FORMAT',
+        field: 'voltage',
+        raw: token.trim()
+      })
     return true
   }
   if (VALUE_WITH_VOLTAGE_SUFFIX.test(token)) {
-    query.requestErrors.push({ code: 'UNSUPPORTED_VOLTAGE_FORMAT', field: 'voltage', raw: token.trim() })
+    query.requestErrors.push({
+      code: 'UNSUPPORTED_VOLTAGE_FORMAT',
+      field: 'voltage',
+      raw: token.trim()
+    })
     return true
   }
   return false
@@ -716,7 +825,11 @@ export function currentRequestOf(query: SearchQuery): CurrentRequest {
 }
 
 /** 写入四维电流请求：同维度互相冲突 → 记录请求错误（停止自动判定，不任取其一） */
-export function applyCurrentRequest(query: SearchQuery, dim: CurrentDimension, value: number): void {
+export function applyCurrentRequest(
+  query: SearchQuery,
+  dim: CurrentDimension,
+  value: number
+): void {
   const error = mergeCurrentRequest(currentRequestOf(query), dim, value)
   if (error) query.requestErrors.push(error)
 }
@@ -724,5 +837,9 @@ export function applyCurrentRequest(query: SearchQuery, dim: CurrentDimension, v
 /** 写入 TCR 请求：无法数值化（等级码/复合温区）→ unsupported（调用方终止候选判定） */
 export function applyTcrRequest(query: SearchQuery, raw: string): void {
   if (query.tcr) return
-  query.tcr = parseTcrRequest(raw) ?? { kind: 'unsupported', raw: raw.trim(), code: 'UNSUPPORTED_TCR_FORMAT' }
+  query.tcr = parseTcrRequest(raw) ?? {
+    kind: 'unsupported',
+    raw: raw.trim(),
+    code: 'UNSUPPORTED_TCR_FORMAT'
+  }
 }

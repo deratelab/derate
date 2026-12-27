@@ -1,5 +1,11 @@
 /** Material file codec. Invoked in a disposable Worker after native resource preflight. */
-import { FILE_LIMITS, checkShape, checkText, type ExportedTable, type ImportedSheet } from './contract'
+import {
+  FILE_LIMITS,
+  checkShape,
+  checkText,
+  type ExportedTable,
+  type ImportedSheet
+} from './contract'
 import { inferBomHeader } from './bom-columns'
 import { rejectLegacyXls, type SpreadsheetFileFormat } from './format'
 
@@ -15,15 +21,24 @@ export interface ImportLayout {
 }
 function decodeText(bytes: Uint8Array, selected?: ImportLayout['encoding']): string {
   if (bytes[0] === 0xfe && bytes[1] === 0xff) throw new Error('file-encoding-invalid')
-  const bom = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le'
-    : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf ? 'utf-8' : undefined
+  const bom =
+    bytes[0] === 0xff && bytes[1] === 0xfe
+      ? 'utf-16le'
+      : bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf
+        ? 'utf-8'
+        : undefined
   const length = Math.min(bytes.length, 512)
-  let oddZeros = 0, evenZeros = 0
+  let oddZeros = 0,
+    evenZeros = 0
   for (let i = 0; i < length; i++) {
     if (bytes[i] === 0) i % 2 ? oddZeros++ : evenZeros++
   }
   if (bom && selected && selected !== bom) throw new Error('file-encoding-conflict')
-  const names = [selected ?? bom ?? (oddZeros > 2 && oddZeros * 4 >= length && evenZeros === 0 ? 'utf-16le' : 'utf-8')]
+  const names = [
+    selected ??
+      bom ??
+      (oddZeros > 2 && oddZeros * 4 >= length && evenZeros === 0 ? 'utf-16le' : 'utf-8')
+  ]
   if (!bom && !selected && names[0] === 'utf-8') names.push('gbk')
   for (const name of names) {
     if (name === 'gbk') {
@@ -32,8 +47,16 @@ function decodeText(bytes: Uint8Array, selected?: ImportLayout['encoding']): str
       let wellFormed = true
       for (let i = 0; i < bytes.length; i++) {
         if (bytes[i] < 0x80) continue
-        const lead = bytes[i], trail = bytes[++i]
-        if (lead < 0x81 || lead > 0xfe || trail === undefined || trail < 0x40 || trail > 0xfe || trail === 0x7f) {
+        const lead = bytes[i],
+          trail = bytes[++i]
+        if (
+          lead < 0x81 ||
+          lead > 0xfe ||
+          trail === undefined ||
+          trail < 0x40 ||
+          trail > 0xfe ||
+          trail === 0x7f
+        ) {
           wellFormed = false
           break
         }
@@ -43,14 +66,17 @@ function decodeText(bytes: Uint8Array, selected?: ImportLayout['encoding']): str
     try {
       const text = new TextDecoder(name, { fatal: true }).decode(bytes)
       if (!text.includes('\0')) return text
-    } catch { /* Try the next strictly decodable encoding. */ }
+    } catch {
+      /* Try the next strictly decodable encoding. */
+    }
   }
   throw new Error('file-encoding-invalid')
 }
 /** Strict quoted delimited text without formula execution or value coercion. */
 function delimited(text: string, separator: string): { fields: string[]; line: number }[] {
   const rows: { fields: string[]; line: number }[] = []
-  let physical = 1, start = 1
+  let physical = 1,
+    start = 1
   let row: string[] = []
   let value = ''
   let quoted = false
@@ -102,7 +128,10 @@ function delimited(text: string, separator: string): { fields: string[]; line: n
   if (value || row.length || closed) line()
   return rows
 }
-function inferDelimiter(text: string, fallback: ',' | ';' | '\t'): { fields: string[]; line: number }[] {
+function inferDelimiter(
+  text: string,
+  fallback: ',' | ';' | '\t'
+): { fields: string[]; line: number }[] {
   type Candidate = {
     rows: { fields: string[]; line: number }[]
     headerCols: number
@@ -122,18 +151,16 @@ function inferDelimiter(text: string, fallback: ',' | ';' | '\t'): { fields: str
         .slice(headerIdx)
         .filter((row) => row.fields.some((cell) => cell.trim() !== ''))
       const matchedFromHeader =
-        headerCols > 1
-          ? bodyFromHeader.filter((row) => row.fields.length === headerCols).length
-          : 0
+        headerCols > 1 ? bodyFromHeader.filter((row) => row.fields.length === headerCols).length : 0
       const matchedAll =
-        headerCols > 1
-          ? nonEmpty.filter((row) => row.fields.length === headerCols).length
-          : 0
+        headerCols > 1 ? nonEmpty.filter((row) => row.fields.length === headerCols).length : 0
       candidates.push({
         rows,
         headerCols,
         consistentFromHeader:
-          headerCols > 1 && bodyFromHeader.length > 0 && matchedFromHeader === bodyFromHeader.length,
+          headerCols > 1 &&
+          bodyFromHeader.length > 0 &&
+          matchedFromHeader === bodyFromHeader.length,
         consistentAll: headerCols > 1 && nonEmpty.length > 0 && matchedAll === nonEmpty.length,
         matchRatio: nonEmpty.length ? matchedAll / nonEmpty.length : 0
       })
@@ -157,7 +184,11 @@ function inferDelimiter(text: string, fallback: ',' | ';' | '\t'): { fields: str
   throw new Error('file-delimiter-ambiguous')
 }
 
-export async function parseImport(bytes: Uint8Array, format: FileFormat, layout: ImportLayout = {}): Promise<ImportedSheet> {
+export async function parseImport(
+  bytes: Uint8Array,
+  format: FileFormat,
+  layout: ImportLayout = {}
+): Promise<ImportedSheet> {
   if (bytes.byteLength > FILE_LIMITS.bytes) throw new Error('file-limit')
   rejectLegacyXls(bytes, format)
   if (format === 'xlsx') {
@@ -173,7 +204,10 @@ export async function parseImport(bytes: Uint8Array, format: FileFormat, layout:
       : inferDelimiter(text, fallback)
   const columnCount = data.reduce((max, row) => Math.max(max, row.fields.length), 0)
   checkShape(data.length, columnCount)
-  const index = layout.headerRow === undefined ? inferBomHeader(data.slice(0, 16).map(row => row.fields)) : data.findIndex((row) => row.line === layout.headerRow)
+  const index =
+    layout.headerRow === undefined
+      ? inferBomHeader(data.slice(0, 16).map((row) => row.fields))
+      : data.findIndex((row) => row.line === layout.headerRow)
   if (index < 0) throw new Error('file-header-invalid')
   const header = Array.from({ length: columnCount }, (_, i) => data[index]?.fields[i] ?? '')
   return {
@@ -183,7 +217,10 @@ export async function parseImport(bytes: Uint8Array, format: FileFormat, layout:
     rows: data.slice(index + 1).map(({ fields, line }) => ({
       rowNumber: line,
       cells: header.map((name, column) => ({
-        column, name, rawValue: fields[column] ?? null, display: fields[column] ?? '',
+        column,
+        name,
+        rawValue: fields[column] ?? null,
+        display: fields[column] ?? '',
         empty: fields[column] === undefined || fields[column] === ''
       }))
     }))

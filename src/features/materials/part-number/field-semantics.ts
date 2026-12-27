@@ -9,7 +9,11 @@
  * - 输入值已由调用方解析；本层不新增单位或文本解析实现。
  */
 import type { PartCategory, ParsedParam } from '@/domain/part-number/types'
-import type { CapabilityRequest, CandidateRequest, RequestContext } from '@/domain/part-number/request'
+import type {
+  CapabilityRequest,
+  CandidateRequest,
+  RequestContext
+} from '@/domain/part-number/request'
 
 /** capability 字段名（与 `CapabilityRequest` 一一对应） */
 export type CapabilityField = keyof CapabilityRequest
@@ -22,7 +26,10 @@ export type CapabilityField = keyof CapabilityRequest
 export const CAPABILITY_FIELD_APPLICABILITY: Readonly<
   Record<PartCategory, readonly CapabilityField[]>
 > = {
-  mcu: [], dcdc: [], ldo: [], charger: [],
+  mcu: [],
+  dcdc: [],
+  ldo: [],
+  charger: [],
   resistor: ['tolerance', 'power', 'voltage', 'temperature', 'tcr'],
   inductor: ['tolerance', 'dcrLimit', 'current', 'temperature', 'tcr'],
   mlcc: ['tolerance', 'voltage', 'temperature', 'tcr']

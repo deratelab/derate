@@ -25,12 +25,16 @@ const wurthWe: ManufacturerRule = {
       parse: (m) => {
         const typeNum = m[2]
         const seriesMap: Record<string, string> = {
-          '042': 'WE-TPC', '043': 'WE-LHMI', '777': 'WE-PD',
-          '778': 'WE-PD2', '373': 'WE-LQS', '040': 'WE-LQS'
+          '042': 'WE-TPC',
+          '043': 'WE-LHMI',
+          '777': 'WE-PD',
+          '778': 'WE-PD2',
+          '373': 'WE-LQS',
+          '040': 'WE-LQS'
         }
         const series = seriesMap[typeNum] || `744${typeNum}`
         const valCode = parseInt(m[3])
-        const lVal = valCode / 10  // 10x = x.x μH
+        const lVal = valCode / 10 // 10x = x.x μH
 
         const params: ParsedParam[] = [
           { name: '系列', value: series, description: 'Würth 功率电感' },

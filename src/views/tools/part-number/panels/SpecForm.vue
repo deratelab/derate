@@ -141,7 +141,10 @@ const hasAnyValue = computed(() =>
         <template #label>
           <span class="voltage-label">
             {{ t('materials.voltage') }}
-            <el-tooltip :content="t('materials.check-package-maximum-working-voltage-only')" placement="top">
+            <el-tooltip
+              :content="t('materials.check-package-maximum-working-voltage-only')"
+              placement="top"
+            >
               <el-icon
                 class="voltage-label-hint"
                 tabindex="0"
@@ -301,8 +304,12 @@ const hasAnyValue = computed(() =>
     </template>
 
     <el-form-item class="spec-form-actions">
-      <el-button type="primary" @click="emit('match')">{{ t('materials.match-specifications') }}</el-button>
-      <el-button v-if="hasAnyValue" text @click="emit('reset')">{{ t('materials.clear-criteria') }}</el-button>
+      <el-button type="primary" @click="emit('match')">{{
+        t('materials.match-specifications')
+      }}</el-button>
+      <el-button v-if="hasAnyValue" text @click="emit('reset')">{{
+        t('materials.clear-criteria')
+      }}</el-button>
     </el-form-item>
   </el-form>
 </template>

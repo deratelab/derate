@@ -49,25 +49,36 @@ export class MaterialSelection {
     if (key !== undefined && this.context().catalogRules?.key !== key)
       throw new Error('catalog-local-refresh-required')
   }
-  private async verifiedDecision(rowId: string, view: BusinessRunView, decision: BusinessDecision): Promise<BusinessDecision> {
+  private async verifiedDecision(
+    rowId: string,
+    view: BusinessRunView,
+    decision: BusinessDecision
+  ): Promise<BusinessDecision> {
     const assertLocalEligibility = () => {
       this.assertSelectionContext(rowId, view)
       if (decision.fact.source !== 'catalog-local') return
       const live = this.context()
       const captured = this.pools.get(rowId)?.preference
       const row = this.workspace.row(rowId)
-      if (!captured || captured.revision !== live.recommendation.revision ||
-        (row?.lastRun?.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision !== live.policy.revision ||
-        !this.recommendationFor(rowId, decision)?.allowed)
+      if (
+        !captured ||
+        captured.revision !== live.recommendation.revision ||
+        (row?.lastRun?.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision !==
+          live.policy.revision ||
+        !this.recommendationFor(rowId, decision)?.allowed
+      )
         throw new Error('preference-changed-rerun-required')
     }
     assertLocalEligibility()
     let source = decision.fact
     if (source.source === 'catalog-local') {
       const projected = this.context().facts.find((fact) => fact.identity === source.identity)
-      if (!projected || !mayAuthorizeLocalCatalog(source) ||
+      if (
+        !projected ||
+        !mayAuthorizeLocalCatalog(source) ||
         JSON.stringify(projected.entry) !== JSON.stringify(source.entry) ||
-        JSON.stringify(projected.evidence) !== JSON.stringify(source.evidence))
+        JSON.stringify(projected.evidence) !== JSON.stringify(source.evidence)
+      )
         throw new Error('catalog-local-projection-invalid')
       source = projected
     }
@@ -91,7 +102,9 @@ export class MaterialSelection {
     view: BusinessRunView,
     identity: string
   ): Promise<BusinessDecision | undefined> {
-    for await (const page of readCandidatePages(this.computation, view, () => this.pools.assertOwner(rowId, view))) {
+    for await (const page of readCandidatePages(this.computation, view, () =>
+      this.pools.assertOwner(rowId, view)
+    )) {
       const found = page.find((candidate) => candidate.fact.identity === identity)
       if (found) return found
     }
@@ -158,9 +171,7 @@ export class MaterialSelection {
     recommendation?: BusinessRecommendation
   ): Promise<void> {
     if (!reason.trim()) throw new Error('manual-reason-required')
-    const expectedSelection = this.selectionVersion(
-      this.workspace.row(rowId)?.selection ?? null
-    )
+    const expectedSelection = this.selectionVersion(this.workspace.row(rowId)?.selection ?? null)
     const { view, found } = await this.resolveDecision(rowId, decision)
     return this.commitSelection(rowId, view, found, reason, recommendation, expectedSelection)
   }
@@ -185,7 +196,10 @@ export class MaterialSelection {
         this.selectionVersion(row.selection) !== expectedSelection
       )
         throw new Error('session-selection-superseded')
-      const selection = { ...this.selectionSnapshot(found, reason, recommendation, row.request), manual }
+      const selection = {
+        ...this.selectionSnapshot(found, reason, recommendation, row.request),
+        manual
+      }
       const history = this.replacedHistory(row)
       return {
         ...doc,
@@ -364,23 +378,30 @@ export class MaterialSelection {
     return { removed: selected.length, retained: confirmed }
   }
   async applyVerified(rowId: string, decision: BusinessDecision): Promise<void> {
-    if (!mayAuthorizeLocalCatalog(decision.fact) || !decision.eligibleForVerifiedSelection) throw new Error('candidate-confirmation-ineligible')
+    if (!mayAuthorizeLocalCatalog(decision.fact) || !decision.eligibleForVerifiedSelection)
+      throw new Error('candidate-confirmation-ineligible')
     const view = this.pools.view(rowId)
     if (!view) throw new Error('row-pool-not-loaded')
-    const expectedSelection = this.selectionVersion(
-      this.workspace.row(rowId)?.selection ?? null
-    )
+    const expectedSelection = this.selectionVersion(this.workspace.row(rowId)?.selection ?? null)
     const observed = await this.resolveDecision(rowId, decision)
     const found = await this.verifiedDecision(rowId, view, observed.found)
     if (this.selectionVersion(this.workspace.row(rowId)?.selection ?? null) !== expectedSelection)
       throw new Error('session-selection-superseded')
-    await this.workspace.applyVerified({
-      rowId,
-      automatic: false,
-      factIdentity: found.fact.identity,
-      runId: view.id
-    }, this.selectionSnapshot(found, '用户采用当前运行的库内已核验记录',
-      this.recommendationFor(rowId, found), view.request), () => this.assertSelectionContext(rowId, view))
+    await this.workspace.applyVerified(
+      {
+        rowId,
+        automatic: false,
+        factIdentity: found.fact.identity,
+        runId: view.id
+      },
+      this.selectionSnapshot(
+        found,
+        '用户采用当前运行的库内已核验记录',
+        this.recommendationFor(rowId, found),
+        view.request
+      ),
+      () => this.assertSelectionContext(rowId, view)
+    )
   }
 
   /**
@@ -395,7 +416,8 @@ export class MaterialSelection {
     if (row.selection.trust === 'catalog-verified') return
     // Source identity is already immutable on a derived selection; no parallel runtime link index.
     const sourceRowId = typeof row.source.selectionOf === 'string' ? row.source.selectionOf : rowId
-    const runId = typeof row.source.selectionRunId === 'string' ? row.source.selectionRunId : row.lastRun?.id
+    const runId =
+      typeof row.source.selectionRunId === 'string' ? row.source.selectionRunId : row.lastRun?.id
     const view = this.pools.view(sourceRowId)
     if (!view || view.id !== runId) throw new Error('selection-source-run-unavailable')
     if (view.blocked) throw new Error('selection-input-unresolved')
@@ -405,16 +427,39 @@ export class MaterialSelection {
     const found = await this.verifiedDecision(sourceRowId, view, observed)
     const recommendation = this.recommendationFor(sourceRowId, found)
     const expected = this.selectionVersion(row.selection)
-    if(this.selectionVersion(this.workspace.current.rows.find(item=>item.id===rowId)?.selection??null)!==expected)throw new Error('workspace-selection-superseded')
-    await this.workspace.applyVerified({rowId,automatic:false,factIdentity:found.fact.identity,runId:view.id},
-      this.selectionSnapshot(found,'用户采用当前运行的库内已核验记录',recommendation,row.request), () => this.assertSelectionContext(sourceRowId, view))
+    if (
+      this.selectionVersion(
+        this.workspace.current.rows.find((item) => item.id === rowId)?.selection ?? null
+      ) !== expected
+    )
+      throw new Error('workspace-selection-superseded')
+    await this.workspace.applyVerified(
+      { rowId, automatic: false, factIdentity: found.fact.identity, runId: view.id },
+      this.selectionSnapshot(
+        found,
+        '用户采用当前运行的库内已核验记录',
+        recommendation,
+        row.request
+      ),
+      () => this.assertSelectionContext(sourceRowId, view)
+    )
   }
 
   /** Production scans in the Worker. In-process ports can supply bounded pages instead. */
-  private async choice(rowId: string, view: BusinessRunView, allowDraft: boolean,
-    current: () => void): Promise<AutomaticChoice> {
+  private async choice(
+    rowId: string,
+    view: BusinessRunView,
+    allowDraft: boolean,
+    current: () => void
+  ): Promise<AutomaticChoice> {
     const captured = this.pools.get(rowId)?.preference
-    if (!captured || !view.request || !view.complete || view.blocked || view.totalCount !== view.availableCount)
+    if (
+      !captured ||
+      !view.request ||
+      !view.complete ||
+      view.blocked ||
+      view.totalCount !== view.availableCount
+    )
       return { judgment: { state: 'pending', reason: 'incomplete' } }
     if (this.computation.automaticChoice)
       return this.computation.automaticChoice(view.id, captured, allowDraft)
@@ -427,11 +472,22 @@ export class MaterialSelection {
       }
     }
     let winner: BusinessDecision | undefined
-    const judgment = assessCandidatePool({
-      complete: true, totalCount: view.totalCount, availableCount: view.availableCount,
-      page: (start, limit) => rows.slice(start, start + limit)
-    }, view.request, this.workspace.current.settings.preferred, captured, allowDraft,
-    { aborted: false }, (row) => { winner = row })
+    const judgment = assessCandidatePool(
+      {
+        complete: true,
+        totalCount: view.totalCount,
+        availableCount: view.availableCount,
+        page: (start, limit) => rows.slice(start, start + limit)
+      },
+      view.request,
+      this.workspace.current.settings.preferred,
+      captured,
+      allowDraft,
+      { aborted: false },
+      (row) => {
+        winner = row
+      }
+    )
     return { judgment, winner }
   }
 
@@ -439,28 +495,57 @@ export class MaterialSelection {
     const view = this.pools.view(rowId)
     const row = this.workspace.row(rowId)
     const captured = this.pools.get(rowId)?.preference
-    if (!view?.complete || !view.request || view.blocked || !row || !captured || row.lastRun?.summary.replacementOutcome) return
+    if (
+      !view?.complete ||
+      !view.request ||
+      view.blocked ||
+      !row ||
+      !captured ||
+      row.lastRun?.summary.replacementOutcome
+    )
+      return
     const eda = row.source.eda
-    if (eda && typeof eda === 'object' && 'allowAutomatic' in eda && eda.allowAutomatic !== true) return
+    if (eda && typeof eda === 'object' && 'allowAutomatic' in eda && eda.allowAutomatic !== true)
+      return
     const current = () => this.assertSelectionContext(rowId, view)
     const { winner, judgment } = await this.choice(rowId, view, false, current)
     current()
-    if (this.workspace.row(rowId)?.lastRun?.id !== view.id || captured.revision !== this.context().recommendation.revision ||
-        (row.lastRun?.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision !== this.context().policy.revision) return
-    if (winner && judgment.state !== 'pending' && judgment.source === 'verified' &&
-        judgment.identity === winner.fact.identity && !judgment.unresolvedTie &&
-        winner.eligibleForVerifiedSelection && mayAuthorizeLocalCatalog(winner.fact) &&
-        this.recommendationFor(rowId, winner).allowed && automaticAssessment(winner, view.request).allowed)
+    if (
+      this.workspace.row(rowId)?.lastRun?.id !== view.id ||
+      captured.revision !== this.context().recommendation.revision ||
+      (row.lastRun?.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision !==
+        this.context().policy.revision
+    )
+      return
+    if (
+      winner &&
+      judgment.state !== 'pending' &&
+      judgment.source === 'verified' &&
+      judgment.identity === winner.fact.identity &&
+      !judgment.unresolvedTie &&
+      winner.eligibleForVerifiedSelection &&
+      mayAuthorizeLocalCatalog(winner.fact) &&
+      this.recommendationFor(rowId, winner).allowed &&
+      automaticAssessment(winner, view.request).allowed
+    )
       return winner.fact.identity
   }
 
   async autoApply(
     rowId: string,
     mode: 'catalog-verified' | 'bom-default' = 'catalog-verified'
-  ): Promise<{ outcome: 'selected' | 'drafted' | 'retained' | 'exhausted' | 'blocked'; checked: number; reason?: string; field?: string }> {
+  ): Promise<{
+    outcome: 'selected' | 'drafted' | 'retained' | 'exhausted' | 'blocked'
+    checked: number
+    reason?: string
+    field?: string
+  }> {
     if (mode === 'bom-default') {
       const row = this.workspace.row(rowId)
-      if ((row?.source.input as BusinessInput | undefined)?.kind !== 'bom' || typeof row?.source.selectionOf === 'string')
+      if (
+        (row?.source.input as BusinessInput | undefined)?.kind !== 'bom' ||
+        typeof row?.source.selectionOf === 'string'
+      )
         throw new Error('bom-default-input-required')
     }
     if (this.workspace.row(rowId)?.selection) return { outcome: 'retained', checked: 0 }
@@ -471,7 +556,12 @@ export class MaterialSelection {
     if (eda && typeof eda === 'object' && 'allowAutomatic' in eda && eda.allowAutomatic !== true)
       return { outcome: 'blocked', checked: 0 }
     const lastRun = target?.lastRun
-    if (!target?.request || lastRun?.id !== view.id || lastRun.state !== 'completed' || lastRun.summary.replacementOutcome)
+    if (
+      !target?.request ||
+      lastRun?.id !== view.id ||
+      lastRun.state !== 'completed' ||
+      lastRun.summary.replacementOutcome
+    )
       return { outcome: 'blocked', checked: 0 }
     if (
       (lastRun?.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision !==
@@ -480,19 +570,14 @@ export class MaterialSelection {
       throw new Error('policy-changed-rerun-required')
     // 推荐偏好变化不清已核验选用目标或人工操作，只取消尚未发布的旧自动决定；历史结果按本次捕获展示。
     const captured = this.pools.get(rowId)?.preference
-    if (
-      captured &&
-      captured.revision !== this.context().recommendation.revision
-    )
+    if (captured && captured.revision !== this.context().recommendation.revision)
       throw new Error('preference-changed-rerun-required')
     const previousAutomatic = this.automaticRuns.get(rowId)
     if (previousAutomatic) previousAutomatic.aborted = true
     const automatic = { aborted: false }
     this.automaticRuns.set(rowId, automatic)
     try {
-      const originalSelection = this.selectionVersion(
-        this.workspace.row(rowId)?.selection ?? null
-      )
+      const originalSelection = this.selectionVersion(this.workspace.row(rowId)?.selection ?? null)
       const current = () => {
         if (automatic.aborted) throw new Error('cancelled')
         this.assertSelectionContext(rowId, view)
@@ -517,11 +602,13 @@ export class MaterialSelection {
       current()
       const checked = view.availableCount
       if (judgment.state === 'pending') {
-        if (['reference', 'no-candidate'].includes(judgment.reason)) return { outcome: 'exhausted', checked }
+        if (['reference', 'no-candidate'].includes(judgment.reason))
+          return { outcome: 'exhausted', checked }
         return { outcome: 'blocked', checked, reason: judgment.reason, field: judgment.field }
       }
       if (judgment.unresolvedTie) return { outcome: 'blocked', checked, reason: 'equivalent' }
-      if (!winner || winner.fact.identity !== judgment.identity) throw new Error('candidate-not-in-pool')
+      if (!winner || winner.fact.identity !== judgment.identity)
+        throw new Error('candidate-not-in-pool')
       const recommendation = this.recommendationFor(rowId, winner)
       const check = automaticAssessment(winner, target.request)
       if (!recommendation.allowed || !check.allowed || judgment.source !== check.source)
@@ -531,14 +618,28 @@ export class MaterialSelection {
         current()
         await this.workspace.applyVerified(
           { rowId, automatic: true, factIdentity: winner.fact.identity, runId: view.id },
-          this.selectionSnapshot(verified, '完整候选池判定通过，采用库内已核验记录', recommendation, target.request),
+          this.selectionSnapshot(
+            verified,
+            '完整候选池判定通过，采用库内已核验记录',
+            recommendation,
+            target.request
+          ),
           current
         )
         return { outcome: 'selected', checked }
       }
-      if (!allowDraft || winner.fact.source !== 'rule-generated') throw new Error('candidate-confirmation-ineligible')
-      await this.commitSelection(rowId, view, winner, '完整候选池判定通过，填入未核验规则草稿',
-        recommendation, originalSelection, false, current)
+      if (!allowDraft || winner.fact.source !== 'rule-generated')
+        throw new Error('candidate-confirmation-ineligible')
+      await this.commitSelection(
+        rowId,
+        view,
+        winner,
+        '完整候选池判定通过，填入未核验规则草稿',
+        recommendation,
+        originalSelection,
+        false,
+        current
+      )
       return { outcome: 'drafted', checked }
     } finally {
       if (this.automaticRuns.get(rowId) === automatic) this.automaticRuns.delete(rowId)

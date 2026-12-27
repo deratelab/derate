@@ -1,6 +1,10 @@
 import { ElMessage } from 'element-plus'
 import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
-import { calcPresetErrorMessage, type LoadCalcPresetResult, type SaveCalcPresetResult } from '@/features/calculator/calcPreset'
+import {
+  calcPresetErrorMessage,
+  type LoadCalcPresetResult,
+  type SaveCalcPresetResult
+} from '@/features/calculator/calcPreset'
 
 // 保留不完整原文，交给预设字段校验拒绝，避免空串被 Number 转成 0。
 export function numOrRaw(raw: string): number | string {
@@ -16,8 +20,12 @@ export function reportPresetSave(
     ElMessage.success(success)
     return
   }
-  const detail = result.reason === 'invalid' ? invalid
-    : result.reason === 'storage' ? calcPresetErrorMessage(result.error) : '参数无效'
+  const detail =
+    result.reason === 'invalid'
+      ? invalid
+      : result.reason === 'storage'
+        ? calcPresetErrorMessage(result.error)
+        : '参数无效'
   ElMessage.error('保存预设失败：' + detail)
 }
 

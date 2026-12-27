@@ -5,8 +5,8 @@ export type ESeriesName = 'E12' | 'E24' | 'E96'
 export const E12: readonly number[] = [100, 120, 150, 180, 220, 270, 330, 390, 470, 560, 680, 820]
 
 export const E24: readonly number[] = [
-  100, 110, 120, 130, 150, 160, 180, 200, 220, 240, 270, 300,
-  330, 360, 390, 430, 470, 510, 560, 620, 680, 750, 820, 910
+  100, 110, 120, 130, 150, 160, 180, 200, 220, 240, 270, 300, 330, 360, 390, 430, 470, 510, 560,
+  620, 680, 750, 820, 910
 ]
 
 // IEC E96 nominal values in one decade (Vishay, https://www.vishay.com/docs/28372/e-series.pdf).
@@ -80,7 +80,10 @@ export const STANDARD_CAPACITOR_VOLTAGES_V: readonly number[] = [
 ]
 
 /** 按工作电压与裕量倍数向上推荐 MLCC 标准耐压档（超出 1000V 返回 null） */
-export function recommendCapacitorVoltageV(workingVoltageV: number, marginFactor = 1.5): number | null {
+export function recommendCapacitorVoltageV(
+  workingVoltageV: number,
+  marginFactor = 1.5
+): number | null {
   positive(workingVoltageV, '电容工作电压')
   positive(marginFactor, '电容耐压裕量系数')
   const required = workingVoltageV * marginFactor

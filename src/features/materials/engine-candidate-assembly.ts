@@ -4,11 +4,11 @@ import {
   type BusinessDecision,
   type BusinessFact
 } from './part-number/candidate-evaluation'
-import {
-  generatedBusinessFact,
-  parsedBusinessCandidate
-} from './part-number/candidate-sources'
-import type { BusinessParseMatch, BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
+import { generatedBusinessFact, parsedBusinessCandidate } from './part-number/candidate-sources'
+import type {
+  BusinessParseMatch,
+  BusinessParseResult
+} from '@/domain/part-number/rule-core/business-parser'
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
 import type { CandidateRequest } from '@/domain/part-number/request'
 import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
@@ -352,9 +352,7 @@ function equivalentTargetFacts(
       match.partNumber,
       match.provenance,
       match.skuVerified,
-      match.parameters
-        .map((parameter) => JSON.stringify([parameter.name, parameter.value]))
-        .sort()
+      match.parameters.map((parameter) => JSON.stringify([parameter.name, parameter.value])).sort()
     ])
     const group = groups.get(key)
     if (group) group.push(match)
@@ -380,27 +378,34 @@ export function verifyExplicitTarget(
   toParsedFact: (match: BusinessParseMatch) => BusinessFact
 ): BusinessDecision {
   const target = trimCatalogMpn(partNumber)
-  if (!target || partNumber.length > 512)
-    throw new Error('target-context-unavailable')
+  if (!target || partNumber.length > 512) throw new Error('target-context-unavailable')
   if (context.blocked) throw new Error('target-context-blocked')
   const signed = (factIndex.catalogParts.get(target) ?? [])
     .map(({ fact }) => fact)
     .filter((fact) => fact.entry.category === context.request.category)
   if (signed.length > 1) throw new Error('target-identity-ambiguous')
   const parsed = decode(target)
-  const sameRuleKey = signed.length === 1 && parsed?.status === 'matched' &&
-    parsed.matches.every((match) => ruleCatalogKey(toParsedFact(match)) === signed[0].entry.localCatalog?.partKey)
+  const sameRuleKey =
+    signed.length === 1 &&
+    parsed?.status === 'matched' &&
+    parsed.matches.every(
+      (match) => ruleCatalogKey(toParsedFact(match)) === signed[0].entry.localCatalog?.partKey
+    )
   if (signed.length === 1 && !sameRuleKey) {
     // A sole unmapped Catalog entry may be reviewed manually, without borrowing a rule's evidence.
     if (parsed?.status === 'matched' && signed[0].entry.catalogPreferenceId)
       throw new Error('target-identity-ambiguous')
     const signedSlug = signed[0].entry.localCatalog?.manufacturerSlug
-    const conflictingTombstones = findCatalogTombstonesForMpn(context.run.catalogRules, target).filter(
-      (match) => !signedSlug || match.manufacturerSlug !== signedSlug
-    )
+    const conflictingTombstones = findCatalogTombstonesForMpn(
+      context.run.catalogRules,
+      target
+    ).filter((match) => !signedSlug || match.manufacturerSlug !== signedSlug)
     if (conflictingTombstones.length > 0) throw new Error('target-identity-ambiguous')
   }
-  if (parsed?.status === 'matched' && new Set(parsed.matches.map((match) => match.category)).size > 1)
+  if (
+    parsed?.status === 'matched' &&
+    new Set(parsed.matches.map((match) => match.category)).size > 1
+  )
     throw new Error('target-identity-ambiguous')
   if (parsed?.status === 'matched' && parsed.matches[0]?.category !== context.request.category)
     throw new Error('target-category-conflict')
@@ -492,14 +497,18 @@ export function readCatalogDetailsPage(
     const fact = catalogs[Math.floor(index / Math.max(1, rules.length))]
     const other = rules[index % Math.max(1, rules.length)]
     const localCatalogItem = fact.evidence.localCatalogItem as LocalCatalogItem
-    const check = other ? verifyLocalCatalogFact(associationRuleCandidate(other), localCatalogItem) : null
+    const check = other
+      ? verifyLocalCatalogFact(associationRuleCandidate(other), localCatalogItem)
+      : null
     items.push({
       runId: id,
       candidateIdentity,
       catalogIdentity: fact.identity,
       localCatalogItem,
-      rule: other ? { identity: other.identity, source: other.source, evidence: other.evidence } : null,
-      state: fact.parameterSupport === 'opaque' ? 'opaque' : check?.state ?? 'unknown',
+      rule: other
+        ? { identity: other.identity, source: other.source, evidence: other.evidence }
+        : null,
+      state: fact.parameterSupport === 'opaque' ? 'opaque' : (check?.state ?? 'unknown'),
       fields: check?.fields ?? [],
       decision: decisions.get(fact.identity) ?? null
     })

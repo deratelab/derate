@@ -137,7 +137,13 @@ const tdkSpmRule: ManufacturerRule = {
           { name: '系列', value: 'SPM', description: 'TDK 大电流功率电感' },
           ...(verified
             ? [{ name: '尺寸', value: verified, description: 'L×W mm（原厂名义尺寸）' }]
-            : [{ name: '封装代号', value: code, description: '未核实物理尺寸，不作 footprint 约束' }]),
+            : [
+                {
+                  name: '封装代号',
+                  value: code,
+                  description: '未核实物理尺寸，不作 footprint 约束'
+                }
+              ]),
           { name: '电感量', value: `${lVal} μH`, description: '标称值' },
           { name: '精度', value: TDK_TOLERANCE[m[5].toUpperCase()] || '±20%', description: '' }
         ]
@@ -148,4 +154,8 @@ const tdkSpmRule: ManufacturerRule = {
 }
 
 /** Shared immutable rule assets; registration belongs to the calling engine. */
-export const ruleDefinitions: readonly ManufacturerRule[] = Object.freeze([tdkVlsRule, tdkClfRule, tdkSpmRule])
+export const ruleDefinitions: readonly ManufacturerRule[] = Object.freeze([
+  tdkVlsRule,
+  tdkClfRule,
+  tdkSpmRule
+])

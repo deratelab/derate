@@ -10,7 +10,10 @@ import {
 } from '@/features/catalog-records/local-catalog'
 import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
 import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
-import type { CatalogApplicationDetails, MaterialApplication } from '@/features/materials/material-application'
+import type {
+  CatalogApplicationDetails,
+  MaterialApplication
+} from '@/features/materials/material-application'
 import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
 
 interface CandidateDetailPort {
@@ -20,11 +23,17 @@ interface CandidateDetailPort {
 }
 
 /** Detail and viewport are page-local; the Catalog application still owns facts and generation. */
-export function useCandidateDetails({ application, currentRowId, catalogState }: CandidateDetailPort) {
+export function useCandidateDetails({
+  application,
+  currentRowId,
+  catalogState
+}: CandidateDetailPort) {
   const detailRow = shallowRef<BusinessCandidateRow | null>(null)
   const detailOpaque = shallowRef<BusinessFact | null>(null)
   const detailPower = shallowRef<LocalCatalogItem | null>(null)
-  const detailOpen = computed(() => detailRow.value !== null || detailOpaque.value !== null || detailPower.value !== null)
+  const detailOpen = computed(
+    () => detailRow.value !== null || detailOpaque.value !== null || detailPower.value !== null
+  )
   const detailWide = ref(false)
   const detailDrawerOpen = ref(false)
   let detailMediaQuery: MediaQueryList | null = null
@@ -54,7 +63,11 @@ export function useCandidateDetails({ application, currentRowId, catalogState }:
         return
       detailCatalog.value = page
       const source = catalogState.value.summary?.state
-      if (offset === 0 && !page.catalogIdentityCount && (source === 'no-active' || source === 'no-verified')) {
+      if (
+        offset === 0 &&
+        !page.catalogIdentityCount &&
+        (source === 'no-active' || source === 'no-verified')
+      ) {
         ElMessage.info(t('materials.no-verified-records-rules-still-viewable'))
       }
     } catch (reason) {
@@ -97,7 +110,8 @@ export function useCandidateDetails({ application, currentRowId, catalogState }:
     })
       .then((detail) => {
         if (revision !== detailCatalogRevision || detailPower.value !== item) return
-        if (!sameLocalCatalogProjection(item, detail)) throw new Error('catalog-local-projection-invalid')
+        if (!sameLocalCatalogProjection(item, detail))
+          throw new Error('catalog-local-projection-invalid')
         const identity = localCatalogIdentity(item, generation)
         detailCatalog.value = {
           runId: 'power-filter',
@@ -180,8 +194,22 @@ export function useCandidateDetails({ application, currentRowId, catalogState }:
   }
 
   return {
-    detailRow, detailOpaque, detailOpen, detailWide, detailDrawerOpen, detailCatalog,
-    detailCatalogLoading, detailCatalogError, loadDetailCatalog, openDetail, openOpaqueDetail, openPowerDetail,
-    closeDetail, onDetailDrawerBeforeClose, onDetailDrawerChange, bindDetailViewport, unbindDetailViewport
+    detailRow,
+    detailOpaque,
+    detailOpen,
+    detailWide,
+    detailDrawerOpen,
+    detailCatalog,
+    detailCatalogLoading,
+    detailCatalogError,
+    loadDetailCatalog,
+    openDetail,
+    openOpaqueDetail,
+    openPowerDetail,
+    closeDetail,
+    onDetailDrawerBeforeClose,
+    onDetailDrawerChange,
+    bindDetailViewport,
+    unbindDetailViewport
   }
 }

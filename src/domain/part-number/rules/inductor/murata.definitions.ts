@@ -12,8 +12,14 @@ import type { ManufacturerRule, ParsedParam } from '../../types'
 // ═══════════════════════════════════════════════════════
 
 const LQH_SIZE: Record<string, string> = {
-  '2': '0805', '3': '1210', '32': '1210', '43': '1812',
-  '5': '2020', '55': '2220', '6': '2525', '66': '3030'
+  '2': '0805',
+  '3': '1210',
+  '32': '1210',
+  '43': '1812',
+  '5': '2020',
+  '55': '2220',
+  '6': '2525',
+  '66': '3030'
 }
 
 const murataLqhRule: ManufacturerRule = {
@@ -151,7 +157,12 @@ function formatInductance(h: number): string {
 
 function getTolerance(code: string): string {
   const t: Record<string, string> = {
-    J: '±5%', K: '±10%', M: '±20%', D: '±0.5%', F: '±1%', G: '±2%'
+    J: '±5%',
+    K: '±10%',
+    M: '±20%',
+    D: '±0.5%',
+    F: '±1%',
+    G: '±2%'
   }
   return t[code.toUpperCase()] || `码: ${code}`
 }
@@ -159,4 +170,8 @@ function getTolerance(code: string): string {
 // 注册
 
 /** Shared immutable rule assets; registration belongs to the calling engine. */
-export const ruleDefinitions: readonly ManufacturerRule[] = Object.freeze([murataLqhRule, murataLqwRule, murataGeneral])
+export const ruleDefinitions: readonly ManufacturerRule[] = Object.freeze([
+  murataLqhRule,
+  murataLqwRule,
+  murataGeneral
+])

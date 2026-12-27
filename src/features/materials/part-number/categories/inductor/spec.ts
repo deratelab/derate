@@ -8,7 +8,13 @@
  * - 该实现是电感规格提取的**唯一实现**：facade 与治理消费者读取同一实现；
  * - 提取语义逐字保留（含 mm 尺寸正则、精度文本、`dcr`/`satCurrent` 判据），不借迁移修复既有 DCR 数据缺口。
  */
-import { normalizeSpecAtomWidth, parseCurrent, parseDcr, parseDcrValue, parseInductance } from '@/shared/units/component-units'
+import {
+  normalizeSpecAtomWidth,
+  parseCurrent,
+  parseDcr,
+  parseDcrValue,
+  parseInductance
+} from '@/shared/units/component-units'
 import {
   parseCurrentField,
   type CurrentRequest,
@@ -103,9 +109,10 @@ export function specFromInductorFormFields(fields: InductorFormFields): Inductor
   // U2：只对完整明确字段做有限全角字符等价读取；fields/source 与错误 raw 仍保留原文。
   const widthText = (value: string): string => normalizeSpecAtomWidth(value) ?? value
   const inductanceText = widthText(fields.inductance).trim()
-  const parsedInductance = inductanceText && RE_INDUCTOR_FORM_CORE.test(inductanceText)
-    ? parseInductance(inductanceText)
-    : 0
+  const parsedInductance =
+    inductanceText && RE_INDUCTOR_FORM_CORE.test(inductanceText)
+      ? parseInductance(inductanceText)
+      : 0
   // 超长数字可被 parseFloat 提升为 Infinity；非有限值不是合法核心值。
   const inductance = Number.isFinite(parsedInductance) ? parsedInductance : 0
   return {

@@ -5,7 +5,8 @@ export function useSerialSendHistory(serialStore: ReturnType<typeof useSerialToo
   function historyLabel(entry: SerialSendHistoryEntry): string {
     const command = entry.text.replace(/[\r\n]+/g, ' ').slice(0, 44)
     if (entry.mode === 'hex') return 'Hex · ' + command
-    const suffix = entry.lineEnding === 'none' ? t('serial.no-line-ending') : entry.lineEnding.toUpperCase()
+    const suffix =
+      entry.lineEnding === 'none' ? t('serial.no-line-ending') : entry.lineEnding.toUpperCase()
     return suffix + ' · ' + command
   }
 
@@ -17,7 +18,10 @@ export function useSerialSendHistory(serialStore: ReturnType<typeof useSerialToo
     sendDraftBeforeHistory = null
   }
 
-  function applySendEntry(entry: SerialSendHistoryEntry, restoreLineEnding = entry.mode === 'ascii'): void {
+  function applySendEntry(
+    entry: SerialSendHistoryEntry,
+    restoreLineEnding = entry.mode === 'ascii'
+  ): void {
     serialStore.sendMode = entry.mode
     serialStore.sendData = entry.text
     if (restoreLineEnding) serialStore.sendLineEnding = entry.lineEnding
@@ -32,7 +36,8 @@ export function useSerialSendHistory(serialStore: ReturnType<typeof useSerialToo
 
   function handleSendInputKeydown(event: Event | KeyboardEvent): void {
     if (!(event instanceof KeyboardEvent)) return
-    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+    if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey)
+      return
     if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
     const history = serialStore.sendHistory
     if (!history.length) return

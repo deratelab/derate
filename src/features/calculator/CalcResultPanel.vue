@@ -65,7 +65,11 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
     <!-- 结果 -->
     <template v-else>
       <div v-if="basis" class="result-basis" data-testid="calculation-basis">
-        <strong>{{ stale ? t('calculator.previous-result-inputs-changed-calculate-again') : t('calculator.calculation-basis') }}</strong>
+        <strong>{{
+          stale
+            ? t('calculator.previous-result-inputs-changed-calculate-again')
+            : t('calculator.calculation-basis')
+        }}</strong>
         <p>{{ basis }}</p>
       </div>
       <div v-for="(group, gi) in groups" :key="gi" class="result-group">
@@ -85,9 +89,12 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
           >
             <div class="result-highlight-label">{{ calculatorText(item.label) }}</div>
             <div class="result-highlight-value wb-tabular">
-              {{ item.value }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
+              {{ item.value
+              }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
             </div>
-            <div v-if="item.description" class="result-item-desc">{{ calculatorText(item.description ?? '') }}</div>
+            <div v-if="item.description" class="result-item-desc">{{
+              calculatorText(item.description ?? '')
+            }}</div>
           </div>
         </div>
 
@@ -109,14 +116,21 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
               :title="t('calculator.copy') + item.value + (item.unit ? ' ' + item.unit : '')"
               @click="copyValue(item)"
             >
-              {{ item.value }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
+              {{ item.value
+              }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
             </span>
-            <div v-if="item.description" class="result-item-desc">{{ calculatorText(item.description ?? '') }}</div>
+            <div v-if="item.description" class="result-item-desc">{{
+              calculatorText(item.description ?? '')
+            }}</div>
           </el-descriptions-item>
         </el-descriptions>
       </div>
 
-      <el-empty v-if="!hasContent" :description="t('calculator.no-calculation-results')" :image-size="80" />
+      <el-empty
+        v-if="!hasContent"
+        :description="t('calculator.no-calculation-results')"
+        :image-size="80"
+      />
     </template>
   </div>
 </template>
@@ -135,7 +149,9 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
   overflow-wrap: anywhere;
 }
 
-.result-basis p { margin-bottom: 0; }
+.result-basis p {
+  margin-bottom: 0;
+}
 
 .result-loading {
   display: flex;
@@ -186,7 +202,9 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
   background: var(--tool-wb-raised);
   border: 1px solid var(--el-color-primary-light-7);
   border-radius: var(--tool-radius-card);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .result-highlight-card:hover {

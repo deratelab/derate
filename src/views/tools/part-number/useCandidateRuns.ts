@@ -14,7 +14,13 @@ type CandidateRunPort = Pick<MaterialService, 'workspace' | 'application'> &
   Pick<SelectionActions, 'sessionView' | 'act'> & { getActiveRun(): UiRun | null }
 
 /** Owns page-local projections and revision fences; the workspace still owns runs and candidates. */
-export function useCandidateRuns({ sessionView, workspace, application, act, getActiveRun }: CandidateRunPort) {
+export function useCandidateRuns({
+  sessionView,
+  workspace,
+  application,
+  act,
+  getActiveRun
+}: CandidateRunPort) {
   const { smartRun, smartParseRun, bomCandidateRun, categoryRuns, error, notice } = sessionView
   const checkRevision = ref(0)
 
@@ -32,7 +38,8 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
         recommendation: application.recommendationFor(rowId, decision)
       }
       row.checked =
-        manualChecks.get(decision.fact.identity) ?? (decision.fact.identity === defaultIdentity && isDefaultChecked(row))
+        manualChecks.get(decision.fact.identity) ??
+        (decision.fact.identity === defaultIdentity && isDefaultChecked(row))
       return row
     })
   }
@@ -66,7 +73,9 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
             )
           )
         : null
-    const defaultIdentity = view.availableCount ? await application.defaultIdentity(rowId) : undefined
+    const defaultIdentity = view.availableCount
+      ? await application.defaultIdentity(rowId)
+      : undefined
     const groups = grouped
       ? (display?.groups ?? []).map((group) => ({
           key: group.key,
@@ -204,8 +213,9 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
     )
     const assertCurrent = () => {
       if (
-        JSON.stringify([...run.manualChecks].sort(([left], [right]) => left.localeCompare(right))) !==
-        choiceKey
+        JSON.stringify(
+          [...run.manualChecks].sort(([left], [right]) => left.localeCompare(right))
+        ) !== choiceKey
       )
         throw new Error('session-checks-superseded')
       assertDisplayedRun(run)
@@ -225,7 +235,8 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
         const decisions = await application.page(run.rowId, offset, 20)
         assertCurrent()
         for (const row of candidateRowsOf(decisions, run.rowId, run.manualChecks)) {
-          if (needed.delete(row.decision.fact.identity)) selected.set(row.decision.fact.identity, row)
+          if (needed.delete(row.decision.fact.identity))
+            selected.set(row.decision.fact.identity, row)
         }
       }
       if (needed.size) throw new Error('selected-candidate-unavailable')
@@ -244,7 +255,10 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
         )
       }
       if (!isCurrent()) return
-      notice.value = tr('已加入 ' + selected.size + ' 条选型结果', 'Added ' + selected.size + ' selection results')
+      notice.value = tr(
+        '已加入 ' + selected.size + ' 条选型结果',
+        'Added ' + selected.size + ' selection results'
+      )
     })
   }
 
@@ -265,7 +279,16 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
   }
 
   return {
-    checkRevision, candidateRowsOf, loadRun, currentRun, pageOpaque, toggleCandidate, pageRun,
-    pageGroupRun, pageCategory, addCheckedRun, addOne
+    checkRevision,
+    candidateRowsOf,
+    loadRun,
+    currentRun,
+    pageOpaque,
+    toggleCandidate,
+    pageRun,
+    pageGroupRun,
+    pageCategory,
+    addCheckedRun,
+    addOne
   }
 }

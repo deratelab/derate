@@ -16,7 +16,9 @@ export function encodeXlsxText(value: string): string {
   // unsafe characters (including CR, which a plain XML parse normalizes).
   return value
     .replace(/_(?=x[0-9a-f]{4}_)/gi, '_x005F_')
-    .replace(/[\u0000-\u0008\u000b-\u001f\u007f\ufffe\uffff]/g, (character) =>
-      '_x' + character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + '_'
+    .replace(
+      /[\u0000-\u0008\u000b-\u001f\u007f\ufffe\uffff]/g,
+      (character) =>
+        '_x' + character.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0') + '_'
     )
 }

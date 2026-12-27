@@ -7,9 +7,10 @@ export type ThemeMode = keyof typeof themes
 export const themeMode = ref<ThemeMode>('system')
 
 function applyTheme() {
-  const dark = themeMode.value === 'system'
-    ? Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches)
-    : themeMode.value === 'dark'
+  const dark =
+    themeMode.value === 'system'
+      ? Boolean(window.matchMedia?.('(prefers-color-scheme: dark)').matches)
+      : themeMode.value === 'dark'
   useAppStoreWithOut().setIsDark(dark)
 }
 
@@ -27,7 +28,9 @@ export function useDesktopTheme() {
   themeMode.value = typeof saved === 'boolean' ? (saved ? 'dark' : 'light') : 'system'
   applyTheme()
   const media = window.matchMedia?.('(prefers-color-scheme: dark)')
-  const sync = () => { if (themeMode.value === 'system') applyTheme() }
+  const sync = () => {
+    if (themeMode.value === 'system') applyTheme()
+  }
   media?.addEventListener?.('change', sync)
   onUnmounted(() => media?.removeEventListener?.('change', sync))
 }

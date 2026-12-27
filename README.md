@@ -33,6 +33,7 @@ pnpm ts:check:tauri
 pnpm ts:check:tools
 pnpm lint:eslint
 pnpm lint:style
+pnpm lint:format
 pnpm test:unit
 pnpm test:ui
 pnpm test:integration

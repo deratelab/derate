@@ -16,7 +16,7 @@ module.exports = async function verifyMatchingPresentation(page, receipt) {
     scroll: [...root.querySelectorAll('.el-scrollbar__wrap')].map(el => [el.scrollLeft, el.scrollTop]),
     draft: root.querySelector('textarea')?.value
   }))
-  const compare = () => smart.evaluate(root => {
+  const compare = () => smart.evaluate(() => {
     const rgb = value => {
       const nums = value.match(/[\d.]+/g)?.map(Number)
       return nums?.length >= 3 ? [...nums.slice(0,3), nums[3] ?? 1] : null

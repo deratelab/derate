@@ -44,11 +44,22 @@ onMounted(async () => {
   stopCatalog = catalog.subscribe((state) => {
     const local = catalog.localFactsProjection
     preferenceEntries.value = local
-      ? local.facts.filter(fact => fact.parameterSupport === 'supported').map(fact => fact.entry)
+      ? local.facts
+          .filter((fact) => fact.parameterSupport === 'supported')
+          .map((fact) => fact.entry)
       : []
-    preferenceSourceText.value = !state.summary ? t('settings.reading-sources')
-      : local ? '' : state.summary.label + '；' + state.summary.detail
-    if (state.error) preferenceSourceText.value = [preferenceSourceText.value, t('settings.read-failed-retained-last-valid-facts-and-saved-preferences')].filter(Boolean).join('；')
+    preferenceSourceText.value = !state.summary
+      ? t('settings.reading-sources')
+      : local
+        ? ''
+        : state.summary.label + '；' + state.summary.detail
+    if (state.error)
+      preferenceSourceText.value = [
+        preferenceSourceText.value,
+        t('settings.read-failed-retained-last-valid-facts-and-saved-preferences')
+      ]
+        .filter(Boolean)
+        .join('；')
   })
   await catalog.loadFacts().catch(() => {})
 })
@@ -68,7 +79,10 @@ const dirty = computed(
 
 defineExpose({ hasUnsavedChanges: () => dirty.value })
 
-function touchedKey(category: import('@/domain/part-number/types').PartCategory, manufacturerKey: string): string {
+function touchedKey(
+  category: import('@/domain/part-number/types').PartCategory,
+  manufacturerKey: string
+): string {
   return JSON.stringify([category, manufacturerKey])
 }
 
@@ -176,16 +190,22 @@ function save(): void {
   const result = settingsStore.applyRecommendationConfig(next)
   resetDraft()
   ElMessage[result.persisted ? 'success' : 'warning']({
-    message: result.persisted ? t('settings.manufacturer-preferences-saved-and-applied') : t('settings.preferences-applied-for-this-session-only'),
-    showClose: true, duration: 3500
+    message: result.persisted
+      ? t('settings.manufacturer-preferences-saved-and-applied')
+      : t('settings.preferences-applied-for-this-session-only'),
+    showClose: true,
+    duration: 3500
   })
 }
 
 function retryPersist(): void {
   const persisted = settingsStore.persistRecommendationConfig()
   ElMessage[persisted ? 'success' : 'warning']({
-    message: persisted ? t('settings.saved-to-local-storage') : t('settings.still-unable-to-write-to-local-storage'),
-    showClose: true, duration: 3500
+    message: persisted
+      ? t('settings.saved-to-local-storage')
+      : t('settings.still-unable-to-write-to-local-storage'),
+    showClose: true,
+    duration: 3500
   })
 }
 
@@ -197,8 +217,12 @@ const storageHint = computed(() => {
       return t('settings.unable-to-read-local-settings-using-default-preferences-for-this')
     case 'recovered-invalid':
       return settingsStore.recommendationRecoverySource === 'defaults'
-        ? t('settings.unrecognized-preferences-defaults-restored-on-first-read-original-data-preserved')
-        : t('settings.unrecognized-external-preferences-last-valid-preferences-and-original-data-preserved')
+        ? t(
+            'settings.unrecognized-preferences-defaults-restored-on-first-read-original-data-preserved'
+          )
+        : t(
+            'settings.unrecognized-external-preferences-last-valid-preferences-and-original-data-preserved'
+          )
     default:
       return ''
   }
@@ -215,11 +239,19 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
   <section class="manufacturer-preferences" data-testid="manufacturer-preferences">
     <header class="mp-header">
       <h3>{{ t('settings.manufacturer-preferences') }}</h3>
-      <p>{{ t('settings.custom-preferences-affect-automatic-recommendation-labels-and-default-checks-only') }}</p>
-      <p>{{ t('settings.saved-series-and-dielectrics-that-are-not-currently-visible-are') }}</p>
-      <p v-if="preferenceSourceText" class="mp-source" role="status" data-testid="preference-source">{{
-        preferenceSourceText
+      <p>{{
+        t(
+          'settings.custom-preferences-affect-automatic-recommendation-labels-and-default-checks-only'
+        )
       }}</p>
+      <p>{{ t('settings.saved-series-and-dielectrics-that-are-not-currently-visible-are') }}</p>
+      <p
+        v-if="preferenceSourceText"
+        class="mp-source"
+        role="status"
+        data-testid="preference-source"
+        >{{ preferenceSourceText }}</p
+      >
     </header>
 
     <div
@@ -228,7 +260,15 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
       class="mp-category"
       :data-category="category"
     >
-      <h4>{{ category === 'resistor' ? t('materials.resistor') : category === 'mlcc' ? t('materials.capacitor') : category === 'inductor' ? t('materials.inductor') : PART_CATEGORY_LABELS[category] }}</h4>
+      <h4>{{
+        category === 'resistor'
+          ? t('materials.resistor')
+          : category === 'mlcc'
+            ? t('materials.capacitor')
+            : category === 'inductor'
+              ? t('materials.inductor')
+              : PART_CATEGORY_LABELS[category]
+      }}</h4>
       <div v-for="target in targets[category]" :key="target.manufacturerId" class="mp-target">
         <h5>{{ target.label }}</h5>
         <p v-if="target.options.length === 0" class="mp-unavailable" role="status">
@@ -269,11 +309,15 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                   v-if="optionConfig(option).seriesKeys.includes(series.key)"
                   class="mp-dielectrics"
                 >
-                  <span class="mp-subtitle">{{ t('settings.dielectric-temperature-characteristic') }}</span>
+                  <span class="mp-subtitle">{{
+                    t('settings.dielectric-temperature-characteristic')
+                  }}</span>
                   <el-checkbox-group
                     v-if="series.dielectrics.length"
                     :model-value="optionConfig(option).seriesDielectricKeys[series.key] ?? []"
-                    :aria-label="tr(`${series.label}介质偏好`, `${series.label} dielectric preference`)"
+                    :aria-label="
+                      tr(`${series.label}介质偏好`, `${series.label} dielectric preference`)
+                    "
                     @change="setSeriesDielectrics(option, series, $event as string[])"
                   >
                     <el-checkbox
@@ -284,9 +328,9 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                       {{ dielectric.label }}
                     </el-checkbox>
                   </el-checkbox-group>
-                  <p v-else class="mp-unavailable"
-                    >{{ t('settings.this-series-has-no-trusted-dielectric-record-and-cannot-be') }}</p
-                  >
+                  <p v-else class="mp-unavailable">{{
+                    t('settings.this-series-has-no-trusted-dielectric-record-and-cannot-be')
+                  }}</p>
                   <p
                     v-if="
                       series.dielectrics.length &&
@@ -294,16 +338,22 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                     "
                     class="mp-hint"
                   >
-                    {{ t('settings.without-a-selected-dielectric-this-series-is-excluded-from-automatic') }}
+                    {{
+                      t(
+                        'settings.without-a-selected-dielectric-this-series-is-excluded-from-automatic'
+                      )
+                    }}
                   </p>
                 </div>
               </div>
-              <p v-if="option.series.length === 0" class="mp-unavailable"
-                >{{ t('settings.the-provider-has-no-configurable-series') }}</p
-              >
-              <p v-else-if="optionConfig(option).seriesKeys.length === 0" class="mp-hint"
-                >{{ t('settings.without-selected-series-this-manufacturer-is-excluded-from-automatic-recommendations') }}</p
-              >
+              <p v-if="option.series.length === 0" class="mp-unavailable">{{
+                t('settings.the-provider-has-no-configurable-series')
+              }}</p>
+              <p v-else-if="optionConfig(option).seriesKeys.length === 0" class="mp-hint">{{
+                t(
+                  'settings.without-selected-series-this-manufacturer-is-excluded-from-automatic-recommendations'
+                )
+              }}</p>
             </template>
             <template v-else>
               <el-checkbox-group
@@ -316,12 +366,14 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                   {{ series.label }}
                 </el-checkbox>
               </el-checkbox-group>
-              <p v-if="option.series.length === 0" class="mp-unavailable"
-                >{{ t('settings.the-provider-has-no-configurable-series') }}</p
-              >
-              <p v-else-if="optionConfig(option).seriesKeys.length === 0" class="mp-hint"
-                >{{ t('settings.without-selected-series-this-manufacturer-is-excluded-from-automatic-recommendations') }}</p
-              >
+              <p v-if="option.series.length === 0" class="mp-unavailable">{{
+                t('settings.the-provider-has-no-configurable-series')
+              }}</p>
+              <p v-else-if="optionConfig(option).seriesKeys.length === 0" class="mp-hint">{{
+                t(
+                  'settings.without-selected-series-this-manufacturer-is-excluded-from-automatic-recommendations'
+                )
+              }}</p>
             </template>
           </template>
         </article>
@@ -336,15 +388,21 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
       <el-button text @click="restoreDefault">{{ t('settings.restore-defaults') }}</el-button>
     </footer>
     <p v-if="conflict" role="status" data-testid="recommendation-conflict">
-      {{ t('settings.preferences-changed-in-another-window-saving-merges-only-manufacturers-edited') }}
-      <el-button size="small" @click="resetDraft">{{ t('settings.reload-current-preferences') }}</el-button>
+      {{
+        t('settings.preferences-changed-in-another-window-saving-merges-only-manufacturers-edited')
+      }}
+      <el-button size="small" @click="resetDraft">{{
+        t('settings.reload-current-preferences')
+      }}</el-button>
     </p>
-    <p v-if="dirty" class="mp-hint" data-testid="recommendation-dirty" role="status"
-      >{{ t('settings.unsaved-manufacturer-preferences') }}</p
-    >
+    <p v-if="dirty" class="mp-hint" data-testid="recommendation-dirty" role="status">{{
+      t('settings.unsaved-manufacturer-preferences')
+    }}</p>
     <p v-if="storageHint" class="mp-storage" data-testid="recommendation-storage" role="status">
       {{ storageHint }}
-      <el-button v-if="canRetryPersist" size="small" text @click="retryPersist">{{ t('settings.retry-saving') }}</el-button>
+      <el-button v-if="canRetryPersist" size="small" text @click="retryPersist">{{
+        t('settings.retry-saving')
+      }}</el-button>
     </p>
   </section>
 </template>

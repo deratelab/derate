@@ -77,7 +77,9 @@ async function copyDescription(): Promise<void> {
       </el-button>
       <template v-if="actions === 'full'">
         <el-button size="small" @click="emit('copy-summary')">{{ t('materials.copy') }}</el-button>
-        <el-button size="small" @click="emit('clear-summary')">{{ t('materials.clear') }}</el-button>
+        <el-button size="small" @click="emit('clear-summary')">{{
+          t('materials.clear')
+        }}</el-button>
       </template>
     </div>
 
@@ -106,7 +108,9 @@ async function copyDescription(): Promise<void> {
     <p v-else class="identity-empty">{{ t('materials.no-parameter-fields-for-this-identity') }}</p>
 
     <div v-if="actions === 'full'" class="actions">
-      <el-button type="primary" @click="emit('add')">{{ t('materials.add-to-selection-results') }}</el-button>
+      <el-button type="primary" @click="emit('add')">{{
+        t('materials.add-to-selection-results')
+      }}</el-button>
     </div>
   </div>
 </template>

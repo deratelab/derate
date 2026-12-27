@@ -15,10 +15,19 @@ type SelectionOutputPort = Pick<MaterialService, 'application' | 'files' | 'save
   }
 
 /** Drawer and output effects; rows and selection mutations remain owned by WorkbenchSession. */
-export function useSelectionOutput({ sessionView, application, files, saveSelectionExport, settingsStore, act }: SelectionOutputPort) {
+export function useSelectionOutput({
+  sessionView,
+  application,
+  files,
+  saveSelectionExport,
+  settingsStore,
+  act
+}: SelectionOutputPort) {
   const { document, error, notice } = sessionView
   const resultDrawerVisible = ref(false)
-  const resultColumnKeys = computed<SelectionColumnKey[]>(() => [...document.value.settings.columns])
+  const resultColumnKeys = computed<SelectionColumnKey[]>(() => [
+    ...document.value.settings.columns
+  ])
   const selectionCount = computed(() => document.value.rows.filter((row) => row.selection).length)
 
   // ── 选型集合（WorkbenchSession 唯一 owner） ──
@@ -38,7 +47,9 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
     await act(async (isCurrent) => {
       await application.removeSelection(rowId)
       if (!isCurrent()) return
-      notice.value = t('materials.removed-active-selection-original-query-source-rows-and-confirmation-history')
+      notice.value = t(
+        'materials.removed-active-selection-original-query-source-rows-and-confirmation-history'
+      )
     })
   }
   async function clearSelections(): Promise<void> {
@@ -51,8 +62,20 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
     })
   }
   function warningNotice(): string {
-    const warnings = new Set(document.value.rows.flatMap(row => row.selection ?
-      [dcrWarningText(inductorDcrWarning(row.selection.fact.entry, row.selection.fact.evidence.invalidDcr === true))] : []))
+    const warnings = new Set(
+      document.value.rows.flatMap((row) =>
+        row.selection
+          ? [
+              dcrWarningText(
+                inductorDcrWarning(
+                  row.selection.fact.entry,
+                  row.selection.fact.evidence.invalidDcr === true
+                )
+              )
+            ]
+          : []
+      )
+    )
     warnings.delete('')
     return [...warnings].join('；')
   }
@@ -65,7 +88,9 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
         if (!isSessionCurrent()) return
         const saved = await saveSelectionExport(`选型清单.${format}`, result.bytes)
         if (!isCurrent()) return
-        notice.value = saved ? tr(`已导出 ${format}`, `Exported ${format}`) : t('materials.export-canceled')
+        notice.value = saved
+          ? tr(`已导出 ${format}`, `Exported ${format}`)
+          : t('materials.export-canceled')
         if (saved && warning) notice.value += '；' + warning
         if (saved && result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
       },
@@ -86,7 +111,10 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
         const outcome = await writeTextToClipboard(text)
         if (!isCurrent()) return
         if (!outcome.ok) throw new Error(`复制失败：${outcome.reason}`)
-        notice.value = tr(`已复制 ${matrix.rows.length} 条选型结果到剪贴板`, `Copied ${matrix.rows.length} selection results to clipboard`)
+        notice.value = tr(
+          `已复制 ${matrix.rows.length} 条选型结果到剪贴板`,
+          `Copied ${matrix.rows.length} selection results to clipboard`
+        )
         if (warning) notice.value += '；' + warning
         if (result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
       },
@@ -97,7 +125,14 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
   }
 
   return {
-    resultDrawerVisible, resultColumnKeys, selectionCount, updateColumns, confirmSelection,
-    removeSelection, clearSelections, exportSelection, copySelection
+    resultDrawerVisible,
+    resultColumnKeys,
+    selectionCount,
+    updateColumns,
+    confirmSelection,
+    removeSelection,
+    clearSelections,
+    exportSelection,
+    copySelection
   }
 }

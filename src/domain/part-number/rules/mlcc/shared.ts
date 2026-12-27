@@ -7,19 +7,39 @@ import { formatCapacitance } from '@/shared/units/component-units'
 
 /** 耐压编码 → 展示值（EIA 电压码，Murata/TDK 通用） */
 export const MLCC_VOLT: Record<string, string> = {
-  '0J': '6.3V', '1A': '10V', '1C': '16V', '1E': '25V', '1H': '50V',
-  '1J': '63V', '2A': '100V', '2E': '250V', '2H': '500V', '3A': '1kV'
+  '0J': '6.3V',
+  '1A': '10V',
+  '1C': '16V',
+  '1E': '25V',
+  '1H': '50V',
+  '1J': '63V',
+  '2A': '100V',
+  '2E': '250V',
+  '2H': '500V',
+  '3A': '1kV'
 }
 
 /** 介质编码 → 展示值（Murata 短码） */
 export const MLCC_DIEL: Record<string, string> = {
-  C0G: 'C0G(NP0)', '5C': 'C0G(NP0)', R6: 'X5R', R7: 'X7R', F5: 'Y5V', E5: 'Z5U'
+  C0G: 'C0G(NP0)',
+  '5C': 'C0G(NP0)',
+  R6: 'X5R',
+  R7: 'X7R',
+  F5: 'Y5V',
+  E5: 'Z5U'
 }
 
 /** 精度编码 → 展示值 */
 export const MLCC_TOL: Record<string, string> = {
-  B: '±0.1pF', C: '±0.25pF', D: '±0.5pF', F: '±1%', G: '±2%',
-  J: '±5%', K: '±10%', M: '±20%', Z: '+80/-20%'
+  B: '±0.1pF',
+  C: '±0.25pF',
+  D: '±0.5pF',
+  F: '±1%',
+  G: '±2%',
+  J: '±5%',
+  K: '±10%',
+  M: '±20%',
+  Z: '+80/-20%'
 }
 
 /**

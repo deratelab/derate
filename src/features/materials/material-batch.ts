@@ -30,15 +30,28 @@ interface BatchDependencies {
   readonly computation: BusinessComputationPort
   readonly pools: CandidatePoolOwnership
   readonly captureContext: () => BusinessContext
-  readonly capturePreference: (context: BusinessContext, input: BusinessInput, view: BusinessRunView) => PreferenceCapture
+  readonly capturePreference: (
+    context: BusinessContext,
+    input: BusinessInput,
+    view: BusinessRunView
+  ) => PreferenceCapture
   readonly assertGeneration: (generation: number) => void
   readonly isDisposed: () => boolean
 }
 
 /** Runs one ordered batch and publishes only accepted session snapshots. */
 export async function executeMaterialBatch(
-  { workspace, computation, pools, captureContext, capturePreference, assertGeneration, isDisposed }: BatchDependencies,
-  rowIds: readonly string[], added: readonly BusinessRow[]
+  {
+    workspace,
+    computation,
+    pools,
+    captureContext,
+    capturePreference,
+    assertGeneration,
+    isDisposed
+  }: BatchDependencies,
+  rowIds: readonly string[],
+  added: readonly BusinessRow[]
 ): Promise<BatchResult> {
   const generation = workspace.generationToken
   if (!rowIds.length || rowIds.length > 20_000) throw new Error('batch-identities-invalid')
@@ -61,18 +74,22 @@ export async function executeMaterialBatch(
   let current = ''
   let processed = 0
   const summarize = (failed = 0, cancelled = 0): BatchSummary => ({
-    total: rowIds.length, ...outcomes, failed, cancelled,
+    total: rowIds.length,
+    ...outcomes,
+    failed,
+    cancelled,
     unprocessed: rowIds.length - processed - failed - cancelled,
     complete: !aborted && failed === 0 && outcomes.completed === rowIds.length
   })
   const evidence = (summary: BatchSummary, count: number) => ({
-    ...summary, processed: count, policy: context.policy,
+    ...summary,
+    processed: count,
+    policy: context.policy,
     recommendationRevision: context.recommendation.revision
   })
   const assertRunning = (doc: typeof document): void => {
     assertGeneration(generation)
-    if (!workspace.isRunning(id, doc))
-      throw new Error('workspace-superseded')
+    if (!workspace.isRunning(id, doc)) throw new Error('workspace-superseded')
   }
   const cancel = () => {
     if (aborted) return
@@ -102,14 +119,26 @@ export async function executeMaterialBatch(
           const update = pending.get(item.id)
           return update ? { ...item, ...update.result } : item
         }),
-        jobs: doc.jobs.map((job) => job.id === id
-          ? { ...job, summary: evidence({ ...summarize(), ...next, unprocessed: rowIds.length - nextProcessed }, nextProcessed) }
-          : job)
+        jobs: doc.jobs.map((job) =>
+          job.id === id
+            ? {
+                ...job,
+                summary: evidence(
+                  { ...summarize(), ...next, unprocessed: rowIds.length - nextProcessed },
+                  nextProcessed
+                )
+              }
+            : job
+        )
       }
     })
     assertGeneration(generation)
     const retired = entries.map(({ row, view }) =>
-      pools.publishPool(row.id, { view, catalogKey: context.catalogRules?.key, preference: capturePreference(context, row.input, view) })
+      pools.publishPool(row.id, {
+        view,
+        catalogKey: context.catalogRules?.key,
+        preference: capturePreference(context, row.input, view)
+      })
     )
     for (const { row, view, outcome } of entries)
       if (outcome === 'completed') completedRuns.set(row.id, view.id)
@@ -121,8 +150,15 @@ export async function executeMaterialBatch(
   }
   const finish = async (failure?: { cause: unknown }): Promise<BatchResult> => {
     const summary = summarize(failure ? 1 : 0, aborted ? rowIds.length - processed : 0)
-    const state = aborted ? 'cancelled' : failure ? 'failed'
-      : summary.complete ? 'completed' : summary.blocked === summary.total ? 'failed' : 'partial'
+    const state = aborted
+      ? 'cancelled'
+      : failure
+        ? 'failed'
+        : summary.complete
+          ? 'completed'
+          : summary.blocked === summary.total
+            ? 'failed'
+            : 'partial'
     await workspace.update((doc) => {
       assertRunning(doc)
       return {
@@ -130,27 +166,46 @@ export async function executeMaterialBatch(
         rows: doc.rows.map((row) => {
           const index = requested.get(row.id)
           if (index === undefined || index < processed) return row
-          const outcome = aborted ? 'cancelled' : index === processed && failure ? 'failed' : 'unprocessed'
+          const outcome = aborted
+            ? 'cancelled'
+            : index === processed && failure
+              ? 'failed'
+              : 'unprocessed'
           // A failed replacement or an untouched tail did not supersede its last accepted pool.
           // Keep this attempt's outcome visible without rebinding the previous candidates.
           if (!aborted && row.lastRun && pools.view(row.id)?.id === row.lastRun.id)
-            return { ...row, lastRun: { ...row.lastRun, summary: { ...row.lastRun.summary, replacementOutcome: outcome } } }
+            return {
+              ...row,
+              lastRun: {
+                ...row.lastRun,
+                summary: { ...row.lastRun.summary, replacementOutcome: outcome }
+              }
+            }
           return {
             ...row,
             lastRun: {
               id: id + ':' + index,
               state: outcome === 'unprocessed' ? 'interrupted' : outcome,
-              summary: { outcome, complete: false, recommendationRevision: context.recommendation.revision }
+              summary: {
+                outcome,
+                complete: false,
+                recommendationRevision: context.recommendation.revision
+              }
             }
           }
         }),
-        jobs: doc.jobs.map((job) => job.id === id
-          ? {
-              ...job, state, summary: {
-                ...evidence(summary, processed),
-                ...(failure ? { error: String(failure.cause) } : {})
+        jobs: doc.jobs.map((job) =>
+          job.id === id
+            ? {
+                ...job,
+                state,
+                summary: {
+                  ...evidence(summary, processed),
+                  ...(failure ? { error: String(failure.cause) } : {})
+                }
               }
-            } : job)
+            : job
+        )
       }
     })
     return { summary, completedRuns, cancelled: aborted, ...(failure ? { failure } : {}) }
@@ -159,7 +214,10 @@ export async function executeMaterialBatch(
     await workspace.update((doc) => ({
       ...doc,
       rows: added.length ? [...doc.rows, ...added] : doc.rows,
-      jobs: [...doc.jobs, { id, rowIds: [...rowIds], state: 'running', summary: evidence(summarize(), 0) }]
+      jobs: [
+        ...doc.jobs,
+        { id, rowIds: [...rowIds], state: 'running', summary: evidence(summarize(), 0) }
+      ]
     }))
     for (const row of originals) {
       if (aborted) break
@@ -172,8 +230,14 @@ export async function executeMaterialBatch(
           assertGeneration(generation)
         }
         view = await computation.run({
-          id: current, input: row.input, facts: context.facts, catalogRules: context.catalogRules, policy: context.policy,
-          preferredManufacturers: context.preferredManufacturers, budgetMs: 30_000, reuseScope: id
+          id: current,
+          input: row.input,
+          facts: context.facts,
+          catalogRules: context.catalogRules,
+          policy: context.policy,
+          preferredManufacturers: context.preferredManufacturers,
+          budgetMs: 30_000,
+          reuseScope: id
         })
       } catch (cause) {
         await pools.retire(current).catch(() => {})
@@ -199,11 +263,18 @@ export async function executeMaterialBatch(
         preferredManufacturers: context.preferredManufacturers,
         recommendationRevision: context.recommendation.revision
       })
-      pending.set(row.id, { row, view, outcome, result: {
-        request: view.request,
-        ruleEvidence: snapshot(view.ruleEvidence) as unknown as readonly Readonly<Record<string, unknown>>[],
-        lastRun: { id: view.id, state: outcome === 'blocked' ? 'failed' : outcome, summary }
-      } })
+      pending.set(row.id, {
+        row,
+        view,
+        outcome,
+        result: {
+          request: view.request,
+          ruleEvidence: snapshot(view.ruleEvidence) as unknown as readonly Readonly<
+            Record<string, unknown>
+          >[],
+          lastRun: { id: view.id, state: outcome === 'blocked' ? 'failed' : outcome, summary }
+        }
+      })
       if (processed === 0 || pending.size >= 16 || performance.now() - lastFlush >= 100)
         await flush()
     }
@@ -215,9 +286,18 @@ export async function executeMaterialBatch(
       // The save itself could have failed. Never publish uncommitted row outcomes as successful.
       await workspace.update((doc) => ({
         ...doc,
-        jobs: doc.jobs.map((job) => job.id === id
-          ? { ...job, state: aborted ? 'cancelled' : 'failed', summary: { ...evidence(summarize(0, aborted ? rowIds.length - processed : 0), processed), error: String(error) } }
-          : job)
+        jobs: doc.jobs.map((job) =>
+          job.id === id
+            ? {
+                ...job,
+                state: aborted ? 'cancelled' : 'failed',
+                summary: {
+                  ...evidence(summarize(0, aborted ? rowIds.length - processed : 0), processed),
+                  error: String(error)
+                }
+              }
+            : job
+        )
       }))
     }
     throw error

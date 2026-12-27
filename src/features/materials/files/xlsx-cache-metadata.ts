@@ -33,9 +33,16 @@ function readEntries(zip: Uint8Array, names: ReadonlySet<string>) {
   }
 }
 
-function xml(input: string, onTag: (tag: SaxesTagPlain) => void, onClose?: (name: string) => void, onText?: (text: string) => void) {
+function xml(
+  input: string,
+  onTag: (tag: SaxesTagPlain) => void,
+  onClose?: (name: string) => void,
+  onText?: (text: string) => void
+) {
   const parser = new SaxesParser({ xmlns: false })
-  parser.on('doctype', () => { throw new Error('xlsx-doctype-denied') })
+  parser.on('doctype', () => {
+    throw new Error('xlsx-doctype-denied')
+  })
   parser.on('opentag', onTag)
   if (onClose) parser.on('closetag', (tag) => onClose(localName(tag.name)))
   if (onText) {
@@ -60,8 +67,11 @@ export function recoverScalarCaches(
   let target = ''
   xml(index(RELATIONSHIPS), ({ name, attributes }) => {
     if (
-      relationship && localName(name) === 'Relationship' && attributes.Id === relationship &&
-      attributes.Type?.endsWith('/worksheet') && attributes.TargetMode !== 'External'
+      relationship &&
+      localName(name) === 'Relationship' &&
+      attributes.Id === relationship &&
+      attributes.Type?.endsWith('/worksheet') &&
+      attributes.TargetMode !== 'External'
     ) {
       const path = attributes.Target?.trim()
       if (path) target = path.startsWith('/') ? path.slice(1) : `xl/${path}`
@@ -72,10 +82,12 @@ export function recoverScalarCaches(
     !target.endsWith('.xml') ||
     /[:\\]/.test(target) ||
     target.split('/').some((segment) => !segment || segment === '.' || segment === '..')
-  ) throw new Error('xlsx-required-member-missing')
+  )
+    throw new Error('xlsx-required-member-missing')
   const read = readEntries(zip, new Set([target]))
   const recovered = new Map<string, number | string>()
-  let cell: { address: string; type: string | undefined; text: string; hasValue: boolean } | null = null
+  let cell: { address: string; type: string | undefined; text: string; hasValue: boolean } | null =
+    null
   let inValue = false
   xml(
     read(target),
@@ -95,7 +107,11 @@ export function recoverScalarCaches(
         // Read the original scalar, not ExcelJS's partially decoded result.
         // Shared strings have their own escape decoding and aren't touched.
         recovered.set(cell.address, decodeXlsxText(cell.text))
-      } else if (cell.hasValue && (cell.type === undefined || cell.type === 'n') && cell.text.trim()) {
+      } else if (
+        cell.hasValue &&
+        (cell.type === undefined || cell.type === 'n') &&
+        cell.text.trim()
+      ) {
         const serial = Number(cell.text)
         if (Number.isFinite(serial)) recovered.set(cell.address, serial)
       }

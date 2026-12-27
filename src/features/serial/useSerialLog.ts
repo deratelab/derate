@@ -17,7 +17,9 @@ export function useSerialLog(serialStore: ReturnType<typeof useSerialToolStoreWi
   const filterText = computed(() => logFilter.value.trim().toLowerCase())
   const visibleRecords = computed(() =>
     filterText.value
-      ? serialStore.receivedData.filter((item) => recordText(item).toLowerCase().includes(filterText.value))
+      ? serialStore.receivedData.filter((item) =>
+          recordText(item).toLowerCase().includes(filterText.value)
+        )
       : serialStore.receivedData
   )
 
@@ -84,5 +86,20 @@ export function useSerialLog(serialStore: ReturnType<typeof useSerialToolStoreWi
       ElMessage.error(t('serial.log-export-failed') + (error as Error).message)
     }
   }
-  return { autoScroll, receiveScrollbarRef, logFilter, filterText, visibleRecords, recordText, copyRecord, scrollToBottom, pushRecord, clearReceived, exportLog, markUnmounted: () => { unmounted = true } }
+  return {
+    autoScroll,
+    receiveScrollbarRef,
+    logFilter,
+    filterText,
+    visibleRecords,
+    recordText,
+    copyRecord,
+    scrollToBottom,
+    pushRecord,
+    clearReceived,
+    exportLog,
+    markUnmounted: () => {
+      unmounted = true
+    }
+  }
 }

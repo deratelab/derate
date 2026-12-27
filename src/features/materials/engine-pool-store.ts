@@ -59,11 +59,25 @@ export function serializedBytes(value: unknown, memo: WeakMap<object, number>): 
     let bytes = 2
     for (let i = 0; i < value.length; i++) {
       const char = value.charCodeAt(i)
-      if (char === 34 || char === 92 || char === 8 || char === 9 || char === 10 || char === 12 || char === 13) bytes += 2
+      if (
+        char === 34 ||
+        char === 92 ||
+        char === 8 ||
+        char === 9 ||
+        char === 10 ||
+        char === 12 ||
+        char === 13
+      )
+        bytes += 2
       else if (char < 32) bytes += 6
       else if (char < 128) bytes++
       else if (char < 2048) bytes += 2
-      else if (char >= 0xd800 && char <= 0xdbff && value.charCodeAt(i + 1) >= 0xdc00 && value.charCodeAt(i + 1) <= 0xdfff) {
+      else if (
+        char >= 0xd800 &&
+        char <= 0xdbff &&
+        value.charCodeAt(i + 1) >= 0xdc00 &&
+        value.charCodeAt(i + 1) <= 0xdfff
+      ) {
         bytes += 4
         i++
       } else bytes += char >= 0xd800 && char <= 0xdfff ? 6 : 3
@@ -126,14 +140,20 @@ export class CatalogFactIndex extends BusinessFactIndex {
 }
 
 export class EnginePoolStore {
-  private readonly sharedBomResults = new WeakMap<BusinessRun['facts'], Map<string, SharedBomResult>>()
+  private readonly sharedBomResults = new WeakMap<
+    BusinessRun['facts'],
+    Map<string, SharedBomResult>
+  >()
   private readonly displayIndexes = new Map<
     string,
     { signature: string; index: ReadonlyMap<CandidateGroupKey, readonly number[]> }
   >()
   private readonly pools = new Map<string, EvaluatedPool>()
   private readonly decodeCharges = new Map<Map<string, BusinessParseResult>, number>()
-  private readonly decodeErrors = new WeakMap<Map<string, BusinessParseResult>, Map<string, Error>>()
+  private readonly decodeErrors = new WeakMap<
+    Map<string, BusinessParseResult>,
+    Map<string, Error>
+  >()
   private readonly factIndexes = new WeakMap<BusinessRun['facts'], CatalogFactIndex>()
   private readonly retainedContexts = new Map<
     BusinessRun['facts'],
@@ -160,7 +180,10 @@ export class EnginePoolStore {
 
   get poolUsage(): { bytes: number; candidates: number } {
     return [...this.retained.values()].reduce(
-      (sum, item) => ({ bytes: sum.bytes + item.bytes, candidates: sum.candidates + item.candidates }),
+      (sum, item) => ({
+        bytes: sum.bytes + item.bytes,
+        candidates: sum.candidates + item.candidates
+      }),
       {
         bytes:
           [...this.retainedContexts.values()].reduce(
@@ -176,8 +199,7 @@ export class EnginePoolStore {
   }
 
   beginRun(id: string): Map<string, BusinessParseResult> {
-    if (!id || this.pools.has(id) || this.active.has(id))
-      throw new Error('pool-identity-conflict')
+    if (!id || this.pools.has(id) || this.active.has(id)) throw new Error('pool-identity-conflict')
     if (this.active.size >= this.limits.active) throw new Error('business-active-limit')
     this.active.add(id)
     const parses = new Map<string, BusinessParseResult>()
@@ -292,7 +314,8 @@ export class EnginePoolStore {
         return key !== null && index.associations.has(key)
       })
       payloadBytes +=
-        relatedRules.length * 64 + measure(relatedRules.filter((fact) => !pooledIds.has(fact.identity)))
+        relatedRules.length * 64 +
+        measure(relatedRules.filter((fact) => !pooledIds.has(fact.identity)))
       candidates = pool.availableCount + pool.opaqueCount
       payloadBytes += candidates * 64
       if (sharedKey) payloadBytes += measure(sharedKey)

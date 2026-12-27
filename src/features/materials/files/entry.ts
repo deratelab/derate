@@ -5,7 +5,11 @@ self.onmessage = async (event: MessageEvent) => {
     if (request?.protocol !== 1) throw new Error('file-protocol-invalid')
     const result =
       request.operation === 'parse'
-        ? await parseImport(new Uint8Array(request.bytes), request.format as FileFormat, request.layout as ImportLayout | undefined)
+        ? await parseImport(
+            new Uint8Array(request.bytes),
+            request.format as FileFormat,
+            request.layout as ImportLayout | undefined
+          )
         : request.operation === 'export'
           ? await exportTable(request.header, request.rows, request.format as FileFormat)
           : null

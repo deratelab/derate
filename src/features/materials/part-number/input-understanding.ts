@@ -11,7 +11,10 @@ import { createCatalogContext } from './catalog-context'
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
 import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
 import type { BusinessFact } from './candidate-evaluation'
-import { specFromResistorFormFields, type ResistorFormFields } from '@/domain/part-number/categories/resistor/spec'
+import {
+  specFromResistorFormFields,
+  type ResistorFormFields
+} from '@/domain/part-number/categories/resistor/spec'
 import { specFromInductorFormFields, type InductorFormFields } from './categories/inductor/spec'
 import { specFromMlccFormFields, type MlccFormFields } from './categories/mlcc/spec'
 import { projectResistorParams, projectResistorRequest } from './categories/resistor/projection'
@@ -90,7 +93,10 @@ export interface PreparedBusinessInput {
   }[]
 }
 const whitelist: Record<PartCategory, readonly SpecFieldName[]> = {
-  mcu: [], dcdc: [], ldo: [], charger: [],
+  mcu: [],
+  dcdc: [],
+  ldo: [],
+  charger: [],
   resistor: ['value', 'package', 'tolerance', 'power'],
   mlcc: ['value', 'package', 'tolerance', 'voltage', 'dielectric'],
   inductor: ['value', 'package', 'tolerance']
@@ -115,15 +121,18 @@ function prepare(
   const core = createLexicalSpecUnderstandingCore()
   let understanding = core.understandSpecInput(raw, options)
   const tokens = normalizeQueryTokenSpans(raw)
-  const categoryLedDescription = tokens.some(({text}) =>
-    /[\u3400-\u9fff]/.test(text) && CATEGORY_SYNONYMS.get(text) !== undefined
+  const categoryLedDescription = tokens.some(
+    ({ text }) => /[\u3400-\u9fff]/.test(text) && CATEGORY_SYNONYMS.get(text) !== undefined
   )
-  const invalidFieldTokens = new Set(categoryLedDescription
-    ? tokens.filter(({text}) => core.malformedUnderscoreField(text) !== null).map(({text}) => text)
-    : [])
+  const invalidFieldTokens = new Set(
+    categoryLedDescription
+      ? tokens
+          .filter(({ text }) => core.malformedUnderscoreField(text) !== null)
+          .map(({ text }) => text)
+      : []
+  )
   const sourceCandidate = (token: string) =>
-    !invalidFieldTokens.has(token) &&
-    isPotentialSourcePnAtom(token, options.catalog.entries)
+    !invalidFieldTokens.has(token) && isPotentialSourcePnAtom(token, options.catalog.entries)
   const sourcePns = [
     ...new Set([
       ...declaredSources,
@@ -271,19 +280,15 @@ export function prepareBusinessBom(
   )
   const category = input.category ?? preliminary.intent.category
   const classification = category
-    ? classifyInputWithResolver(
-        { ...input, category },
-        catalog,
-        (text, declared) => {
-          const detected = collectCategorySignalsWithParser(text, () => null)[0]?.category ?? null
-          return {
-            category: declared ?? detected,
-            declared: declared ?? null,
-            detected,
-            conflict: Boolean(declared && detected && declared !== detected)
-          }
+    ? classifyInputWithResolver({ ...input, category }, catalog, (text, declared) => {
+        const detected = collectCategorySignalsWithParser(text, () => null)[0]?.category ?? null
+        return {
+          category: declared ?? detected,
+          declared: declared ?? null,
+          detected,
+          conflict: Boolean(declared && detected && declared !== detected)
         }
-      )
+      })
     : null
   // Named value columns retain their existing semantics, independently of free-text bare numbers.
   const request =
@@ -353,7 +358,10 @@ function requestFromMatch(match: BusinessParseResult['matches'][number]): Candid
 export function supplementBusinessInput(
   value: PreparedBusinessInput,
   registry: RuleRegistry,
-  resolve?: (pn: string, result: BusinessParseResult) => { request: CandidateRequest; catalogKey: string } | null | undefined,
+  resolve?: (
+    pn: string,
+    result: BusinessParseResult
+  ) => { request: CandidateRequest; catalogKey: string } | null | undefined,
   withinBudget: () => boolean = () => true
 ): PreparedBusinessInput {
   if (!hasSupplementOpportunity(value)) return value
@@ -363,11 +371,15 @@ export function supplementBusinessInput(
     const result = registry.parse!({ kind: 'parse', partNumber })
     const catalog = resolve?.(partNumber, result)
     // Only absence allows rule fallback. Occupied but unavailable keys return null.
-    const source = catalog === undefined && result.status === 'matched'
-      ? requestFromMatch(result.matches[0]) : catalog?.request
+    const source =
+      catalog === undefined && result.status === 'matched'
+        ? requestFromMatch(result.matches[0])
+        : catalog?.request
     decoded.push({ partNumber, result, source, catalogKey: catalog?.catalogKey })
   }
-  const reliable = new Set(decoded.filter(({ source }) => source).map(({ partNumber }) => partNumber))
+  const reliable = new Set(
+    decoded.filter(({ source }) => source).map(({ partNumber }) => partNumber)
+  )
   const diagnostics: SpecDiagnostic[] = [
     ...value.understanding.diagnostics.filter(
       (d) =>
@@ -378,7 +390,9 @@ export function supplementBusinessInput(
   ]
   let category = value.intent.category
   if (!category) {
-    const categories = [...new Set(decoded.flatMap(({ source }) => source ? [source.category] : []))]
+    const categories = [
+      ...new Set(decoded.flatMap(({ source }) => (source ? [source.category] : [])))
+    ]
     if (categories.length === 1) category = categories[0]
     else if (categories.length > 1)
       diagnostics.push({ kind: 'AMBIGUOUS_CATEGORY', detail: '多个来源 PN 类别不一致，不选择首项' })
@@ -390,7 +404,9 @@ export function supplementBusinessInput(
         raw: partNumber,
         value: partNumber,
         label: null,
-        detail: '来源料号不可用于补充：' + (result.status === 'matched' ? '身份或仓事实不可用' : result.status)
+        detail:
+          '来源料号不可用于补充：' +
+          (result.status === 'matched' ? '身份或仓事实不可用' : result.status)
       })
     if (source && category && source.category !== category)
       diagnostics.push({
@@ -401,8 +417,15 @@ export function supplementBusinessInput(
       })
   }
   if (!category)
-    return { ...value, understanding: { ...value.understanding, diagnostics: [...diagnostics, { kind: 'MISSING_CORE_PARAMETER' }] },
-      ruleEvidence: decoded.map(({ result }) => result), blocked: true }
+    return {
+      ...value,
+      understanding: {
+        ...value.understanding,
+        diagnostics: [...diagnostics, { kind: 'MISSING_CORE_PARAMETER' }]
+      },
+      ruleEvidence: decoded.map(({ result }) => result),
+      blocked: true
+    }
   const request: CandidateRequest = {
     ...(value.request ?? { category, textTokens: [] }),
     category,
@@ -413,14 +436,23 @@ export function supplementBusinessInput(
     const candidates = decoded
       .flatMap(({ partNumber, result, source, catalogKey }) =>
         source?.category === category
-          ? [{ partNumber, value: fieldValue(source, field), catalogKey, ruleVersion: result.matches[0]?.ruleVersion }]
+          ? [
+              {
+                partNumber,
+                value: fieldValue(source, field),
+                catalogKey,
+                ruleVersion: result.matches[0]?.ruleVersion
+              }
+            ]
           : []
       )
       .filter((candidate) => candidate.value !== undefined)
     const distinct = [...new Set(candidates.map((candidate) => JSON.stringify(candidate.value)))]
     const existing = fieldValue(request, field)
     if (existing !== undefined) {
-      for (const difference of candidates.filter((item) => JSON.stringify(item.value) !== JSON.stringify(existing)))
+      for (const difference of candidates.filter(
+        (item) => JSON.stringify(item.value) !== JSON.stringify(existing)
+      ))
         diagnostics.push({
           kind: 'FIELD_SOURCE_DIFF',
           field,
@@ -458,7 +490,9 @@ export function supplementBusinessInput(
         source: 'pn-fallback',
         display: String(proposed),
         partNumber: candidate.partNumber,
-        ...(candidate.catalogKey ? { catalogKey: candidate.catalogKey } : { ruleVersion: candidate.ruleVersion }),
+        ...(candidate.catalogKey
+          ? { catalogKey: candidate.catalogKey }
+          : { ruleVersion: candidate.ruleVersion }),
         reason: 'missing-allowed-field',
         requestVersion: 2
       })

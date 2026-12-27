@@ -1,4 +1,7 @@
 export {
-  CatalogApplication, disposeCatalogApplication, getCatalogApplication, hasNativeCatalog,
+  CatalogApplication,
+  disposeCatalogApplication,
+  getCatalogApplication,
+  hasNativeCatalog,
   type CatalogApplicationState
 } from './application'

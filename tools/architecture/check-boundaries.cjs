@@ -58,7 +58,7 @@ function readSources(root) {
 }
 
 function compilerOptions(root) {
-  const config = ts.getParsedCommandLineOfConfigFile(path.join(root, 'tsconfig.strict.json'), {}, {
+  const config = ts.getParsedCommandLineOfConfigFile(path.join(root, 'tsconfig.json'), {}, {
     ...ts.sys,
     onUnRecoverableConfigFileDiagnostic(error) {
       throw new Error(ts.flattenDiagnosticMessageText(error.messageText, '\n'))

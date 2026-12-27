@@ -4,7 +4,10 @@ import { canonicalPackageCode } from '@/shared/units/component-units'
 import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
 import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
 import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
-import { MANUFACTURER_IDENTITIES, resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import {
+  MANUFACTURER_IDENTITIES,
+  resolveManufacturerId
+} from '@/domain/part-number/manufacturer-policy'
 import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import { decimalKey, type FieldComparison } from './verification'
 import { normalizeCatalogLifecycleStatus } from './record-facts'
@@ -34,7 +37,8 @@ export interface LocalCatalogProjection {
 
 function recordObject(value: unknown): Readonly<Record<string, unknown>> {
   return value !== null && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown> : {}
+    ? (value as Record<string, unknown>)
+    : {}
 }
 function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
@@ -48,9 +52,12 @@ function scalar(value: unknown): string | null {
   const [integer, fraction = ''] = unsigned.split('.')
   const digits = integer + fraction
   const shift = integer.length + Number(exponentString)
-  const decimal = shift <= 0 ? '0.' + '0'.repeat(-shift) + digits
-    : shift >= digits.length ? digits + '0'.repeat(shift - digits.length)
-    : digits.slice(0, shift) + '.' + digits.slice(shift)
+  const decimal =
+    shift <= 0
+      ? '0.' + '0'.repeat(-shift) + digits
+      : shift >= digits.length
+        ? digits + '0'.repeat(shift - digits.length)
+        : digits.slice(0, shift) + '.' + digits.slice(shift)
   return (negative ? '-' : '') + decimal
 }
 function isKnownManufacturer(mfr: string, category: PartDatabaseEntry['category']) {
@@ -90,10 +97,13 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
   const packageCode = text(p.packageCode)
   if (packageCode) specs.size = packageCode
   const packageFact = packageCode ? { code: packageCode, name: null, standard: null } : null
-  const temperature = physical.operatingTemperatureReference === 'ambient' ? {
-    minC: scalar(physical.operatingMinC) ?? undefined,
-    maxC: scalar(physical.operatingMaxC) ?? undefined
-  } : null
+  const temperature =
+    physical.operatingTemperatureReference === 'ambient'
+      ? {
+          minC: scalar(physical.operatingMinC) ?? undefined,
+          maxC: scalar(physical.operatingMaxC) ?? undefined
+        }
+      : null
   const lifecycle = normalizeCatalogLifecycleStatus(p.lifecycleStatus)
   const entry: PartDatabaseEntry = {
     partNumber: p.mpn,
@@ -104,8 +114,12 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
     keywords: series && seriesName && series !== seriesName ? [series] : [],
     specs,
     localCatalog: {
-      partKey: item.partKey, manufacturerSlug: p.mfr, sourceId,
-      series, seriesName, manufacturerConflict
+      partKey: item.partKey,
+      manufacturerSlug: p.mfr,
+      sourceId,
+      series,
+      seriesName,
+      manufacturerConflict
     },
     catalogLifecycle: { status: lifecycle, sourceText: null },
     catalogPreferenceId: manufacturerConflict ? undefined : expected
@@ -116,27 +130,42 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
       dcrOhm: typeof dcr === 'number' && Number.isFinite(dcr) && dcr >= 0 ? dcr : null
     }
   }
-  if (p.schemaKey === 'resistor') entry.catalogResistorFacts = {
-    resistanceOhm: scalar(raw.resistanceOhm), tolerancePercent: scalar(raw.tolerancePercent),
-    ratedPowerW: scalar(raw.ratedPowerW), tcrPpmPerC: raw.tcrPpmPerC === undefined ? null :
-      { min: scalar(raw.tcrPpmPerC), max: scalar(raw.tcrPpmPerC) },
-    package: packageFact, operatingTemperature: temperature
-  }
-  if (p.schemaKey === 'mlcc') entry.catalogFacts = {
-    capacitanceF: scalar(raw.capacitanceF), tolerancePercent: scalar(raw.tolerancePercent),
-    ratedVoltageV: scalar(raw.ratedVoltageV), dielectric: typeof raw.dielectric === 'string'
-      ? { code: raw.dielectric, standard: 'unspecified' } : null,
-    package: packageFact, operatingTemperature: temperature
-      ? { reference: 'ambient', ...temperature } : null, unsupported: []
-  }
+  if (p.schemaKey === 'resistor')
+    entry.catalogResistorFacts = {
+      resistanceOhm: scalar(raw.resistanceOhm),
+      tolerancePercent: scalar(raw.tolerancePercent),
+      ratedPowerW: scalar(raw.ratedPowerW),
+      tcrPpmPerC:
+        raw.tcrPpmPerC === undefined
+          ? null
+          : { min: scalar(raw.tcrPpmPerC), max: scalar(raw.tcrPpmPerC) },
+      package: packageFact,
+      operatingTemperature: temperature
+    }
+  if (p.schemaKey === 'mlcc')
+    entry.catalogFacts = {
+      capacitanceF: scalar(raw.capacitanceF),
+      tolerancePercent: scalar(raw.tolerancePercent),
+      ratedVoltageV: scalar(raw.ratedVoltageV),
+      dielectric:
+        typeof raw.dielectric === 'string'
+          ? { code: raw.dielectric, standard: 'unspecified' }
+          : null,
+      package: packageFact,
+      operatingTemperature: temperature ? { reference: 'ambient', ...temperature } : null,
+      unsupported: []
+    }
   return {
     identity: localCatalogIdentity(item, snapshot.summary.generation),
     source: 'catalog-local',
     parameterSupport: SUPPORTED.has(p.schemaKey) ? 'supported' : 'opaque',
     entry,
     evidence: {
-      localCatalogItem: item, generation: snapshot.summary.generation,
-      ...(entry.catalogInductorFacts?.dcrOhm === null && raw.dcrOhm !== undefined ? { invalidDcr: true } : {})
+      localCatalogItem: item,
+      generation: snapshot.summary.generation,
+      ...(entry.catalogInductorFacts?.dcrOhm === null && raw.dcrOhm !== undefined
+        ? { invalidDcr: true }
+        : {})
     }
   }
 }
@@ -145,22 +174,31 @@ export function projectLocalCatalog(snapshot: LocalCatalogSnapshot): LocalCatalo
   const parts = snapshot.parts
   return {
     snapshot,
-    facts: parts.filter((item) => item.record.status !== 'tombstone').map((item) => fact(item, snapshot)),
+    facts: parts
+      .filter((item) => item.record.status !== 'tombstone')
+      .map((item) => fact(item, snapshot)),
     rules: {
       generation: snapshot.summary.generation,
       key: JSON.stringify([snapshot.summary.generation, snapshot.summary.snapshotKey]),
-      tombstones: parts.filter((item) => item.record.status === 'tombstone')
+      tombstones: parts
+        .filter((item) => item.record.status === 'tombstone')
         .map(({ partKey, packageId, version }) => ({ partKey, packageId, version })),
       ownedKeys: parts.map((item) => item.partKey)
     }
   }
 }
 
-export function powerCatalogItems(snapshot: LocalCatalogSnapshot | undefined): readonly LocalCatalogItem[] {
-  return snapshot?.parts.filter(({ record }) =>
-    (record.schemaKey === 'dcdc' || record.schemaKey === 'ldo') &&
-    categoryCapabilities(record.schemaKey).filter && record.status !== 'tombstone'
-  ) ?? []
+export function powerCatalogItems(
+  snapshot: LocalCatalogSnapshot | undefined
+): readonly LocalCatalogItem[] {
+  return (
+    snapshot?.parts.filter(
+      ({ record }) =>
+        (record.schemaKey === 'dcdc' || record.schemaKey === 'ldo') &&
+        categoryCapabilities(record.schemaKey).filter &&
+        record.status !== 'tombstone'
+    ) ?? []
+  )
 }
 
 export function ruleCatalogKey(fact: BusinessFact): string | null {
@@ -168,26 +206,45 @@ export function ruleCatalogKey(fact: BusinessFact): string | null {
   const { entry } = fact
   const id = entry.catalogPreferenceId ?? resolveManufacturerId(entry.manufacturer, entry.category)
   if (!id) return null
-  try { return localCatalogPartKey(id, entry.partNumber) } catch { return null }
+  try {
+    return localCatalogPartKey(id, entry.partNumber)
+  } catch {
+    return null
+  }
 }
 
 /** A potential grant is not proof. Worker results never enter confirmed history without detail. */
-export function mayAuthorizeLocalCatalog(fact: Pick<BusinessFact, 'source' | 'identity' | 'evidence' | 'entry'>): boolean {
-  if (fact.source !== 'catalog-local' || fact.evidence.ruleConflict ||
+export function mayAuthorizeLocalCatalog(
+  fact: Pick<BusinessFact, 'source' | 'identity' | 'evidence' | 'entry'>
+): boolean {
+  if (
+    fact.source !== 'catalog-local' ||
+    fact.evidence.ruleConflict ||
     fact.entry.localCatalog?.manufacturerConflict !== false ||
-    !fact.entry.catalogPreferenceId || !lifecycleAllowsAutoRecommendation(fact.entry)) return false
+    !fact.entry.catalogPreferenceId ||
+    !lifecycleAllowsAutoRecommendation(fact.entry)
+  )
+    return false
   const row = fact.evidence.localCatalogItem as LocalCatalogItem | undefined
   const generation = fact.evidence.generation
-  return !!row && typeof generation === 'number' && Number.isSafeInteger(generation) &&
-    generation > 0 && row.origin === 'external' && row.usage === 'selection' &&
-    row.record?.status === 'verified' && typeof row.archiveSha256 === 'string' &&
+  return (
+    !!row &&
+    typeof generation === 'number' &&
+    Number.isSafeInteger(generation) &&
+    generation > 0 &&
+    row.origin === 'external' &&
+    row.usage === 'selection' &&
+    row.record?.status === 'verified' &&
+    typeof row.archiveSha256 === 'string' &&
     /^[a-f0-9]{64}$/.test(row.archiveSha256) &&
-    row.partKey === fact.entry.localCatalog?.partKey && row.record.mpn === fact.entry.partNumber &&
+    row.partKey === fact.entry.localCatalog?.partKey &&
+    row.record.mpn === fact.entry.partNumber &&
     row.record.schemaKey === fact.entry.category &&
     row.record.mfr === fact.entry.localCatalog.manufacturerSlug &&
     row.record.mfr === fact.entry.catalogPreferenceId &&
     (text(row.record.manufacturerName) ?? row.record.mfr) === fact.entry.manufacturer &&
     fact.identity === localCatalogIdentity(row, generation)
+  )
 }
 
 export interface LocalCatalogRuleVerification {
@@ -234,7 +291,8 @@ export function verifyLocalCatalogFact(
     const displayMapped = SUPPORTED.has(record.schemaKey)
       ? resolveManufacturerId(manufacturerName, record.schemaKey as PartDatabaseEntry['category'])
       : null
-    const resolvedPref = displayMapped !== null && expected !== displayMapped ? null : (expected ?? null)
+    const resolvedPref =
+      displayMapped !== null && expected !== displayMapped ? null : (expected ?? null)
     compare('manufacturerPreferenceId', candidate.manufacturerId, resolvedPref)
     compare('mpn', candidate.partNumber, record.mpn)
     compare('schemaKey', candidate.categoryId, record.schemaKey)
@@ -289,12 +347,19 @@ export function verifyLocalCatalogFact(
 
 export function localCatalogRuleConflict(fact: BusinessFact, rule: RuleCandidate): boolean {
   const item = fact.evidence.localCatalogItem as LocalCatalogItem | undefined
-  if (!item || item.record.mfr !== rule.manufacturerId ||
-    item.record.mpn !== rule.partNumber || item.record.schemaKey !== rule.categoryId) return false
+  if (
+    !item ||
+    item.record.mfr !== rule.manufacturerId ||
+    item.record.mpn !== rule.partNumber ||
+    item.record.schemaKey !== rule.categoryId
+  )
+    return false
   return verifyLocalCatalogFact(rule, item).state === 'conflict'
 }
 
-export function hasVerifiedLocalCatalogFact(fact: Pick<BusinessFact, 'source' | 'identity' | 'evidence' | 'entry'>): boolean {
+export function hasVerifiedLocalCatalogFact(
+  fact: Pick<BusinessFact, 'source' | 'identity' | 'evidence' | 'entry'>
+): boolean {
   if (!mayAuthorizeLocalCatalog(fact)) return false
   const detail = fact.evidence.catalogDetail as LocalCatalogDetail | undefined
   const item = fact.evidence.localCatalogItem as LocalCatalogItem

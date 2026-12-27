@@ -2,7 +2,11 @@
 import type { ImportedSheet, SourceRow } from './files/parser'
 import type { BusinessRow, BusinessSource } from './workbench-session'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
-import { SELECTION_COLUMN_DEFS, selectionImportColumn, type SelectionColumnKey } from './part-number/selection-columns'
+import {
+  SELECTION_COLUMN_DEFS,
+  selectionImportColumn,
+  type SelectionColumnKey
+} from './part-number/selection-columns'
 import type { PartCategory } from '@/domain/part-number/types'
 
 export interface SelectionImportReport {
@@ -15,7 +19,8 @@ export interface SelectionImportReport {
 }
 const exportCategoryAliases = new Map<string, PartCategory>(
   Object.entries(PART_CATEGORY_LABELS).flatMap(([key, label]) => [
-    [key.toLowerCase(), key as PartCategory], [label.toLowerCase(), key as PartCategory]
+    [key.toLowerCase(), key as PartCategory],
+    [label.toLowerCase(), key as PartCategory]
   ])
 )
 const englishExportCategories: Readonly<Record<string, PartCategory>> = {
@@ -36,8 +41,12 @@ export function readSelectionImport(
 ): SelectionImportReport {
   const header = sheet.header
   const columns = header.map(selectionImportColumn)
-  if (!columns.includes('partNumber') || !columns.includes('category') ||
-    columns.includes(undefined) || new Set(columns).size !== columns.length) {
+  if (
+    !columns.includes('partNumber') ||
+    !columns.includes('category') ||
+    columns.includes(undefined) ||
+    new Set(columns).size !== columns.length
+  ) {
     return {
       status: 'unsupported',
       format: 'selection-export',
@@ -57,7 +66,7 @@ export function readSelectionImport(
       if (!key) continue
       values[key] = cell.display
       // Existing display/export history consumes the original Chinese aliases.
-      const canonical = SELECTION_COLUMN_DEFS.find(column => column.key === key)?.label
+      const canonical = SELECTION_COLUMN_DEFS.find((column) => column.key === key)?.label
       originalExportRow[header[cell.column]] = cell.display
       if (canonical) originalExportRow[canonical] = cell.display
     }

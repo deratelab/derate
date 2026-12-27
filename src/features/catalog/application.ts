@@ -3,13 +3,16 @@ import { catalogErrorCode, type CatalogSourceSummary } from '@/features/catalog-
 import type { LocalCatalogSummary } from '@/features/catalog-records/local-catalog'
 import { invoke } from '@tauri-apps/api/core'
 import type { LocalCatalogProjection } from '@/features/catalog-records/local-catalog-projection'
-import { LOCAL_CATALOG_CHANGE_EVENT, LOCAL_CATALOG_CHANGING_EVENT } from '@/features/catalog-records/events'
+import {
+  LOCAL_CATALOG_CHANGE_EVENT,
+  LOCAL_CATALOG_CHANGING_EVENT
+} from '@/features/catalog-records/events'
 import { loadLocalCatalogProjection, readLocalCatalogSummary } from '@/infrastructure/catalog/read'
 export const hasNativeCatalog = () =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
 function describeSummary(summary: LocalCatalogSummary): CatalogSourceSummary {
-  const enabled = summary.mounts.filter(mount => mount.enabled)
+  const enabled = summary.mounts.filter((mount) => mount.enabled)
   return {
     state: !enabled.length ? 'no-active' : summary.counts.verified > 0 ? 'records' : 'no-verified',
     label: 'Catalog 1.0',
@@ -94,9 +97,16 @@ export class CatalogApplication {
         if (this.localSequence === sequence) {
           const code = catalogErrorCode(reason)
           if (code.startsWith('database-')) this.requireRecovery(code)
-          else this.patch({ factsState: 'failed', error: code, summary: this.value.summary ?? {
-            state: 'read-failed', label: '元器件库读取失败', detail: code
-          } })
+          else
+            this.patch({
+              factsState: 'failed',
+              error: code,
+              summary: this.value.summary ?? {
+                state: 'read-failed',
+                label: '元器件库读取失败',
+                detail: code
+              }
+            })
         }
         throw reason
       } finally {
@@ -126,7 +136,8 @@ export class CatalogApplication {
     this.local = null
     this.localLoading = null
     this.patch({
-      native: null, factsState: 'failed',
+      native: null,
+      factsState: 'failed',
       summary: { state: 'recovery-required', label: '元器件库需要恢复', detail: reason },
       error: reason
     })
@@ -135,29 +146,50 @@ export class CatalogApplication {
     await this.loadFacts(true).catch(() => {})
   }
   async refreshStatus(): Promise<void> {
-    if (!hasNativeCatalog()) { await this.loadFacts(); return }
+    if (!hasNativeCatalog()) {
+      await this.loadFacts()
+      return
+    }
     if (this.disposed || this.localMutations) return
     const sequence = this.localSequence
     try {
       const observed = await readLocalCatalogSummary(this.call)
-      if (this.disposed || this.localSequence !== sequence ||
-          observed.generation < (this.value.native?.generation ?? 0)) return
+      if (
+        this.disposed ||
+        this.localSequence !== sequence ||
+        observed.generation < (this.value.native?.generation ?? 0)
+      )
+        return
       const prior = this.local?.snapshot.summary
-      if ((prior && (prior.generation !== observed.generation || prior.snapshotKey !== observed.snapshotKey)) ||
-          (this.localLoading && observed.generation !== this.value.native?.generation)) {
+      if (
+        (prior &&
+          (prior.generation !== observed.generation ||
+            prior.snapshotKey !== observed.snapshotKey)) ||
+        (this.localLoading && observed.generation !== this.value.native?.generation)
+      ) {
         this.localSequence++
         this.localLoading = null
         this.local = null
       }
-      this.patch({ native: observed, summary: describeSummary(observed),
-        factsState: this.local ? 'ready' : 'not-loaded', error: '' })
+      this.patch({
+        native: observed,
+        summary: describeSummary(observed),
+        factsState: this.local ? 'ready' : 'not-loaded',
+        error: ''
+      })
     } catch (reason) {
       if (this.disposed || this.localSequence !== sequence) return
       const code = catalogErrorCode(reason)
       if (code.startsWith('database-')) this.requireRecovery(code)
-      else this.patch({ error: code, summary: this.value.summary ?? {
-        label: '元器件库读取失败', state: 'read-failed', detail: code
-      } })
+      else
+        this.patch({
+          error: code,
+          summary: this.value.summary ?? {
+            label: '元器件库读取失败',
+            state: 'read-failed',
+            detail: code
+          }
+        })
     }
   }
   loadFacts(force = false): Promise<LocalCatalogProjection | null> {

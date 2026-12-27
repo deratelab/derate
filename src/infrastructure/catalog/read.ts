@@ -1,25 +1,41 @@
 import { invoke } from '@tauri-apps/api/core'
 import {
-  beginLocalCatalogSnapshot, decodeLocalCatalogDetail, localCatalogSummary,
-  type LocalCatalogDetail, type LocalCatalogIdentity, type LocalCatalogItem,
-  type LocalCatalogSnapshot, type LocalCatalogSummary
+  beginLocalCatalogSnapshot,
+  decodeLocalCatalogDetail,
+  localCatalogSummary,
+  type LocalCatalogDetail,
+  type LocalCatalogIdentity,
+  type LocalCatalogItem,
+  type LocalCatalogSnapshot,
+  type LocalCatalogSummary
 } from '@/features/catalog-records/local-catalog'
 import {
-  hasVerifiedLocalCatalogFact, mayAuthorizeLocalCatalog, projectLocalCatalog, type LocalCatalogRules
+  hasVerifiedLocalCatalogFact,
+  mayAuthorizeLocalCatalog,
+  projectLocalCatalog,
+  type LocalCatalogRules
 } from '@/features/catalog-records/local-catalog-projection'
 import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 
 /** The only read/lease mapping for generation-fenced Catalog snapshots. */
-export async function readLocalCatalogSummary(call: typeof invoke = invoke): Promise<LocalCatalogSummary> {
+export async function readLocalCatalogSummary(
+  call: typeof invoke = invoke
+): Promise<LocalCatalogSummary> {
   return localCatalogSummary(await call<unknown>('catalog_local_summary'))
 }
 
-export async function readLocalCatalogSnapshot(call: typeof invoke = invoke): Promise<LocalCatalogSnapshot> {
+export async function readLocalCatalogSnapshot(
+  call: typeof invoke = invoke
+): Promise<LocalCatalogSnapshot> {
   const decoder = beginLocalCatalogSnapshot(await readLocalCatalogSummary(call))
   while (decoder.nextOffset < decoder.total) {
-    decoder.append(await call<unknown>('catalog_local_parts', {
-      expectedGeneration: decoder.generation, offset: decoder.nextOffset, limit: decoder.pageSize
-    }))
+    decoder.append(
+      await call<unknown>('catalog_local_parts', {
+        expectedGeneration: decoder.generation,
+        offset: decoder.nextOffset,
+        limit: decoder.pageSize
+      })
+    )
   }
   decoder.assertCounts()
   return decoder.finish(await call<unknown>('catalog_local_summary'))
@@ -32,7 +48,9 @@ export async function readLocalCatalogDetail(
 ): Promise<LocalCatalogDetail> {
   const { generation, ...key } = identity
   const raw = await call<unknown>('catalog_local_part', {
-    expectedGeneration: generation, ...key, ...(snapshotToken ? { snapshotToken } : {})
+    expectedGeneration: generation,
+    ...key,
+    ...(snapshotToken ? { snapshotToken } : {})
   })
   return decodeLocalCatalogDetail(raw, key)
 }
@@ -45,9 +63,16 @@ export async function hydrateLocalCatalogFact(
   if (!mayAuthorizeLocalCatalog(fact)) throw new Error('catalog-local-authorization-invalid')
   const item = fact.evidence.localCatalogItem as LocalCatalogItem
   const { partKey, packageId, version, archiveSha256 } = item
-  const catalogDetail = await readLocalCatalogDetail({
-    partKey, packageId, version, archiveSha256, generation: fact.evidence.generation as number
-  }, call)
+  const catalogDetail = await readLocalCatalogDetail(
+    {
+      partKey,
+      packageId,
+      version,
+      archiveSha256,
+      generation: fact.evidence.generation as number
+    },
+    call
+  )
   const hydrated = { ...fact, evidence: { ...fact.evidence, catalogDetail } }
   if (!hasVerifiedLocalCatalogFact(hydrated)) throw new Error('catalog-local-evidence-invalid')
   return hydrated
@@ -70,7 +95,7 @@ export async function holdLocalCatalogDetails(
   if (current && current.scope !== scope.key) throw new Error('catalog-local-refresh-required')
   const lease = current ?? {
     scope: scope.key,
-    token: call<string>('catalog_local_hold', { expectedGeneration: generation }).then(token => {
+    token: call<string>('catalog_local_hold', { expectedGeneration: generation }).then((token) => {
       if (typeof token !== 'string' || !token) throw new Error('catalog-local-lease-invalid')
       return token
     }),

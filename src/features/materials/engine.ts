@@ -14,8 +14,15 @@ import type {
   ManufacturerPolicySnapshot,
   ManufacturerId
 } from '@/domain/part-number/manufacturer-policy'
-import { assessCandidatePool, type PreferenceCapture, type CandidateGroupOffsets } from './candidate-display'
-import { ruleCatalogKey, type LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
+import {
+  assessCandidatePool,
+  type PreferenceCapture,
+  type CandidateGroupOffsets
+} from './candidate-display'
+import {
+  ruleCatalogKey,
+  type LocalCatalogRules
+} from '@/features/catalog-records/local-catalog-projection'
 import type { CatalogDetailPage } from '@/features/catalog-records/association'
 import { BUSINESS_POOL_BUDGET, EnginePoolStore } from './engine-pool-store'
 import {
@@ -76,7 +83,10 @@ const turn = () => new Promise<void>((resolve) => setTimeout(resolve, 0))
 export class BusinessEngine {
   private readonly store: EnginePoolStore
 
-  constructor(private readonly registry: RuleRegistry, limits = BUSINESS_POOL_BUDGET) {
+  constructor(
+    private readonly registry: RuleRegistry,
+    limits = BUSINESS_POOL_BUDGET
+  ) {
     this.store = new EnginePoolStore(limits)
   }
 
@@ -120,19 +130,38 @@ export class BusinessEngine {
 
   automaticChoice(id: string, captured: PreferenceCapture, allowDraft: boolean) {
     let winner: BusinessDecision | undefined
-    const judgment = this.assessPool(id, captured, allowDraft ? 'bom-default' : 'verified',
-      { aborted: false }, (row) => { winner = row })
+    const judgment = this.assessPool(
+      id,
+      captured,
+      allowDraft ? 'bom-default' : 'verified',
+      { aborted: false },
+      (row) => {
+        winner = row
+      }
+    )
     return { judgment, winner }
   }
 
-  assessPool(id: string, captured: PreferenceCapture, mode: 'verified' | 'bom-default',
-    signal: { readonly aborted: boolean }, select?: (row: BusinessDecision) => void) {
+  assessPool(
+    id: string,
+    captured: PreferenceCapture,
+    mode: 'verified' | 'bom-default',
+    signal: { readonly aborted: boolean },
+    select?: (row: BusinessDecision) => void
+  ) {
     const context = this.store.getContext(id)
     const pool = this.store.getPool(id)
     if (!context || !pool || context.mode === 'text' || context.blocked)
       return { state: 'pending', reason: 'unavailable' } as const
-    return assessCandidatePool(pool, context.request, context.run.preferredManufacturers, captured,
-      mode === 'bom-default' && context.run.input.kind === 'bom', signal, select)
+    return assessCandidatePool(
+      pool,
+      context.request,
+      context.run.preferredManufacturers,
+      captured,
+      mode === 'bom-default' && context.run.input.kind === 'bom',
+      signal,
+      select
+    )
   }
 
   displayPage(
@@ -209,11 +238,20 @@ export class BusinessEngine {
       return Date.now() < deadline
     })
     cancelled()
-    const { request, blocked, ruleEvidence, inputEvidence, mode, identityPartNumber, explicitlySubmittedFields } = routed
+    const {
+      request,
+      blocked,
+      ruleEvidence,
+      inputEvidence,
+      mode,
+      identityPartNumber,
+      explicitlySubmittedFields
+    } = routed
     let { diagnostics, parsedFacts } = routed
 
     const folding = createRuleFoldingSession(run, index)
-    const identityKey = mode === 'identity' && parsedFacts.length ? ruleCatalogKey(parsedFacts[0]) : undefined
+    const identityKey =
+      mode === 'identity' && parsedFacts.length ? ruleCatalogKey(parsedFacts[0]) : undefined
     parsedFacts = parsedFacts.filter(folding.ruleAvailable)
     const tombstones = collectCatalogTombstoneDiagnostics({
       input: run.input,

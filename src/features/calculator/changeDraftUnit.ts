@@ -20,5 +20,7 @@ export function changeDraftUnit(
     return
   }
   scales[key] = nextScale
-  target[key] = String(significantDigits === undefined ? next : Number(next.toPrecision(significantDigits)))
+  target[key] = String(
+    significantDigits === undefined ? next : Number(next.toPrecision(significantDigits))
+  )
 }

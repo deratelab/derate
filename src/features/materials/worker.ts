@@ -1,7 +1,10 @@
 import { BusinessEngine, type BusinessRun } from './engine'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
 const engine = new BusinessEngine(materialRules)
-const contexts = new Map<string, Pick<BusinessRun, 'facts' | 'policy' | 'preferredManufacturers' | 'catalogRules'>>()
+const contexts = new Map<
+  string,
+  Pick<BusinessRun, 'facts' | 'policy' | 'preferredManufacturers' | 'catalogRules'>
+>()
 const snapshots = new Map<string, BusinessRun['facts']>()
 function freeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {

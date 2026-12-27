@@ -139,13 +139,15 @@ const isPnOnly = computed(() => runIntent.value === 'PN_ONLY')
 const hasAmbiguity = computed(
   () => props.run?.ruleEvidence.some((item) => item.status === 'ambiguous') ?? false
 )
-const isHeroEmpty = computed(
-  () => props.intent === 'auto' && !props.run && !props.busy
-)
+const isHeroEmpty = computed(() => props.intent === 'auto' && !props.run && !props.busy)
 
-const fuzzyCategoryLabel = computed(() => materialViewLabel(PART_CATEGORY_LABELS[props.fuzzyCategory]))
+const fuzzyCategoryLabel = computed(() =>
+  materialViewLabel(PART_CATEGORY_LABELS[props.fuzzyCategory])
+)
 const parseScopeLabel = computed(() =>
-  props.parseCategory === 'auto' ? t('materials.any-category') : materialViewLabel(PART_CATEGORY_LABELS[props.parseCategory])
+  props.parseCategory === 'auto'
+    ? t('materials.any-category')
+    : materialViewLabel(PART_CATEGORY_LABELS[props.parseCategory])
 )
 
 const submitButtonLabel = computed(() => {
@@ -156,11 +158,20 @@ const submitButtonLabel = computed(() => {
 
 const inputPlaceholder = computed(() => {
   if (props.intent === 'fuzzy') {
-    return tr(`输入${fuzzyCategoryLabel.value}规格或描述（如 ${FUZZY_EXAMPLES[props.fuzzyCategory][0]}，Ctrl+Enter 搜索）`, `Enter ${fuzzyCategoryLabel.value} specifications or description (e.g. ${FUZZY_EXAMPLES[props.fuzzyCategory][0]}, Ctrl+Enter to search)`)
+    return tr(
+      `输入${fuzzyCategoryLabel.value}规格或描述（如 ${FUZZY_EXAMPLES[props.fuzzyCategory][0]}，Ctrl+Enter 搜索）`,
+      `Enter ${fuzzyCategoryLabel.value} specifications or description (e.g. ${FUZZY_EXAMPLES[props.fuzzyCategory][0]}, Ctrl+Enter to search)`
+    )
   }
   if (props.intent === 'parse') {
-    const scopeHint = props.parseCategory === 'auto' ? t('materials.any-category-2') : tr(`按${parseScopeLabel.value}解析`, ` in ${parseScopeLabel.value}`)
-    return tr(`输入完整料号${scopeHint}（如 ${PARSE_EXAMPLES[props.parseCategory][0]}，Ctrl+Enter 解析）`, `Enter full part number${scopeHint} (e.g. ${PARSE_EXAMPLES[props.parseCategory][0]}, Ctrl+Enter to parse)`)
+    const scopeHint =
+      props.parseCategory === 'auto'
+        ? t('materials.any-category-2')
+        : tr(`按${parseScopeLabel.value}解析`, ` in ${parseScopeLabel.value}`)
+    return tr(
+      `输入完整料号${scopeHint}（如 ${PARSE_EXAMPLES[props.parseCategory][0]}，Ctrl+Enter 解析）`,
+      `Enter full part number${scopeHint} (e.g. ${PARSE_EXAMPLES[props.parseCategory][0]}, Ctrl+Enter to parse)`
+    )
   }
   return t('materials.enter-full-part-number-specification-or-description-ctrl-enter-to')
 })
@@ -176,15 +187,21 @@ const branchLabel = computed(() => {
     case 'PN_ONLY':
       return t('materials.original-part-identity-display-only-no-alternative-generation')
     case 'DESCRIPTION_SPEC':
-      return t('materials.description-specification-recognition-description-first-pn-fills-missing-fields')
+      return t(
+        'materials.description-specification-recognition-description-first-pn-fills-missing-fields'
+      )
     case 'KEYWORD_SEARCH':
       return t('materials.keyword-search')
     default:
-      return props.run?.blocked ? t('materials.input-yielded-no-candidate') : t('materials.free-text')
+      return props.run?.blocked
+        ? t('materials.input-yielded-no-candidate')
+        : t('materials.free-text')
   }
 })
 const compactBranchLabel = computed(() =>
-  runIntent.value === 'DESCRIPTION_SPEC' ? t('materials.description-specification-recognition') : branchLabel.value
+  runIntent.value === 'DESCRIPTION_SPEC'
+    ? t('materials.description-specification-recognition')
+    : branchLabel.value
 )
 const resolvedCategory = computed<PartCategory | null>(
   () =>
@@ -201,7 +218,10 @@ const resolvedPassiveCategory = computed<RuleCategory | null>(() => {
   return value === 'resistor' || value === 'mlcc' || value === 'inductor' ? value : null
 })
 
-function extractParsedIdentity(run: BusinessRunView | null, rows: readonly BusinessCandidateRow[]): ParsedIdentityView | null {
+function extractParsedIdentity(
+  run: BusinessRunView | null,
+  rows: readonly BusinessCandidateRow[]
+): ParsedIdentityView | null {
   if (!run) return null
   if (run.blocked || run.ruleEvidence.some((item) => item.status === 'ambiguous')) return null
   const match = (run.ruleEvidence[0] as { matches?: readonly unknown[] } | undefined)?.matches?.[0]
@@ -218,8 +238,11 @@ const pnIdentity = computed<ParsedIdentityView | null>(() =>
   isPnOnly.value ? extractParsedIdentity(props.run, props.rows) : null
 )
 // 空描述表示四字段全缺，不回退到厂家、系列或包装参数。
-const pnSummary = computed(() =>
-  pnIdentity.value?.resistorDescription?.text ?? pnIdentity.value?.params.map((item) => item.value).join(' ') ?? ''
+const pnSummary = computed(
+  () =>
+    pnIdentity.value?.resistorDescription?.text ??
+    pnIdentity.value?.params.map((item) => item.value).join(' ') ??
+    ''
 )
 const parseIdentity = computed<ParsedIdentityView | null>(() =>
   props.intent === 'parse' ? extractParsedIdentity(props.run, props.rows) : null
@@ -399,8 +422,17 @@ function addChecked(): void {
         data-testid="smart-recent-queries"
         :aria-label="t('materials.recent-queries')"
       >
-        <span class="recent-label">{{ intent === 'parse' ? '最近解析' : t('materials.recent-queries') }}</span>
-        <button class="guide-chip" type="button" data-testid="smart-clear-recent" :disabled="busy" @click="emit('clear-recent')">{{ t('materials.clear-search-history') }}</button>
+        <span class="recent-label">{{
+          intent === 'parse' ? '最近解析' : t('materials.recent-queries')
+        }}</span>
+        <button
+          class="guide-chip"
+          type="button"
+          data-testid="smart-clear-recent"
+          :disabled="busy"
+          @click="emit('clear-recent')"
+          >{{ t('materials.clear-search-history') }}</button
+        >
         <div class="guide-chips">
           <button
             v-for="item in recentQueries"
@@ -417,7 +449,13 @@ function addChecked(): void {
       </div>
 
       <p v-if="error" class="smart-error" data-testid="smart-error" role="alert">
-        {{ intent === 'auto' ? t('materials.recognition-failed') : intent === 'parse' ? t('materials.part-number-parsing-failed') : t('materials.query-failed') }}{{ error }}
+        {{
+          intent === 'auto'
+            ? t('materials.recognition-failed')
+            : intent === 'parse'
+              ? t('materials.part-number-parsing-failed')
+              : t('materials.query-failed')
+        }}{{ error }}
       </p>
 
       <!-- 1. 自动识别结果 -->
@@ -425,7 +463,8 @@ function addChecked(): void {
         <div class="smart-request">
           <p class="smart-status" :data-branch="runIntent">
             <span>
-              {{ compactBranchLabel }}<template v-if="resolvedCategoryLabel">：{{ resolvedCategoryLabel }}</template>
+              {{ compactBranchLabel
+              }}<template v-if="resolvedCategoryLabel">：{{ resolvedCategoryLabel }}</template>
             </span>
             <el-button
               v-if="resolvedPassiveCategory && !isPnOnly"
@@ -435,7 +474,9 @@ function addChecked(): void {
               class="smart-enter-category"
               data-testid="enter-resolved-category"
               @click="enterCategory"
-              >{{ tr(`进入${resolvedCategoryLabel}查询`, `Search ${resolvedCategoryLabel}`) }}</el-button
+              >{{
+                tr(`进入${resolvedCategoryLabel}查询`, `Search ${resolvedCategoryLabel}`)
+              }}</el-button
             >
           </p>
           <p
@@ -443,7 +484,9 @@ function addChecked(): void {
             :data-testid="submittedChanged ? 'smart-committed-source' : 'smart-request-source'"
             role="status"
           >
-            <span v-if="submittedChanged">{{ t('materials.results-correspond-to-submitted-input') }}</span>
+            <span v-if="submittedChanged">{{
+              t('materials.results-correspond-to-submitted-input')
+            }}</span>
             <span v-else>{{ t('materials.submitted-input') }}</span>
             <span class="smart-request-text">{{ submitted }}</span>
             <el-button
@@ -459,7 +502,12 @@ function addChecked(): void {
           </p>
           <p v-if="run.blocked" class="smart-error" role="alert">{{
             hasAmbiguity
-              ? tr(t('materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity'), 'Ambiguous parsing: original part number retained, no selectable identity.')
+              ? tr(
+                  t(
+                    'materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity'
+                  ),
+                  'Ambiguous parsing: original part number retained, no selectable identity.'
+                )
               : t('materials.specification-matching-stopped-review-diagnostics-or-change-the-input')
           }}</p>
         </div>
@@ -526,7 +574,10 @@ function addChecked(): void {
           :description="t('materials.no-candidates-returned')"
           :image-size="60"
         >
-          <p v-if="shouldSuggestMlccPackage(run) && !busy && !error && !catalogDegraded" data-testid="mlcc-package-suggestion">
+          <p
+            v-if="shouldSuggestMlccPackage(run) && !busy && !error && !catalogDegraded"
+            data-testid="mlcc-package-suggestion"
+          >
             {{ t('materials.mlcc-package-suggestion') }}
           </p>
           <el-button
@@ -547,7 +598,11 @@ function addChecked(): void {
         data-testid="smart-fuzzy-outcome"
       >
         <div class="smart-results-header">
-          <span>{{ tr(`模糊搜索（${fuzzyCategoryLabel}）：`, `Keyword search (${fuzzyCategoryLabel}): `) }}{{ candidatePoolSummary(run) }}</span>
+          <span
+            >{{
+              tr(`模糊搜索（${fuzzyCategoryLabel}）：`, `Keyword search (${fuzzyCategoryLabel}): `)
+            }}{{ candidatePoolSummary(run) }}</span
+          >
           <el-button type="primary" size="small" :disabled="!canAddChecked" @click="addChecked">
             {{ t('materials.add-to-selection-results') }}
           </el-button>
@@ -567,7 +622,14 @@ function addChecked(): void {
           </el-button>
         </p>
         <p v-if="run.blocked && hasAmbiguity" class="smart-error" role="alert">
-          {{ tr(t('materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity'), 'Ambiguous parsing: original part number retained, no selectable identity.') }}
+          {{
+            tr(
+              t(
+                'materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity'
+              ),
+              'Ambiguous parsing: original part number retained, no selectable identity.'
+            )
+          }}
         </p>
         <ParsedParameters
           v-if="isPnOnly"
@@ -624,7 +686,10 @@ function addChecked(): void {
           :description="t('materials.no-matches-found')"
           :image-size="60"
         >
-          <p v-if="shouldSuggestMlccPackage(run) && !busy && !error && !catalogDegraded" data-testid="mlcc-package-suggestion">
+          <p
+            v-if="shouldSuggestMlccPackage(run) && !busy && !error && !catalogDegraded"
+            data-testid="mlcc-package-suggestion"
+          >
             {{ t('materials.mlcc-package-suggestion') }}
           </p>
           <el-button
@@ -646,7 +711,12 @@ function addChecked(): void {
         data-testid="smart-parse-outcome"
       >
         <p class="smart-committed-source" data-testid="parse-source" role="status">
-          {{ tr(`来源：${submitted}（范围：${parseScopeLabel}）`, `Source: ${submitted} (scope: ${parseScopeLabel})`) }}
+          {{
+            tr(
+              `来源：${submitted}（范围：${parseScopeLabel}）`,
+              `Source: ${submitted} (scope: ${parseScopeLabel})`
+            )
+          }}
         </p>
         <ParsedParameters
           :identity="parseIdentity"
@@ -673,14 +743,21 @@ function addChecked(): void {
           v-else-if="run.blocked"
           :description="
             hasAmbiguity
-              ? t('materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity')
+              ? t(
+                  'materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity'
+                )
               : t('materials.part-number-not-recognized-or-no-match-found')
           "
           :image-size="80"
         />
         <el-empty
           v-else-if="!run.opaqueCount"
-          :description="tr(t('materials.part-number-not-recognized-or-no-match-found'), 'Unrecognized part number or no match')"
+          :description="
+            tr(
+              t('materials.part-number-not-recognized-or-no-match-found'),
+              'Unrecognized part number or no match'
+            )
+          "
           :image-size="80"
         />
         <CandidatePoolPaging
@@ -747,7 +824,10 @@ function addChecked(): void {
   border-radius: 12px;
   box-shadow: 0 0 0 1px var(--tool-wb-border);
   box-sizing: border-box;
-  transition: margin-top 220ms ease-out, width 220ms ease-out, padding 220ms ease-out;
+  transition:
+    margin-top 220ms ease-out,
+    width 220ms ease-out,
+    padding 220ms ease-out;
   flex-direction: column;
   justify-self: center;
   gap: 8px;
@@ -758,7 +838,9 @@ function addChecked(): void {
   padding: 16px 18px 12px;
   margin-top: max(24px, calc(50vh - 236px));
   border-radius: 20px;
-  box-shadow: 0 0 0 1px var(--tool-wb-border), 0 8px 32px rgb(0 0 0 / 9%);
+  box-shadow:
+    0 0 0 1px var(--tool-wb-border),
+    0 8px 32px rgb(0 0 0 / 9%);
 }
 
 .smart-input:focus-within {

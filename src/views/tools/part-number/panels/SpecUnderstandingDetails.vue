@@ -27,18 +27,30 @@ const blocked = computed(() => props.blocked ?? props.evidence.blocked ?? false)
 
 function fieldLabel(field: string): string {
   switch (field) {
-    case 'value': return tr('核心值', 'Core value')
-    case 'package': return t('materials.package')
-    case 'tolerance': return t('materials.tolerance')
-    case 'power': return t('materials.power')
-    case 'voltage': return t('materials.voltage')
-    case 'dielectric': return t('materials.dielectric')
-    case 'dcr': return 'DCR'
-    case 'current': return t('materials.current')
-    case 'series': return t('materials.series')
-    case 'temperature': return t('materials.temperature')
-    case 'tcr': return 'TCR'
-    default: return field
+    case 'value':
+      return tr('核心值', 'Core value')
+    case 'package':
+      return t('materials.package')
+    case 'tolerance':
+      return t('materials.tolerance')
+    case 'power':
+      return t('materials.power')
+    case 'voltage':
+      return t('materials.voltage')
+    case 'dielectric':
+      return t('materials.dielectric')
+    case 'dcr':
+      return 'DCR'
+    case 'current':
+      return t('materials.current')
+    case 'series':
+      return t('materials.series')
+    case 'temperature':
+      return t('materials.temperature')
+    case 'tcr':
+      return 'TCR'
+    default:
+      return field
   }
 }
 
@@ -61,66 +73,71 @@ function diagnosticText(value: unknown): string {
 </script>
 
 <template>
-  <div
-    v-if="(mode ?? 'full') === 'full'"
-    class="su-root"
-    :data-testid="`${prefix}-understanding`"
-  >
+  <div v-if="(mode ?? 'full') === 'full'" class="su-root" :data-testid="`${prefix}-understanding`">
     <details class="su-details">
-      <summary class="su-details-summary">{{ t('materials.recognition-details-field-source-pn-completion') }}</summary>
+      <summary class="su-details-summary">{{
+        t('materials.recognition-details-field-source-pn-completion')
+      }}</summary>
       <div class="su-fields" :data-testid="`${prefix}-field-origins`">
         <span v-for="origin in fieldOrigins" :key="origin.field" class="su-field">
           {{ fieldLabel(origin.field) }}：{{ origin.display }}
           <em :class="origin.source === 'pn-fallback' ? 'su-from su-from--pn' : 'su-from'">{{
-            origin.source === 'pn-fallback' ? t('materials.pn-completion') : t('materials.description')
+            origin.source === 'pn-fallback'
+              ? t('materials.pn-completion')
+              : t('materials.description')
           }}</em>
         </span>
       </div>
       <p v-if="residual.length" class="su-residual" :data-testid="`${prefix}-residual`">
-        {{ t('materials.unrecognized-extra-text') }}{{ residual.join('、') }}{{ t('materials.retained-verbatim-does-not-constrain-candidates') }}
+        {{ t('materials.unrecognized-extra-text') }}{{ residual.join('、')
+        }}{{ t('materials.retained-verbatim-does-not-constrain-candidates') }}
       </p>
     </details>
     <p v-if="attributes.length" class="su-attributes" :data-testid="`${prefix}-attributes`">
-      {{ t('materials.unverified-extra-attributes') }}{{ attributes.map((attribute) => attribute.raw).join('、') }}{{ t('materials.input-claim-not-evidence-of-candidate-compliance') }}
+      {{ t('materials.unverified-extra-attributes')
+      }}{{ attributes.map((attribute) => attribute.raw).join('、')
+      }}{{ t('materials.input-claim-not-evidence-of-candidate-compliance') }}
     </p>
     <p
       v-if="evidence.sourceManufacturer"
       class="su-source"
       :data-testid="`${prefix}-source-manufacturer`"
     >
-      {{ t('materials.source-manufacturer') }}{{ evidence.sourceManufacturer.raw }}{{ t('materials.does-not-constrain-candidate-manufacturers') }}
+      {{ t('materials.source-manufacturer') }}{{ evidence.sourceManufacturer.raw
+      }}{{ t('materials.does-not-constrain-candidate-manufacturers') }}
     </p>
-    <ul
-      v-if="allDiagnostics.length"
-      class="su-diagnostics"
-      :data-testid="`${prefix}-diagnostics`"
-    >
+    <ul v-if="allDiagnostics.length" class="su-diagnostics" :data-testid="`${prefix}-diagnostics`">
       <li v-for="(diagnostic, index) in allDiagnostics" :key="index">
         {{ diagnosticText(diagnostic) }}
       </li>
     </ul>
     <p v-if="blocked" class="su-blocked" :data-testid="`${prefix}-blocked`" role="status">
-      {{ t('materials.specification-matching-stopped') }}{{ evidence.blockReason ?? t('materials.input-needs-clarification') }}
+      {{ t('materials.specification-matching-stopped')
+      }}{{ evidence.blockReason ?? t('materials.input-needs-clarification') }}
     </p>
   </div>
-  <div v-else-if="(mode ?? 'full') === 'alerts'" class="su-alerts" :data-testid="`${prefix}-understanding`">
+  <div
+    v-else-if="(mode ?? 'full') === 'alerts'"
+    class="su-alerts"
+    :data-testid="`${prefix}-understanding`"
+  >
     <p v-if="attributes.length" class="su-attributes" :data-testid="`${prefix}-attributes`">
-      {{ t('materials.unverified-extra-attributes') }}{{ attributes.map((attribute) => attribute.raw).join('、') }}{{ t('materials.input-claim-not-evidence-of-candidate-compliance') }}
+      {{ t('materials.unverified-extra-attributes')
+      }}{{ attributes.map((attribute) => attribute.raw).join('、')
+      }}{{ t('materials.input-claim-not-evidence-of-candidate-compliance') }}
     </p>
     <p v-if="residual.length" class="su-residual" :data-testid="`${prefix}-residual`">
-      {{ t('materials.unrecognized-extra-text') }}{{ residual.join('、') }}{{ t('materials.retained-verbatim-does-not-constrain-candidates') }}
+      {{ t('materials.unrecognized-extra-text') }}{{ residual.join('、')
+      }}{{ t('materials.retained-verbatim-does-not-constrain-candidates') }}
     </p>
-    <ul
-      v-if="allDiagnostics.length"
-      class="su-diagnostics"
-      :data-testid="`${prefix}-diagnostics`"
-    >
+    <ul v-if="allDiagnostics.length" class="su-diagnostics" :data-testid="`${prefix}-diagnostics`">
       <li v-for="(diagnostic, index) in allDiagnostics" :key="index">
         {{ diagnosticText(diagnostic) }}
       </li>
     </ul>
     <p v-if="blocked" class="su-blocked" :data-testid="`${prefix}-blocked`" role="status">
-      {{ t('materials.specification-matching-stopped') }}{{ evidence.blockReason ?? t('materials.input-needs-clarification') }}
+      {{ t('materials.specification-matching-stopped')
+      }}{{ evidence.blockReason ?? t('materials.input-needs-clarification') }}
     </p>
   </div>
   <ul

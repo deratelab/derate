@@ -198,34 +198,63 @@ export function trimCatalogMpn(mpn: string): string {
 /** Canonical keys are case-sensitive and keep punctuation and packaging suffixes. */
 export function localCatalogPartKey(mfr: string, mpn: string): string {
   const pn = trimCatalogMpn(mpn)
-  invariant(SLUG.test(mfr) &&
-    !!pn && [...pn].length <= 255 && !/[\x00-\x1f\x7f-\x9f]/.test(mpn))
+  invariant(SLUG.test(mfr) && !!pn && [...pn].length <= 255 && !/[\x00-\x1f\x7f-\x9f]/.test(mpn))
   return mfr + ':' + pn
 }
 export function localCatalogSummary(raw: unknown): LocalCatalogSummary {
   const summary = object(raw)
-  invariant(summary.protocolVersion === LOCAL_CATALOG_PROTOCOL &&
-    nonnegative(summary.generation) && text(summary.snapshotKey) &&
-    Array.isArray(summary.mounts) && Array.isArray(summary.history) &&
-    (summary.legacyDetected === undefined || typeof summary.legacyDetected === 'boolean'))
-  const keys = new Set<string>(), ranks = new Set<number>()
+  invariant(
+    summary.protocolVersion === LOCAL_CATALOG_PROTOCOL &&
+      nonnegative(summary.generation) &&
+      text(summary.snapshotKey) &&
+      Array.isArray(summary.mounts) &&
+      Array.isArray(summary.history) &&
+      (summary.legacyDetected === undefined || typeof summary.legacyDetected === 'boolean')
+  )
+  const keys = new Set<string>(),
+    ranks = new Set<number>()
   for (const mount of summary.mounts as unknown[]) {
     const row = object(mount)
-    const { packageId, version, origin: source, archiveSha256, sourceId, usage: grant, enabled,
-      priority, generatedAt, partCount } = row
-    invariant(text(packageId) && text(version) && origin(source) && hash(archiveSha256) &&
-      text(sourceId) && usage(grant) && (source === 'external' || grant === 'reference') &&
-      (packageId !== 'legacy-lite-file' || grant === 'reference') &&
-      typeof enabled === 'boolean' && nonnegative(priority) &&
-      text(generatedAt) && nonnegative(partCount) && partCount > 0)
+    const {
+      packageId,
+      version,
+      origin: source,
+      archiveSha256,
+      sourceId,
+      usage: grant,
+      enabled,
+      priority,
+      generatedAt,
+      partCount
+    } = row
+    invariant(
+      text(packageId) &&
+        text(version) &&
+        origin(source) &&
+        hash(archiveSha256) &&
+        text(sourceId) &&
+        usage(grant) &&
+        (source === 'external' || grant === 'reference') &&
+        (packageId !== 'legacy-lite-file' || grant === 'reference') &&
+        typeof enabled === 'boolean' &&
+        nonnegative(priority) &&
+        text(generatedAt) &&
+        nonnegative(partCount) &&
+        partCount > 0
+    )
     invariant(!keys.has(packageId) && !ranks.has(priority))
     keys.add(packageId)
     ranks.add(priority)
   }
   for (const value of summary.history as unknown[]) {
     const { packageId, sourceId, generatedAt, versions } = object(value)
-    invariant(text(packageId) && text(sourceId) && text(generatedAt) &&
-      nonnegative(versions) && versions > 0)
+    invariant(
+      text(packageId) &&
+        text(sourceId) &&
+        text(generatedAt) &&
+        nonnegative(versions) &&
+        versions > 0
+    )
   }
   count(summary.counts)
   return summary as unknown as LocalCatalogSummary
@@ -235,23 +264,40 @@ function item(raw: unknown, detail = false): LocalCatalogItem {
   const { partKey, packageId, version, origin: source, archiveSha256, usage: grant } = value
   const record = object(value.record)
   const { mfr, mpn, status, schemaKey } = record
-  invariant(text(partKey) && text(packageId) && text(version) &&
-    origin(source) && hash(archiveSha256) && usage(grant) &&
-    (source === 'external' || grant === 'reference') &&
-    (packageId !== 'legacy-lite-file' || grant === 'reference') &&
-    text(mfr) && typeof mpn === 'string' && partKey === localCatalogPartKey(mfr, mpn) &&
-    SLUG.test(mfr) &&
-    typeof status === 'string' && STATUS.some((entry) => entry === status) &&
-    typeof schemaKey === 'string' && SCHEMAS.some((entry) => entry === schemaKey))
-  invariant(!('documents' in record) && (detail ||
-    (!('evidence' in record) && !('verification' in record) && !('documents' in value))))
+  invariant(
+    text(partKey) &&
+      text(packageId) &&
+      text(version) &&
+      origin(source) &&
+      hash(archiveSha256) &&
+      usage(grant) &&
+      (source === 'external' || grant === 'reference') &&
+      (packageId !== 'legacy-lite-file' || grant === 'reference') &&
+      text(mfr) &&
+      typeof mpn === 'string' &&
+      partKey === localCatalogPartKey(mfr, mpn) &&
+      SLUG.test(mfr) &&
+      typeof status === 'string' &&
+      STATUS.some((entry) => entry === status) &&
+      typeof schemaKey === 'string' &&
+      SCHEMAS.some((entry) => entry === schemaKey)
+  )
+  invariant(
+    !('documents' in record) &&
+      (detail ||
+        (!('evidence' in record) && !('verification' in record) && !('documents' in value)))
+  )
   if (status === 'tombstone') invariant(Object.keys(record).length === 4)
   return value as unknown as LocalCatalogItem
 }
 function sameMount(value: LocalCatalogItem, mount: LocalCatalogMount | undefined): boolean {
-  return !!mount?.enabled && value.version === mount.version &&
-    value.archiveSha256 === mount.archiveSha256 && value.usage === mount.usage &&
+  return (
+    !!mount?.enabled &&
+    value.version === mount.version &&
+    value.archiveSha256 === mount.archiveSha256 &&
+    value.usage === mount.usage &&
     value.origin === mount.origin
+  )
 }
 function fence(value: LocalCatalogSummary): string {
   return JSON.stringify([value.generation, value.snapshotKey, value.counts, value.mounts])
@@ -279,9 +325,14 @@ export function beginLocalCatalogSnapshot(summary: LocalCatalogSummary) {
       const offset = parties.length
       const page = object(raw)
       invariant(page.generation === summary.generation, 'stale-generation')
-      invariant(page.total === total && page.offset === offset && Array.isArray(page.parts) &&
-        page.parts.length > 0 && page.parts.length <= PAGE_SIZE &&
-        offset + page.parts.length <= total)
+      invariant(
+        page.total === total &&
+          page.offset === offset &&
+          Array.isArray(page.parts) &&
+          page.parts.length > 0 &&
+          page.parts.length <= PAGE_SIZE &&
+          offset + page.parts.length <= total
+      )
       for (const raw of page.parts as unknown[]) {
         const row = item(raw)
         invariant(!claimed.has(row.partKey) && sameMount(row, sourceById.get(row.packageId)))
@@ -298,8 +349,13 @@ export function beginLocalCatalogSnapshot(summary: LocalCatalogSummary) {
     finish(raw: unknown): LocalCatalogSnapshot {
       const final = localCatalogSummary(raw)
       invariant(fence(summary) === fence(final), 'stale-generation')
-      return { summary, parts: parties, blockedKeys: parties
-        .filter((row) => row.record.status === 'tombstone').map((row) => row.partKey) }
+      return {
+        summary,
+        parts: parties,
+        blockedKeys: parties
+          .filter((row) => row.record.status === 'tombstone')
+          .map((row) => row.partKey)
+      }
     }
   }
 }
@@ -315,10 +371,17 @@ export function hasLocalCatalogEvidence(value: LocalCatalogDetail): boolean {
     if (record.status !== 'verified' || !Array.isArray(record.evidence)) return false
     const verification = object(record.verification)
     if (!text(verification.verifiedAt) || !text(verification.verifiedBy)) return false
-    const docs = new Set<string>(), covered = new Set<string>()
+    const docs = new Set<string>(),
+      covered = new Set<string>()
     for (const doc of value.documents) {
-      if (!text(doc.id) || docs.has(doc.id) || doc.mfr !== record.mfr ||
-        !text(doc.fileSha256) || !/^[a-fA-F0-9]{64}$/.test(doc.fileSha256)) return false
+      if (
+        !text(doc.id) ||
+        docs.has(doc.id) ||
+        doc.mfr !== record.mfr ||
+        !text(doc.fileSha256) ||
+        !/^[a-fA-F0-9]{64}$/.test(doc.fileSha256)
+      )
+        return false
       docs.add(doc.id)
     }
     const populated = new Set<string>()
@@ -332,9 +395,14 @@ export function hasLocalCatalogEvidence(value: LocalCatalogDetail): boolean {
           if (!Array.isArray(customs)) return false
           for (const raw of customs as unknown[]) {
             const param = object(raw)
-            if (!text(param.key) || !text(param.label) || !text(param.value) ||
+            if (
+              !text(param.key) ||
+              !text(param.label) ||
+              !text(param.value) ||
               ('unit' in param && typeof param.unit !== 'string') ||
-              populated.has(field + '.' + param.key)) return false
+              populated.has(field + '.' + param.key)
+            )
+              return false
             populated.add(field + '.' + param.key)
           }
         } else {
@@ -345,9 +413,17 @@ export function hasLocalCatalogEvidence(value: LocalCatalogDetail): boolean {
     }
     for (const raw of record.evidence as unknown[]) {
       const proof = object(raw)
-      if (!text(proof.docId) || !docs.has(proof.docId) || !nonnegative(proof.pageNo) ||
-        proof.pageNo < 1 || !text(proof.locatorText) || typeof proof.needsRecheck !== 'boolean' ||
-        !Array.isArray(proof.coveredFields) || !proof.coveredFields.every(text)) return false
+      if (
+        !text(proof.docId) ||
+        !docs.has(proof.docId) ||
+        !nonnegative(proof.pageNo) ||
+        proof.pageNo < 1 ||
+        !text(proof.locatorText) ||
+        typeof proof.needsRecheck !== 'boolean' ||
+        !Array.isArray(proof.coveredFields) ||
+        !proof.coveredFields.every(text)
+      )
+        return false
       const seen = new Set<string>()
       for (const key of proof.coveredFields as string[]) {
         if (!populated.has(key) || seen.has(key)) return false
@@ -361,32 +437,62 @@ export function hasLocalCatalogEvidence(value: LocalCatalogDetail): boolean {
     return false
   }
 }
-export function sameLocalCatalogProjection(slim: LocalCatalogItem, detail: LocalCatalogDetail): boolean {
+export function sameLocalCatalogProjection(
+  slim: LocalCatalogItem,
+  detail: LocalCatalogDetail
+): boolean {
   const equal = (a: unknown, b: unknown): boolean => {
     if (Object.is(a, b)) return true
     if (Array.isArray(a) && Array.isArray(b)) {
-      return a.length === b.length && a.every((value: unknown, index: number) => equal(value, b[index]))
+      return (
+        a.length === b.length && a.every((value: unknown, index: number) => equal(value, b[index]))
+      )
     }
-    if (a === null || b === null || typeof a !== 'object' || typeof b !== 'object' ||
-      Array.isArray(a) || Array.isArray(b)) return false
-    const x = a as JsonObject, y = b as JsonObject
+    if (
+      a === null ||
+      b === null ||
+      typeof a !== 'object' ||
+      typeof b !== 'object' ||
+      Array.isArray(a) ||
+      Array.isArray(b)
+    )
+      return false
+    const x = a as JsonObject,
+      y = b as JsonObject
     const keys = Object.keys(x)
-    return keys.length === Object.keys(y).length && keys.every(k =>
-      Object.prototype.hasOwnProperty.call(y, k) && equal(x[k], y[k]))
+    return (
+      keys.length === Object.keys(y).length &&
+      keys.every((k) => Object.prototype.hasOwnProperty.call(y, k) && equal(x[k], y[k]))
+    )
   }
-  if (slim.partKey !== detail.partKey || slim.packageId !== detail.packageId ||
-    slim.version !== detail.version || slim.archiveSha256 !== detail.archiveSha256 ||
-    slim.usage !== detail.usage || slim.origin !== detail.origin) return false
-  const record = Object.fromEntries(Object.entries(detail.record).filter(([key]) => key !== 'evidence' && key !== 'verification'))
+  if (
+    slim.partKey !== detail.partKey ||
+    slim.packageId !== detail.packageId ||
+    slim.version !== detail.version ||
+    slim.archiveSha256 !== detail.archiveSha256 ||
+    slim.usage !== detail.usage ||
+    slim.origin !== detail.origin
+  )
+    return false
+  const record = Object.fromEntries(
+    Object.entries(detail.record).filter(([key]) => key !== 'evidence' && key !== 'verification')
+  )
   return equal(slim.record, record)
 }
 
-export function decodeLocalCatalogDetail(raw: unknown, key: Omit<LocalCatalogIdentity, 'generation'>): LocalCatalogDetail {
+export function decodeLocalCatalogDetail(
+  raw: unknown,
+  key: Omit<LocalCatalogIdentity, 'generation'>
+): LocalCatalogDetail {
   const response = object(raw)
   const detail = item(response, true)
-  invariant(detail.partKey === key.partKey && detail.packageId === key.packageId &&
-    detail.version === key.version && detail.archiveSha256 === key.archiveSha256 &&
-    Array.isArray(response.documents))
+  invariant(
+    detail.partKey === key.partKey &&
+      detail.packageId === key.packageId &&
+      detail.version === key.version &&
+      detail.archiveSha256 === key.archiveSha256 &&
+      Array.isArray(response.documents)
+  )
   const documents = (response.documents as unknown[]).map(object)
   const result = { ...detail, documents }
   if (detail.record.status === 'verified')

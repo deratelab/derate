@@ -168,7 +168,9 @@ onMounted(() => {
             "
           >
             <option value="nominal">{{ t('calculator.nominal-capacitance') }}</option>
-            <option value="effective">{{ t('calculator.effective-capacitance-at-operating-conditions') }}</option>
+            <option value="effective">{{
+              t('calculator.effective-capacitance-at-operating-conditions')
+            }}</option>
           </select>
         </label>
         <label class="editor-field">
@@ -202,7 +204,9 @@ onMounted(() => {
         <span>{{ t('calculator.design-reference-2') }} {{ reference }}</span>
         <button type="button" @click="emit('adopt')">{{ t('calculator.apply-reference') }}</button>
       </div>
-      <span v-else :title="referenceError">{{ t('calculator.no-reference-is-available-at-these-conditions') }}</span>
+      <span v-else :title="referenceError">{{
+        t('calculator.no-reference-is-available-at-these-conditions')
+      }}</span>
       <span
         v-if="part === 'l' && comparison"
         class="comparison"
@@ -210,7 +214,9 @@ onMounted(() => {
         data-testid="isat-comparison"
         >{{ comparison }}</span
       >
-      <span v-if="part === 'l' && !comparison && isat">{{ t('calculator.isat-cannot-be-compared-at-these-conditions') }}</span>
+      <span v-if="part === 'l' && !comparison && isat">{{
+        t('calculator.isat-cannot-be-compared-at-these-conditions')
+      }}</span>
       <span
         v-if="part === 'l' && irmsComparison"
         class="comparison"

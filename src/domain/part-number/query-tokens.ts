@@ -92,7 +92,7 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
     const replacement = `\u0001${atoms.length}\u0001`
     const maskedStart = start + delta
     if (withSpans) {
-      spans.push({ end: maskedStart + replacement.length, delta: (end - start) - replacement.length })
+      spans.push({ end: maskedStart + replacement.length, delta: end - start - replacement.length })
     }
     atoms.push(atom)
     masked += input.slice(maskCursor, start) + replacement
@@ -107,9 +107,7 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
   const firstUnderscore = masked.indexOf('_')
   const firstLabel = firstUnderscore >= 0 ? masked.slice(0, firstUnderscore).trim() : ''
   const categoryLedDescription =
-    firstUnderscore >= 0 &&
-    /[\u3400-\u9fff]/.test(firstLabel) &&
-    CATEGORY_SYNONYMS.has(firstLabel)
+    firstUnderscore >= 0 && /[\u3400-\u9fff]/.test(firstLabel) && CATEGORY_SYNONYMS.has(firstLabel)
   if (categoryLedDescription) {
     const protectedAtom = /^\u0001\d+\u0001$/
     const atomText = (segment: string): string =>
@@ -145,7 +143,8 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
       const right = segmentAt(index, 1)
       const leftText = atomText(left)
       const rightText = atomText(right)
-      const explicitField = (value: string): boolean => protectedAtom.test(right) &&
+      const explicitField = (value: string): boolean =>
+        protectedAtom.test(right) &&
         /[%％Ω]|ohm|(?:ppm)|(?:[mµμ]W|W|V|A)\b|[pnuµμmk]?[FfHh]\b/i.test(value)
 
       // A category-led ASCII identifier may contain protected value/package
@@ -170,7 +169,8 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
       // including signed prefixes and repeated underscore boundaries.
       const normalizedLeft = mapSpecWidthCharacters(leftText)
       const packageAtom = protectedAtom.test(left) && /^\d+$/.test(normalizedLeft)
-      const numericLeft = !packageAtom && /^[±+\-−–—－]?(?:\d+(?:\.\d+)?)?$/.test(normalizedLeft) && leftText !== ''
+      const numericLeft =
+        !packageAtom && /^[±+\-−–—－]?(?:\d+(?:\.\d+)?)?$/.test(normalizedLeft) && leftText !== ''
       if (numericLeft) {
         modelSegmentStart = index + 1
         continue
@@ -186,7 +186,13 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
   }
   const restore = (text: string): string =>
     text.replace(/\u0001(\d+)\u0001/g, (_m, i: string) => atoms[Number(i)])
-  if (!withSpans) return masked.split(SEPARATOR).map(t => t.trim()).filter(Boolean).map(restore).filter(Boolean)
+  if (!withSpans)
+    return masked
+      .split(SEPARATOR)
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .map(restore)
+      .filter(Boolean)
   let spanCursor = 0
   let originalDelta = 0
   const originalOffset = (offset: number): number => {
@@ -215,7 +221,9 @@ export function normalizeQueryTokens(input: string): string[] {
 }
 
 /** Exposes the two raw sides only; callers classify the suffix with the existing field parser. */
-export function malformedUnderscoreSpecParts(token: string): { left: string; right: string } | null {
+export function malformedUnderscoreSpecParts(
+  token: string
+): { left: string; right: string } | null {
   const match = token.match(/^([±+−–—－-]?[０-９\d]+(?:\.[０-９\d]+)?|[±+−–—－-])_+([^_]+)$/)
   return match ? { left: match[1], right: match[2] } : null
 }

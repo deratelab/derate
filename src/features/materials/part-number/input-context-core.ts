@@ -18,7 +18,13 @@ import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types
 import type { CatalogContext } from './catalog-context'
 import { parseVoltage } from '@/shared/units/component-units'
 import { resolveBomFieldRole, type BomFieldRole } from './bom-field-roles'
-import { LEGAL_PACKAGES, recordItem, type Draft, type InputClassification, type PartInputContext } from './input-classification'
+import {
+  LEGAL_PACKAGES,
+  recordItem,
+  type Draft,
+  type InputClassification,
+  type PartInputContext
+} from './input-classification'
 import { applyStructuredField } from './structured-bom-fields'
 import { matchCategoryName } from '@/domain/part-number/category-labels'
 import {
@@ -165,9 +171,15 @@ function buildManufacturerIndex(entries: readonly PartDatabaseEntry[]): Readonly
     const name = (entry.manufacturer ?? '').trim()
     if (!name) continue
     index.add(name.toLowerCase())
-    const base = name.replace(/[（(][^）)]*[）)]/g, '').trim().toLowerCase()
+    const base = name
+      .replace(/[（(][^）)]*[）)]/g, '')
+      .trim()
+      .toLowerCase()
     if (base) index.add(base)
-    const inner = name.match(/[（(]([^）)]*)[）)]/)?.[1]?.trim().toLowerCase()
+    const inner = name
+      .match(/[（(]([^）)]*)[）)]/)?.[1]
+      ?.trim()
+      .toLowerCase()
     if (inner) index.add(inner)
   }
   return index
@@ -177,7 +189,11 @@ function buildManufacturerIndex(entries: readonly PartDatabaseEntry[]): Readonly
 // 分类草稿
 // ═══════════════════════════════════════════
 
-function createDraft(context: PartInputContext, category: PartCategory, entries: readonly PartDatabaseEntry[]): Draft {
+function createDraft(
+  context: PartInputContext,
+  category: PartCategory,
+  entries: readonly PartDatabaseEntry[]
+): Draft {
   return {
     c: {
       context,
@@ -235,7 +251,11 @@ function degradeAmbiguousNumber(draft: Draft, token: string): void {
       (a) => a.reason === 'UNREGISTERED_PACKAGE_FORM' && a.values.includes(token)
     )
     if (!recorded) {
-      draft.c.ambiguities.push({ field: 'package', values: [token], reason: 'UNREGISTERED_PACKAGE_FORM' })
+      draft.c.ambiguities.push({
+        field: 'package',
+        values: [token],
+        reason: 'UNREGISTERED_PACKAGE_FORM'
+      })
     }
   }
 }
@@ -427,7 +447,11 @@ function resolvePackageCandidates(draft: Draft): void {
     return
   }
 
-  draft.c.ambiguities.push({ field: 'package', values: [...distinct.values()], reason: 'MULTIPLE_PACKAGES' })
+  draft.c.ambiguities.push({
+    field: 'package',
+    values: [...distinct.values()],
+    reason: 'MULTIPLE_PACKAGES'
+  })
   for (const candidate of candidates) {
     draft.c.metadata.ambiguous.push(candidate.value)
     recordItem(draft, 'IGNORE', 'package', candidate.value)
@@ -501,13 +525,15 @@ function finalize(draft: Draft): InputClassification {
  *
  * @param catalog 显式 Catalog 视图（调用方提供；本层不再回退随包库）
  */
-export function classifyInputWithResolver(input: PartInput, catalog: CatalogContext, resolveCategory: CategoryResolver): InputClassification {
-    const entries = catalog.entries;
-    if (input.context === 'FREE_TEXT_SEARCH')
-        return classifyFreeText(input, entries, resolveCategory);
-    if (input.context === 'FULL_BOM_ROW')
-        return classifyFullBomRow(input, entries, resolveCategory);
-    return classifyStructuredFields(input, entries, resolveCategory);
+export function classifyInputWithResolver(
+  input: PartInput,
+  catalog: CatalogContext,
+  resolveCategory: CategoryResolver
+): InputClassification {
+  const entries = catalog.entries
+  if (input.context === 'FREE_TEXT_SEARCH') return classifyFreeText(input, entries, resolveCategory)
+  if (input.context === 'FULL_BOM_ROW') return classifyFullBomRow(input, entries, resolveCategory)
+  return classifyStructuredFields(input, entries, resolveCategory)
 }
 
 /**
@@ -518,36 +544,39 @@ export function classifyInputWithResolver(input: PartInput, catalog: CatalogCont
  * FREE_TEXT_SEARCH：沿用既有 free-text 解析（`parseSearchQuery`），
  * 未带字段身份的裸数字仍是既有裸值候选，不被解释为数量/行号/料号。
  */
-function classifyFreeText(input: FreeTextSearchInput, entries: readonly PartDatabaseEntry[], resolveCategory: CategoryResolver): InputClassification {
-    const raw = input.text.trim();
-    const query = parseSearchQuery(input.category, raw, entries);
-    const draft = createDraft('FREE_TEXT_SEARCH', input.category, entries);
-    draft.query = query;
-    applyCategoryResolution(draft, resolveCategory(raw, input.category));
-    // 审计回放：按既有 token 分类记录 items（不改变 query 语义）
-    const scratch = createDraft('FREE_TEXT_SEARCH', input.category, entries);
-    for (const token of query.tokens) {
-        if (isCompletePartNumberToken(token, entries)) {
-            recordItem(draft, 'STRUCTURAL', 'partNumber', token);
-            continue;
-        }
-        const cls = classifyToken(input.category, token, scratch.query, scratch.registry, {
-            allowBareUnitlessValue: true
-        });
-        if (cls) {
-            recordItem(draft, cls.kind, cls.field, token);
-            continue;
-        }
-        if (query.textTokens.includes(token)) {
-            recordItem(draft, 'TEXT_RELEVANCE', 'text', token);
-        }
-        else {
-            recordItem(draft, 'IGNORE', 'unclassified', token);
-        }
+function classifyFreeText(
+  input: FreeTextSearchInput,
+  entries: readonly PartDatabaseEntry[],
+  resolveCategory: CategoryResolver
+): InputClassification {
+  const raw = input.text.trim()
+  const query = parseSearchQuery(input.category, raw, entries)
+  const draft = createDraft('FREE_TEXT_SEARCH', input.category, entries)
+  draft.query = query
+  applyCategoryResolution(draft, resolveCategory(raw, input.category))
+  // 审计回放：按既有 token 分类记录 items（不改变 query 语义）
+  const scratch = createDraft('FREE_TEXT_SEARCH', input.category, entries)
+  for (const token of query.tokens) {
+    if (isCompletePartNumberToken(token, entries)) {
+      recordItem(draft, 'STRUCTURAL', 'partNumber', token)
+      continue
     }
-    const result = finalize(draft);
-    result.specText = raw;
-    return result;
+    const cls = classifyToken(input.category, token, scratch.query, scratch.registry, {
+      allowBareUnitlessValue: true
+    })
+    if (cls) {
+      recordItem(draft, cls.kind, cls.field, token)
+      continue
+    }
+    if (query.textTokens.includes(token)) {
+      recordItem(draft, 'TEXT_RELEVANCE', 'text', token)
+    } else {
+      recordItem(draft, 'IGNORE', 'unclassified', token)
+    }
+  }
+  const result = finalize(draft)
+  result.specText = raw
+  return result
 }
 
 /**
@@ -570,51 +599,52 @@ function classifyFreeText(input: FreeTextSearchInput, entries: readonly PartData
  * - 多封装冲突输出 ambiguity，不取第一个；
  * - metadata / ignore 不进入候选约束与文本评分。
  */
-function classifyFullBomRow(input: FullBomRowInput, entries: readonly PartDatabaseEntry[], resolveCategory: CategoryResolver): InputClassification {
-    const draft = createDraft('FULL_BOM_ROW', input.category, entries);
-    const raw = input.text.trim();
-    applyCategoryResolution(draft, resolveCategory(raw, input.category));
-    // 整行即一个库内料号：进入既有完整料号查询流程（内部 `/`、`-`、`_` 不拆分）
-    const whole = entries.find((entry) => entry.partNumber.toLowerCase() === raw.toLowerCase());
-    if (whole) {
-        draft.query.tokens = normalizeQueryTokens(raw);
-        if (whole.category === input.category) {
-            draft.query.exactPartNumber = whole.partNumber;
-            draft.query.partNumberTokens.push(whole.partNumber);
-            draft.c.items.push({ kind: 'STRUCTURAL', field: 'partNumber', raw: whole.partNumber });
-        }
-        else {
-            draft.query.crossCategoryPartNumber = whole.partNumber;
-        }
-        return finalize(draft);
+function classifyFullBomRow(
+  input: FullBomRowInput,
+  entries: readonly PartDatabaseEntry[],
+  resolveCategory: CategoryResolver
+): InputClassification {
+  const draft = createDraft('FULL_BOM_ROW', input.category, entries)
+  const raw = input.text.trim()
+  applyCategoryResolution(draft, resolveCategory(raw, input.category))
+  // 整行即一个库内料号：进入既有完整料号查询流程（内部 `/`、`-`、`_` 不拆分）
+  const whole = entries.find((entry) => entry.partNumber.toLowerCase() === raw.toLowerCase())
+  if (whole) {
+    draft.query.tokens = normalizeQueryTokens(raw)
+    if (whole.category === input.category) {
+      draft.query.exactPartNumber = whole.partNumber
+      draft.query.partNumberTokens.push(whole.partNumber)
+      draft.c.items.push({ kind: 'STRUCTURAL', field: 'partNumber', raw: whole.partNumber })
+    } else {
+      draft.query.crossCategoryPartNumber = whole.partNumber
     }
-    for (const cell of splitBomRowCells(raw)) {
-        const cleaned = cell.replace(FIELD_LABEL, '').trim();
-        if (cleaned === '')
-            continue;
-        if (isPlaceholderCell(cleaned)) {
-            draft.c.ignored.push(cleaned);
-            continue;
-        }
-        if (consumeIdentityToken(draft, cleaned))
-            continue;
-        if (LEGAL_PACKAGES.has(cleaned)) {
-            draft.query.tokens.push(cleaned);
-            draft.packageCandidates.push({ value: cleaned, source: 'cell' });
-            continue;
-        }
-        // 编号格：保留原文 metadata，不拆解为规格
-        if (isCompletePartNumberToken(cleaned, entries)) {
-            draft.query.partNumberTokens.push(cleaned);
-            draft.c.metadata.itemNumber ??= cleaned;
-            recordItem(draft, 'METADATA', 'itemNumber', cleaned);
-            continue;
-        }
-        classifySpecTokens(draft, cleaned);
+    return finalize(draft)
+  }
+  for (const cell of splitBomRowCells(raw)) {
+    const cleaned = cell.replace(FIELD_LABEL, '').trim()
+    if (cleaned === '') continue
+    if (isPlaceholderCell(cleaned)) {
+      draft.c.ignored.push(cleaned)
+      continue
     }
-    resolvePackageCandidates(draft);
-    recordPartNumberConflicts(draft);
-    return finalize(draft);
+    if (consumeIdentityToken(draft, cleaned)) continue
+    if (LEGAL_PACKAGES.has(cleaned)) {
+      draft.query.tokens.push(cleaned)
+      draft.packageCandidates.push({ value: cleaned, source: 'cell' })
+      continue
+    }
+    // 编号格：保留原文 metadata，不拆解为规格
+    if (isCompletePartNumberToken(cleaned, entries)) {
+      draft.query.partNumberTokens.push(cleaned)
+      draft.c.metadata.itemNumber ??= cleaned
+      recordItem(draft, 'METADATA', 'itemNumber', cleaned)
+      continue
+    }
+    classifySpecTokens(draft, cleaned)
+  }
+  resolvePackageCandidates(draft)
+  recordPartNumberConflicts(draft)
+  return finalize(draft)
 }
 
 function classifyStructuredFields(
@@ -643,4 +673,4 @@ function classifyStructuredFields(
 // 搜索消费
 // ═══════════════════════════════════════════
 
-export type CategoryResolver=(text:string,declared?:PartCategory|null)=>CategoryResolution
+export type CategoryResolver = (text: string, declared?: PartCategory | null) => CategoryResolution

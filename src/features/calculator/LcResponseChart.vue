@@ -91,13 +91,23 @@ const chart = computed(() => {
           width="7"
           height="7"
         />
-        <text :x="(left + right) / 2" :y="bottom + 40" text-anchor="middle">{{ t('calculator.frequency-log-scale') }}</text>
+        <text :x="(left + right) / 2" :y="bottom + 40" text-anchor="middle">
+          {{ t('calculator.frequency-log-scale') }}
+        </text>
       </svg>
     </div>
     <div class="legend">
-      <span><i class="reference-key" aria-hidden="true"></i>{{ t('calculator.lc-characteristic-frequency-f0') }}</span>
-      <span><i class="cutoff-key" aria-hidden="true"></i>{{ t('calculator.half-power-point-3-db') }}</span>
-      <span><i class="readout-key" aria-hidden="true"></i>{{ t('calculator.20-khz-reading') }}</span>
+      <span
+        ><i class="reference-key" aria-hidden="true"></i
+        >{{ t('calculator.lc-characteristic-frequency-f0') }}</span
+      >
+      <span
+        ><i class="cutoff-key" aria-hidden="true"></i
+        >{{ t('calculator.half-power-point-3-db') }}</span
+      >
+      <span
+        ><i class="readout-key" aria-hidden="true"></i>{{ t('calculator.20-khz-reading') }}</span
+      >
     </div>
   </figure>
 </template>

@@ -63,23 +63,30 @@ export const SELECTION_COLUMN_DEFS: readonly SelectionColumnDef[] = [
 
 /** Existing exports keep their display labels; import resolves aliases to stable keys. */
 const selectionImportAliases: ReadonlyMap<string, SelectionColumnKey> = new Map([
-  ...SELECTION_COLUMN_DEFS.filter(column => column.key !== 'actions').flatMap(column => [
+  ...SELECTION_COLUMN_DEFS.filter((column) => column.key !== 'actions').flatMap((column) => [
     [column.label.toLowerCase(), column.key] as const,
     [column.key.toLowerCase(), column.key] as const
   ]),
-  ['规格', 'spec'], ['row', 'rowNumber'], ['part number', 'partNumber'], ['mpn', 'partNumber'],
-  ['original description', 'raw'], ['match score', 'score'], ['structured specifications', 'spec'],
-  ['quantity', 'qty'], ['bom source row', 'bomSourceRow'], ['source row', 'bomSourceRow'],
-  ['part description', 'partDescription'], ['notes', 'remark']
+  ['规格', 'spec'],
+  ['row', 'rowNumber'],
+  ['part number', 'partNumber'],
+  ['mpn', 'partNumber'],
+  ['original description', 'raw'],
+  ['match score', 'score'],
+  ['structured specifications', 'spec'],
+  ['quantity', 'qty'],
+  ['bom source row', 'bomSourceRow'],
+  ['source row', 'bomSourceRow'],
+  ['part description', 'partDescription'],
+  ['notes', 'remark']
 ])
 export function selectionImportColumn(label: string): SelectionColumnKey | undefined {
   return selectionImportAliases.get(label.trim().toLowerCase())
 }
 
 /** 默认可见列（连续集合序号 + 五数据列 + 操作；恢复默认回到本集合） */
-export const DEFAULT_VISIBLE_COLUMN_KEYS: readonly SelectionColumnKey[] = SELECTION_COLUMN_DEFS.filter(
-  (column) => column.defaultVisible
-).map((column) => column.key)
+export const DEFAULT_VISIBLE_COLUMN_KEYS: readonly SelectionColumnKey[] =
+  SELECTION_COLUMN_DEFS.filter((column) => column.defaultVisible).map((column) => column.key)
 
 /** 数据列 key 集合（「至少保留一个」约束的判定对象；fixed 列不是数据列） */
 const DATA_COLUMN_KEYS: ReadonlySet<SelectionColumnKey> = new Set(
@@ -136,7 +143,9 @@ export function isDefaultColumnSelection(visible: readonly SelectionColumnKey[])
 }
 
 /** 按规范顺序过滤出可见列定义（模板渲染唯一入口） */
-export function visibleColumnDefs(visible: readonly SelectionColumnKey[]): readonly SelectionColumnDef[] {
+export function visibleColumnDefs(
+  visible: readonly SelectionColumnKey[]
+): readonly SelectionColumnDef[] {
   const visibleSet = new Set(visible)
   return SELECTION_COLUMN_DEFS.filter((column) => visibleSet.has(column.key))
 }
@@ -157,7 +166,8 @@ export function resolveEffectiveColumnKeys(
   hasBomSnapshot: boolean
 ): SelectionColumnKey[] {
   const available = SELECTION_COLUMN_DEFS.filter(
-    (column) => (column.fixed || visible.includes(column.key)) && columnAvailable(column, hasBomSnapshot)
+    (column) =>
+      (column.fixed || visible.includes(column.key)) && columnAvailable(column, hasBomSnapshot)
   )
   return available.some((column) => column.data)
     ? available.map((column) => column.key)

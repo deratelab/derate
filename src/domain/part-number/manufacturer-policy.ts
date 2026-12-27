@@ -47,7 +47,16 @@ export const MANUFACTURER_IDENTITIES: readonly ManufacturerIdentity[] = [
   {
     id: 'giantohm',
     label: 'GiantOhm（鼎声微电）',
-    aliases: ['GiantOhm (鼎声)', 'GaintOhm (鼎声)', 'GiantOhm(鼎声)', 'GiantOhm (鼎声微)', 'GiantOhm（鼎声微）', 'GiantOhm(鼎声微电)', 'GiantOhm（鼎声微电）', 'giantohm'],
+    aliases: [
+      'GiantOhm (鼎声)',
+      'GaintOhm (鼎声)',
+      'GiantOhm(鼎声)',
+      'GiantOhm (鼎声微)',
+      'GiantOhm（鼎声微）',
+      'GiantOhm(鼎声微电)',
+      'GiantOhm（鼎声微电）',
+      'giantohm'
+    ],
     categories: ['resistor']
   },
   {
@@ -275,7 +284,11 @@ export function isManufacturerEnabled(
   category: PartCategory,
   id: ManufacturerId
 ): boolean {
-  return (policy.enabled as Partial<Record<PartCategory,readonly ManufacturerId[]>>)[category]?.includes(id)??false
+  return (
+    (policy.enabled as Partial<Record<PartCategory, readonly ManufacturerId[]>>)[
+      category
+    ]?.includes(id) ?? false
+  )
 }
 
 /**
@@ -292,7 +305,8 @@ export function isEntryEligible(
 
 export function resolveEntryManufacturerId(entry: PartDatabaseEntry): ManufacturerId | null {
   const mapped = entry.catalogPreferenceId
-  return mapped !== undefined && manufacturersForCategory(entry.category).some((identity) => identity.id === mapped)
+  return mapped !== undefined &&
+    manufacturersForCategory(entry.category).some((identity) => identity.id === mapped)
     ? mapped
     : resolveManufacturerId(entry.manufacturer, entry.category)
 }
@@ -324,6 +338,12 @@ export function canonicalManufacturerName(name: string, category: PartCategory):
   const id = resolveManufacturerId(name, category)
   return id ? manufacturerLabel(id) : name.trim()
 }
-export function candidatePartKey(entry: Pick<PartDatabaseEntry, 'manufacturer' | 'category' | 'partNumber'>): string {
-  return JSON.stringify([entry.category, canonicalManufacturerName(entry.manufacturer, entry.category), entry.partNumber.trim()])
+export function candidatePartKey(
+  entry: Pick<PartDatabaseEntry, 'manufacturer' | 'category' | 'partNumber'>
+): string {
+  return JSON.stringify([
+    entry.category,
+    canonicalManufacturerName(entry.manufacturer, entry.category),
+    entry.partNumber.trim()
+  ])
 }

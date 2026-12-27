@@ -10,7 +10,14 @@ import { MLCC_VOLT, MLCC_TOL, parseCapacitanceCode } from './shared'
 
 /** 介质码（TDK 直接用全码）→ 归一展示 */
 const TDK_DIEL: Record<string, string> = {
-  C0G: 'C0G(NP0)', NP0: 'C0G(NP0)', X5R: 'X5R', X7R: 'X7R', X6S: 'X6S', X7S: 'X7S', X8R: 'X8R', Y5V: 'Y5V'
+  C0G: 'C0G(NP0)',
+  NP0: 'C0G(NP0)',
+  X5R: 'X5R',
+  X7R: 'X7R',
+  X6S: 'X6S',
+  X7S: 'X7S',
+  X8R: 'X8R',
+  Y5V: 'Y5V'
 }
 
 const tdkC: ManufacturerRule = {
@@ -21,7 +28,8 @@ const tdkC: ManufacturerRule = {
   patterns: [
     {
       // C1608X7R1H104K080AA
-      regex: /^(C)(\d{4})(C0G|NP0|X5R|X6S|X7R|X7S|X8R|Y5V)([0-9][A-Z])(\d{3}|[0-9]R[0-9])([BCDFGJKMZ])([A-Z0-9]*)$/i,
+      regex:
+        /^(C)(\d{4})(C0G|NP0|X5R|X6S|X7R|X7S|X8R|Y5V)([0-9][A-Z])(\d{3}|[0-9]R[0-9])([BCDFGJKMZ])([A-Z0-9]*)$/i,
       parse: (m): ParsedParam[] => [
         { name: '厂商', value: 'TDK', description: '' },
         { name: '系列', value: 'C 通用MLCC', description: 'TDK MLCC' },

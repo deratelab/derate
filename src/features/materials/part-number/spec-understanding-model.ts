@@ -44,7 +44,12 @@ export interface FieldOrigin {
 export type SpecDiagnostic =
   | { kind: 'AMBIGUOUS_CATEGORY'; detail: string }
   | { kind: 'CROSS_CATEGORY_LABEL'; detail: string }
-  | { kind: 'CATEGORY_CONFLICT_SOURCE_PN'; detail: string; description: PartCategory; partNumber: PartCategory }
+  | {
+      kind: 'CATEGORY_CONFLICT_SOURCE_PN'
+      detail: string
+      description: PartCategory
+      partNumber: PartCategory
+    }
   | { kind: 'FIELD_CONFLICT'; field: SpecFieldName; description: string; partNumber: string }
   | { kind: 'FIELD_SOURCE_DIFF'; field: SpecFieldName; description: string; partNumber: string }
   | { kind: 'PN_FALLBACK_CONFLICT'; field: SpecFieldName; values: string[] }
@@ -53,7 +58,12 @@ export type SpecDiagnostic =
   | { kind: 'UNCONFIRMED_PN'; detail: string }
   | { kind: 'SOURCE_MANUFACTURER_MISMATCH'; detail: string }
   /** 描述类别与调用方固定类别冲突（含 PN_ONLY 原件类别不符）→ 停止候选，不重标 */
-  | { kind: 'FIXED_CATEGORY_CONFLICT'; required: PartCategory; detected: PartCategory | null; detail: string }
+  | {
+      kind: 'FIXED_CATEGORY_CONFLICT'
+      required: PartCategory
+      detected: PartCategory | null
+      detail: string
+    }
   /** 调用方显式系列条件与输入显式声明的系列冲突 → 停止，不静默覆盖 */
   | { kind: 'SERIES_CONDITION_CONFLICT'; required: string; declared: string; detail: string }
   /**

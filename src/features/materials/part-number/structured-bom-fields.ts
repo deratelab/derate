@@ -1,7 +1,16 @@
 import { parseDcrField } from './categories/inductor/projection'
-import { parseCapacitance, parseInductance, parsePower, parseVoltage } from '@/shared/units/component-units'
+import {
+  parseCapacitance,
+  parseInductance,
+  parsePower,
+  parseVoltage
+} from '@/shared/units/component-units'
 import type { BomFieldRole } from './bom-field-roles'
-import { parseCurrentAmps, parseTemperatureRequest, type CurrentDimension } from '@/domain/part-number/capability-model'
+import {
+  parseCurrentAmps,
+  parseTemperatureRequest,
+  type CurrentDimension
+} from '@/domain/part-number/capability-model'
 import { normalizeDielectricKey } from './categories/mlcc/spec'
 import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { matchCategoryName } from '@/domain/part-number/category-labels'
@@ -36,7 +45,8 @@ function applyValueField(draft: Draft, raw: string, classifySpecTokens: TextCons
     return true
   }
   // 电感 / MLCC：核心值必须可解析，否则报告字段错误
-  const coreOk = draft.c.category === 'inductor' ? parseInductance(raw) > 0 : parseCapacitance(raw) > 0
+  const coreOk =
+    draft.c.category === 'inductor' ? parseInductance(raw) > 0 : parseCapacitance(raw) > 0
   if (!coreOk) return false
   classifySpecTokens(draft, raw)
   return true
@@ -92,8 +102,7 @@ export function applyStructuredField(
         draft.c.fieldErrors.push({ field: 'category', value, code: 'INVALID_VALUE' })
         break
       }
-      if (draft.c.category === 'resistor')
-        classifyToken('resistor', value, draft.query)
+      if (draft.c.category === 'resistor') classifyToken('resistor', value, draft.query)
       recordItem(draft, 'STRUCTURAL', 'category', value)
       break
     case 'series': {
@@ -107,7 +116,10 @@ export function applyStructuredField(
       break
     }
     case 'package':
-      if (!LEGAL_PACKAGES.has(value) && !(draft.c.category === 'inductor' && isInductorFootprint(value))) {
+      if (
+        !LEGAL_PACKAGES.has(value) &&
+        !(draft.c.category === 'inductor' && isInductorFootprint(value))
+      ) {
         draft.c.fieldErrors.push({ field: 'package', value, code: 'INVALID_PACKAGE' })
         break
       }
@@ -141,13 +153,14 @@ export function applyStructuredField(
     case 'ratedCurrent':
     case 'saturationCurrent':
     case 'rmsCurrent': {
-      const dim: CurrentDimension = role === 'current'
-        ? 'effective'
-        : role === 'ratedCurrent'
-          ? 'rated'
-          : role === 'saturationCurrent'
-            ? 'saturation'
-            : 'rms'
+      const dim: CurrentDimension =
+        role === 'current'
+          ? 'effective'
+          : role === 'ratedCurrent'
+            ? 'rated'
+            : role === 'saturationCurrent'
+              ? 'saturation'
+              : 'rms'
       const amps = parseCurrentAmps(value)
       if (amps <= 0) {
         draft.c.fieldErrors.push({ field: role, value, code: 'INVALID_VALUE' })
@@ -175,7 +188,11 @@ export function applyStructuredField(
     case 'voltage': {
       if (draft.c.category === 'resistor') {
         if (!consumeResistorVoltageToken(value, draft.query)) {
-          draft.query.requestErrors.push({ code: 'UNSUPPORTED_VOLTAGE_FORMAT', field: 'voltage', raw: value })
+          draft.query.requestErrors.push({
+            code: 'UNSUPPORTED_VOLTAGE_FORMAT',
+            field: 'voltage',
+            raw: value
+          })
         }
         recordItem(draft, 'CAPABILITY', 'voltage', value)
         break

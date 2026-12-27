@@ -98,28 +98,44 @@ function parseResCode(code: string): string {
 
 function parseTol(code: string): string {
   const t: Record<string, string> = {
-    B: '±0.1%', C: '±0.25%', D: '±0.5%', F: '±1%', G: '±2%',
-    J: '±5%', K: '±10%', M: '±20%'
+    B: '±0.1%',
+    C: '±0.25%',
+    D: '±0.5%',
+    F: '±1%',
+    G: '±2%',
+    J: '±5%',
+    K: '±10%',
+    M: '±20%'
   }
-  return t[code.toUpperCase()] || (code || '')
+  return t[code.toUpperCase()] || code || ''
 }
 
 function fmtSize(code: string): string {
   const s: Record<string, string> = {
     '0105': '01005 (0.4×0.2mm)',
     '0100': '01005 (0.4×0.2mm)',
-    '0201': '0201 (0.6×0.3mm)', '0402': '0402 (1.0×0.5mm)',
-    '0603': '0603 (1.6×0.8mm)', '0805': '0805 (2.0×1.25mm)',
-    '1206': '1206 (3.2×1.6mm)', '1210': '1210 (3.2×2.5mm)',
-    '2010': '2010 (5.0×2.5mm)', '2512': '2512 (6.4×3.2mm)'
+    '0201': '0201 (0.6×0.3mm)',
+    '0402': '0402 (1.0×0.5mm)',
+    '0603': '0603 (1.6×0.8mm)',
+    '0805': '0805 (2.0×1.25mm)',
+    '1206': '1206 (3.2×1.6mm)',
+    '1210': '1210 (3.2×2.5mm)',
+    '2010': '2010 (5.0×2.5mm)',
+    '2512': '2512 (6.4×3.2mm)'
   }
   return s[code] || code
 }
 
 function fmtMetricSize(code: string): string {
   const m: Record<string, string> = {
-    '0603': '0201', '1005': '0402', '1608': '0603', '2012': '0805',
-    '3216': '1206', '3225': '1210', '5025': '2010', '6432': '2512'
+    '0603': '0201',
+    '1005': '0402',
+    '1608': '0603',
+    '2012': '0805',
+    '3216': '1206',
+    '3225': '1210',
+    '5025': '2010',
+    '6432': '2512'
   }
   const eia = m[code]
   return eia ? `${code}m (${eia}EIA)` : code
@@ -159,7 +175,14 @@ function resToOhm(code: string): number {
 }
 
 /** 创建电阻参数列表 */
-function mkParams(mfg: string, series: string, sizeCode: string, tolCode: string, valueCode: string, power?: string): ParsedParam[] {
+function mkParams(
+  mfg: string,
+  series: string,
+  sizeCode: string,
+  tolCode: string,
+  valueCode: string,
+  power?: string
+): ParsedParam[] {
   const size = fmtSize(sizeCode)
   const tol = parseTol(tolCode)
   const val = parseResCode(valueCode)
@@ -261,7 +284,8 @@ const yageoRC: ManufacturerRule = {
       // 阻值组末尾不用 [RKM]?（会贪心吞掉后缀 R，如 RC0201FR-077K32RL 的 '7K32R' → parseFloat 截断为 7Ω）
       // RC codes fully covered by the richer rc-reel-series grammar are
       // excluded here; suffix variants outside that grammar remain supported.
-      regex: /^(?!RC\d{4}[BDFJ]R-?07(?:\d+[RKM]?\d*|0R[0-9A-Z]*)[A-Z]?$)([AR]C)(\d{4})([D-K])R-?0?7(\d+[RKM]?\d*)(L?[A-Z]*)$/i,
+      regex:
+        /^(?!RC\d{4}[BDFJ]R-?07(?:\d+[RKM]?\d*|0R[0-9A-Z]*)[A-Z]?$)([AR]C)(\d{4})([D-K])R-?0?7(\d+[RKM]?\d*)(L?[A-Z]*)$/i,
       parse: (m) => {
         const isAuto = m[1].startsWith('A')
         const sizeCode = m[2]
@@ -269,7 +293,10 @@ const yageoRC: ManufacturerRule = {
         return mkParams(
           'Yageo (国巨)',
           isAuto ? 'AC 车规厚膜' : 'RC 厚膜电阻',
-          sizeCode, m[3], valueCode, stdPower(m[2])
+          sizeCode,
+          m[3],
+          valueCode,
+          stdPower(m[2])
         )
       }
     }
@@ -310,7 +337,14 @@ const samsung: ManufacturerRule = {
       parse: (m) => {
         const eia = fmtMetricSize(m[2])
         const eiaCode = eia.split('(')[0] || ''
-        return mkParams('Samsung (三星)', `RC (${eia})`, eiaCode || m[2], m[3], m[4], stdPower(eiaCode))
+        return mkParams(
+          'Samsung (三星)',
+          `RC (${eia})`,
+          eiaCode || m[2],
+          m[3],
+          m[4],
+          stdPower(eiaCode)
+        )
       }
     }
   ]
@@ -343,11 +377,31 @@ const fenghua: ManufacturerRule = {
   category: 'resistor',
   series: '厚膜电阻',
   patterns: [
-    { regex: /^(FRC)(\d{4})([A-Z])(\d+[Rr]?\d*)([A-Z]+)$/i, parse: (m) => mkParams('Fenghua (风华高科)', 'FRC 厚膜', m[2], m[3], m[4], stdPower(m[2])) },
-    { regex: /^(RS)-0(\d)([A-Z])(\d+[Rr]?\d*)([A-Z]+)$/i, parse: (m) => {
-      const sz: Record<string,string> = {'1':'0201','2':'0402','3':'0603','5':'0805','6':'1206','7':'1210'}
-      return mkParams('Fenghua (风华高科)', 'RS 抗浪涌', sz[m[2]]||m[2], m[3], m[4], stdPower(sz[m[2]]||m[2]))
-    }}
+    {
+      regex: /^(FRC)(\d{4})([A-Z])(\d+[Rr]?\d*)([A-Z]+)$/i,
+      parse: (m) => mkParams('Fenghua (风华高科)', 'FRC 厚膜', m[2], m[3], m[4], stdPower(m[2]))
+    },
+    {
+      regex: /^(RS)-0(\d)([A-Z])(\d+[Rr]?\d*)([A-Z]+)$/i,
+      parse: (m) => {
+        const sz: Record<string, string> = {
+          '1': '0201',
+          '2': '0402',
+          '3': '0603',
+          '5': '0805',
+          '6': '1206',
+          '7': '1210'
+        }
+        return mkParams(
+          'Fenghua (风华高科)',
+          'RS 抗浪涌',
+          sz[m[2]] || m[2],
+          m[3],
+          m[4],
+          stdPower(sz[m[2]] || m[2])
+        )
+      }
+    }
   ]
 }
 
@@ -360,13 +414,28 @@ const ralec: ManufacturerRule = {
   manufacturer: 'Ralec (旺诠)',
   category: 'resistor',
   series: 'RTT 厚膜',
-  patterns: [{
-    regex: /^(RTT)(\d{2})(\d+[RKM]?\d*)([A-Z])([A-Z]+)$/i,
-    parse: (m) => {
-      const sz: Record<string,string> = {'01':'0201','02':'0402','03':'0603','05':'0805','06':'1206'}
-      return mkParams('Ralec (旺诠)', 'RTT 厚膜', sz[m[2]]||m[2], m[4], m[3], stdPower(sz[m[2]]||m[2]))
+  patterns: [
+    {
+      regex: /^(RTT)(\d{2})(\d+[RKM]?\d*)([A-Z])([A-Z]+)$/i,
+      parse: (m) => {
+        const sz: Record<string, string> = {
+          '01': '0201',
+          '02': '0402',
+          '03': '0603',
+          '05': '0805',
+          '06': '1206'
+        }
+        return mkParams(
+          'Ralec (旺诠)',
+          'RTT 厚膜',
+          sz[m[2]] || m[2],
+          m[4],
+          m[3],
+          stdPower(sz[m[2]] || m[2])
+        )
+      }
     }
-  }]
+  ]
 }
 
 const walsin: ManufacturerRule = {
@@ -374,13 +443,30 @@ const walsin: ManufacturerRule = {
   manufacturer: 'Walsin (华新科)',
   category: 'resistor',
   series: 'WR 厚膜',
-  patterns: [{
-    regex: /^(WR)(\d{2})([A-Z])(\d+[Rr]?\d*)([A-Z])([A-Z]+)$/i,
-    parse: (m) => {
-      const sz: Record<string,string> = {'04':'0402','06':'0603','08':'0805','12':'1206','10':'1210','20':'2010','25':'2512'}
-      return mkParams('Walsin (华新科)', 'WR 厚膜', sz[m[2]]||m[2], m[5], m[4], stdPower(sz[m[2]]||m[2]))
+  patterns: [
+    {
+      regex: /^(WR)(\d{2})([A-Z])(\d+[Rr]?\d*)([A-Z])([A-Z]+)$/i,
+      parse: (m) => {
+        const sz: Record<string, string> = {
+          '04': '0402',
+          '06': '0603',
+          '08': '0805',
+          '12': '1206',
+          '10': '1210',
+          '20': '2010',
+          '25': '2512'
+        }
+        return mkParams(
+          'Walsin (华新科)',
+          'WR 厚膜',
+          sz[m[2]] || m[2],
+          m[5],
+          m[4],
+          stdPower(sz[m[2]] || m[2])
+        )
+      }
     }
-  }]
+  ]
 }
 
 const cctc: ManufacturerRule = {
@@ -388,13 +474,22 @@ const cctc: ManufacturerRule = {
   manufacturer: 'CCTC (三环)',
   category: 'resistor',
   series: 'TC 厚膜',
-  patterns: [{
-    regex: /^(TC)-0(\d)([A-Z])(\d+[Rr]?\d*)([A-Z]+)$/i,
-    parse: (m) => {
-      const sz: Record<string,string> = {'2':'0402','3':'0603','5':'0805','6':'1206'}
-      return mkParams('CCTC (三环)', 'TC 厚膜', sz[m[2]]||m[2], m[3], m[4], stdPower(sz[m[2]]||m[2]))
+  patterns: [
+    {
+      regex: /^(TC)-0(\d)([A-Z])(\d+[Rr]?\d*)([A-Z]+)$/i,
+      parse: (m) => {
+        const sz: Record<string, string> = { '2': '0402', '3': '0603', '5': '0805', '6': '1206' }
+        return mkParams(
+          'CCTC (三环)',
+          'TC 厚膜',
+          sz[m[2]] || m[2],
+          m[3],
+          m[4],
+          stdPower(sz[m[2]] || m[2])
+        )
+      }
     }
-  }]
+  ]
 }
 
 // ═══════════════════════════════════════════════
@@ -429,8 +524,14 @@ function fmtMilliohm(ohm: number): string {
 
 /** 统一电阻参数构造（含可选附加字段：包装/数量/特性等） */
 function resistorParams(
-  mfg: string, series: string, sizeCode: string, tolText: string,
-  valText: string, ohm: number, power: string, extra?: ParsedParam[]
+  mfg: string,
+  series: string,
+  sizeCode: string,
+  tolText: string,
+  valText: string,
+  ohm: number,
+  power: string,
+  extra?: ParsedParam[]
 ): ParsedParam[] {
   return [
     { name: '厂商', value: mfg, description: '' },
@@ -453,30 +554,60 @@ const uniohmStd: ManufacturerRule = {
   manufacturer: 'UniOhm (厚声)',
   category: 'resistor',
   series: '厚膜电阻 (标准料号)',
-  patterns: [{
-    regex: /^(\d{4})(WH|WM|WG|WA|W8|W3|W4|W2|07|1W)([DFGJ])(\d{3}[0-9JKLMN])(.{0,6})$/i,
-    parse: (m) => {
-      const powerMap: Record<string, string> = {
-        WH: '1/32W', WM: '1/20W', WG: '1/16W', WA: '1/10W', W8: '1/8W',
-        W3: '1/3W', W4: '1/4W', W2: '1/2W', '07': '3/4W', '1W': '1W'
+  patterns: [
+    {
+      regex: /^(\d{4})(WH|WM|WG|WA|W8|W3|W4|W2|07|1W)([DFGJ])(\d{3}[0-9JKLMN])(.{0,6})$/i,
+      parse: (m) => {
+        const powerMap: Record<string, string> = {
+          WH: '1/32W',
+          WM: '1/20W',
+          WG: '1/16W',
+          WA: '1/10W',
+          W8: '1/8W',
+          W3: '1/3W',
+          W4: '1/4W',
+          W2: '1/2W',
+          '07': '3/4W',
+          '1W': '1W'
+        }
+        const qtyMap: Record<string, string> = {
+          '1': '1k',
+          '2': '2k',
+          '3': '3k',
+          '4': '4k',
+          '5': '5k',
+          C: '10k',
+          D: '20k',
+          E: '15k'
+        }
+        const valueCode = m[4]
+        const negOhm = parseNegMultOhm(valueCode)
+        const ohm = negOhm ?? resToOhm(valueCode)
+        const valText = negOhm !== null ? fmtMilliohm(ohm) : parseResCode(valueCode)
+        // 尾部尽力解析：T + 数量码 + E 特性；未知字符（如 '?E'、'***'）跳过
+        const tail = m[5] || ''
+        const extra: ParsedParam[] = []
+        if (tail[0] === 'T') {
+          extra.push({ name: '包装', value: '编带卷盘(T/R)', description: '' })
+          const q = tail[1]
+          if (q && qtyMap[q])
+            extra.push({ name: '数量', value: `${qtyMap[q]} PCS/卷`, description: '' })
+          if (tail[2] === 'E')
+            extra.push({ name: '特性', value: '无铅环保(RoHS)', description: 'E 后缀' })
+        }
+        return resistorParams(
+          'UniOhm (厚声)',
+          '厚膜电阻 (标准料号)',
+          m[1],
+          parseTol(m[3]),
+          valText,
+          ohm,
+          powerMap[m[2]],
+          extra
+        )
       }
-      const qtyMap: Record<string, string> = { '1': '1k', '2': '2k', '3': '3k', '4': '4k', '5': '5k', C: '10k', D: '20k', E: '15k' }
-      const valueCode = m[4]
-      const negOhm = parseNegMultOhm(valueCode)
-      const ohm = negOhm ?? resToOhm(valueCode)
-      const valText = negOhm !== null ? fmtMilliohm(ohm) : parseResCode(valueCode)
-      // 尾部尽力解析：T + 数量码 + E 特性；未知字符（如 '?E'、'***'）跳过
-      const tail = m[5] || ''
-      const extra: ParsedParam[] = []
-      if (tail[0] === 'T') {
-        extra.push({ name: '包装', value: '编带卷盘(T/R)', description: '' })
-        const q = tail[1]
-        if (q && qtyMap[q]) extra.push({ name: '数量', value: `${qtyMap[q]} PCS/卷`, description: '' })
-        if (tail[2] === 'E') extra.push({ name: '特性', value: '无铅环保(RoHS)', description: 'E 后缀' })
-      }
-      return resistorParams('UniOhm (厚声)', '厚膜电阻 (标准料号)', m[1], parseTol(m[3]), valText, ohm, powerMap[m[2]], extra)
     }
-  }]
+  ]
 }
 
 // ── 2. RC 系列（带卷盘段/默认码 P；制造商 Yageo 国巨（用户确认 2026-08-25），结构含 0075/0100 尺寸、7N/7W 卷盘）
@@ -488,20 +619,40 @@ const rcSeries: ManufacturerRule = {
   manufacturer: 'Yageo (国巨)',
   category: 'resistor',
   series: 'RC 厚膜 (卷盘 07/13)',
-  patterns: [{
-    // 阻值段支持 0R 跳线码(0RL)与 K/M 小数点；默认码 P/L/K 等单字母后缀（实测 RC0603FR-7W2R2L 以 L 结尾）
-    regex: /^RC(\d{4})([BDFJ])([RKS])(-)?(07|13|7N|7W)(\d+[RKM]?\d*|0R[0-9A-Z]*)([A-Z])?$/i,
-    parse: (m) => {
-      const pkgMap: Record<string, string> = { R: '纸带卷盘(Paper T/R)', K: '凹槽卷盘(Embossed T/R)', S: 'ESD 卷盘(0100)' }
-      const reelMap: Record<string, string> = { '07': '7 英寸卷盘', '13': '13 英寸卷盘', '7N': '7 英寸 ESD 卷盘', '7W': '7 英寸 2×功率卷盘' }
-      const valueCode = m[6]
-      return resistorParams('Yageo (国巨)', 'RC 厚膜 (卷盘 07/13)', m[1], parseTol(m[2]), parseResCode(valueCode), resToOhm(valueCode), stdPower(m[1]), [
-        { name: '包装', value: pkgMap[m[3]] || m[3], description: '' },
-        { name: '卷盘', value: reelMap[m[5]] || m[5], description: '' },
-        { name: '特性', value: '无铅(RoHS)', description: m[7] === 'P' ? 'P 默认码' : '' }
-      ])
+  patterns: [
+    {
+      // 阻值段支持 0R 跳线码(0RL)与 K/M 小数点；默认码 P/L/K 等单字母后缀（实测 RC0603FR-7W2R2L 以 L 结尾）
+      regex: /^RC(\d{4})([BDFJ])([RKS])(-)?(07|13|7N|7W)(\d+[RKM]?\d*|0R[0-9A-Z]*)([A-Z])?$/i,
+      parse: (m) => {
+        const pkgMap: Record<string, string> = {
+          R: '纸带卷盘(Paper T/R)',
+          K: '凹槽卷盘(Embossed T/R)',
+          S: 'ESD 卷盘(0100)'
+        }
+        const reelMap: Record<string, string> = {
+          '07': '7 英寸卷盘',
+          '13': '13 英寸卷盘',
+          '7N': '7 英寸 ESD 卷盘',
+          '7W': '7 英寸 2×功率卷盘'
+        }
+        const valueCode = m[6]
+        return resistorParams(
+          'Yageo (国巨)',
+          'RC 厚膜 (卷盘 07/13)',
+          m[1],
+          parseTol(m[2]),
+          parseResCode(valueCode),
+          resToOhm(valueCode),
+          stdPower(m[1]),
+          [
+            { name: '包装', value: pkgMap[m[3]] || m[3], description: '' },
+            { name: '卷盘', value: reelMap[m[5]] || m[5], description: '' },
+            { name: '特性', value: '无铅(RoHS)', description: m[7] === 'P' ? 'P 默认码' : '' }
+          ]
+        )
+      }
     }
-  }]
+  ]
 }
 
 // ── 3. Yageo 国巨 — RL 系列（全球料号，默认码 L）
@@ -511,19 +662,38 @@ const yageoRL: ManufacturerRule = {
   manufacturer: 'Yageo (国巨)',
   category: 'resistor',
   series: 'RL 精密厚膜',
-  patterns: [{
-    // 默认码 L 为必填位（用户编码结构第 7 段）
-    regex: /^RL(\d{4})([FGJ-])([RK])(-)?(07|10|13|7W)(\d+[RKM]?\d*)(L)$/i,
-    parse: (m) => {
-      const pkgMap: Record<string, string> = { R: '纸带卷盘(Paper T/R)', K: '凹槽卷盘(Embossed T/R)' }
-      const reelMap: Record<string, string> = { '07': '7 英寸卷盘', '10': '10 英寸卷盘', '13': '13 英寸卷盘', '7W': '7 英寸 2×功率卷盘' }
-      return resistorParams('Yageo (国巨)', 'RL 精密厚膜', m[1], parseTol(m[2]), parseResCode(m[6]), resToOhm(m[6]), stdPower(m[1]), [
-        { name: '包装', value: pkgMap[m[3]] || m[3], description: '' },
-        { name: '卷盘', value: reelMap[m[5]] || m[5], description: '' },
-        { name: '特性', value: '系统默认订货码', description: 'L 后缀' }
-      ])
+  patterns: [
+    {
+      // 默认码 L 为必填位（用户编码结构第 7 段）
+      regex: /^RL(\d{4})([FGJ-])([RK])(-)?(07|10|13|7W)(\d+[RKM]?\d*)(L)$/i,
+      parse: (m) => {
+        const pkgMap: Record<string, string> = {
+          R: '纸带卷盘(Paper T/R)',
+          K: '凹槽卷盘(Embossed T/R)'
+        }
+        const reelMap: Record<string, string> = {
+          '07': '7 英寸卷盘',
+          '10': '10 英寸卷盘',
+          '13': '13 英寸卷盘',
+          '7W': '7 英寸 2×功率卷盘'
+        }
+        return resistorParams(
+          'Yageo (国巨)',
+          'RL 精密厚膜',
+          m[1],
+          parseTol(m[2]),
+          parseResCode(m[6]),
+          resToOhm(m[6]),
+          stdPower(m[1]),
+          [
+            { name: '包装', value: pkgMap[m[3]] || m[3], description: '' },
+            { name: '卷盘', value: reelMap[m[5]] || m[5], description: '' },
+            { name: '特性', value: '系统默认订货码', description: 'L 后缀' }
+          ]
+        )
+      }
     }
-  }]
+  ]
 }
 
 // ── 4. MS 金属模压/合金电阻（14 位：系列尺寸+功率+精度+阻值+包装+数量+特性；制造商 UniOhm 厚声）
@@ -533,15 +703,44 @@ const yageoRL: ManufacturerRule = {
 // MS12/MS20/MS27 的功率由阻值区间决定（用户提供 2026-08-26，单位 mΩ）：
 //   MS12: 1~100mΩ→3W、101~250mΩ→2W；MS20: 2~9mΩ→3W、10~20mΩ→5W、21~50mΩ→3W；
 //   MS27: 2~9mΩ→3W、10~30mΩ→5W、31~50mΩ→3W
-interface MsConf { size: string; power: string; powerByResistance?: Array<[number, number, string]> }
+interface MsConf {
+  size: string
+  power: string
+  powerByResistance?: Array<[number, number, string]>
+}
 const MS_SIZE_POWER: Record<string, MsConf> = {
-  '05': { size: '0805', power: '1/2W' }, '06': { size: '1206', power: '1W' },
-  '07': { size: '1210', power: '1.5W' }, '10': { size: '2010', power: '1.5W' },
+  '05': { size: '0805', power: '1/2W' },
+  '06': { size: '1206', power: '1W' },
+  '07': { size: '1210', power: '1.5W' },
+  '10': { size: '2010', power: '1.5W' },
   '11': { size: '1812', power: '2W' },
-  '12': { size: '2512', power: '2W', powerByResistance: [[1, 100, '3W'], [101, 250, '2W']] },
+  '12': {
+    size: '2512',
+    power: '2W',
+    powerByResistance: [
+      [1, 100, '3W'],
+      [101, 250, '2W']
+    ]
+  },
   '17': { size: '2817', power: '3W' },
-  '20': { size: '4320', power: '5W', powerByResistance: [[2, 9, '3W'], [10, 20, '5W'], [21, 50, '3W']] },
-  '27': { size: '4527', power: '5W', powerByResistance: [[2, 9, '3W'], [10, 30, '5W'], [31, 50, '3W']] },
+  '20': {
+    size: '4320',
+    power: '5W',
+    powerByResistance: [
+      [2, 9, '3W'],
+      [10, 20, '5W'],
+      [21, 50, '3W']
+    ]
+  },
+  '27': {
+    size: '4527',
+    power: '5W',
+    powerByResistance: [
+      [2, 9, '3W'],
+      [10, 30, '5W'],
+      [31, 50, '3W']
+    ]
+  },
   '28': { size: '2628', power: '4W' }
 }
 const msSeries: ManufacturerRule = {
@@ -549,38 +748,63 @@ const msSeries: ManufacturerRule = {
   manufacturer: 'UniOhm (厚声)',
   category: 'resistor',
   series: '金属模压/合金 (Metal Strip)',
-  patterns: [{
-    regex: /^MS(05|06|07|10|11|12|17|20|27|28)(W2|1W|WJ|2W|3W|4W|5W)([FJ])(\d{3}[0-9JKLMN])(T)([A12345])(E)?$/i,
-    parse: (m) => {
-      const qtyMap: Record<string, string> = { A: '500', '1': '1k', '2': '2k', '3': '3k', '4': '4k', '5': '5k' }
-      const conf = MS_SIZE_POWER[m[1]] || { size: 'MS' + m[1], power: '' }
-      const valueCode = m[4]
-      const negOhm = parseNegMultOhm(valueCode)
-      const ohm = negOhm ?? resToOhm(valueCode)
-      const valText = negOhm !== null ? fmtMilliohm(ohm) : parseResCode(valueCode)
-      // 功率：有阻值区间表（MS12/20/27）时按阻值（mΩ）查区间定功率，未命中/无表用固定映射
-      let power = conf.power
-      if (conf.powerByResistance && ohm > 0) {
-        const mOhm = ohm * 1000
-        for (const [min, max, p] of conf.powerByResistance) {
-          if (mOhm >= min && mOhm <= max) { power = p; break }
+  patterns: [
+    {
+      regex:
+        /^MS(05|06|07|10|11|12|17|20|27|28)(W2|1W|WJ|2W|3W|4W|5W)([FJ])(\d{3}[0-9JKLMN])(T)([A12345])(E)?$/i,
+      parse: (m) => {
+        const qtyMap: Record<string, string> = {
+          A: '500',
+          '1': '1k',
+          '2': '2k',
+          '3': '3k',
+          '4': '4k',
+          '5': '5k'
         }
+        const conf = MS_SIZE_POWER[m[1]] || { size: 'MS' + m[1], power: '' }
+        const valueCode = m[4]
+        const negOhm = parseNegMultOhm(valueCode)
+        const ohm = negOhm ?? resToOhm(valueCode)
+        const valText = negOhm !== null ? fmtMilliohm(ohm) : parseResCode(valueCode)
+        // 功率：有阻值区间表（MS12/20/27）时按阻值（mΩ）查区间定功率，未命中/无表用固定映射
+        let power = conf.power
+        if (conf.powerByResistance && ohm > 0) {
+          const mOhm = ohm * 1000
+          for (const [min, max, p] of conf.powerByResistance) {
+            if (mOhm >= min && mOhm <= max) {
+              power = p
+              break
+            }
+          }
+        }
+        return resistorParams(
+          'UniOhm (厚声)',
+          '金属模压/合金 (Metal Strip)',
+          conf.size,
+          parseTol(m[3]),
+          valText,
+          ohm,
+          power,
+          [
+            { name: '包装', value: '编带卷盘(T/R)', description: '' },
+            { name: '数量', value: `${qtyMap[m[6]]} PCS/卷`, description: '' },
+            { name: '特性', value: '无铅环保(Lead-Free)', description: m[7] ? 'E 后缀' : '' }
+          ]
+        )
       }
-      return resistorParams('UniOhm (厚声)', '金属模压/合金 (Metal Strip)', conf.size, parseTol(m[3]), valText, ohm, power, [
-        { name: '包装', value: '编带卷盘(T/R)', description: '' },
-        { name: '数量', value: `${qtyMap[m[6]]} PCS/卷`, description: '' },
-        { name: '特性', value: '无铅环保(Lead-Free)', description: m[7] ? 'E 后缀' : '' }
-      ])
     }
-  }]
+  ]
 }
 // ── 4b. 厚声 UniOhm — CS 系列（结构与 MS 相同，功率-封装映射用户提供 2026-08-26）
 // CS02 1/8W 0402、CS03 1/5W 0603、CS05 1/4W 0805、CS06 1/3W 1206、
 // CS07 1/2W 1210、CS10 3/4W 2010、CS12 1W 2512
 const CS_SIZE_POWER: Record<string, { size: string; power: string }> = {
-  '02': { size: '0402', power: '1/8W' }, '03': { size: '0603', power: '1/5W' },
-  '05': { size: '0805', power: '1/4W' }, '06': { size: '1206', power: '1/3W' },
-  '07': { size: '1210', power: '1/2W' }, '10': { size: '2010', power: '3/4W' },
+  '02': { size: '0402', power: '1/8W' },
+  '03': { size: '0603', power: '1/5W' },
+  '05': { size: '0805', power: '1/4W' },
+  '06': { size: '1206', power: '1/3W' },
+  '07': { size: '1210', power: '1/2W' },
+  '10': { size: '2010', power: '3/4W' },
   '12': { size: '2512', power: '1W' }
 }
 const csSeries: ManufacturerRule = {
@@ -588,23 +812,41 @@ const csSeries: ManufacturerRule = {
   manufacturer: 'UniOhm (厚声)',
   category: 'resistor',
   series: 'CS 合金/低阻',
-  patterns: [{
-    // 结构同 MS：CS + 系列 + 功率码(可省略/宽匹配) + 精度 + 阻值4位 + 包装 + 数量 + 特性
-    regex: /^CS(02|03|05|06|07|10|12)([A-Z0-9]{1,2})?([FJ])(\d{3}[0-9JKLMN])(T)([A12345])(E)?$/i,
-    parse: (m) => {
-      const qtyMap: Record<string, string> = { A: '500', '1': '1k', '2': '2k', '3': '3k', '4': '4k', '5': '5k' }
-      const conf = CS_SIZE_POWER[m[1]] || { size: 'CS' + m[1], power: '' }
-      const valueCode = m[4]
-      const negOhm = parseNegMultOhm(valueCode)
-      const ohm = negOhm ?? resToOhm(valueCode)
-      const valText = negOhm !== null ? fmtMilliohm(ohm) : parseResCode(valueCode)
-      return resistorParams('UniOhm (厚声)', 'CS 合金/低阻', conf.size, parseTol(m[3]), valText, ohm, conf.power, [
-        { name: '包装', value: '编带卷盘(T/R)', description: '' },
-        { name: '数量', value: `${qtyMap[m[6]]} PCS/卷`, description: '' },
-        { name: '特性', value: '无铅环保(Lead-Free)', description: m[7] ? 'E 后缀' : '' }
-      ])
+  patterns: [
+    {
+      // 结构同 MS：CS + 系列 + 功率码(可省略/宽匹配) + 精度 + 阻值4位 + 包装 + 数量 + 特性
+      regex: /^CS(02|03|05|06|07|10|12)([A-Z0-9]{1,2})?([FJ])(\d{3}[0-9JKLMN])(T)([A12345])(E)?$/i,
+      parse: (m) => {
+        const qtyMap: Record<string, string> = {
+          A: '500',
+          '1': '1k',
+          '2': '2k',
+          '3': '3k',
+          '4': '4k',
+          '5': '5k'
+        }
+        const conf = CS_SIZE_POWER[m[1]] || { size: 'CS' + m[1], power: '' }
+        const valueCode = m[4]
+        const negOhm = parseNegMultOhm(valueCode)
+        const ohm = negOhm ?? resToOhm(valueCode)
+        const valText = negOhm !== null ? fmtMilliohm(ohm) : parseResCode(valueCode)
+        return resistorParams(
+          'UniOhm (厚声)',
+          'CS 合金/低阻',
+          conf.size,
+          parseTol(m[3]),
+          valText,
+          ohm,
+          conf.power,
+          [
+            { name: '包装', value: '编带卷盘(T/R)', description: '' },
+            { name: '数量', value: `${qtyMap[m[6]]} PCS/卷`, description: '' },
+            { name: '特性', value: '无铅环保(Lead-Free)', description: m[7] ? 'E 后缀' : '' }
+          ]
+        )
+      }
     }
-  }]
+  ]
 }
 
 // ── 5. CR 系列贴片电阻（13 位：系列+尺寸+精度+功率+阻值+包装；制造商 LIZ 丽智电子（用户确认 2026-08-25））
@@ -614,22 +856,54 @@ const crSeries: ManufacturerRule = {
   manufacturer: 'LIZ (丽智电子)',
   category: 'resistor',
   series: 'CR 贴片电阻',
-  patterns: [{
-    regex: /^CR(\d{4})([BCDFGJK])([12348AFH])(\d{1,3}R\d{1,2}|\d{4})([GVD])$/i,
-    parse: (m) => {
-      const powerMap: Record<string, string> = {
-        '1': '1W', '2': '1/2W', '3': '1/3W', '4': '1/4W', '8': '1/8W',
-        A: '1/10W', F: '1/16W', H: '1/20W'
+  patterns: [
+    {
+      regex: /^CR(\d{4})([BCDFGJK])([12348AFH])(\d{1,3}R\d{1,2}|\d{4})([GVD])$/i,
+      parse: (m) => {
+        const powerMap: Record<string, string> = {
+          '1': '1W',
+          '2': '1/2W',
+          '3': '1/3W',
+          '4': '1/4W',
+          '8': '1/8W',
+          A: '1/10W',
+          F: '1/16W',
+          H: '1/20W'
+        }
+        const pkgMap: Record<string, string> = { G: '卷盘(Reel)', V: '散装(Bulk)', D: '特殊定制' }
+        return resistorParams(
+          'LIZ (丽智电子)',
+          'CR 贴片电阻',
+          m[1],
+          parseTol(m[2]),
+          parseResCode(m[4]),
+          resToOhm(m[4]),
+          powerMap[m[3]],
+          [{ name: '包装', value: pkgMap[m[5]] || m[5], description: '' }]
+        )
       }
-      const pkgMap: Record<string, string> = { G: '卷盘(Reel)', V: '散装(Bulk)', D: '特殊定制' }
-      return resistorParams('LIZ (丽智电子)', 'CR 贴片电阻', m[1], parseTol(m[2]), parseResCode(m[4]), resToOhm(m[4]), powerMap[m[3]], [
-        { name: '包装', value: pkgMap[m[5]] || m[5], description: '' }
-      ])
     }
-  }]
+  ]
 }
 
 // 注册顺序：新品牌/系列优先（避免被宽松通用规则误吞）→ 原有规则
 
 /** Shared immutable rule assets; registration belongs to the calling engine. */
-export const ruleDefinitions: readonly ManufacturerRule[] = Object.freeze([rcSeries, uniohmStd, yageoRL, msSeries, csSeries, crSeries, dingshengGR, dingshengAG, yageoRC, uniohm, samsung, vishay, fenghua, ralec, walsin, cctc])
+export const ruleDefinitions: readonly ManufacturerRule[] = Object.freeze([
+  rcSeries,
+  uniohmStd,
+  yageoRL,
+  msSeries,
+  csSeries,
+  crSeries,
+  dingshengGR,
+  dingshengAG,
+  yageoRC,
+  uniohm,
+  samsung,
+  vishay,
+  fenghua,
+  ralec,
+  walsin,
+  cctc
+])

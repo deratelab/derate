@@ -4,8 +4,10 @@ import { materialViewLabel } from '../materialViewLabel'
 import { computed, reactive, shallowRef, watch } from 'vue'
 import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
 import {
-  evaluatePowerFilter, parsePowerFilter,
-  type PowerFilterFields, type PowerFilterRequest
+  evaluatePowerFilter,
+  parsePowerFilter,
+  type PowerFilterFields,
+  type PowerFilterRequest
 } from '@/features/materials/part-number/power-filter'
 import type { LocalCatalogItem } from '@/features/catalog-records/local-catalog'
 
@@ -18,8 +20,10 @@ const form = reactive<PowerFilterFields>({})
 const active = shallowRef<PowerFilterRequest | null>(null)
 const invalid = shallowRef<keyof PowerFilterFields | null>(null)
 const common = [
-  ['inputMin', '最低输入电压 (V)'], ['inputMax', '最高输入电压 (V)'],
-  ['outputVoltage', '所需输出电压 (V)'], ['outputCurrent', '所需输出电流 (A)']
+  ['inputMin', '最低输入电压 (V)'],
+  ['inputMax', '最高输入电压 (V)'],
+  ['outputVoltage', '所需输出电压 (V)'],
+  ['outputCurrent', '所需输出电流 (A)']
 ] as const
 
 function specsOf(item: LocalCatalogItem): Readonly<Record<string, unknown>> {
@@ -61,7 +65,14 @@ function voutText(specs: Readonly<Record<string, unknown>>): string {
   if (mode === 'adjustable') {
     const min = num(specs, 'outputVoltageMinV')
     const max = num(specs, 'outputVoltageMaxV')
-    const range = min !== null && max !== null ? `${min}–${max} V` : min !== null ? `≥${min} V` : max !== null ? `≤${max} V` : ''
+    const range =
+      min !== null && max !== null
+        ? `${min}–${max} V`
+        : min !== null
+          ? `≥${min} V`
+          : max !== null
+            ? `≤${max} V`
+            : ''
     return range ? `${range} (${t('materials.adjustable')})` : t('materials.adjustable')
   }
   return '—'
@@ -112,8 +123,11 @@ function trustLabel(item: LocalCatalogItem): string {
 const results = computed(() => {
   const request = active.value
   if (!request) return []
-  return props.items.filter(item => item.record.schemaKey === props.category && item.record.status !== 'tombstone')
-    .flatMap(item => {
+  return props.items
+    .filter(
+      (item) => item.record.schemaKey === props.category && item.record.status !== 'tombstone'
+    )
+    .flatMap((item) => {
       const specs = specsOf(item)
       const result = evaluatePowerFilter(request, specs)
       return result.status === 'mismatch' ? [] : [{ item, specs, result }]
@@ -124,44 +138,90 @@ function submit(): void {
   invalid.value = parsed.ok ? null : parsed.field
   active.value = parsed.ok ? parsed.request : null
 }
-watch(form, () => {
-  active.value = null
-  invalid.value = null
-}, { flush: 'sync' })
-watch(() => props.items, () => { active.value = null })
+watch(
+  form,
+  () => {
+    active.value = null
+    invalid.value = null
+  },
+  { flush: 'sync' }
+)
+watch(
+  () => props.items,
+  () => {
+    active.value = null
+  }
+)
 </script>
 
 <template>
-  <section class="power-spec" data-testid="power-spec-panel" :aria-label="category === 'dcdc' ? t('materials.dc-dc-specification-filter') : t('materials.ldo-specification-filter')">
-    <p class="power-spec-disclaimer">{{ t('materials.filter-catalog-records-only-no-automatic-recommendations-or-part-generation') }}</p>
+  <section
+    class="power-spec"
+    data-testid="power-spec-panel"
+    :aria-label="
+      category === 'dcdc'
+        ? t('materials.dc-dc-specification-filter')
+        : t('materials.ldo-specification-filter')
+    "
+  >
+    <p class="power-spec-disclaimer">{{
+      t('materials.filter-catalog-records-only-no-automatic-recommendations-or-part-generation')
+    }}</p>
     <form class="power-spec-form" @submit.prevent="submit">
       <label v-for="[key, label] in common" :key="key">
         <span>{{ materialViewLabel(label) }}</span>
-        <input v-model="form[key]" :data-testid="'power-field-' + key" :aria-invalid="invalid === key" />
+        <input
+          v-model="form[key]"
+          :data-testid="'power-field-' + key"
+          :aria-invalid="invalid === key"
+        />
       </label>
       <label>
         <span>{{ t('materials.output-mode') }}</span>
         <select v-model="form.outputMode" data-testid="power-field-outputMode">
-          <option value="">{{ t('materials.any') }}</option><option value="fixed">{{ t('materials.fixed') }}</option><option value="adjustable">{{ t('materials.adjustable') }}</option>
+          <option value="">{{ t('materials.any') }}</option
+          ><option value="fixed">{{ t('materials.fixed') }}</option
+          ><option value="adjustable">{{ t('materials.adjustable') }}</option>
         </select>
       </label>
       <label v-if="category === 'dcdc'">
         <span>{{ t('materials.topology') }}</span>
         <select v-model="form.topology" data-testid="power-field-topology">
-          <option value="">{{ t('materials.any') }}</option><option value="buck">Buck</option>
-          <option value="boost">Boost</option><option value="buck_boost">Buck-Boost</option>
+          <option value="">{{ t('materials.any') }}</option
+          ><option value="buck">Buck</option>
+          <option value="boost">Boost</option
+          ><option value="buck_boost">Buck-Boost</option>
         </select>
       </label>
       <template v-else>
-        <label><span>{{ t('materials.typical-dropout-limit-v') }}</span><input v-model="form.maxDropout" data-testid="power-field-maxDropout" :aria-invalid="invalid === 'maxDropout'" /></label>
-        <label><span>{{ t('materials.dropout-test-temperature-c') }}</span><input v-model="form.dropoutTemperature" data-testid="power-field-dropoutTemperature" :aria-invalid="invalid === 'dropoutTemperature'" /></label>
+        <label
+          ><span>{{ t('materials.typical-dropout-limit-v') }}</span
+          ><input
+            v-model="form.maxDropout"
+            data-testid="power-field-maxDropout"
+            :aria-invalid="invalid === 'maxDropout'"
+        /></label>
+        <label
+          ><span>{{ t('materials.dropout-test-temperature-c') }}</span
+          ><input
+            v-model="form.dropoutTemperature"
+            data-testid="power-field-dropoutTemperature"
+            :aria-invalid="invalid === 'dropoutTemperature'"
+        /></label>
       </template>
-      <button class="power-submit-btn" type="submit" data-testid="power-submit">{{ t('materials.filter-catalog') }}</button>
+      <button class="power-submit-btn" type="submit" data-testid="power-submit">{{
+        t('materials.filter-catalog')
+      }}</button>
     </form>
-    <p v-if="invalid" class="power-alert" role="alert">{{ t('materials.check-input-units-ranges-and-dropout-test-conditions') }}</p>
+    <p v-if="invalid" class="power-alert" role="alert">{{
+      t('materials.check-input-units-ranges-and-dropout-test-conditions')
+    }}</p>
     <template v-if="active">
       <div class="power-results-head">
-        <p aria-live="polite" class="power-results-count">{{ t('materials.candidate-records') }} {{ results.length }} {{ t('materials.entries') }}</p>
+        <p aria-live="polite" class="power-results-count"
+          >{{ t('materials.candidate-records') }} {{ results.length }}
+          {{ t('materials.entries') }}</p
+        >
         <p class="power-evidence-note">{{ t('materials.power-list-evidence-note') }}</p>
       </div>
       <div class="power-table-wrap">
@@ -174,14 +234,20 @@ watch(() => props.items, () => { active.value = null })
               <th>{{ t('materials.input-voltage') }}</th>
               <th>{{ t('materials.output-voltage') }}</th>
               <th>{{ t('materials.max-output-current') }}</th>
-              <th>{{ category === 'dcdc' ? t('materials.topology') : t('materials.typical-dropout') }}</th>
+              <th>{{
+                category === 'dcdc' ? t('materials.topology') : t('materials.typical-dropout')
+              }}</th>
               <th>{{ t('materials.filter-match-status') }}</th>
               <th>{{ t('materials.trust-and-source') }}</th>
               <th>{{ t('materials.actions') }}</th>
             </tr>
           </thead>
           <tbody>
-            <tr v-for="{ item, specs, result } in results.slice(0, 100)" :key="item.partKey" :data-match="result.status">
+            <tr
+              v-for="{ item, specs, result } in results.slice(0, 100)"
+              :key="item.partKey"
+              :data-match="result.status"
+            >
               <td class="wb-tabular">{{ item.record.mpn }}</td>
               <td>{{ manufacturerText(item) }}</td>
               <td class="wb-tabular">{{ packageText(item) }}</td>
@@ -189,15 +255,31 @@ watch(() => props.items, () => { active.value = null })
               <td class="wb-tabular">{{ voutText(specs) }}</td>
               <td class="wb-tabular">{{ ioutText(specs) }}</td>
               <td class="wb-tabular">{{ extraSpecText(specs) }}</td>
-              <td>{{ result.status === 'match' ? t('materials.specifications-match') : t('materials.specifications-require-confirmation') }}</td>
+              <td>{{
+                result.status === 'match'
+                  ? t('materials.specifications-match')
+                  : t('materials.specifications-require-confirmation')
+              }}</td>
               <td>
-                <span class="wb-trust-badge" :data-trust-tone="trustTone(item)">{{ trustLabel(item) }}</span>
+                <span class="wb-trust-badge" :data-trust-tone="trustTone(item)">{{
+                  trustLabel(item)
+                }}</span>
               </td>
               <td class="power-actions">
-                <button type="button" class="power-action-btn" data-testid="power-detail-btn" @click="emit('detail', item)">
+                <button
+                  type="button"
+                  class="power-action-btn"
+                  data-testid="power-detail-btn"
+                  @click="emit('detail', item)"
+                >
                   {{ t('materials.details-evidence') }}
                 </button>
-                <button type="button" class="power-action-btn" data-testid="power-select-btn" @click="emit('select', item)">
+                <button
+                  type="button"
+                  class="power-action-btn"
+                  data-testid="power-select-btn"
+                  @click="emit('select', item)"
+                >
                   {{ t('materials.add-to-results') }}
                 </button>
               </td>
@@ -205,7 +287,9 @@ watch(() => props.items, () => { active.value = null })
           </tbody>
         </table>
       </div>
-      <p v-if="results.length > 100" class="power-evidence-note">{{ t('materials.showing-the-first-100-records-narrow-the-filters') }}</p>
+      <p v-if="results.length > 100" class="power-evidence-note">{{
+        t('materials.showing-the-first-100-records-narrow-the-filters')
+      }}</p>
     </template>
   </section>
 </template>

@@ -17,7 +17,10 @@ import { classifyToken, categoryDelimitedValue, isWholeResistanceValueToken } fr
 import { isTcrLabel } from '@/domain/part-number/capability-model'
 import { resolveBomFieldRole } from './bom-field-roles'
 import { malformedUnderscoreSpecParts } from '@/domain/part-number/query-tokens'
-import { MANUFACTURER_IDENTITIES, type ManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import {
+  MANUFACTURER_IDENTITIES,
+  type ManufacturerId
+} from '@/domain/part-number/manufacturer-policy'
 import {
   type UnsupportedDeviceKind,
   type SpecFieldName,
@@ -54,7 +57,8 @@ function aliasParts(alias: string): string[] {
  * 来源厂家词 → 稳定 ID（由冻结身份表别名**派生**的有界映射）。
  * 不扩展候选厂家身份表、不做模糊公司名授权；歧义词（多个 ID）不授权。
  */
-const SOURCE_MANUFACTURER_WORDS: ReadonlyMap<string, ManufacturerId> = buildSourceManufacturerWords()
+const SOURCE_MANUFACTURER_WORDS: ReadonlyMap<string, ManufacturerId> =
+  buildSourceManufacturerWords()
 
 function buildSourceManufacturerWords(): ReadonlyMap<string, ManufacturerId> {
   const byWord = new Map<string, ManufacturerId[]>()
@@ -143,10 +147,19 @@ export function detectUnsupportedDevice(
     }
     if (labeled) {
       const role = resolveBomFieldRole(labeled[1])
-      if (isTcrLabel(labeled[1]) || [
-        'manufacturerPartNumber', 'manufacturer', 'compliance', 'quantity',
-        'lineNumber', 'referenceDesignator', 'itemNumber', 'unknown'
-      ].includes(role)) {
+      if (
+        isTcrLabel(labeled[1]) ||
+        [
+          'manufacturerPartNumber',
+          'manufacturer',
+          'compliance',
+          'quantity',
+          'lineNumber',
+          'referenceDesignator',
+          'itemNumber',
+          'unknown'
+        ].includes(role)
+      ) {
         pendingTcrValue = false
         pendingMetadataValue = !isTcrLabel(labeled[1]) && !labeled[2]
         continue
@@ -182,7 +195,8 @@ export function detectUnsupportedDevice(
  * 尺寸表达式（`5.2×5.0mm` / `2.5×2.0×1.0mm` / `5.2×5.0`）。
  * 尺寸不是任何类别的核心参数：不得按电阻阻值解释（冻结 §2.4 角色分离）。
  */
-export const SIZE_FORM = /^\d+(?:\.\d+)?\s*[×x*]\s*\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?)?\s*(?:mm)?$/i
+export const SIZE_FORM =
+  /^\d+(?:\.\d+)?\s*[×x*]\s*\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?)?\s*(?:mm)?$/i
 
 /**
  * 可显式声明的电阻系列码（与专业页可见系列下拉「GR 工业级／AG 车规级」一致）。
@@ -191,7 +205,10 @@ export const SIZE_FORM = /^\d+(?:\.\d+)?\s*[×x*]\s*\d+(?:\.\d+)?(?:\s*[×x*]\s*
 const EXPLICIT_RESISTOR_SERIES: readonly string[] = ['GR', 'AG']
 
 /** 检查所有显式系列，不以首个一致声明掩盖后续冲突（整 token 匹配，不扩 grammar）。 */
-export function conflictingResistorSeries(tokens: readonly string[], required: 'GR' | 'AG'): string | null {
+export function conflictingResistorSeries(
+  tokens: readonly string[],
+  required: 'GR' | 'AG'
+): string | null {
   for (const token of tokens) {
     const code = token.trim().toUpperCase()
     if (EXPLICIT_RESISTOR_SERIES.includes(code) && code !== required) return code
@@ -251,7 +268,9 @@ export function malformedUnderscoreFieldOfToken(token: string): SpecFieldName | 
   const parts = malformedUnderscoreSpecParts(token)
   if (!parts) return null
   for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
-    const classification = classifyToken(category, parts.right, emptyQuery(), null, { allowBareUnitlessValue: false })
+    const classification = classifyToken(category, parts.right, emptyQuery(), null, {
+      allowBareUnitlessValue: false
+    })
     if (classification && !['category', 'dielectric', 'series'].includes(classification.field))
       return classification.field as SpecFieldName
   }
@@ -308,7 +327,10 @@ export function collectCategoryEvidence(
     // 尺寸表达式不是核心参数（不得按电阻阻值解释）
     if (SIZE_FORM.test(token)) continue
     const delimitedCategory = categoryDelimitedValue(token)?.category
-    if (delimitedCategory) { core.add(delimitedCategory); continue }
+    if (delimitedCategory) {
+      core.add(delimitedCategory)
+      continue
+    }
     const named = matchCategoryName(token)
     if (named) {
       secondary.add(named)
@@ -316,23 +338,35 @@ export function collectCategoryEvidence(
     }
     // 介质代码 → MLCC 结构证据（X7R 不是电阻 R 码）
     const mlccScratch = emptyQuery()
-    if (classifyToken('mlcc', token, mlccScratch, null, { allowBareUnitlessValue: false })?.field === 'dielectric') {
+    if (
+      classifyToken('mlcc', token, mlccScratch, null, { allowBareUnitlessValue: false })?.field ===
+      'dielectric'
+    ) {
       secondary.add('mlcc')
       continue
     }
     // 三类核心参数（仅单位/显式形式；裸数字不是类别证据）
     const resistorScratch = emptyQuery()
-    if (classifyToken('resistor', token, resistorScratch, null, { allowBareUnitlessValue: false })?.field === 'value') {
+    if (
+      classifyToken('resistor', token, resistorScratch, null, { allowBareUnitlessValue: false })
+        ?.field === 'value'
+    ) {
       core.add('resistor')
       continue
     }
     const capacitorScratch = emptyQuery()
-    if (classifyToken('mlcc', token, capacitorScratch, null, { allowBareUnitlessValue: false })?.field === 'value') {
+    if (
+      classifyToken('mlcc', token, capacitorScratch, null, { allowBareUnitlessValue: false })
+        ?.field === 'value'
+    ) {
       core.add('mlcc')
       continue
     }
     const inductorScratch = emptyQuery()
-    if (classifyToken('inductor', token, inductorScratch, null, { allowBareUnitlessValue: false })?.field === 'value') {
+    if (
+      classifyToken('inductor', token, inductorScratch, null, { allowBareUnitlessValue: false })
+        ?.field === 'value'
+    ) {
       core.add('inductor')
     }
   }

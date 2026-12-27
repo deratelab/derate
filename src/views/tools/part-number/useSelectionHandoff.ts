@@ -19,7 +19,12 @@ import type { materialSessionView } from './sessionView'
 type SelectionView = ReturnType<typeof materialSessionView>
 
 export function useSelectionHandoff({
-  forms, specCategory, replaceCategoryForm, navigate, submitCategoryForm, router
+  forms,
+  specCategory,
+  replaceCategoryForm,
+  navigate,
+  submitCategoryForm,
+  router
 }: Pick<SelectionView, 'forms' | 'specCategory'> & {
   replaceCategoryForm: (category: PartCategory, fields: Partial<SpecFormState>) => void
   navigate: (target: MaterialWorkspaceTarget) => Promise<void>
@@ -100,7 +105,10 @@ export function useSelectionHandoff({
   })
 
   return {
-    activeLinkageSession, consumeCalculatorHandoffIfPending,
-    handleReturnToCalculator, handleDismissLinkage, handleBringBackCandidate
+    activeLinkageSession,
+    consumeCalculatorHandoffIfPending,
+    handleReturnToCalculator,
+    handleDismissLinkage,
+    handleBringBackCandidate
   }
 }

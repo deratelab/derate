@@ -1,4 +1,11 @@
-import { checkedGroups, formatCurrent, formatPower, formatResistance, formatVoltage, type CalcResultGroup } from './common'
+import {
+  checkedGroups,
+  formatCurrent,
+  formatPower,
+  formatResistance,
+  formatVoltage,
+  type CalcResultGroup
+} from './common'
 import {
   calculateDivider as calculateDividerWithPowerTiers,
   calculateCurrentLimit as calculateCurrentLimitWithPowerTiers,
@@ -14,18 +21,46 @@ import {
 import { quantizeResistorPowerTier } from './e-series'
 import { formatFeedbackDeviation } from './selection-display'
 
-export { type ResistorNetworkMode, type DividerSeries, type DividerConditions, type DividerParts, type DividerResult, type CurrentLimitConditions, type CurrentLimitResult, type CurrentSenseConditions, type CurrentSenseResult, pairDividerResistor } from '@/domain/electrical'
+export {
+  type ResistorNetworkMode,
+  type DividerSeries,
+  type DividerConditions,
+  type DividerParts,
+  type DividerResult,
+  type CurrentLimitConditions,
+  type CurrentLimitResult,
+  type CurrentSenseConditions,
+  type CurrentSenseResult,
+  pairDividerResistor
+} from '@/domain/electrical'
 
-export function calculateDivider(conditions: DividerConditions, parts: DividerParts): DividerResult {
+export function calculateDivider(
+  conditions: DividerConditions,
+  parts: DividerParts
+): DividerResult {
   return calculateDividerWithPowerTiers(conditions, parts, quantizeResistorPowerTier)
 }
 
-export function calculateCurrentLimit(conditions: CurrentLimitConditions, actualResistance?: number): CurrentLimitResult {
-  return calculateCurrentLimitWithPowerTiers(conditions, actualResistance, quantizeResistorPowerTier)
+export function calculateCurrentLimit(
+  conditions: CurrentLimitConditions,
+  actualResistance?: number
+): CurrentLimitResult {
+  return calculateCurrentLimitWithPowerTiers(
+    conditions,
+    actualResistance,
+    quantizeResistorPowerTier
+  )
 }
 
-export function calculateCurrentSense(conditions: CurrentSenseConditions, actualResistance?: number): CurrentSenseResult {
-  return calculateCurrentSenseWithPowerTiers(conditions, actualResistance, quantizeResistorPowerTier)
+export function calculateCurrentSense(
+  conditions: CurrentSenseConditions,
+  actualResistance?: number
+): CurrentSenseResult {
+  return calculateCurrentSenseWithPowerTiers(
+    conditions,
+    actualResistance,
+    quantizeResistorPowerTier
+  )
 }
 
 export function formatDividerResult(r: DividerResult): CalcResultGroup[] {
@@ -75,7 +110,8 @@ export function formatCurrentLimitResult(r: CurrentLimitResult): CalcResultGroup
         items: [
           { label: '理论阻值', value: formatResistance(r.rIdeal), unit: '' },
           {
-            label: `推荐 ${r.standard.series} 标准值`, highlight: true,
+            label: `推荐 ${r.standard.series} 标准值`,
+            highlight: true,
             value: formatResistance(r.standard.nominal),
             unit: '',
             description: `偏差 ${formatFeedbackDeviation(r.standard.errorPct)}`
@@ -109,7 +145,8 @@ export function formatCurrentSenseResult(r: CurrentSenseResult): CalcResultGroup
         items: [
           { label: '理论阻值', value: formatResistance(r.rIdeal), unit: '' },
           {
-            label: `推荐 ${r.standard.series} 标准值`, highlight: true,
+            label: `推荐 ${r.standard.series} 标准值`,
+            highlight: true,
             value: formatResistance(r.standard.nominal),
             unit: '',
             description: `偏差 ${formatFeedbackDeviation(r.standard.errorPct)}`

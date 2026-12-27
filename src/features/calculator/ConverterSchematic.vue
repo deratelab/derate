@@ -39,7 +39,11 @@ const parts = [
     <svg
       viewBox="0 0 660 268"
       role="group"
-      :aria-label="topology === 'buck' ? t('calculator.buck-circuit-and-component-values') : t('calculator.boost-circuit-and-component-values')"
+      :aria-label="
+        topology === 'buck'
+          ? t('calculator.buck-circuit-and-component-values')
+          : t('calculator.boost-circuit-and-component-values')
+      "
     >
       <component :is="topology === 'buck' ? BuckSchematic : BoostSchematic" />
       <path class="wire" d="M32 238H611m-579 0v10m-11 0h22m-19 5h16m-13 5h10" />
@@ -144,7 +148,9 @@ const parts = [
       <text class="annotation" x="630" y="149" text-anchor="end">FB</text>
       <text class="annotation" x="466" y="207">FB</text>
       <rect class="controller" x="309" y="187" width="128" height="32" rx="5" />
-      <text class="annotation" x="373" y="207" text-anchor="middle">{{ t('calculator.ideal-controller') }}</text>
+      <text class="annotation" x="373" y="207" text-anchor="middle">
+        {{ t('calculator.ideal-controller') }}
+      </text>
       <text class="annotation" x="49" y="256">GND</text>
     </svg>
   </div>

@@ -10,7 +10,10 @@ import { calculatorError, calculatorText } from './calculator-language'
 import { reactive, computed, getCurrentInstance, onBeforeUnmount, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { calculateSnubber, type SnubberInput, type SnubberResult } from '@/domain/electrical'
-import { checkSnubberParts, formatSnubberResult } from '@/features/calculator/presentation/rc-snubber'
+import {
+  checkSnubberParts,
+  formatSnubberResult
+} from '@/features/calculator/presentation/rc-snubber'
 import { formatSpecFormValue } from './presentation/e-series'
 import { quantizeESeries, recommendCapacitorVoltageV } from '@/domain/electrical'
 import { useCalcInputPanel, type PanelDraft } from './useCalcInputPanel'
@@ -30,10 +33,7 @@ import {
   type BoundCalculatorPart,
   type LinkageNavigator
 } from '@/features/materials/calculator-linkage'
-import {
-  getCalculatorSessionDraft,
-  saveCalculatorSessionDraft
-} from './calculator-session-draft'
+import { getCalculatorSessionDraft, saveCalculatorSessionDraft } from './calculator-session-draft'
 
 defineOptions({ name: 'RcSnubberCalculator' })
 
@@ -135,8 +135,19 @@ interface RcSnubberSessionDraft extends PanelDraft {
 }
 
 const {
-  inputPanel, draftValid, readDraft, onUpdateModelValue, onUpdateUnitScales, onDraftValidity,
-  presetStatus, hasPreset, canRestore, refreshPreset, savePreset, restorePreset, resetDefaults
+  inputPanel,
+  draftValid,
+  readDraft,
+  onUpdateModelValue,
+  onUpdateUnitScales,
+  onDraftValidity,
+  presetStatus,
+  hasPreset,
+  canRestore,
+  refreshPreset,
+  savePreset,
+  restorePreset,
+  resetDefaults
 } = useCalcInputPanel(ui, unitScales, persistSnubberDraft)
 
 let draftReady = false
@@ -291,7 +302,8 @@ async function linkSlot(slot: 'cs' | 'rs') {
     },
     expectedReverseFields: ['resistance', 'tolerance', 'power'],
     summaryNote: `吸收电阻 Rs：理论 ${formatSpecFormValue(snap.result.rs, 'resistance')}，按 ${q.series} 量化为 ${resStr}`,
-    advisoryNote: 'RC Snubber 能量功率估算不代表实际总损耗，已刻意留空额定功率字段，请结合脉冲耐受手工核对。',
+    advisoryNote:
+      'RC Snubber 能量功率估算不代表实际总损耗，已刻意留空额定功率字段，请结合脉冲耐受手工核对。',
     snapshot: commonSnapshot,
     navigator: currentNavigator()
   })
@@ -356,7 +368,12 @@ defineExpose({ ui, unitScales, linkSlot, canCopyResult })
 </script>
 
 <template>
-  <CalculatorPageLayout :title="t('calculator.rc-snubber')" :subtitle="t('calculator.switch-node-ringing-and-series-rc-snubber-parameters-live-calculation')">
+  <CalculatorPageLayout
+    :title="t('calculator.rc-snubber')"
+    :subtitle="
+      t('calculator.switch-node-ringing-and-series-rc-snubber-parameters-live-calculation')
+    "
+  >
     <template #header-extra>
       <CalcPresetMenu
         :status="presetStatus"
@@ -437,7 +454,11 @@ defineExpose({ ui, unitScales, linkSlot, canCopyResult })
           />
           <el-empty
             class="calc-empty"
-            :description="errorMessage ? t('calculator.current-input-cannot-produce-results-correct-the-parameters') : t('calculator.enter-valid-parameters')"
+            :description="
+              errorMessage
+                ? t('calculator.current-input-cannot-produce-results-correct-the-parameters')
+                : t('calculator.enter-valid-parameters')
+            "
             :image-size="80"
           />
         </template>

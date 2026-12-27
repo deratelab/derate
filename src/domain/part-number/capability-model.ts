@@ -82,7 +82,10 @@ const CURRENT_LABELS: ReadonlyArray<[CurrentDimension, readonly string[]]> = [
 const CANDIDATE_TCR_FIELDS: readonly string[] = ['tcr', 'temperatureCoefficient']
 
 /** 候选 operating range 字段名（语义可证明为工作温度范围；单值/测试温度字段不得推断） */
-const CANDIDATE_TEMPERATURE_FIELDS: readonly string[] = ['operatingTemperature', 'operatingTemperatureRange']
+const CANDIDATE_TEMPERATURE_FIELDS: readonly string[] = [
+  'operatingTemperature',
+  'operatingTemperatureRange'
+]
 
 const TEMPERATURE_UNIT = '(?:℃|°C|C)'
 const TEMPERATURE_POINT = new RegExp(`^\\s*([-+]?\\d+(?:\\.\\d+)?)\\s*${TEMPERATURE_UNIT}\\s*$`)
@@ -408,7 +411,13 @@ export function candidateTcr(entry: PartDatabaseEntry): TcrValue | null {
   for (const key of CANDIDATE_TCR_FIELDS) {
     const raw = specs[key]
     if (raw === undefined) continue
-    return parseTcrRequest(raw) ?? { kind: 'unsupported', raw: raw.trim(), code: 'UNSUPPORTED_TCR_FORMAT' }
+    return (
+      parseTcrRequest(raw) ?? {
+        kind: 'unsupported',
+        raw: raw.trim(),
+        code: 'UNSUPPORTED_TCR_FORMAT'
+      }
+    )
   }
   return null
 }
@@ -426,7 +435,13 @@ export function evaluateCurrentDimension(
   const field = CURRENT_FIELD_BY_DIMENSION[dim]
   const requiredText = `${required}A`
   const actual =
-    dim === 'effective' ? resolveEffectiveCurrentLimit(currents) : dim === 'rated' ? currents.rated : dim === 'saturation' ? currents.saturation : currents.rms
+    dim === 'effective'
+      ? resolveEffectiveCurrentLimit(currents)
+      : dim === 'rated'
+        ? currents.rated
+        : dim === 'saturation'
+          ? currents.saturation
+          : currents.rms
   if (actual === undefined) {
     return { field, actual: 'unknown', required: requiredText, text: 'current unknown' }
   }
@@ -442,7 +457,12 @@ export function evaluateTemperature(
   candidate: { min: number; max: number; raw: string } | null
 ): ReferenceReason | null {
   if (!candidate) {
-    return { field: 'temperature', actual: 'unknown', required: request.raw, text: 'temperature unknown' }
+    return {
+      field: 'temperature',
+      actual: 'unknown',
+      required: request.raw,
+      text: 'temperature unknown'
+    }
   }
   if (request.kind === 'point') {
     if (request.value >= candidate.min && request.value <= candidate.max) return null
@@ -478,7 +498,13 @@ export function evaluateTcr(request: TcrValue, candidate: TcrValue | null): Refe
     }
   }
   if (request.kind === 'unsupported') {
-    return { field: 'tcr', actual: candidate.raw, required, text: 'tcr unsupported format', code: 'UNSUPPORTED_TCR_FORMAT' }
+    return {
+      field: 'tcr',
+      actual: candidate.raw,
+      required,
+      text: 'tcr unsupported format',
+      code: 'UNSUPPORTED_TCR_FORMAT'
+    }
   }
   if (candidate.upper > request.upper) {
     return { field: 'tcr', actual: candidate.raw, required, text: 'tcr > required' }

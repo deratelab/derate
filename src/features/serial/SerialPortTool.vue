@@ -12,12 +12,30 @@ const serialStore = useSerialToolStoreWithOut()
 const { historyLabel, resetSendHistoryCursor, restoreSendHistory, handleSendInputKeydown } =
   useSerialSendHistory(serialStore)
 const {
-  autoScroll, receiveScrollbarRef, logFilter, filterText, visibleRecords, recordText, copyRecord,
-  scrollToBottom, pushRecord, clearReceived, exportLog, markUnmounted
+  autoScroll,
+  receiveScrollbarRef,
+  logFilter,
+  filterText,
+  visibleRecords,
+  recordText,
+  copyRecord,
+  scrollToBottom,
+  pushRecord,
+  clearReceived,
+  exportLog,
+  markUnmounted
 } = useSerialLog(serialStore)
 const {
-  availablePorts, isConnected, isScanning, isLoopRunning, scanPorts, connectPort,
-  disconnectPort, sendSerialData, startLoopSend, handleManualStop
+  availablePorts,
+  isConnected,
+  isScanning,
+  isLoopRunning,
+  scanPorts,
+  connectPort,
+  disconnectPort,
+  sendSerialData,
+  startLoopSend,
+  handleManualStop
 } = useSerialToolSession(serialStore, pushRecord, resetSendHistoryCursor, markUnmounted)
 
 /** 发送模式选项 */
@@ -53,7 +71,6 @@ onMounted(() => {
     scrollToBottom()
   }
 })
-
 </script>
 
 <template>
@@ -67,13 +84,18 @@ onMounted(() => {
               {{
                 isConnected
                   ? serialStore.portConfig.port
-                    ? tr(`已连接 · ${serialStore.portConfig.port}`, `Connected · ${serialStore.portConfig.port}`)
+                    ? tr(
+                        `已连接 · ${serialStore.portConfig.port}`,
+                        `Connected · ${serialStore.portConfig.port}`
+                      )
                     : t('serial.connected')
                   : t('serial.disconnected')
               }}
             </el-tag>
           </div>
-          <el-button size="small" :loading="isScanning" @click="scanPorts">{{ t('serial.refresh-ports') }}</el-button>
+          <el-button size="small" :loading="isScanning" @click="scanPorts">{{
+            t('serial.refresh-ports')
+          }}</el-button>
         </div>
       </template>
 
@@ -89,7 +111,11 @@ onMounted(() => {
           </el-select>
         </el-form-item>
         <el-form-item :label="t('serial.baud-rate')">
-          <el-select v-model="serialStore.portConfig.baudRate" style="width: 120px" :disabled="isConnected">
+          <el-select
+            v-model="serialStore.portConfig.baudRate"
+            style="width: 120px"
+            :disabled="isConnected"
+          >
             <el-option
               v-for="rate in [9600, 19200, 38400, 57600, 115200, 230400, 460800, 921600]"
               :key="rate"
@@ -99,25 +125,46 @@ onMounted(() => {
           </el-select>
         </el-form-item>
         <el-form-item :label="t('serial.data-bits')">
-          <el-select v-model="serialStore.portConfig.dataBits" style="width: 90px" :disabled="isConnected">
-            <el-option v-for="bits in [5, 6, 7, 8]" :key="bits" :label="String(bits)" :value="bits" />
+          <el-select
+            v-model="serialStore.portConfig.dataBits"
+            style="width: 90px"
+            :disabled="isConnected"
+          >
+            <el-option
+              v-for="bits in [5, 6, 7, 8]"
+              :key="bits"
+              :label="String(bits)"
+              :value="bits"
+            />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('serial.stop-bits')">
-          <el-select v-model="serialStore.portConfig.stopBits" style="width: 90px" :disabled="isConnected">
+          <el-select
+            v-model="serialStore.portConfig.stopBits"
+            style="width: 90px"
+            :disabled="isConnected"
+          >
             <el-option v-for="stop in [1, 2]" :key="stop" :label="String(stop)" :value="stop" />
           </el-select>
         </el-form-item>
         <el-form-item :label="t('serial.parity')">
-          <el-select v-model="serialStore.portConfig.parity" style="width: 100px" :disabled="isConnected">
+          <el-select
+            v-model="serialStore.portConfig.parity"
+            style="width: 100px"
+            :disabled="isConnected"
+          >
             <el-option :label="t('serial.none')" value="none" />
             <el-option :label="t('serial.odd')" value="odd" />
             <el-option :label="t('serial.even')" value="even" />
           </el-select>
         </el-form-item>
         <el-form-item>
-          <el-button v-if="!isConnected" type="primary" @click="connectPort">{{ t('serial.open-port') }}</el-button>
-          <el-button v-else type="danger" @click="disconnectPort">{{ t('serial.close-port') }}</el-button>
+          <el-button v-if="!isConnected" type="primary" @click="connectPort">{{
+            t('serial.open-port')
+          }}</el-button>
+          <el-button v-else type="danger" @click="disconnectPort">{{
+            t('serial.close-port')
+          }}</el-button>
         </el-form-item>
       </el-form>
     </el-card>
@@ -128,9 +175,23 @@ onMounted(() => {
           <span>{{ t('serial.serial-traffic') }}</span>
           <div class="header-actions">
             <div class="io-stats">
-              <el-statistic class="io-stat" :title="t('serial.received')" :value="serialStore.receivedBytes" suffix="B" />
-              <el-statistic class="io-stat" :title="t('serial.send')" :value="serialStore.sentBytes" suffix="B" />
-              <el-statistic class="io-stat" :title="t('serial.records')" :value="serialStore.receivedData.length" />
+              <el-statistic
+                class="io-stat"
+                :title="t('serial.received')"
+                :value="serialStore.receivedBytes"
+                suffix="B"
+              />
+              <el-statistic
+                class="io-stat"
+                :title="t('serial.send')"
+                :value="serialStore.sentBytes"
+                suffix="B"
+              />
+              <el-statistic
+                class="io-stat"
+                :title="t('serial.records')"
+                :value="serialStore.receivedData.length"
+              />
             </div>
             <div class="auto-scroll-toggle">
               <span class="auto-scroll-label">{{ t('serial.auto-scroll') }}</span>
@@ -140,7 +201,11 @@ onMounted(() => {
               <el-radio-button label="ascii">ASCII</el-radio-button>
               <el-radio-button label="hex">Hex</el-radio-button>
             </el-radio-group>
-            <el-button size="small" :disabled="serialStore.receivedData.length === 0" @click="exportLog">
+            <el-button
+              size="small"
+              :disabled="serialStore.receivedData.length === 0"
+              @click="exportLog"
+            >
               {{ t('serial.export-log') }}
             </el-button>
             <el-button size="small" @click="clearReceived">{{ t('serial.clear') }}</el-button>
@@ -149,12 +214,26 @@ onMounted(() => {
       </template>
 
       <div class="log-filter">
-        <el-input v-model="logFilter" size="small" clearable :aria-label="t('serial.filter-serial-records')" :placeholder="t('serial.filter-displayed-text')" />
-        <span v-if="filterText" role="status">{{ t('serial.showing') }} {{ visibleRecords.length }} / {{ serialStore.receivedData.length }} {{ t('serial.records-2') }}</span>
+        <el-input
+          v-model="logFilter"
+          size="small"
+          clearable
+          :aria-label="t('serial.filter-serial-records')"
+          :placeholder="t('serial.filter-displayed-text')"
+        />
+        <span v-if="filterText" role="status"
+          >{{ t('serial.showing') }} {{ visibleRecords.length }} /
+          {{ serialStore.receivedData.length }} {{ t('serial.records-2') }}</span
+        >
       </div>
       <el-scrollbar ref="receiveScrollbarRef" class="receive-area">
         <div v-if="visibleRecords.length === 0" class="receive-empty">
-          <el-empty :description="filterText ? t('serial.no-matching-records') : t('serial.no-serial-traffic-yet')" :image-size="64" />
+          <el-empty
+            :description="
+              filterText ? t('serial.no-matching-records') : t('serial.no-serial-traffic-yet')
+            "
+            :image-size="64"
+          />
         </div>
         <div v-else>
           <div
@@ -166,13 +245,24 @@ onMounted(() => {
             <span class="record-time">{{ item.time }}</span>
             <span class="record-arrow">{{ item.direction === 'in' ? '←' : '→' }}</span>
             <span class="record-body">{{ recordText(item) }}</span>
-            <el-button link size="small" :aria-label="t('serial.copy-record')" @click="copyRecord(item)">{{ t('serial.copy') }}</el-button>
+            <el-button
+              link
+              size="small"
+              :aria-label="t('serial.copy-record')"
+              @click="copyRecord(item)"
+              >{{ t('serial.copy') }}</el-button
+            >
           </div>
         </div>
       </el-scrollbar>
 
       <div class="send-row">
-        <el-segmented v-model="serialStore.sendMode" :options="sendModeOptions" size="small" class="send-mode" />
+        <el-segmented
+          v-model="serialStore.sendMode"
+          :options="sendModeOptions"
+          size="small"
+          class="send-mode"
+        />
         <el-input
           v-model="serialStore.sendData"
           class="send-input"
@@ -215,7 +305,11 @@ onMounted(() => {
             :label="historyLabel(entry)"
           />
         </el-select>
-        <el-button type="primary" :disabled="!isConnected || !serialStore.sendData" @click="sendSerialData">
+        <el-button
+          type="primary"
+          :disabled="!isConnected || !serialStore.sendData"
+          @click="sendSerialData"
+        >
           {{ t('serial.send') }}
         </el-button>
       </div>
@@ -251,7 +345,9 @@ onMounted(() => {
           >
             {{ t('serial.repeat-send') }}
           </el-button>
-          <el-button v-else type="danger" size="small" @click="handleManualStop">{{ t('serial.stop') }}</el-button>
+          <el-button v-else type="danger" size="small" @click="handleManualStop">{{
+            t('serial.stop')
+          }}</el-button>
         </template>
       </div>
     </el-card>
@@ -259,7 +355,6 @@ onMounted(() => {
 </template>
 
 <style scoped lang="scss">
-
 @media (max-width: $bp-compact) {
   .config-form :deep(.el-form-item) {
     margin-right: 12px;

@@ -245,7 +245,12 @@ export function useSerialToolSession(
         const now = Date.now()
         if (now - lastOverflowWarnAt > OVERFLOW_WARN_INTERVAL) {
           lastOverflowWarnAt = now
-          ElMessage.warning(tr(`串口接收缓冲溢出，已丢弃 ${result.overflow} 字节`, `Receive buffer overflow; dropped ${result.overflow} bytes`))
+          ElMessage.warning(
+            tr(
+              `串口接收缓冲溢出，已丢弃 ${result.overflow} 字节`,
+              `Receive buffer overflow; dropped ${result.overflow} bytes`
+            )
+          )
         }
       }
       if (result.text.length > 0 || result.hex.length > 0) {
@@ -257,7 +262,10 @@ export function useSerialToolSession(
     } catch (error) {
       // 读取失败通常意味着连接已断开；失效会话不发布错误
       if (!sessionAlive(session)) return false
-      await failConnection(session, t('serial.read-failed-port-disconnected') + (error as Error).message)
+      await failConnection(
+        session,
+        t('serial.read-failed-port-disconnected') + (error as Error).message
+      )
       return false
     }
   }
@@ -316,7 +324,12 @@ export function useSerialToolSession(
       }
       if (!sessionAlive(session)) return
       isConnected.value = true
-      ElMessage.success(tr(`串口 ${serialStore.portConfig.port} 已打开`, `Port ${serialStore.portConfig.port} opened`))
+      ElMessage.success(
+        tr(
+          `串口 ${serialStore.portConfig.port} 已打开`,
+          `Port ${serialStore.portConfig.port} opened`
+        )
+      )
       await drainReceived(session)
     } catch (error) {
       if (!sessionAlive(session)) return
@@ -331,11 +344,15 @@ export function useSerialToolSession(
     const session = currentSession
     if (isLoopRunning.value) {
       try {
-        await ElMessageBox.confirm(t('serial.repeat-send-is-active-stop-and-close-the-port'), t('serial.confirm-close'), {
-          type: 'warning',
-          confirmButtonText: t('serial.stop-and-close'),
-          cancelButtonText: t('serial.cancel')
-        })
+        await ElMessageBox.confirm(
+          t('serial.repeat-send-is-active-stop-and-close-the-port'),
+          t('serial.confirm-close'),
+          {
+            type: 'warning',
+            confirmButtonText: t('serial.stop-and-close'),
+            cancelButtonText: t('serial.cancel')
+          }
+        )
       } catch {
         return
       }
@@ -375,7 +392,9 @@ export function useSerialToolSession(
     const bytes = hex ? hexToBytes(payload) : new TextEncoder().encode(payload)
     if (!bytes) return false
     if (bytes.length > MAX_SEND_BYTES) {
-      ElMessage.warning(tr(`发送内容超过 ${MAX_SEND_BYTES} 字节上限`, `Payload exceeds ${MAX_SEND_BYTES} bytes`))
+      ElMessage.warning(
+        tr(`发送内容超过 ${MAX_SEND_BYTES} 字节上限`, `Payload exceeds ${MAX_SEND_BYTES} bytes`)
+      )
       return false
     }
     try {
@@ -390,7 +409,11 @@ export function useSerialToolSession(
         hex: formatSentHex(bytes)
       })
       if (manual) {
-        serialStore.rememberSuccessfulSend({ text: sendData, mode: sendMode, lineEnding: sendLineEnding })
+        serialStore.rememberSuccessfulSend({
+          text: sendData,
+          mode: sendMode,
+          lineEnding: sendLineEnding
+        })
         resetSendHistoryCursor()
       }
       return true
@@ -419,9 +442,11 @@ export function useSerialToolSession(
     }
     const invalid = validateLoopConfig(serialStore.loopCount, serialStore.loopInterval)
     if (invalid) {
-      ElMessage.warning(invalid === 'loop-count-invalid'
-        ? t('serial.repeat-count-must-be-an-integer-from-1-to-9999')
-        : t('serial.repeat-interval-must-be-an-integer-from-50-to-10000'))
+      ElMessage.warning(
+        invalid === 'loop-count-invalid'
+          ? t('serial.repeat-count-must-be-an-integer-from-1-to-9999')
+          : t('serial.repeat-interval-must-be-an-integer-from-50-to-10000')
+      )
       return
     }
     isLoopRunning.value = true
@@ -467,7 +492,12 @@ export function useSerialToolSession(
     if (!isLoopRunning.value) return
     isLoopRunning.value = false
     if (completed) {
-      ElMessage.success(tr(`循环发送完成，共发送 ${loopSentCount} 次`, `Repeat send complete (${loopSentCount} sent)`))
+      ElMessage.success(
+        tr(
+          `循环发送完成，共发送 ${loopSentCount} 次`,
+          `Repeat send complete (${loopSentCount} sent)`
+        )
+      )
     }
   }
 
@@ -494,5 +524,17 @@ export function useSerialToolSession(
       console.error('串口关闭失败（组件卸载）', error)
     })
   })
-  return { availablePorts, isConnected, isScanning, isConnecting, isLoopRunning, scanPorts, connectPort, disconnectPort, sendSerialData, startLoopSend, handleManualStop }
+  return {
+    availablePorts,
+    isConnected,
+    isScanning,
+    isConnecting,
+    isLoopRunning,
+    scanPorts,
+    connectPort,
+    disconnectPort,
+    sendSerialData,
+    startLoopSend,
+    handleManualStop
+  }
 }

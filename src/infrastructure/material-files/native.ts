@@ -14,7 +14,11 @@ export const businessImportPort: ImportPort = {
       const { metadata, bytes } = decodeFileFrame(
         await invoke<ArrayBuffer>('material_file_consume', { token, jobId })
       )
-      rejectLegacyXls(bytes, metadata.format, typeof metadata.name === 'string' ? metadata.name : undefined)
+      rejectLegacyXls(
+        bytes,
+        metadata.format,
+        typeof metadata.name === 'string' ? metadata.name : undefined
+      )
       if (
         typeof metadata.name !== 'string' ||
         typeof metadata.sha256 !== 'string' ||

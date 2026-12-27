@@ -5,16 +5,8 @@ export {
   type SnubberInput,
   type SnubberResult
 } from './rc-snubber'
-export {
-  type BuckInput,
-  type BuckResult,
-  calculateBuck
-} from './buck'
-export {
-  type BoostInput,
-  type BoostResult,
-  calculateBoost
-} from './boost'
+export { type BuckInput, type BuckResult, calculateBuck } from './buck'
+export { type BoostInput, type BoostResult, calculateBoost } from './boost'
 export {
   type LcMode,
   type LcInput,
@@ -25,17 +17,8 @@ export {
   calculateLcResponse,
   lcGainDb
 } from './lc-filter'
-export {
-  type Topology,
-  type RippleInput,
-  type RippleResult,
-  calculateRipple
-} from './ripple'
-export {
-  type FeedbackResult,
-  calculateFeedback,
-  referenceFeedback
-} from './feedback'
+export { type Topology, type RippleInput, type RippleResult, calculateRipple } from './ripple'
+export { type FeedbackResult, calculateFeedback, referenceFeedback } from './feedback'
 export {
   type FeedbackAnchor,
   type FeedbackPairStatus,

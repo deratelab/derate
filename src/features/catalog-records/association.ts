@@ -1,5 +1,8 @@
 /** Run-bound read-only Catalog 1.0 relationships. Never part of stored snapshots or selection proposals. */
-import type { BusinessFact, BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
+import type {
+  BusinessFact,
+  BusinessDecision
+} from '@/features/materials/part-number/candidate-evaluation'
 import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
 import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business-parser'
 import { parsedBusinessCandidate } from '@/features/materials/part-number/candidate-sources'

@@ -35,13 +35,17 @@ export function voltageReferenceAllowsAutoProcessing(
   return reference === undefined || reference.status === 'satisfied'
 }
 /** Final read-only recommendation state; selection, list, details and default checks share it. */
-export function recommendationState(decision: BusinessDecision, allowed: boolean): 'recommended' | 'preference-excluded' | 'ineligible' {
+export function recommendationState(
+  decision: BusinessDecision,
+  allowed: boolean
+): 'recommended' | 'preference-excluded' | 'ineligible' {
   if (
     !mayAuthorizeLocalCatalog(decision.fact) ||
     !decision.eligibleForVerifiedSelection ||
     !lifecycleAllowsAutoRecommendation(decision.fact.entry) ||
     !voltageReferenceAllowsAutoProcessing(decision)
-  ) return 'ineligible'
+  )
+    return 'ineligible'
   return allowed ? 'recommended' : 'preference-excluded'
 }
 /** Uses only the immutable submission capture, including when read inside the Worker. */
@@ -165,12 +169,23 @@ export function readCandidateDisplayPage(
 }
 
 /** Read-only Worker-side decision. An incomplete scan cannot publish even a provisional winner. */
-export function assessCandidatePool(pool: CandidatePoolReader & { complete: boolean; totalCount: number | null },
-  request: CandidateRequest, preferred: readonly ManufacturerId[], captured: PreferenceCapture,
-  allowDraft: boolean, signal: { readonly aborted: boolean }, select?: (row: BusinessDecision) => void): PoolJudgment {
+export function assessCandidatePool(
+  pool: CandidatePoolReader & { complete: boolean; totalCount: number | null },
+  request: CandidateRequest,
+  preferred: readonly ManufacturerId[],
+  captured: PreferenceCapture,
+  allowDraft: boolean,
+  signal: { readonly aborted: boolean },
+  select?: (row: BusinessDecision) => void
+): PoolJudgment {
   const incomplete = { state: 'pending', reason: 'incomplete' } as const
-  if (!pool.complete || pool.totalCount !== pool.availableCount || !Number.isSafeInteger(pool.availableCount) ||
-      pool.availableCount < 0) return incomplete
+  if (
+    !pool.complete ||
+    pool.totalCount !== pool.availableCount ||
+    !Number.isSafeInteger(pool.availableCount) ||
+    pool.availableCount < 0
+  )
+    return incomplete
   let offset = 0
   function* permitted() {
     while (offset < pool.availableCount) {
@@ -186,7 +201,9 @@ export function assessCandidatePool(pool: CandidatePoolReader & { complete: bool
     }
   }
   let winner: BusinessDecision | undefined
-  const result = judgePermitted(permitted(), request, new Set(preferred), allowDraft, (row) => { winner = row })
+  const result = judgePermitted(permitted(), request, new Set(preferred), allowDraft, (row) => {
+    winner = row
+  })
   if (signal.aborted) return { state: 'pending', reason: 'cancelled' }
   if (offset !== pool.availableCount) return incomplete
   if (winner) select?.(winner)

@@ -53,22 +53,35 @@ const emit = defineEmits<{
     </div>
     <div class="bound-part-fields">
       <span v-if="binding.appliedFields.length" class="bound-applied">
-        {{ t('calculator.applied') }}{{ binding.appliedFields.map(calculatorText).join(t('calculator.text')) }}
+        {{ t('calculator.applied')
+        }}{{ binding.appliedFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
       <span v-if="binding.referenceFields.length">
-        {{ t('calculator.reference-only-excluded-from-calculation') }}{{ binding.referenceFields.map(calculatorText).join(t('calculator.text')) }}
+        {{ t('calculator.reference-only-excluded-from-calculation')
+        }}{{ binding.referenceFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
       <span
         v-if="binding.missingFields.length"
         class="bound-missing"
         :data-testid="`bound-part-missing-${slotKey}`"
       >
-        {{ t('calculator.not-supplied-current-inputs-kept-verify-manually') }}{{ binding.missingFields.map(calculatorText).join(t('calculator.text')) }}
+        {{ t('calculator.not-supplied-current-inputs-kept-verify-manually')
+        }}{{ binding.missingFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
     </div>
-    <p v-if="binding.dcrWarning" class="bound-dcr-warning" role="status" :data-testid="`bound-part-dcr-warning-${slotKey}`">
-      {{ binding.dcrWarning === 'zero-applied' ? t('calculator.zero-dcr-applied') :
-        binding.dcrWarning === 'zero-reference' ? t('calculator.zero-dcr-reference') : t('calculator.invalid-dcr-return') }}
+    <p
+      v-if="binding.dcrWarning"
+      class="bound-dcr-warning"
+      role="status"
+      :data-testid="`bound-part-dcr-warning-${slotKey}`"
+    >
+      {{
+        binding.dcrWarning === 'zero-applied'
+          ? t('calculator.zero-dcr-applied')
+          : binding.dcrWarning === 'zero-reference'
+            ? t('calculator.zero-dcr-reference')
+            : t('calculator.invalid-dcr-return')
+      }}
     </p>
   </div>
   <p
