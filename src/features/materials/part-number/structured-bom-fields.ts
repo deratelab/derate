@@ -2,7 +2,7 @@ import {
   extractResistorSpec,
   matchCategoryName,
   normalizeDielectricKey,
-  parseCurrentAmps,
+  parseCurrentValue,
   parseDcrField,
   parseTemperatureRequest,
   type CurrentDimension
@@ -157,7 +157,7 @@ export function applyStructuredField(
             : role === 'saturationCurrent'
               ? 'saturation'
               : 'rms'
-      const amps = parseCurrentAmps(value)
+      const amps = parseCurrentValue(value)
       if (amps <= 0) {
         draft.c.fieldErrors.push({ field: role, value, code: 'INVALID_VALUE' })
         break

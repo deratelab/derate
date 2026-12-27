@@ -28,7 +28,6 @@ import {
   resistorPackageAliasOf,
   type CurrentDimension,
   type CurrentRequest,
-  type CurrentTokenState,
   type PartCategory,
   type PartDatabaseEntry,
   type RequestError,
@@ -690,13 +689,11 @@ export function parseSearchQuery(
   //    完整 GR/AG 料号 token 延后到循环之后处理：用户显式 token 优先，料号派生值仅用于补齐缺口，
   //    避免料号内部结构值静默覆盖或抵消用户显式输入，使 hard structural constraint 冲突被绕过。
   const pnTokens: string[] = []
-  const currentState: CurrentTokenState = { pending: null }
   const tcrState = { pendingTcr: false }
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
     if (category === 'resistor' && PN_GAINSHENG.test(token)) {
       pnTokens.push(token)
-      currentState.pending = null
       tcrState.pendingTcr = false
       continue
     }
@@ -706,8 +703,11 @@ export function parseSearchQuery(
     // 否则 'rated current' 会被 'current' 覆盖为 effectiveCurrentLimit。
     const currentSpan =
       category === 'inductor'
-        ? consumeCurrentLabel(tokens, i, currentState, (dim, value) =>
-            applyCurrentRequest(query, dim, value)
+        ? consumeCurrentLabel(
+            tokens,
+            i,
+            (dim, value) => applyCurrentRequest(query, dim, value),
+            (error) => query.requestErrors.push(error)
           )
         : 0
     if (currentSpan) {

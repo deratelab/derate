@@ -6,11 +6,10 @@ import {
   matchCategoryName,
   normalizeDielectricKey,
   normalizeSeriesToken,
-  parseCurrentAmps,
+  parseCurrentValue,
   parseTcrRequest,
   parseTemperatureRequest,
   type CurrentDimension,
-  type CurrentTokenState,
   type ManufacturerId,
   type PartCategory
 } from '@/domain/part-number'
@@ -263,7 +262,7 @@ export function walkDescription(
     invalidFields: [],
     tcrNotes: []
   }
-  const state: CurrentTokenState & { pendingTcr: boolean } = { pending: null, pendingTcr: false }
+  const state = { pendingTcr: false }
   let pendingDcr = false
   let negativeCoreSeen = false
   let invalidCoreExpressionSeen = false
@@ -409,12 +408,14 @@ export function walkDescription(
       const span = consumeCurrentLabel(
         tokens,
         i,
-        state,
         (dim, amps) => {
           applyCurrentRequest(query, dim, amps)
           recordStructured('current', token)
         },
-        (raw) => invalidField('current', raw)
+        (error) => {
+          query.requestErrors.push(error)
+          invalidField('current', error.raw)
+        }
       )
       if (span) {
         i += span - 1
@@ -467,7 +468,7 @@ export function walkDescription(
       const labeledValue = evidence ? evidence.value : bomLabeled![2].trim()
       const dim = BOM_LABELED_CURRENT_DIM.get(role)
       if (dim) {
-        const amps = labeledValue === '' ? 0 : parseCurrentAmps(labeledValue)
+        const amps = labeledValue === '' ? 0 : parseCurrentValue(labeledValue)
         if (category === 'inductor' && amps > 0) {
           applyCurrentRequest(query, dim, amps)
           recordStructured('current', token)
@@ -662,7 +663,6 @@ export function walkDescription(
     }
     walk.conflicts.push({ field, description: token, partNumber: existing.display })
   }
-  if (state.pending) invalidField('current', state.pending)
   if (pendingDcr && category === 'inductor') invalidField('dcr', 'DCR')
   // 电阻的 TCR 缺值只是“未参与”的依据，不构成阻断
   if (state.pendingTcr) {

@@ -21,7 +21,6 @@ export {
   CURRENT_VALUE,
   type CurrentDimension,
   type CurrentRequest,
-  type CurrentTokenState,
   type RequestError,
   type TcrValue,
   type TemperatureRequest,
@@ -31,6 +30,7 @@ export {
   isTcrLabel,
   mergeCurrentRequest,
   parseCurrentAmps,
+  parseCurrentValue,
   parseTcrRequest,
   parseTemperatureRequest,
   resolveEffectiveCurrentLimit

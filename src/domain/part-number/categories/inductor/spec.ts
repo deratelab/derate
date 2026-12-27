@@ -121,7 +121,7 @@ export function specFromInductorFormFields(fields: InductorFormFields): Inductor
       package_: parsePackage(widthText(fields.package), true),
       dcr: parseDcrValue(fields.dcr),
       tolerance: parseTolerance(widthText(fields.tolerance)),
-      satCurrent: parseCurrent(fields.current),
+      satCurrent: current.current?.effective,
       raw: fields.raw
     },
     current: current.current,

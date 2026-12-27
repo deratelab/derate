@@ -623,7 +623,13 @@ export function understandBusinessForm(input: BusinessFormInput) {
     const invalid = Object.entries(input.fields)
       .filter(
         ([key, value]) =>
-          key !== 'raw' && typeof value === 'string' && value.trim() && values[key] === undefined
+          key !== 'raw' &&
+          typeof value === 'string' &&
+          value.trim() &&
+          values[key] === undefined &&
+          !(
+            key === 'current' && errors.some((error) => error.code === 'UNSUPPORTED_CURRENT_FORMAT')
+          )
       )
       .map(([field, raw]) => ({ code: 'INVALID_FORM_FIELD', field, raw: String(raw) }))
     const explicitlySubmittedFields = new Set<SpecScoreField>()

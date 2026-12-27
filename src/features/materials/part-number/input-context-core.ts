@@ -19,7 +19,6 @@ import {
   matchCategoryName,
   parseTcrRequest,
   parseTemperatureRequest,
-  type CurrentTokenState,
   type PartCategory,
   type PartDatabaseEntry
 } from '@/domain/part-number'
@@ -321,7 +320,7 @@ function isKnownManufacturer(draft: Draft, text: string): boolean {
 /** 规格片段 token 分类（BOM 上下文） */
 function classifySpecTokens(draft: Draft, text: string): void {
   const tokens = normalizeQueryTokens(text)
-  const state: CurrentTokenState & { pendingTcr: boolean } = { pending: null, pendingTcr: false }
+  const state = { pendingTcr: false }
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
     if (isPlaceholderCell(token)) {
@@ -332,8 +331,11 @@ function classifySpecTokens(draft: Draft, text: string): void {
 
     // current 四维（§4.1）：仅电感定义电流 capability；多词标签先于单词标签
     if (draft.c.category === 'inductor') {
-      const span = consumeCurrentLabel(tokens, i, state, (dim, value) =>
-        applyCurrentRequest(draft.query, dim, value)
+      const span = consumeCurrentLabel(
+        tokens,
+        i,
+        (dim, value) => applyCurrentRequest(draft.query, dim, value),
+        (error) => draft.query.requestErrors.push(error)
       )
       if (span) {
         i += span - 1

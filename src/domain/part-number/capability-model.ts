@@ -43,6 +43,7 @@ export interface RequestError {
   code:
     | 'UNSUPPORTED_TCR_FORMAT'
     | 'CURRENT_DIMENSION_CONFLICT'
+    | 'UNSUPPORTED_CURRENT_FORMAT'
     /** B 卡：同一请求出现多个不同电压值 → 拒绝本次查询（不取首/末值） */
     | 'VOLTAGE_CONFLICT'
     /** B 卡：形似电压但不支持该格式 → 显式诊断，不当作未输入或自由关键词 */
@@ -133,22 +134,6 @@ export function currentDimensionLabel(text: string): CurrentDimension | null {
 /** TCR 标签（用于「标签 + 值」形式：`TCR M`、`温度系数 M`） */
 const TCR_LABELS: readonly string[] = ['tcr', 'temperaturecoefficient', '温度系数', '电阻温度系数']
 
-/**
- * 多词电流标签短语（`rated current` / `saturation current` / `heat rating current`）：
- * 相邻 token 拼接后**最长优先**匹配（3 词先于 2 词），返回维度与占用的 token 数。
- */
-export function matchCurrentLabelPhrase(
-  tokens: readonly string[],
-  index: number
-): { dim: CurrentDimension; span: number } | null {
-  for (let span = 3; span >= 2; span--) {
-    if (index + span > tokens.length) continue
-    const dim = currentDimensionLabel(tokens.slice(index, index + span).join(' '))
-    if (dim) return { dim, span }
-  }
-  return null
-}
-
 /** 是否为 TCR 标签 token */
 export function isTcrLabel(text: string): boolean {
   return TCR_LABELS.includes(normalizeLabel(text))
@@ -179,108 +164,95 @@ export function mergeCurrentRequest(
   return null
 }
 
-/**
- * current 标签 token：`Irated`、`额定电流`、`Isat:1A`、`Irms=1.5A`（标签 + 值同 token）。
- *
- * 与 `parseSearchQuery` 的 current 分支共用：整段文本解析与单字段（表单「电流」）解析都走本函数，
- * 不另立一套标签规则。
- */
-export function parseCurrentLabelToken(
-  token: string
-): { dim: CurrentDimension; value?: number } | null {
-  const label = currentDimensionLabel(token)
-  if (label) return { dim: label }
-  const match = token.match(/^([A-Za-z\u4e00-\u9fa5]+)\s*[:=]\s*(.+)$/)
-  if (!match) return null
-  const dim = currentDimensionLabel(match[1])
-  if (!dim) return null
-  const value = parseCurrentAmps(match[2])
-  return { dim, value: value > 0 ? value : undefined }
+/** Only a complete positive current atom is a dimension value. */
+export const CURRENT_VALUE = /^\d+(?:\.\d+)?\s*(?:u|\u00b5|\u03bc|m)?A$/i
+
+export function parseCurrentValue(text: string): number {
+  return CURRENT_VALUE.test(text.trim()) ? parseCurrentAmps(text) : 0
 }
 
-/** 电流字段解析结果：四维请求（无电流 token 时缺省）+ 同维冲突错误（不静默丢弃） */
+function currentLabelAt(tokens: readonly string[], index: number) {
+  // Longest label first, including the value attached to its final word.
+  for (let span = Math.min(3, tokens.length - index); span >= 1; span--) {
+    const raw = tokens.slice(index, index + span).join(' ')
+    const split = raw.match(/^([^:=：]+)[:=：](.*)$/)
+    const label = split ? split[1] : raw
+    const dim = currentDimensionLabel(label)
+    if (!dim) continue
+    // An attached value cannot extend a label across unrelated following words.
+    if (split && tokens.slice(index, index + span - 1).some((token) => /[:=：]/.test(token)))
+      continue
+    return { dim, span, raw, attached: split?.[2].trim() }
+  }
+  return null
+}
+
+/**
+ * Consume one independent dimension or bare current. Look ahead only for a complete
+ * value atom; an absent or invalid label is reported here, never kept pending.
+ * A following label/non-current field remains available to its own parser.
+ */
+export function consumeCurrentLabel(
+  tokens: readonly string[],
+  index: number,
+  apply: (dim: CurrentDimension, value: number) => void,
+  invalid: (error: RequestError) => void
+): number {
+  const label = currentLabelAt(tokens, index)
+  const fail = (dim: CurrentDimension, raw: string) =>
+    invalid({ code: 'UNSUPPORTED_CURRENT_FORMAT', field: CURRENT_FIELD_BY_DIMENSION[dim], raw })
+  if (label) {
+    let { span, raw } = label
+    let value = label.attached
+    if (value === undefined || value === '') {
+      const separator = tokens[index + span]
+      if (value === undefined && /^[:=：]$/.test(separator ?? '')) {
+        raw += ' ' + separator
+        span++
+      }
+      const next = tokens[index + span]
+      if (next !== undefined && CURRENT_VALUE.test(next)) {
+        value = next
+        raw += ' ' + next
+        span++
+      }
+    }
+    const amps = value === undefined ? 0 : parseCurrentValue(value)
+    if (amps > 0) apply(label.dim, amps)
+    else fail(label.dim, raw)
+    return span
+  }
+  const token = tokens[index]
+  if (!CURRENT_VALUE.test(token)) return 0
+  const amps = parseCurrentValue(token)
+  if (amps > 0) apply('effective', amps)
+  else fail('effective', token)
+  return 1
+}
+
 export interface CurrentFieldParse {
   current?: CurrentRequest
   errors: RequestError[]
 }
 
-/** 电流数值 token 边界，字段与自由文本分类共用。 */
-export const CURRENT_VALUE = /^\d+(?:\.\d+)?\s*(?:u|\u00b5|\u03bc|m)?A$/i
-
-export interface CurrentTokenState {
-  pending: CurrentDimension | null
-}
-
-/** 消费标签或待定维度值；返回占用 token 数，0 表示交回原调用方继续分类。 */
-export function consumeCurrentLabel(
-  tokens: readonly string[],
-  index: number,
-  state: CurrentTokenState,
-  apply: (dim: CurrentDimension, value: number) => void,
-  invalid?: (raw: string) => void
-): number {
-  const token = tokens[index]
-  if (state.pending) {
-    const dim = state.pending
-    state.pending = null
-    const amps = parseCurrentAmps(token)
-    if (amps > 0) {
-      apply(dim, amps)
-      return 1
-    }
-    invalid?.(dim + ' ' + token)
-  }
-  const phrase = matchCurrentLabelPhrase(tokens, index)
-  if (phrase) {
-    state.pending = phrase.dim
-    return phrase.span
-  }
-  const label = parseCurrentLabelToken(tokens[index])
-  if (label) {
-    if (label.value !== undefined) {
-      apply(label.dim, label.value)
-      state.pending = null
-    } else if (invalid && /[:=]/.test(token)) invalid(token)
-    else {
-      state.pending = label.dim
-    }
-    return 1
-  }
-  return 0
-}
-
-/**
- * 电流字段（表单单个「电流」输入）→ 四维请求。
- *
- * 与 `parseSearchQuery` 的 current 分支**同一规则**：标签短语 → 标签 token → 待定维度取值 →
- * 无标签裸电流 → `effective`。只解析该字段自身文本，不把封装/精度/其它字段内容当电流；
- * 同维冲突按既有 `CURRENT_DIMENSION_CONFLICT` 返回错误（调用方与 requestErrors 一样终止判定）。
- */
+/** Form, search and description share the same token consumer. */
 export function parseCurrentField(text: string): CurrentFieldParse {
   const errors: RequestError[] = []
   const current: CurrentRequest = {}
   const tokens = normalizeQueryTokens(text)
-  const state: CurrentTokenState = { pending: null }
-  const apply = (dim: CurrentDimension, value: number) => {
-    const error = mergeCurrentRequest(current, dim, value)
-    if (error) errors.push(error)
+  for (let i = 0; i < tokens.length; ) {
+    const span = consumeCurrentLabel(
+      tokens,
+      i,
+      (dim, value) => {
+        const error = mergeCurrentRequest(current, dim, value)
+        if (error) errors.push(error)
+      },
+      (error) => errors.push(error)
+    )
+    i += span || 1
   }
-  for (let i = 0; i < tokens.length; i += 1) {
-    const token = tokens[i]
-    const span = consumeCurrentLabel(tokens, i, state, apply)
-    if (span) {
-      i += span - 1
-      continue
-    }
-    const amps = CURRENT_VALUE.test(token) ? parseCurrentAmps(token) : 0
-    if (amps > 0) {
-      apply('effective', amps)
-    }
-  }
-  return {
-    current: Object.keys(current).length > 0 ? current : undefined,
-    errors
-  }
+  return { current: Object.keys(current).length ? current : undefined, errors }
 }
 
 /** 温度请求解析：单值 → point；`a~b℃` → range；无法归一化 → null */
