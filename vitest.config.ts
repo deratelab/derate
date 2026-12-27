@@ -39,7 +39,7 @@ export default defineConfig(async ({ mode }) => {
         : {}),
       benchmark: { include: ['tests/**/*.bench.ts'] },
       include: [privateEvidence ? 'tests/**/*.private.spec.ts' : 'tests/**/*.spec.ts'],
-      exclude: privateEvidence ? configDefaults.exclude : [...configDefaults.exclude, 'tests/**/*.private.spec.ts']
+      exclude: [...configDefaults.exclude, 'tests/e2e/**', ...(!privateEvidence ? ['tests/**/*.private.spec.ts'] : [])]
     }
   }
 })

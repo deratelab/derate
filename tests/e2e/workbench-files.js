@@ -3,7 +3,7 @@ const assert = require('node:assert/strict')
 const { Workbook } = require('exceljs')
 const fs = require('node:fs')
 const path = require('node:path')
-module.exports = async function verifyFiles(page, receipt) {
+module.exports = async function verifyFiles(page, receipt, out) {
   const inspect = async code => page.evaluate(async code => {
     const settings = (await import('/src/features/settings/desktopSettings.ts')).useDesktopSettingsStoreWithOut()
     const service = window.__wbGetService()
@@ -49,6 +49,8 @@ module.exports = async function verifyFiles(page, receipt) {
     const probe = window.__filesProbe = { choices: [], saves: [], clips: [], artifacts: {}, pending: null }
     const native = window.__TAURI_INTERNALS__.invoke
     probe.importWorkers = 0
+    probe.chooseCalls = 0
+    probe.consumeCalls = []
     const ObservedWorker = window.Worker
     window.Worker = class extends ObservedWorker {
       constructor(url, options) {
@@ -64,12 +66,16 @@ module.exports = async function verifyFiles(page, receipt) {
     probe.add = (token, text) => probe.addBytes(token, new TextEncoder().encode(text), token + '.csv', 'csv')
     window.__TAURI_INTERNALS__.invoke = async (command, args) => {
       if (command === 'material_file_choose') {
+        probe.chooseCalls++
         probe.actualPickerAllowsTsv = args?.allowTsv === true
         const choice = probe.choices.shift()
         if (choice === 'hold') return new Promise((resolve, reject) => { probe.pending = { resolve, reject } })
         return choice ?? null
       }
-      if (command === 'material_file_consume') return probe.artifacts[args.token]
+      if (command === 'material_file_consume') {
+        probe.consumeCalls.push(args.token)
+        return probe.artifacts[args.token]
+      }
       if (command === 'material_file_export') {
         const action = probe.saves.shift()
         if (action === 'fail') throw new Error('isolated-save-failed')
@@ -143,13 +149,31 @@ module.exports = async function verifyFiles(page, receipt) {
   await page.getByTestId('desktop-settings').waitFor()
   await page.getByRole('button', { name: '物料选型', exact: true }).click()
   await page.getByRole('tab', { name: 'BOM 批量匹配', exact: true }).click()
-  await clickImport()
-  await bom().getByText(/file-job-active/).waitFor()
+  // An in-flight native picker survives navigation. The current UI intentionally
+  // disables duplicate upload (the FileService's lower-level active-job rejection
+  // remains independently tested). Use a real pointer click, not force/dispatchEvent.
+  const upload = bom().locator('.bom-upload[role=button]')
+  assert.equal(await upload.getAttribute('aria-disabled'), 'true')
+  assert.equal(await upload.getAttribute('tabindex'), '-1')
+  const pending = await page.evaluate(() => ({
+    chooseCalls: window.__filesProbe.chooseCalls,
+    consumeCalls: [...window.__filesProbe.consumeCalls]
+  }))
+  await upload.scrollIntoViewIfNeeded()
+  const box = await upload.boundingBox()
+  assert.ok(box)
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2)
+  assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 1)
+  assert.equal(await page.evaluate(() => window.__filesProbe.chooseCalls), pending.chooseCalls)
+  assert.deepEqual(await page.evaluate(() => window.__filesProbe.consumeCalls), pending.consumeCalls)
+  assert.ok(await page.evaluate(() => Boolean(window.__filesProbe.pending)))
   await page.evaluate(() => { window.__filesProbe.pending.resolve('valid'); window.__filesProbe.pending = null })
   await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 2)
-  assert.match(await inspect('(_settings,_s,v) => v.bomError.value'), /file-job-active/)
-  assert.equal(await inspect('(_settings,_s,v) => v.bomNotice.value'), '')
-  receipt.cases.push({ entry: 'late-picker-after-navigation-new-rejected-operation-retains-import', ok: true })
+  assert.equal(await page.evaluate(() => window.__filesProbe.chooseCalls), pending.chooseCalls)
+  assert.deepEqual(await page.evaluate(() => window.__filesProbe.consumeCalls), [...pending.consumeCalls, 'valid'])
+  assert.equal(await inspect('(_settings,_s,v) => v.bomError.value'), '')
+  assert.equal(await upload.getAttribute('aria-disabled'), 'false')
+  receipt.cases.push({ entry: 'late-picker-after-navigation-disabled-reentry-retains-import', ok: true })
 
   await choose('history')
   await bom().getByRole('button', { name: '导入选型结果', exact: true }).click()
@@ -219,7 +243,7 @@ module.exports = async function verifyFiles(page, receipt) {
   await save('csv', 'cancel')
   await page.getByText('已取消导出', { exact: true }).waitFor()
   assert.equal(await page.getByText(/isolated-save-failed/).count(), 0)
-  await page.screenshot({ path: require('node:path').join(process.env.TAURI_VERIFY_RUN_DIR, 'settings-files-feedback.png'), fullPage: true })
+  await page.screenshot({ path: require('node:path').join(out, 'settings-files-feedback.png'), fullPage: true })
   receipt.cases.push({ entry: 'csv-success-xlsx-failure-save-cancel-current-feedback', ok: true })
   await drawer.locator('.el-drawer__close-btn').click()
   await drawer.waitFor({ state: 'hidden' })

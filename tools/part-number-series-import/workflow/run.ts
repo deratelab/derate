@@ -203,6 +203,7 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   'tools/part-number-series-import/scientic-catalog-proposal.ts',
   'tools/part-number-series-import/types.ts',
   'tools/part-number-series-import/cli/series-import.cjs',
+  'tools/shared/cli-bundle.cjs',
   'tools/part-number-series-import/workflow/recipe.ts',
   'tools/part-number-series-import/workflow/config-registry.ts',
   'tools/part-number-series-import/workflow/config-validation.ts',
@@ -611,8 +612,10 @@ export function runWorkflow(input: WorkflowRunInput): WorkflowReport {
     if (profile !== SCIENTIC_BATCH_PROFILE) {
       throw new WorkflowError(`batch profile ${profile} 尚无 proposal 能力：统一入口不得静默缺失该环节`)
     }
-    const scienticProposal = require(
-      path.join(frontendRoot, 'tools', 'part-number-series-import', 'scientic-catalog-proposal.ts')
+    // Same ordinary esbuild loader, scoped to this isolated worktree.
+    const { loadToolModule } = require(path.join(frontendRoot, 'tools', 'shared', 'cli-bundle.cjs'))
+    const scienticProposal = loadToolModule(
+      frontendRoot, path.join(frontendRoot, 'tools', 'part-number-series-import', 'scientic-catalog-proposal.ts')
     ) as {
       buildScienticCatalogProposal: (
         root: string,
@@ -628,8 +631,8 @@ export function runWorkflow(input: WorkflowRunInput): WorkflowReport {
     const catalogEntries = input.catalogEntries
     let supplements: unknown[] = []
     if (recipe.supplements && recipe.supplements.length > 0) {
-      const fieldDefaultsOverride = require(
-        path.join(frontendRoot, 'tools', 'part-number-series-import', 'field-defaults-override.ts')
+      const fieldDefaultsOverride = loadToolModule(
+        frontendRoot, path.join(frontendRoot, 'tools', 'part-number-series-import', 'field-defaults-override.ts')
       ) as { loadSupplement: (root: string, file: string) => unknown }
       supplements = recipe.supplements.map((file) =>
         fieldDefaultsOverride.loadSupplement(frontendRoot, resolveFromRecipe(file))

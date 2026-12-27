@@ -1,29 +1,16 @@
-const { spawn } = require('node:child_process')
 const assert = require('node:assert/strict')
-const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
-const port = process.env.TAURI_VERIFY_LOCALES_PORT || '54321'
-const base = process.env.TAURI_VERIFY_BASE_URL || 'http://127.0.0.1:' + port
+const { test, receiptDirectory } = require('./fixtures')
+const fs = require('node:fs')
+const path = require('node:path')
 
-async function main () {
-  const server = process.env.TAURI_VERIFY_BASE_URL ? null : spawn(process.execPath, [
-    'node_modules/vite/bin/vite.js', '--mode', 'tools', '--host', '127.0.0.1', '--port', port, '--strictPort'
-  ], { stdio: 'ignore', windowsHide: true })
-  let browser
-  try {
-    for(let i=0;i<100;i++){
-      try { if((await fetch(base)).ok) break } catch {}
-      if(i===99) throw Error('Local Vite not ready')
-      await new Promise(resolve=>setTimeout(resolve,300))
-    }
-    const launched = await launchBrowser()
-    browser = launched.browser
-    const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
+test('locales: mounted language/theme switching, keyboard, search and BOM', async ({ page, baseURL: base, tauriMock }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
     const errors = []
     page.on('pageerror', e=>errors.push(e.message))
-    await page.route('**/*', route => route.request().url().startsWith(base) ? route.continue() : route.abort())
-    await page.addInitScript(() => {
-      window.__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    await tauriMock(() => {
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: ()=>{} }
+      return {
+
         transformCallback: () => 1, unregisterCallback: () => {},
         invoke: async cmd => {
           if (cmd === 'plugin:app|version') return 'browser-bridge'
@@ -37,7 +24,6 @@ async function main () {
           return null
         }
       }
-      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: ()=>{} }
     })
     const uri=base+'/tools/part-number-routing/workbench.html?route='+encodeURIComponent('/tools/settings')
     page.setDefaultTimeout(120000)
@@ -175,10 +161,6 @@ async function main () {
     assert.equal(await text.inputValue(),'ORIGINAL-PART\n'+sample.trim())
     await transfer.dispose()
     assert.deepEqual(errors,[])
+    fs.writeFileSync(path.join(receiptDirectory(testInfo), 'browser-locales-receipt.json'), JSON.stringify({ verdict: 'PASS', cases: [{ entry: 'mounted-locale-theme-keyboard-search-and-bom', ok: true }], pageErrors: errors }, null, 2))
     console.log('PASS isolated Chromium: default zh, zh/en x light/dark and focus, en switch, accessible nav and English search, 1440/1080 settings fit, diagnostics export notification, persistence across reload, zh restore')
-  } finally {
-    await browser?.close()
-    server?.kill()
-  }
-}
-main().catch(e=>{ console.error(e); process.exitCode=1 })
+})

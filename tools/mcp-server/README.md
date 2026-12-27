@@ -153,3 +153,5 @@ The full response frame is limited to 256 KiB. Text summaries are previews.
 To disconnect, remove the client entry and any profile environment setting.
 After the server exits, remove only the standalone files you installed.
 No Catalog migration or desktop uninstall is needed.
+
+The standalone runner uses the same ordinary esbuild bundle entry semantics as the business CLI. Its bounded sequential Worker is reused only after healthy completion; cancellation, bridge faults and retirement terminate it before any new Worker may start. Parameter names and fact validation are shared with the canonical Catalog definitions without merging CLI and MCP request limits.

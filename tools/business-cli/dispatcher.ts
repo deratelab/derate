@@ -1,3 +1,4 @@
+import { assertActive, CALCULATOR_INPUTS, hasOnlyKeys, isRecord, PASSIVE_CATEGORIES, type JsonRecord } from '../shared/tool-contract'
 import { calculateBuck, calculateBoost, calculateSnubber } from '@/domain/electrical'
 import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
@@ -6,14 +7,13 @@ import { parsedBusinessFact } from '@/features/materials/part-number/candidate-s
 import { evaluateBusinessPoolAsync } from '@/features/materials/part-number/candidate-evaluation'
 
 export const BUSINESS_MAX_PARTS = 500
-type JsonRecord = Record<string, unknown>
 function fail(code: string): never { throw new Error(code) }
 function object(value: unknown): JsonRecord {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) fail('invalid-input')
-  return value as JsonRecord
+  if (!isRecord(value)) fail('invalid-input')
+  return value
 }
 function exact(value: JsonRecord, keys: readonly string[]) {
-  if (Object.keys(value).some(k => !keys.includes(k))) fail('invalid-input')
+  if (!hasOnlyKeys(value, keys)) fail('invalid-input')
 }
 function number(value: unknown): number {
   if (typeof value !== 'number' || !Number.isFinite(value)) fail('invalid-input')
@@ -24,8 +24,8 @@ function str(value: unknown, max = 512): string {
   return value
 }
 function category(value: unknown): RuleCategory {
-  if (value !== 'resistor' && value !== 'mlcc' && value !== 'inductor') fail('invalid-input')
-  return value
+  if (!PASSIVE_CATEGORIES.some(category => category === value)) fail('invalid-input')
+  return value as RuleCategory
 }
 function numbers<T extends object>(value: unknown, names: readonly (keyof T & string)[]): T {
   const input = object(value)
@@ -61,11 +61,11 @@ async function execute(input: unknown, options: BusinessDispatchOptions, guard: 
       exact(command, ['command', 'calculator', 'input'])
       switch (command.calculator) {
         case 'buck': return calculateBuck(numbers<Parameters<typeof calculateBuck>[0]>(command.input,
-          ['vin', 'vout', 'iout', 'fsw', 'deltaIl', 'deltaVout', 'deltaVin', 'vref']))
+          CALCULATOR_INPUTS.buck))
         case 'boost': return calculateBoost(numbers<Parameters<typeof calculateBoost>[0]>(command.input,
-          ['vinMin', 'vinMax', 'vout', 'iout', 'fsw', 'deltaIl', 'deltaVout', 'vref']))
+          CALCULATOR_INPUTS.boost))
         case 'snubber': return calculateSnubber(numbers<Parameters<typeof calculateSnubber>[0]>(command.input,
-          ['fr', 'cp', 'vpeak', 'vdc', 'fsw']))
+          CALCULATOR_INPUTS.snubber))
         default: fail('unsupported-command')
       }
     }
@@ -118,10 +118,7 @@ async function execute(input: unknown, options: BusinessDispatchOptions, guard: 
 /** Shared business-only entry; importing this module starts no I/O or listeners. */
 export async function dispatchBusiness(input: unknown, options: BusinessDispatchOptions) {
   const now = options.now ?? (() => performance.now())
-  const guard = () => {
-    if (options.signal.aborted) fail('cancelled')
-    if (!(now() < options.deadline)) fail('timeout')
-  }
+  const guard = () => assertActive(options, now)
   try {
     guard()
     const result = await execute(input, options, guard)

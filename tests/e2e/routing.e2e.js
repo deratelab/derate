@@ -1,7 +1,7 @@
 /** Real routing UI + rule Worker + CSV/XLSX bytes; only native boundaries are isolated. */
-const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
+const path = require('node:path')
 const { Workbook } = require('exceljs')
 const { createHash } = require('node:crypto')
 const structuredInput = [
@@ -36,34 +36,27 @@ async function structuredWorkbookFrame() {
   importBytes.copy(importFrame, 8 + importMetadata.length)
   return importFrame
 }
-const RUN_DIR = process.env.TAURI_VERIFY_RUN_DIR || '.agent'
-const BASE =
-  (process.env.TAURI_VERIFY_BASE_URL || 'http://127.0.0.1:5193') +
-  '/tools/part-number-routing/browser.html'
+const { test, receiptDirectory, browserIdentity } = require('./fixtures')
 const ACTION_TIMEOUT_MS = Number(process.env.TAURI_VERIFY_ACTION_TIMEOUT_MS || 240000)
-fs.mkdirSync(RUN_DIR, { recursive: true })
-let phase = 'boot'
-const progress = (stage) =>
-  fs.writeFileSync(
-    `${RUN_DIR}/routing-progress.json`,
-    JSON.stringify({ phase, stage, at: new Date().toISOString() })
-  )
-;(async () => {
+
+test('routing: resistor, MLCC, inductor, BOM and structured Worker export', async ({ page, browser, baseURL, tauriMock }, testInfo) => {
+  const RUN_DIR = receiptDirectory(testInfo)
+  const BASE = baseURL + '/tools/part-number-routing/browser.html'
+  let phase = 'boot'
+  const progress = (stage) =>
+    fs.writeFileSync(
+      path.join(RUN_DIR, 'routing-progress.json'),
+      JSON.stringify({ phase, stage, at: new Date().toISOString() })
+    )
   const importFrame = await structuredWorkbookFrame()
-  const { browser, executor } = await launchBrowser()
-  const receipt = {
-    browser: await browser.version(),
-    executor,
-    cases: []
-  }
-  let page
+  const receipt = { ...browserIdentity(browser), cases: [] }
   const diagnostics = []
   try {
-    page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+    await page.setViewportSize({ width: 1440, height: 1000 })
     page.on('pageerror', (error) => diagnostics.push(error.message))
     page.setDefaultTimeout(ACTION_TIMEOUT_MS)
     page.setDefaultNavigationTimeout(ACTION_TIMEOUT_MS)
-    await page.addInitScript(
+    await tauriMock(
       ({ frame }) => {
         // These independent RC/CL oracles require explicit manufacturer admission.
         localStorage.setItem(
@@ -93,8 +86,8 @@ const progress = (stage) =>
         window.__routingFileCalls = { choose: 0, consume: 0 }
         let grantAvailable = false
         window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
-        window.__TAURI_INTERNALS__ = {
-          metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+        return {
+
           transformCallback: () => 1,
           unregisterCallback() {},
           invoke: async (cmd, args) => {
@@ -133,13 +126,13 @@ const progress = (stage) =>
       },
       { frame: Array.from(importFrame) }
     )
-    await page.route('**/tools/**', async (route) => {
+    await page.route(url => url.origin === baseURL && url.pathname.startsWith('/tools/'), async (route) => {
       if (
         !route.request().isNavigationRequest() ||
         new URL(route.request().url()).pathname.endsWith('.html')
       )
-        return route.continue()
-      const response = await route.fetch({ url: BASE })
+        return route.fallback()
+      const response = await route.fetch({ url: BASE, maxRedirects: 0 })
       await route.fulfill({ response })
     })
     let fullReloads = 0
@@ -1007,10 +1000,5 @@ const progress = (stage) =>
     }
     fs.writeFileSync(RUN_DIR + '/browser-receipt.json', JSON.stringify(receipt, null, 2))
     throw error
-  } finally {
-    await browser.close()
   }
-})().catch((error) => {
-  console.error(error)
-  process.exitCode = 1
 })

@@ -3,7 +3,7 @@ import { mkdtempSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { runIsolatedTool, type WorkerCatalogPort } from '../../tools/mcp-server/worker-client'
+import { createToolWorker, type WorkerCatalogPort } from '../../tools/mcp-server/worker-client'
 
 function fixture(script: string) {
   const dir = mkdtempSync(join(realpathSync.native(tmpdir()), 'derate-mcp-worker-'))
@@ -17,19 +17,22 @@ const unused: WorkerCatalogPort = { read() { throw new Error('unexpected catalog
 describe('isolated MCP tool worker', () => {
   it('interrupts a synchronous worker without blocking the server thread', async () => {
     const worker = fixture(`
-      const { workerData, parentPort } = require('node:worker_threads')
-      const state = new Int32Array(workerData.args.flag)
-      Atomics.store(state, 0, 1)
-      Atomics.wait(state, 0, 1, 5000)
-      parentPort.postMessage({ type: 'tool-result', result: { unexpected: true } })
+      const { parentPort } = require('node:worker_threads')
+      parentPort.on('message', job => {
+        const state = new Int32Array(job.args.flag)
+        Atomics.store(state, 0, 1)
+        Atomics.wait(state, 0, 1, 5000)
+        parentPort.postMessage({ type: 'tool-result', token: job.token, result: { unexpected: true } })
+      })
     `)
     const buffer = new SharedArrayBuffer(4)
     const controller = new AbortController()
     const deadline = performance.now() + 10000
+    const pool = createToolWorker(worker.file, unused)
     try {
-      const task = runIsolatedTool(worker.file, 'demo', { flag: buffer }, {
+      const task = pool.run('demo', { flag: buffer }, {
         id: 7, modern: true, deadline, signal: controller.signal
-      }, unused)
+      })
       const result = expect(task).rejects.toThrow('cancelled')
       const until = performance.now() + 3000
       while (!Atomics.load(new Int32Array(buffer), 0) && performance.now() < until) {
@@ -40,6 +43,7 @@ describe('isolated MCP tool worker', () => {
       await result
     } finally {
       controller.abort()
+      await pool.close()
       worker.release()
     }
   })
@@ -47,29 +51,60 @@ describe('isolated MCP tool worker', () => {
   it('keeps catalog I/O in the parent and returns only the worker tool result', async () => {
     const worker = fixture(`
       const { parentPort } = require('node:worker_threads')
-      parentPort.on('message', (message) => parentPort.postMessage({
-        type: 'tool-result', result: { generation: message.value.generation, type: message.type }
-      }))
-      parentPort.postMessage({ type: 'catalog-request', request: { mode: 'summary' } })
+      parentPort.on('message', message => {
+        if (message.kind === 'derate-mcp-tool') parentPort.postMessage({
+          type: 'catalog-request', token: message.token, request: { mode: 'summary' }
+        })
+        else parentPort.postMessage({
+          type: 'tool-result', token: message.token, result: { generation: message.value.generation, type: message.type }
+        })
+      })
     `)
     const controller = new AbortController()
     let calls = 0
+    const pool = createToolWorker(worker.file, {
+      read: async input => {
+        calls++
+        expect(input).toEqual({ mode: 'summary' })
+        return { generation: 9, pages: [], parts: [], missingPartKeys: [], checkedCount: 0, returnedCount: 0 }
+      }
+    })
     try {
-      const result = await runIsolatedTool(worker.file, 'demo', {}, {
+      const result = await pool.run('demo', {}, {
         id: 1, modern: false, deadline: performance.now() + 5000, signal: controller.signal
-      }, {
-        read: async input => {
-          calls++
-          expect(input).toEqual({ mode: 'summary' })
-          return { generation: 9, pages: [], parts: [], missingPartKeys: [], checkedCount: 0, returnedCount: 0 }
-        }
       })
       expect(calls).toBe(1)
       expect(result).toEqual({ generation: 9, type: 'catalog-result' })
     } finally {
       controller.abort()
+      await pool.close()
       worker.release()
     }
+  })
+
+  it('reuses a healthy worker, retires a wrong-token worker, and restarts without leaking a result', async () => {
+    const worker = fixture(`
+      const { parentPort, threadId } = require('node:worker_threads')
+      parentPort.on('message', job => parentPort.postMessage({
+        type: 'tool-result', token: job.args.wrong ? job.token + 1 : job.token,
+        result: { threadId, id: job.id }
+      }))
+    `)
+    const pool = createToolWorker(worker.file, unused)
+    const call = (id: number, wrong = false) => pool.run('probe', { wrong }, {
+      id, modern: true, deadline: performance.now() + 5000, signal: new AbortController().signal
+    })
+    try {
+      const first = await call(1)
+      const second = await call(2)
+      expect(second).toEqual({ threadId: first.threadId, id: 2 })
+      await expect(call(3, true)).rejects.toThrow('internal-error')
+      const recovered = await call(4)
+      expect(recovered.id).toBe(4)
+      expect(recovered.threadId).not.toBe(first.threadId)
+      await pool.close()
+      await expect(call(5)).rejects.toThrow('internal-error')
+    } finally { await pool.close(); worker.release() }
   })
 
   it('builds and discovers from a standalone entry outside the checkout with no Catalog configured', () => {

@@ -1,36 +1,10 @@
-const { spawn } = require('node:child_process')
 const assert = require('node:assert/strict')
-const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
-const port = process.env.TAURI_VERIFY_MANAGED_MCP_PORT || '54402'
-const base = 'http://127.0.0.1:' + port
+const { test, receiptDirectory } = require('./fixtures')
+const fs = require('node:fs')
+const path = require('node:path')
 
-async function main() {
-  const server = spawn(
-    process.execPath,
-    [
-      'node_modules/vite/bin/vite.js',
-      '--mode',
-      'tools',
-      '--host',
-      '127.0.0.1',
-      '--port',
-      port,
-      '--strictPort'
-    ],
-    { stdio: 'ignore', windowsHide: true }
-  )
-  let browser
-  try {
-    for (let i = 0; i < 100; i++) {
-      if (server.exitCode !== null) throw Error('Isolated Vite exited')
-      try {
-        if ((await fetch(base)).ok) break
-      } catch {}
-      if (i === 99) throw Error('Isolated Vite not ready')
-      await new Promise((resolve) => setTimeout(resolve, 300))
-    }
-    browser = (await launchBrowser()).browser
-    const page = await browser.newPage({ viewport: { width: 1080, height: 720 } })
+test('managed MCP: native selection, independent Catalog grant/revoke, guide and retry', async ({ page, baseURL: base, tauriMock }, testInfo) => {
+    await page.setViewportSize({ width: 1080, height: 720 })
     const errors = []
     page.on('pageerror', (error) => {
       errors.push(error.message)
@@ -39,10 +13,7 @@ async function main() {
     page.on('console', (message) => {
       if (message.type() === 'error') console.error('isolated-page-console:', message.text())
     })
-    await page.route('**/*', (route) =>
-      route.request().url().startsWith(base) ? route.continue() : route.abort()
-    )
-    await page.addInitScript(() => {
+    await tauriMock(() => {
       const initial = {
         supported: true,
         state: 'unconfigured',
@@ -92,8 +63,9 @@ async function main() {
           }
         }
       })
-      window.__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} }
+      return {
+
         transformCallback: () => 1,
         unregisterCallback: () => {},
         invoke: async (cmd, args) => {
@@ -169,7 +141,6 @@ async function main() {
           return null
         }
       }
-      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} }
     })
     page.setDefaultTimeout(120000)
     const uri =
@@ -358,19 +329,8 @@ async function main() {
       ]
     )
     assert.deepEqual(errors, [])
+    fs.writeFileSync(path.join(receiptDirectory(testInfo), 'browser-managed-mcp-receipt.json'), JSON.stringify({ verdict: 'PASS', cases: [{ entry: 'managed-mcp-native-selection-catalog-grant-revoke-guide-retry', ok: true }], pageErrors: errors }, null, 2))
     console.log(
       'PASS isolated Chromium managed MCP: search route, default off, keyboard picker cancellation, native-only readiness, enable/stop retry, independent Catalog sharing confirm/revoke, dynamic guide copy, JSON/TOML, page-local copy, failed recheck, bilingual, ten commands with token-only selection'
     )
-  } finally {
-    await browser?.close()
-    if (server.exitCode === null) {
-      const stopped = new Promise((resolve) => server.once('exit', resolve))
-      server.kill()
-      await stopped
-    }
-  }
-}
-main().catch((error) => {
-  console.error(error)
-  process.exitCode = 1
 })

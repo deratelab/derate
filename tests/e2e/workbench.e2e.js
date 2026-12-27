@@ -1,41 +1,20 @@
-const { switchTheme } = require('./verify-browser-workbench-settings.cjs')
-/**
- * Workbench session shell 真实浏览器 smoke —— 使用实际 Chromium 与受管 Vite。
- *
- * 覆盖深链接/历史/键盘、在途任务跨工具保持、详情不重算与 File Worker 导出。
- * IPC 为浏览器隔离 bridge；不证明原生文件授权、Catalog 接入或安装。Worker 只观测消息，
- * 并可延后一次真实 run 的发送以稳定覆盖导航竞态；不伪造计算结果。
- *
- * 前置：受管 Vite（tools 模式）已在 `TAURI_VERIFY_BASE_URL` 或 127.0.0.1:5193 运行。
- * 运行：node tools/part-number-routing/verify-browser-workbench.cjs
- * TAURI_VERIFY_SCOPE=catalog-contract runs only the Catalog 1.0 Worker evidence smoke.
- * TAURI_VERIFY_SCOPE=feedback runs the local feedback and diagnostics smoke.
- * TAURI_VERIFY_SCOPE=files 跑设置/文件；desktop-tools 跑计算与串口；catalog 跑公共烟测与 Catalog。未指定时包含完整会话/Worker。
- */
-const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
+const { switchTheme } = require('./workbench-settings.js')
+// Real application and Workers; the native port alone is synthetic.
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-const BASE =
-  (process.env.TAURI_VERIFY_BASE_URL || 'http://127.0.0.1:5193') +
-  '/tools/part-number-routing/workbench.html'
-const RUN_DIR = process.env.TAURI_VERIFY_RUN_DIR || '.agent'
+const { test, receiptDirectory, browserIdentity } = require('./fixtures')
 const ACTION_TIMEOUT_MS = Number(process.env.TAURI_VERIFY_ACTION_TIMEOUT_MS || 240000)
-
-fs.mkdirSync(RUN_DIR, { recursive: true })
-
 const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
 
-;(async () => {
-  const { browser, executor } = await launchBrowser()
-  const receipt = {
-    browser: await browser.version(),
-    executor,
-    target: 'Workbench session and navigation',
-    cases: []
-  }
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+for (const scope of ['session', 'matching-presentation', 'desktop-tools', 'files']) {
+test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testInfo) => {
+  const BASE = baseURL + '/tools/part-number-routing/workbench.html'
+  const RUN_DIR = receiptDirectory(testInfo)
+  const receiptName = scope === 'session' ? 'browser-workbench-receipt.json' : 'browser-workbench-' + scope + '-receipt.json'
+  const receipt = { ...browserIdentity(browser), target: 'Workbench ' + scope, cases: [] }
+  await page.setViewportSize({ width: 1440, height: 1000 })
   const retiredEgress = []
   await page.route(/retired[.]example[.]test|\/v1\/(?:telemetry|feedback)(?:\/|$)/, async (route) => {
     retiredEgress.push(route.request().url())
@@ -63,7 +42,7 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       diagnostics.push(`${response.status()} ${response.url()}`)
     }
   })
-  await page.addInitScript(() => {
+  await tauriMock(() => {
     // 只替代不可用的原生边界；不替代路由、业务输出或状态栏。
     let resourceId = 0
     window.__wbWindow = []
@@ -120,8 +99,8 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
     window.__TAURI_EVENT_PLUGIN_INTERNALS__ = {
       unregisterListener: (_event, eventId) => nativeListeners.delete(eventId)
     }
-    window.__TAURI_INTERNALS__ = {
-      metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+    return {
+
       transformCallback: () => 1,
       unregisterCallback: () => {},
       invoke: async (cmd, args) => {
@@ -183,7 +162,7 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
   const fetchRouteWithRetry = async (route, options) => {
     for (let attempt = 1; attempt <= 2; attempt += 1) {
       try {
-        return await route.fetch(options)
+        return await route.fetch({ ...options, maxRedirects: 0 })
       } catch (error) {
         const message = String(error?.message || error)
         if (/Target page, context or browser has been closed|already handled/i.test(message)) return null
@@ -194,7 +173,7 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
     return null
   }
   // 深链接刷新仍由真实 Router 消费当前 URL；仅用同一 host 替代静态入口文档。
-  await page.route('**/src/features/materials/application-service.ts*', async (route) => {
+  await page.route(url => url.origin === baseURL && url.pathname === '/src/features/materials/application-service.ts', async (route) => {
     const response = await fetchRouteWithRetry(route)
     if (!response) return
     const body = await response.text()
@@ -203,12 +182,12 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       body: body + '\nwindow.__wbGetSession = () => getMaterialService().workspace.current; window.__wbGetService = () => getMaterialService(); window.__wbGetCatalog = () => getCatalogApplication();\n'
     })
   })
-  await page.route('**/tools/**', async (route) => {
+  await page.route(url => url.origin === baseURL && url.pathname.startsWith('/tools/'), async (route) => {
     if (
       !route.request().isNavigationRequest() ||
       new URL(route.request().url()).pathname.endsWith('.html')
     )
-      return route.continue()
+      return route.fallback()
     const response = await fetchRouteWithRetry(route, { url: BASE })
     if (!response) return
     await route.fulfill({ response })
@@ -403,24 +382,16 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
         page.setDefaultNavigationTimeout(previousTimeout)
       }
     }
-    if (process.env.TAURI_VERIFY_SCOPE === 'matching-presentation') {
+    if (scope === 'matching-presentation') {
       await open('/tools/part-number/selector?view=smart')
-      await require('./verify-browser-matching-presentation.cjs')(page, receipt)
-    } else if (process.env.TAURI_VERIFY_SCOPE === 'catalog-contract') {
-      await open('/tools/part-number/selector?view=smart')
-      await require('./verify-browser-workbench-catalog.cjs')(page, receipt)
-    } else if (process.env.TAURI_VERIFY_SCOPE === 'feedback') {
-      await open('/tools/part-number/selector?view=smart')
-      await require('./verify-browser-workbench-feedback.cjs')(page, receipt)
-      receipt.retiredEgressAttempts = retiredEgress
-      assert.deepEqual(retiredEgress, [], '启动、导航和本地反馈不得使用已废弃端点')
-    } else if (process.env.TAURI_VERIFY_SCOPE === 'desktop-tools') {
+      await test.step('matching presentation: responsive theme/language matrix', () => require('./matching-presentation.js')(page, receipt, RUN_DIR))
+    } else if (scope === 'desktop-tools') {
       await prepareDependencies()
-      await require('./verify-browser-desktop-tools.cjs')(page, receipt, open)
-    } else if (process.env.TAURI_VERIFY_SCOPE === 'files') {
+      await test.step('desktop calculators and synthetic serial', () => require('./desktop-tools.js')(page, receipt, open))
+    } else if (scope === 'files') {
       await prepareDependencies({ filesOnly: true })
       await open('/tools/part-number/selector?view=bom')
-      await require('./verify-browser-workbench-files.cjs')(page, receipt)
+      await test.step('file Worker and native grants', () => require('./workbench-files.js')(page, receipt, RUN_DIR))
     } else {
     await prepareDependencies()
     console.log('READY workbench dependencies and real application shell')
@@ -631,7 +602,7 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
     await page.setViewportSize({ width: 1440, height: 1000 })
     receipt.cases.push({ entry: 'sidebar-flat-canvas-nav-session-memory-and-ctrl4', ok: true })
     console.log('PASS flat sidebar, calculator canvas nav, session memory and settings return')
-    await require('./verify-browser-workbench-settings.cjs')(page, receipt, open)
+    await test.step('settings and shortcuts', () => require('./workbench-settings.js')(page, receipt, open))
 
     const smart = page.getByTestId('material-view-smart')
     const smartInput = smart.getByRole('textbox', { name: '智能选型输入' })
@@ -914,11 +885,9 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
     console.log('PASS selection drawer remains single entry in a narrow long BOM')
 
     // catalog 范围保留公共烟测与 Catalog 场景；默认还运行完整会话/Worker 场景。
-    if (process.env.TAURI_VERIFY_SCOPE !== 'catalog') await require('./verify-browser-workbench-runtime.cjs')(page, receipt)
-    await require('./verify-browser-workbench-catalog.cjs')(page, receipt)
-    await require('./verify-browser-workbench-feedback.cjs')(page, receipt)
-    receipt.retiredEgressAttempts = retiredEgress
-    assert.deepEqual(retiredEgress, [], '启动、导航和本地反馈不得使用已废弃端点')
+    await test.step('real Worker lifecycle and 125s timeout', () => require('./workbench-runtime.js')(page, receipt))
+    await test.step('Catalog exact evidence', () => require('./workbench-catalog.js')(page, receipt))
+    await test.step('local feedback and diagnostics', () => require('./workbench-feedback.js')(page, receipt))
 
     // Feedback intentionally ends on the Settings diagnostics route. Restore the
     // real material workspace before exercising its keyboard shortcut and reload.
@@ -1035,12 +1004,14 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
 
 
     }
+    receipt.retiredEgressAttempts = retiredEgress
+    assert.deepEqual(retiredEgress, [], '启动、导航和本地反馈不得使用已废弃端点')
     receipt.verdict = 'PASS'
     receipt.nativeBoundary ||=
       'Real App/router, business and file Workers; one run send delayed, never fabricated. Only native file/event/window/Catalog boundaries use isolated IPC mocks. No native file authorization, Catalog signature or installation claim.'
     receipt.diagnostics = diagnostics
     fs.writeFileSync(
-      path.join(RUN_DIR, 'browser-workbench-receipt.json'),
+      path.join(RUN_DIR, receiptName),
       JSON.stringify(receipt, null, 2)
     )
     console.log('PASS workbench session, navigation and export;', receipt.executor, receipt.browser)
@@ -1075,14 +1046,10 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
       receipt.overlayReadError = overlayError.message
     }
     fs.writeFileSync(
-      path.join(RUN_DIR, 'browser-workbench-receipt.json'),
+      path.join(RUN_DIR, receiptName),
       JSON.stringify(receipt, null, 2)
     )
     throw error
-  } finally {
-    await browser.close()
   }
-})().catch((error) => {
-  console.error(error)
-  process.exitCode = 1
 })
+}

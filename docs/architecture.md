@@ -146,7 +146,7 @@ Views (src/views/, src/app/)
   - `unit`：纯计算、料号解析/规则与共享工具；
   - `ui`：Vue 组件与交互（jsdom）；
   - `integration`：子进程、CLI、MCP 协议与跨边界组装；
-  - 真实浏览器 E2E（Playwright）：覆盖路由、工作台与设置页 Web 层（不代表原生系统对话框或真实安装验收）；
+  - 真实浏览器 E2E（标准 @playwright/test）：配置 [playwright.config.ts](../playwright.config.ts) 与 [tests/e2e](../tests/e2e/) 启动隔离 webServer、声明式 Tauri mock、拒绝外网；六个 project 覆盖路由、工作台、Catalog、双语、受管 MCP 和物料诊断 Web 层，不进入 Vitest 收集（不代表原生系统对话框或真实安装验收）；
   - Rust 原生测试：直接验证 Catalog 1.0 格式、SQLite 事务/回滚、原文件保全与原生命令。
 
 <a id="fixture-lifecycle"></a>

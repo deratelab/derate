@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { cpSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdirSync, symlinkSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
 import { tmpdir } from 'node:os'
 import { expect, it } from 'vitest'
@@ -13,6 +13,8 @@ it('prepares independently authored local source bytes through the real CLI with
     // The CLI resolves inputs relative to its own checkout. Preserve that boundary.
     const tools = 'tools/part-number-series-import'
     cpSync(path.join(root, tools), path.join(fixture, tools), { recursive: true })
+    mkdirSync(path.join(fixture, 'tools/shared'), { recursive: true })
+    cpSync(path.join(root, 'tools/shared/cli-bundle.cjs'), path.join(fixture, 'tools/shared/cli-bundle.cjs'))
     symlinkSync(path.join(root, 'node_modules'), path.join(fixture, 'node_modules'), 'junction')
     symlinkSync(path.join(root, 'src'), path.join(fixture, 'src'), 'junction')
     const cli = path.join(fixture, tools, 'cli', 'series-import.cjs')

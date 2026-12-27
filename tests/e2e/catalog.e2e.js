@@ -5,30 +5,19 @@
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
-const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
 
-const BASE_URL = (process.env.TAURI_VERIFY_BASE_URL || 'http://127.0.0.1:5193').replace(/\/$/, '')
-const RUN_DIR = process.env.TAURI_VERIFY_RUN_DIR || '.agent'
+const { test, receiptDirectory, browserIdentity } = require('./fixtures')
 const ACTION_TIMEOUT_MS = Number(process.env.TAURI_VERIFY_ACTION_TIMEOUT_MS || 240_000)
-const RECEIPT_PATH = path.join(RUN_DIR, 'browser-catalog-receipt.json')
 
-async function run() {
-  if (fs.existsSync(RECEIPT_PATH)) {
-    fs.rmSync(RECEIPT_PATH, { force: true })
-  }
-  const base = BASE_URL
-  let browser
-  try {
-    const result = await launchBrowser()
-    browser = result.browser
+test('catalog: maintenance lifecycle and validation shell isolation', async ({ page, browser, baseURL: base, tauriMock }, testInfo) => {
+    const RUN_DIR = receiptDirectory(testInfo)
+    const RECEIPT_PATH = path.join(RUN_DIR, 'browser-catalog-receipt.json')
     const receipt = {
-      browser: await browser.version(),
-      executor: result.executor,
-      nativeBoundary:
-        'Real browser, App, router and Settings; simulated IPC, file chooser, SQLite and history. No native authorization, write, restart or release claim.',
+      ...browserIdentity(browser),
+      nativeBoundary: 'Real browser, router and Settings; simulated native IPC only.',
       cases: []
     }
-    const page = await browser.newPage({ viewport: { width: 1366, height: 900 } })
+    await page.setViewportSize({ width: 1366, height: 900 })
     page.setDefaultTimeout(ACTION_TIMEOUT_MS)
     const errors = []
     await page.exposeFunction('__reportCatalogViolation', (message) => errors.push(message))
@@ -40,9 +29,9 @@ async function run() {
         egress.push(url.origin)
         return route.abort()
       }
-      return route.continue()
+      return route.fallback()
     })
-    await page.addInitScript(() => {
+    await tauriMock(() => {
       const generatedAt = '2025-04-02T08:00:00Z'
       const sha = 'a'.repeat(64)
       const fixture = (packageId, priority) => ({
@@ -68,8 +57,8 @@ async function run() {
       })
       let listener = 0
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
-      window.__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label: 'main' }, currentWebview: { label: 'main' } },
+      return {
+
         transformCallback: () => ++listener,
         unregisterCallback() {},
         async invoke(cmd, args) {
@@ -377,12 +366,4 @@ async function run() {
     fs.mkdirSync(RUN_DIR, { recursive: true })
     fs.writeFileSync(RECEIPT_PATH, JSON.stringify(receipt, null, 2))
     console.log(JSON.stringify(receipt, null, 2))
-  } finally {
-    await browser?.close()
-  }
-}
-
-run().catch((error) => {
-  console.error(error)
-  process.exitCode = 1
 })

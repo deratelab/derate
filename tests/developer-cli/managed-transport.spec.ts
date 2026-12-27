@@ -2,7 +2,7 @@ import { PassThrough } from 'node:stream'
 import { mkdtempSync, realpathSync, rmSync, rmdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { runIsolatedTool } from '../../tools/mcp-server/worker-client'
+import { createToolWorker } from '../../tools/mcp-server/worker-client'
 import { describe, expect, it } from 'vitest'
 import { createManagedTransport } from '../../tools/mcp-server/managed-transport'
 import { MAX_FRAME_BYTES, serveMcp } from '../../tools/mcp-server/protocol'
@@ -222,31 +222,35 @@ describe('private managed native-child transport', () => {
     const worker=join(dir,'worker.cjs')
     const flags=new Int32Array(new SharedArrayBuffer(8))
     writeFileSync(worker, `
-      const {parentPort,workerData}=require('node:worker_threads')
-      const flags=new Int32Array(workerData.args.flags)
-      if(workerData.args.catalog){
-        parentPort.on('message',msg=>{
-          if(msg.type!=='catalog-result'||msg.value.generation!==7)throw Error('unexpected read')
-          Atomics.store(flags,0,1)
-          Atomics.wait(flags,0,1,5000)
-          Atomics.store(flags,0,2)
-          parentPort.postMessage({type:'tool-result',result:{forbiddenLateCatalog:true}})
-        })
-        parentPort.postMessage({type:'catalog-request',request:{mode:'summary'}})
-      }else{
-        Atomics.store(flags,1,1)
-        Atomics.wait(flags,1,1,5000)
-        parentPort.postMessage({type:'tool-result',result:{pureResult:true}})
-      }
+      const {parentPort}=require('node:worker_threads')
+      parentPort.on('message',job=>{
+        if(job.kind!=='derate-mcp-tool')return
+        const flags=new Int32Array(job.args.flags)
+        if(job.args.catalog){
+          parentPort.once('message',msg=>{
+            if(msg.type!=='catalog-result'||msg.value.generation!==7||msg.token!==job.token)throw Error('unexpected read')
+            Atomics.store(flags,0,1)
+            Atomics.wait(flags,0,1,5000)
+            Atomics.store(flags,0,2)
+            parentPort.postMessage({type:'tool-result',token:job.token,result:{forbiddenLateCatalog:true}})
+          })
+          parentPort.postMessage({type:'catalog-request',token:job.token,request:{mode:'summary'}})
+        }else{
+          Atomics.store(flags,1,1)
+          Atomics.wait(flags,1,1,5000)
+          parentPort.postMessage({type:'tool-result',token:job.token,result:{pureResult:true}})
+        }
+      })
     `)
     let finished=0
+    const pool=createToolWorker(worker,f.transport)
     const meta={'io.modelcontextprotocol/protocolVersion':'2026-07-28','io.modelcontextprotocol/clientCapabilities':{}}
     const served=serveMcp({
       input:f.transport.input,output:f.transport.output,managedLifecycle:f.transport.lifecycle,
       tools:[{name:'probe'}],
-      callTool:(name,args,context)=>runIsolatedTool(worker,name,{catalog:args.catalog,flags:flags.buffer},context,f.transport)
+      callTool:(name,args,context)=>pool.run(name,{catalog:args.catalog,flags:flags.buffer},context)
         .finally(()=>{finished++}),
-      teardown:()=>f.transport.close()
+      teardown:async()=>{await pool.close();f.transport.close()}
     })
     const until=async (predicate:()=>boolean)=>{
       const end=performance.now()+3000

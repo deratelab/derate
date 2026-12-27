@@ -122,17 +122,8 @@ jobs:
           pnpm test:ui --maxWorkers=1 --minWorkers=1
           pnpm test:integration --maxWorkers=1 --minWorkers=1
 
-      - name: Browser routing, workbench and catalog maintenance
-        run: |
-          status=0
-          pnpm verify e2e --suite routing,workbench,catalog || status=$?
-          for log in .agent/verify/*/logs/e2e%3A*.log; do
-            if [[ -f "$log" ]]; then cat "$log"; fi
-          done
-          exit "$status"
-
-      - name: Bilingual settings, diagnostics and selection
-        run: node tools/part-number-routing/verify-browser-locales.cjs
+      - name: Public Playwright Chromium E2E
+        run: pnpm exec playwright test
 
       - name: Rust readonly format and Clippy checks
         run: |

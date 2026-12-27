@@ -3,10 +3,7 @@ const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const path = require('node:path')
 
-module.exports = async function verifyMatchingPresentation(page, receipt) {
-  const out = process.env.TAURI_VERIFY_RUN_DIR
-    ? path.resolve(process.env.TAURI_VERIFY_RUN_DIR)
-    : path.resolve('.agent/matching-presentation')
+module.exports = async function verifyMatchingPresentation(page, receipt, out) {
   fs.mkdirSync(out, { recursive: true })
   const smart = page.getByTestId('material-view-smart')
   const input = smart.getByRole('textbox').first()

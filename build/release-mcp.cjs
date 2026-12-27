@@ -21,8 +21,11 @@ function buildManagedMcp() {
   // Audit the same in-memory result that supplies the staged bytes.
   const bundle = buildMcpBundle()
   const inputs = Object.keys(bundle.metafile.inputs).map(name => name.replace(/\\/g, '/')).sort()
-  if (inputs.some(name => name.includes('node_modules/') ||
-      (!name.startsWith('src/') && !name.startsWith('tools/')))) {
+  // M6 shares the reviewed native parameter catalogue, not the rest of the
+  // native resource tree (which can contain unrelated release inputs).
+  const catalogParameters = 'src-tauri/catalog/parameters.json'
+  if (!inputs.includes(catalogParameters) || inputs.some(name => name.includes('node_modules/') ||
+      (!name.startsWith('src/') && !name.startsWith('tools/') && name !== catalogParameters))) {
     throw Error('Unreviewed managed MCP dependency')
   }
   const output = Object.values(bundle.metafile.outputs)

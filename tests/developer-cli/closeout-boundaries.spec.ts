@@ -13,7 +13,7 @@ function probe(code: string) {
 }
 
 // 每种解析器只启动一次真实 Node 子进程。逐份覆盖同一路径，仍由正式解析器从磁盘读取。
-function parseReceipts(file: string, method: 'parseBrowserReceipt' | 'parseColdReceipt', docs: unknown[], suite?: string) {
+function parseReceipts(file: string, method: 'parseBrowserReceipt' | 'parseColdReceipt' | 'parsePlaywrightJson', docs: unknown[], suite?: string) {
   const result = probe(`const report = require('./tools/developer-cli/lib/report.cjs')
     const file = ${JSON.stringify(file)}
     for (const doc of ${JSON.stringify(docs)}) {
@@ -33,28 +33,31 @@ function temporary(fn: (dir: string) => void) {
 }
 
 describe('Closeout 传输与证据阻断边界', () => {
-  it('器件库收据必须完整覆盖八个成功场景，拒绝漏项、重复、失败、页面异常和外发', () => {
+  it('标准 Playwright 收据拒绝未执行、失败、跳过、重试和错误，且不依赖场景名称', () => {
     temporary(dir => {
-      const cases = [
-        'settings-route-and-embedded-reference', 'impacts-and-explicit-source-replacement',
-        'generation-fenced-order-and-selection-control', 'exact-identity-and-tombstone-source',
-        'exact-id-history-recovery-confirmation', 'seed-restore-preserves-other-mounts',
-        'older-file-default-cancel-and-independent-confirmations', 'validation-shell-keeps-workbench-mounted'
-      ].map(entry => ({ entry, ok: true }))
-      const valid = { verdict: 'PASS', browser: 'Chromium', executor: 'Playwright', nativeBoundary: 'mock IPC',
-        ipcCalls: 25, cases, pageErrors: [], externalRequests: [] }
+      const spec = { id: 'stable-id', tests: [{ projectName: 'catalog', status: 'expected', expectedStatus: 'passed', results: [{ status: 'passed' }] }] }
+      const valid = { suites: [{ specs: [spec] }], errors: [], stats: { expected: 1, unexpected: 0, skipped: 0, flaky: 0 } }
       const invalid = [
-        { cases: cases.slice(1) }, { cases: [...cases.slice(1), cases[1]] },
-        { cases: [{ entry: 'unknown', ok: true }, ...cases.slice(1)] },
-        { cases: [{ ...cases[0], ok: false }, ...cases.slice(1)] },
-        { verdict: 'FAIL' }, { pageErrors: ['error'] }, { externalRequests: ['https://example.invalid'] },
-        { ipcCalls: 0 }, { executor: '' }
+        { ...valid, errors: ['uncaught'] }, { ...valid, suites: [] },
+        { ...valid, stats: { ...valid.stats, skipped: 1 } },
+        { ...valid, suites: [{ specs: [spec, spec] }] },
+        ...['failed', 'skipped', 'timedOut'].map(status => ({ ...valid, suites: [{ specs: [{ ...spec, tests: [{ ...spec.tests[0], results: [{ status }] }] }] }] })),
+        { ...valid, suites: [{ specs: [{ ...spec, tests: [{ ...spec.tests[0], results: [{ status: 'failed' }, { status: 'passed' }] }] }] }] }
       ]
-      const file = path.join(dir, 'browser-catalog-receipt.json')
-      const [pass, ...refused] = parseReceipts(file, 'parseBrowserReceipt',
-        [valid, ...invalid.map(change => ({ ...valid, ...change }))], 'catalog')
-      expect(pass).toMatchObject({ verdict: 'PASS', cases: 8 })
+      const file = path.join(dir, 'playwright-catalog.json')
+      const [pass, ...refused] = parseReceipts(file, 'parsePlaywrightJson', [valid, ...invalid], 'catalog')
+      expect(pass).toEqual({ total: 1, passed: 1, failed: 0, skipped: 0, project: 'catalog' })
       expect(refused).toEqual(invalid.map(() => null))
+    })
+  })
+
+  it('Catalog receipt validates context, success, errors and egress without a scene-name allowlist', () => {
+    temporary(dir => {
+      const valid = { verdict: 'PASS', browser: 'Chromium', executor: 'Playwright', nativeBoundary: 'mock IPC', ipcCalls: 1, cases: [{ entry: 'arbitrary-current-scene', ok: true }], pageErrors: [], externalRequests: [] }
+      const changes = [{ cases: [{ entry: 'arbitrary-current-scene' }] }, { cases: [{ entry: 'arbitrary-current-scene', ok: false }] }, { pageErrors: undefined }, { externalRequests: ['external'] }, { ipcCalls: 0 }, { executor: '' }]
+      const [pass, ...refused] = parseReceipts(path.join(dir,'catalog.json'), 'parseBrowserReceipt', [valid, ...changes.map(change => ({ ...valid, ...change }))], 'catalog')
+      expect(pass).toMatchObject({ cases: 1, verdict: 'PASS' })
+      expect(refused).toEqual(changes.map(() => null))
     })
   })
 
@@ -84,11 +87,16 @@ describe('Closeout 传输与证据阻断边界', () => {
   it('实际消费的服务URL参与复用绑定，独立run目录只排除执行噪声', () => {
     const code = String.raw`const {inputFingerprint:f,buildStepEnv:e}=require('./tools/developer-cli/lib/step-result.cjs');
     const s={kind:'e2e',argv:['browser'],timeoutMs:1000};
-    const a=f(s,'/run-a',e(s,'/run-a',{url:'http://127.0.0.1:5193'}));
-    const b=f(s,'/run-b',e(s,'/run-b',{url:'http://127.0.0.1:5193'}));
-    const c=f(s,'/run-b',e(s,'/run-b',{url:'http://127.0.0.1:5194'}));
+    const a=f(s,'/run-a',e(s,'/run-a',{borrowed:true,url:'http://127.0.0.1:5193'}));
+    const b=f(s,'/run-b',e(s,'/run-b',{borrowed:true,url:'http://127.0.0.1:5193'}));
+    const c=f(s,'/run-b',e(s,'/run-b',{borrowed:true,url:'http://127.0.0.1:5194'}));
     if(a!==b||a===c)throw Error('effective service input missing or run noise retained');`
     const result = probe(code)
+    expect(result.status, result.stderr).toBe(0)
+  })
+
+  it('依赖预检识别安装的 scoped package 和显式路径而非误判缺失', () => {
+    const result = probe("const r=require('./tools/developer-cli/lib/runner.cjs'),a=require('node:assert/strict');a.deepEqual(r.missingDependencies(['@playwright/test','node_modules/vite/bin/vite.js']),[]);a.deepEqual(r.missingDependencies(['@derate/nonexistent-test-package']),['@derate/nonexistent-test-package'])")
     expect(result.status, result.stderr).toBe(0)
   })
 
@@ -179,6 +187,29 @@ describe('Closeout 传输与证据阻断边界', () => {
       invalid.forEach((doc, index) => expect(rejected[index], JSON.stringify(doc)).toBeNull())
     })
   })
+
+  it('Playwright timeout closes its own isolated webServer', () => {
+    temporary(dir => {
+      const code = `const fs=require('node:fs'),path=require('node:path'),net=require('node:net'),assert=require('node:assert/strict');
+        const r=require('./tools/developer-cli/lib/runner.cjs'),dir=${JSON.stringify(dir)};
+        (async()=>{
+          const reserve=net.createServer();
+          await new Promise(resolve=>reserve.listen(0,'127.0.0.1',resolve));
+          const port=reserve.address().port;
+          await new Promise(resolve=>reserve.close(resolve));
+          const server=path.join(dir,'server.cjs'),config=path.join(dir,'playwright.config.cjs');
+          const marker=path.join(dir,'ready');
+          fs.writeFileSync(server,"const fs=require('node:fs');require('node:http').createServer((q,s)=>s.end('ok')).listen("+port+",'127.0.0.1',()=>fs.writeFileSync("+JSON.stringify(marker)+",'ready'))");
+          fs.writeFileSync(path.join(dir,'synthetic.spec.cjs'),"const {test}=require('@playwright/test');test('wait',async()=>new Promise(r=>setTimeout(r,60000)))");
+          fs.writeFileSync(config, "module.exports={testDir:__dirname,testMatch:'synthetic.spec.cjs',workers:1,timeout:120000,outputDir:"+JSON.stringify(path.join(dir,'results'))+",webServer:{command:'node server.cjs',cwd:__dirname,url:'http://127.0.0.1:"+port+"',reuseExistingServer:false,timeout:10000}}");
+          const result=await r.spawnStep({id:'pw-timeout',kind:'e2e',argv:[process.execPath,require.resolve('@playwright/test/cli'),'test','--config',config],timeoutMs:8000},{logDir:dir});
+          assert.ok(result.timedOut);assert.ok(fs.existsSync(marker),'webServer never became ready');
+          assert.equal(await r.isPortInUse(port),false,'owned Playwright server survived timeout');
+        })().catch(err=>{console.error(err);process.exitCode=1})`
+      const result = probe(code)
+      expect(result.status, result.stderr).toBe(0)
+    })
+  }, 30000)
 
   it('真实子进程超时及spawn ENOENT保留环境事实', () => {
     temporary(dir => {
@@ -293,9 +324,20 @@ describe('Closeout 传输与证据阻断边界', () => {
       expect(command(['closeout','--plan',plan,'--out',runs]).status).toBe(0)
       const entries = readdirSync(runs).map(name => ({file:path.join(runs,name,'summary.json'),doc:JSON.parse(readFileSync(path.join(runs,name,'summary.json'),'utf8'))}))
       const source = entries.filter(e => e.doc.phase===phase).sort((a,b)=>a.doc.timing.startedAt.localeCompare(b.doc.timing.startedAt)).at(-1)!
-      const receipt = source.doc.steps[0].artifactFiles.find((a:{path:string})=>a.path.endsWith('.json'))
+      expect(source.doc.steps[0].inputFingerprint).toBeNull()
+      const second = path.join(dir,'second')
+      const executed = command(['closeout','--plan',plan,'--reuse',source.file,'--out',second])
+      expect(executed.status, executed.stderr).toBe(0)
+      expect(executed.stdout).not.toContain('REUSED tests/')
+      const recordedFile = path.join(second,readdirSync(second)[0],'summary.json')
+      const recorded = JSON.parse(readFileSync(recordedFile,'utf8'))
+      expect(recorded.steps[0].inputFingerprint).toMatch(/^[a-f0-9]{64}$/)
+      const reused = command(['closeout','--plan',plan,'--reuse',recordedFile,'--out',path.join(dir,'third')])
+      expect(reused.status, reused.stderr).toBe(0)
+      expect(reused.stdout).toContain('REUSED tests/')
+      const receipt = recorded.steps[0].artifactFiles.find((a:{path:string})=>a.path.endsWith('.json'))
       rmSync(receipt.path)
-      const result = command(['closeout','--plan',plan,'--reuse',source.file,'--out',path.join(dir,'second')])
+      const result = command(['closeout','--plan',plan,'--reuse',recordedFile,'--out',path.join(dir,'fourth')])
       expect(result.status, result.stderr).toBe(0)
       expect(result.stdout).not.toContain('REUSED tests/')
       // 两个run都位于本测试独占目录，由temporary最终清理。

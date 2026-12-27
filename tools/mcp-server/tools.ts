@@ -1,3 +1,4 @@
+import { ALL_CATEGORIES, CALCULATOR_INPUTS, MCP_MATCH_MAX_PARTS, PASSIVE_CATEGORIES, POWER_FILTER_KEYS } from '../shared/tool-contract'
 import type { CatalogBatchRequest, CatalogBatchResult } from './catalog-bridge'
 import { businessTool } from './business-tools'
 import { bomTool } from './bom-tool'
@@ -8,8 +9,8 @@ type Json = Record<string, unknown>
 export type ReadCatalog = (request: CatalogBatchRequest) => Promise<CatalogBatchResult>
 const integer = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }
 const text = { type: 'string', minLength: 1, maxLength: 512 }
-const categories = { type: 'string', enum: ['resistor', 'mlcc', 'inductor'] }
-const allCategories = { type: 'string', enum: [...categories.enum, 'mcu', 'dcdc', 'ldo', 'charger'] }
+const categories = { type: 'string', enum: [...PASSIVE_CATEGORIES] }
+const allCategories = { type: 'string', enum: [...ALL_CATEGORIES] }
 const closed = (properties: Json, required: string[] = []) =>
   ({ type: 'object', properties, required, additionalProperties: false })
 // Some clients only expose top-level properties to the model. Keep the
@@ -29,24 +30,22 @@ function choice(...variants: ReturnType<typeof closed>[]): Json {
   const required = variants[0].required.filter(key => variants.every(v => v.required.includes(key)))
   return { ...closed(properties, required), oneOf: variants }
 }
-const numbers = (keys: string[]) =>
-  closed(Object.fromEntries(keys.map(key => [key, { type: 'number' }])), keys)
-const calculator = (id: string, keys: string[]) => closed({
+const numbers = (keys: readonly string[]) =>
+  closed(Object.fromEntries(keys.map(key => [key, { type: 'number' }])), [...keys])
+const calculator = (id: string, keys: readonly string[]) => closed({
   calculator: { const: id }, input: numbers(keys)
 }, ['calculator', 'input'])
 const generation = { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER }
-const powerFields = closed(Object.fromEntries([
-  'inputMin','inputMax','outputVoltage','outputMode','outputCurrent','topology','maxDropout','dropoutTemperature'
-].map(key => [key, { type: 'string' }])))
+const powerFields = closed(Object.fromEntries(POWER_FILTER_KEYS.map(key => [key, { type: 'string' }])))
 
 export const toolDefinitions: readonly ToolDefinition[] = [
   {
     name: 'calculate_circuit',
     description: 'Calculate a Buck, Boost or RC snubber circuit from explicit SI numeric inputs. Read-only engineering estimate only; do not claim component selection, catalog verification, or procurement approval.',
     inputSchema: choice(
-      calculator('buck', ['vin','vout','iout','fsw','deltaIl','deltaVout','deltaVin','vref']),
-      calculator('boost', ['vinMin','vinMax','vout','iout','fsw','deltaIl','deltaVout','vref']),
-      calculator('snubber', ['fr','cp','vpeak','vdc','fsw'])
+      calculator('buck', CALCULATOR_INPUTS.buck),
+      calculator('boost', CALCULATOR_INPUTS.boost),
+      calculator('snubber', CALCULATOR_INPUTS.snubber)
     )
   },
   {
@@ -55,7 +54,7 @@ export const toolDefinitions: readonly ToolDefinition[] = [
     inputSchema: choice(
       closed({ partNumber: text, category: categories }, ['partNumber']),
       closed({ category: categories, coreValue: { type: 'number' }, package: { type: 'string', maxLength: 32 },
-        partNumbers: { type: 'array', minItems: 1, maxItems: 200, items: text }
+        partNumbers: { type: 'array', minItems: 1, maxItems: MCP_MATCH_MAX_PARTS, items: text }
       }, ['category','coreValue','partNumbers'])
     )
   },

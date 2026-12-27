@@ -79,6 +79,8 @@ describe('执行层分类', () => {
         'dynamic.spec.ts': '// @partbench-integration\nexport const value = 1'
       }
       for (const [name, text] of Object.entries(files)) writeFileSync(path.join(root, 'tests', name), text)
+      mkdirSync(path.join(root, 'tests', 'e2e'))
+      writeFileSync(path.join(root, 'tests', 'e2e', 'not-vitest.spec.ts'), "throw Error('not a Vitest file')")
       expect(layers.classifyAll(root)).toEqual({
         unit: ['tests/plain.spec.ts'],
         ui: ['tests/isolated-ui.spec.ts'],

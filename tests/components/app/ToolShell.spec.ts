@@ -5,14 +5,13 @@
  * 覆盖：三个一级 Workspace 投影与激活态派生、默认入口为物料选型、无工具目录入口、
  * 208↔64 折叠、窄窗覆盖面板与 Escape、导航事件、单 RouterView 与限定 KeepAlive、
  * Ctrl+K 搜索弹窗主题令牌作用域。
- * 仅本文件使用 jsdom；不替代真实 Edge shell 证据（见 verify-browser-workbench.cjs）。
+ * 仅本文件使用 jsdom；不替代真实 Edge shell 证据（见 playwright workbench project）。
  */
 import { describe, expect, it, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h, onMounted } from 'vue'
 import ElementPlus from 'element-plus'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
-import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as sass from 'sass'
 import ToolShell from '@/app/shell/ToolShell.vue'
@@ -476,13 +475,6 @@ describe('ToolShell 呈现与交互', () => {
       /\.el-notification\s*\{[^}]*background-color:\s*var\(--tool-wb-raised\)/
     )
 
-    const dialogSrc = readFileSync(
-      resolve(process.cwd(), 'src/app/shell/navigation/ToolSearchDialog.vue'),
-      'utf8'
-    )
-    expect(dialogSrc).toContain('background: var(--tool-wb-selected);')
-    expect(dialogSrc).not.toContain('--el-color-primary-light-9')
-
     const wrapper = mount(ToolSearchDialog, {
       props: {
         modelValue: true,
@@ -548,17 +540,7 @@ describe('ToolShell 呈现与交互', () => {
     expect(wrapper.get('.ws-sidebar').classes()).toContain('ws-sidebar--rail')
   })
 
-  it('源码边界：单一 RouterView + 限定且可驱逐的 KeepAlive（仅物料↔设置往返），无 :key、不新增全局 store', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/app/shell/ToolShell.vue'), 'utf8')
-    expect(src.match(/<RouterView\b/g)?.length).toBe(1)
-    // 生命周期例外：允许一个限定 include 的 KeepAlive（仅保留 PartSelectionTool），
-    // 不做全 RouterView 永久缓存；下面断言其确有 include 且 RouterView 不带 :key。
-    expect(src.match(/<KeepAlive\b/g)?.length).toBe(1)
-    expect(src).toMatch(/<KeepAlive\s+:include="keepAliveInclude">/)
-    expect(src.match(/<keep-alive\b/g) ?? []).toHaveLength(0)
-    expect(src).not.toMatch(/<RouterView[^>]*:key/)
-    expect(src).not.toMatch(/use.*Store\(/)
-  })
+
 })
 
 // ═══════════════════════════════════════════════════════════

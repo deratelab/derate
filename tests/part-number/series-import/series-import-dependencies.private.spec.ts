@@ -14,6 +14,7 @@ import {
 /** V2 workflow decoder/evaluator dependencies whose bytes must affect the semantic fingerprint. */
 const MATERIAL_DEPENDENCY_PROBES = [
   'tools/part-number-series-import/evidence-paths.ts',
+  'tools/shared/cli-bundle.cjs',
   'src/features/catalog-records/local-catalog.ts',
   'src/features/catalog-records/local-catalog-projection.ts',
   'src/features/catalog-records/verification.ts',
@@ -56,19 +57,17 @@ interface IsolatedCliResult {
   stderr: string
 }
 
-function runIsolatedCli(root: string, args: string[], transpiles?: string): IsolatedCliResult {
+function runIsolatedCli(root: string, args: string[]): IsolatedCliResult {
   try {
     const withCatalog = args[0] === 'workflow' && !args.includes('--catalog')
       ? [...args, '--catalog', historicalCatalogPath()]
       : args
-    const preload = transpiles ? ['--require', path.join(__dirname, '../support/transpile-replay.cjs')] : []
     const stdout = execFileSync(
       process.execPath,
-      [...preload, path.join(root, 'tools', 'part-number-series-import', 'cli', 'series-import.cjs'), ...withCatalog],
+      [path.join(root, 'tools', 'part-number-series-import', 'cli', 'series-import.cjs'), ...withCatalog],
       {
         cwd: root,
-        encoding: 'utf8',
-        env: transpiles ? { ...process.env, DERATE_TEST_TRANSPILES: transpiles } : process.env
+        encoding: 'utf8'
       }
     )
     return { status: 0, stdout, stderr: '' }
@@ -81,8 +80,7 @@ function runIsolatedCli(root: string, args: string[], transpiles?: string): Isol
 function isolatedRun(
   fixture: IsolatedFixture,
   recipe: string,
-  scope: string,
-  transpiles?: string
+  scope: string
 ): { out: string; report: WorkflowReportLite } {
   const out = fixture.temporaryDirectory()
   runIsolatedCli(fixture.root, [
@@ -95,12 +93,12 @@ function isolatedRun(
     scope,
     '--out',
     out
-  ], transpiles)
+  ])
   return { out, report: jsonOf<WorkflowReportLite>(path.join(out, 'workflow-report.json')) }
 }
 
-function isolatedReport(fixture: IsolatedFixture, recipe: string, scope: string, transpiles?: string): WorkflowReportLite {
-  return isolatedRun(fixture, recipe, scope, transpiles).report
+function isolatedReport(fixture: IsolatedFixture, recipe: string, scope: string): WorkflowReportLite {
+  return isolatedRun(fixture, recipe, scope).report
 }
 
 describe('REWORK3 DoD4 — 隔离 Git 基线的真实 CLI 回放', () => {
@@ -186,16 +184,14 @@ describe('REWORK3 DoD4 — 隔离 Git 基线的真实 CLI 回放', () => {
 
 describe('REWORK3 R1/R5 — 依赖闭包承重（真实内容变更同时触发 Level 3 与语义指纹）', () => {
   it('实际消费依赖均已绑定，且任一真实变更同时升级 Level 3 并改变语义指纹', async (context) => {
-    const { temporaryDirectory, buildIsolatedFixture } = workflowWorkspace(context)
+    const { buildIsolatedFixture } = workflowWorkspace(context)
     const fixture = buildIsolatedFixture([SAMSUNG_INCREMENT_DIR])
     fixture.materialise(SAMSUNG_INCREMENT_DIR)
 
-    const transpiles = path.join(temporaryDirectory(), 'typescript.json')
-    const baselineReport = isolatedReport(fixture, SAMSUNG_RECIPE, SAMSUNG_INCREMENT_DIR, transpiles)
-    // 无预加载的正式进程、首次转译及复用转译必须给出同一份完整报告。
-    expect(Object.keys(jsonOf<Record<string, string>>(transpiles)).length).toBeGreaterThan(0)
+    // Fresh independent CLI builds must give the same complete report.
+    const baselineReport = isolatedReport(fixture, SAMSUNG_RECIPE, SAMSUNG_INCREMENT_DIR)
     expect(isolatedReport(fixture, SAMSUNG_RECIPE, SAMSUNG_INCREMENT_DIR)).toEqual(baselineReport)
-    expect(isolatedReport(fixture, SAMSUNG_RECIPE, SAMSUNG_INCREMENT_DIR, transpiles)).toEqual(baselineReport)
+    expect(isolatedReport(fixture, SAMSUNG_RECIPE, SAMSUNG_INCREMENT_DIR)).toEqual(baselineReport)
     expect(baselineReport.level.level).toBe(1)
     const baselineFingerprint = baselineReport.binding.semanticFingerprint
     expect(baselineFingerprint).toMatch(/^[A-F0-9]{64}$/)
@@ -232,7 +228,7 @@ describe('REWORK3 R1/R5 — 依赖闭包承重（真实内容变更同时触发 
       const original = readFileSync(target)
       try {
         writeFileSync(target, Buffer.concat([original, Buffer.from('\n// dependency-closure probe\n')]))
-        const report = isolatedReport(fixture, SAMSUNG_RECIPE, SAMSUNG_INCREMENT_DIR, transpiles)
+        const report = isolatedReport(fixture, SAMSUNG_RECIPE, SAMSUNG_INCREMENT_DIR)
         expect(report.level.level, file).toBe(3)
         expect(report.binding.changedFiles, file).toContain(file)
         expect(report.binding.semanticFingerprint, file).not.toBe(baselineFingerprint)

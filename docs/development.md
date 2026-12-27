@@ -36,6 +36,10 @@
 - 内置参考 Seed 仅作离线示例，不参与自动推荐；恢复内置 Seed 不影响其他外部挂载与授权。
 - 若存在旧版遗留库（`catalog-v2/` 或 `catalog-exchange.sqlite3`），应用不会自动迁移或改写原文件，按 [恢复说明](catalog-package.md#retired-archive-formats-and-database-recovery) 备份处理。
 
+## 浏览器端到端验证
+
+默认执行 `pnpm exec playwright test`，也可按 `--project routing|workbench|catalog|locales|managed-mcp|material-diagnostics` 选取。旧的 `pnpm verify e2e --suite ...` 仍支持单个或逗号分隔 project，标准 JSON receipt 与场景 receipt 共同留档。容量验证仍是显式手动命令。
+
 ## 多语言（i18n）开发
 
 工作台默认 `zh-CN`，支持在设置页切换 `en-US`：
@@ -47,7 +51,7 @@
 ```sh
 node --test tools/locales/check-locales.test.cjs
 node tools/locales/check-locales.cjs
-node tools/part-number-routing/verify-browser-locales.cjs
+pnpm exec playwright test --project locales
 ```
 
 ## 本地 MCP 开发与验证
@@ -72,7 +76,7 @@ cargo test --locked --manifest-path src-tauri/Cargo.toml --test catalog_readonly
 ```sh
 cargo test --locked --manifest-path src-tauri/Cargo.toml --lib desktop::managed_mcp
 pnpm exec vitest run tests/components/settings/ManagedMcpSettings.spec.ts
-node tools/part-number-routing/verify-browser-managed-mcp.cjs
+pnpm exec playwright test --project managed-mcp
 ```
 
 <a id="windows-managed-catalog-isolation"></a>

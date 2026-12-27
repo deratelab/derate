@@ -39,7 +39,7 @@ pnpm test:ui
 pnpm test:integration
 cargo test --locked --manifest-path src-tauri/Cargo.toml
 pnpm exec playwright install chromium
-pnpm verify e2e --suite routing,workbench,catalog
+pnpm exec playwright test
 node build/release.cjs build -- --debug --no-bundle -- --locked
 ```
 

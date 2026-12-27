@@ -189,7 +189,8 @@ test('managed MCP script and manifest are identical across clean in-memory build
   assert.deepEqual(first.manifestBytes, second.manifestBytes)
   assert.deepEqual(first.inputs, second.inputs)
   assert.ok(first.inputs.length > 0)
-  assert.ok(first.inputs.every(name => /^(src|tools)\//.test(name) && !name.includes('node_modules/')))
+  assert.ok(first.inputs.every(name => !name.includes('node_modules/')))
+  assert.deepEqual(first.inputs.filter(name => !/^(src|tools)\//.test(name)), ['src-tauri/catalog/parameters.json'])
   assert.deepEqual(first.builtins, ['node:child_process', 'node:crypto', 'node:fs', 'node:path', 'node:perf_hooks', 'node:stream', 'node:worker_threads'])
   assert.deepEqual(first.manifest, {
     schemaVersion: 'derate.mcp.materials/1.0',

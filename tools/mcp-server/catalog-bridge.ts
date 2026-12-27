@@ -1,3 +1,4 @@
+import { hasExactKeys, isRecord, isUint } from '../shared/tool-contract'
 import { spawn } from 'node:child_process'
 import { lstatSync, realpathSync, statfsSync } from 'node:fs'
 import path from 'node:path'
@@ -97,11 +98,11 @@ export function resolveCatalogProfile(argv: readonly string[], envProfile?: stri
   return file ?? env
 }
 const object = (v: unknown): JsonRecord => {
-  if (typeof v !== 'object' || v === null || Array.isArray(v)) fail('query-unavailable')
-  return v as JsonRecord
+  if (!isRecord(v)) fail('query-unavailable')
+  return v
 }
 function uint(v: unknown): number {
-  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 0) fail('query-unavailable')
+  if (!isUint(v)) fail('query-unavailable')
   return v
 }
 function str(v: unknown): string { if (typeof v !== 'string') fail('query-unavailable'); return v }
@@ -109,7 +110,7 @@ function bool(v: unknown): boolean { if (typeof v !== 'boolean') fail('query-una
 function array(v: unknown): unknown[] { if (!Array.isArray(v)) fail('query-unavailable'); return v }
 function sha(v: unknown): string { if (typeof v !== 'string' || !/^[a-f0-9]{64}$/.test(v)) fail('query-unavailable'); return v }
 function exact(v: JsonRecord, keys: readonly string[]) {
-  if (Object.keys(v).length !== keys.length || keys.some(key => !Object.prototype.hasOwnProperty.call(v, key))) fail('query-unavailable')
+  if (!hasExactKeys(v, keys)) fail('query-unavailable')
 }
 function catalogRecord(v: unknown): CatalogRecord {
   const r = object(v)

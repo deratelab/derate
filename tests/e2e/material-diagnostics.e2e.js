@@ -1,31 +1,19 @@
-const { spawn } = require('node:child_process')
 const assert = require('node:assert/strict')
-const { launchBrowser } = require('../developer-cli/lib/browser.cjs')
 const seed = require('../../src-tauri/resources/catalog/seed-source.json')
 const localeMessages = { 'zh-CN': require('../../locales/zh-CN.json'), 'en-US': require('../../locales/en-US.json') }
-const port = '54413'
-const base = 'http://127.0.0.1:' + port
+const { test, receiptDirectory } = require('./fixtures')
+const fs = require('node:fs')
+const path = require('node:path')
 
-async function main() {
-  const server=spawn(process.execPath,['node_modules/vite/bin/vite.js','--mode','tools','--host','127.0.0.1','--port',port,'--strictPort'],{stdio:'ignore',windowsHide:true})
-  let browser
-  try {
-    for(let i=0;i<120;i++){
-      if(server.exitCode!==null)throw Error('Vite exited')
-      try{if((await fetch(base)).ok)break}catch{}
-      if(i===119)throw Error('Vite not ready')
-      await new Promise(resolve=>setTimeout(resolve,500))
-    }
-    browser=(await launchBrowser()).browser
-    const page=await browser.newPage({viewport:{width:1080,height:750}})
+test('material diagnostics: multilingual long MPN, zero DCR, package hints', async ({ page, baseURL: base, tauriMock }, testInfo) => {
+    await page.setViewportSize({ width: 1080, height: 750 })
     page.setDefaultTimeout(90000)
     const errors=[]
     page.on('pageerror',e=>{errors.push(e.message);console.error(e.message)})
-    await page.route('**/*',route=>route.request().url().startsWith(base)?route.continue():route.abort())
     const original=seed.parts.find(row=>row.schemaKey==='inductor')
     assert.ok(original)
     const record={...original,mpn:'DERATE-SYNTHETIC-LONG-INDUCTOR-REFERENCE-5030-4U7-ZERO-DCR',specs:{...original.specs,dcrOhm:0}}
-    await page.addInitScript(({record,packageId,version,document,generatedAt})=>{
+    await tauriMock(({record,packageId,version,document,generatedAt})=>{
       const {evidence,verification,...slim}=record
       const partKey=record.mfr+':'+record.mpn
       const part={partKey,packageId,version,archiveSha256:'d'.repeat(64),usage:'reference',origin:'embedded',record:slim}
@@ -37,7 +25,7 @@ async function main() {
       }
       Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>window.__probe.copied.push(value)}})
       window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
-      window.__TAURI_INTERNALS__={metadata:{currentWindow:{label:'main'},currentWebview:{label:'main'}},transformCallback:()=>1,unregisterCallback(){},async invoke(cmd,args){
+      return {transformCallback:()=>1,unregisterCallback(){},async invoke(cmd,args){
         if(cmd.startsWith('catalog_'))window.__probe.calls.push(cmd)
         if(cmd==='catalog_local_summary')return structuredClone(summary)
         if(cmd==='catalog_local_parts')return {generation:3,total:1,offset:0,parts:[structuredClone(part)]}
@@ -98,16 +86,12 @@ async function main() {
           assert.equal(observed.copied.length,before.copied+1)
           assert.ok(observed.calls.includes('catalog_local_part'))
           assert.deepEqual(errors,[])
-          const result={width,language,theme,wrap,workerRuns:observed.workerRuns-before.workerRuns,localDetailCalls:observed.calls.filter(c=>c==='catalog_local_part').length-before.details,warning:messages['dcr-zero-warning'],hint:messages['mlcc-package-suggestion']}
+          const result={entry:'material-diagnostics-'+width+'-'+language+'-'+theme,width,language,theme,wrap,workerRuns:observed.workerRuns-before.workerRuns,localDetailCalls:observed.calls.filter(c=>c==='catalog_local_part').length-before.details,warning:messages['dcr-zero-warning'],hint:messages['mlcc-package-suggestion']}
           results.push(result)
           console.log('PASS '+JSON.stringify(result))
         }
       }
     }
+    fs.writeFileSync(path.join(receiptDirectory(testInfo), 'browser-material-diagnostics-receipt.json'), JSON.stringify({ verdict: 'PASS', cases: results }, null, 2))
     console.log('PASS',results.length,'real Chromium/Worker synthetic Catalog cases: long MPN exact copy/wrap, zero-DCR localized list/detail, capacitance-only exact localized package hint and unchanged input')
-  } finally {
-    await browser?.close()
-    if(server.exitCode===null){const stopped=new Promise(resolve=>server.once('exit',resolve));server.kill();await stopped}
-  }
-}
-main().catch(e=>{console.error(e);process.exitCode=1})
+})

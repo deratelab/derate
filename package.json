@@ -16,7 +16,7 @@
     "tauri:dev:tools": "node build/release.cjs dev",
     "clean": "rimraf node_modules",
     "clean:cache": "rimraf node_modules/.cache",
-    "lint:eslint": "eslint --ext .js,.cjs,.mjs,.ts,.vue ./src ./tools",
+    "lint:eslint": "eslint --ext .js,.cjs,.mjs,.ts,.vue ./src ./tools ./tests/e2e playwright.config.ts",
     "lint:format": "prettier --check \"src/**/*.{js,ts,json,tsx,css,less,scss,vue,html,md}\"",
     "lint:format:fix": "prettier --write \"src/**/*.{js,ts,json,tsx,css,less,scss,vue,html,md}\"",
     "lint:style": "stylelint \"./src/**/*.{vue,less,postcss,css,scss}\"",
@@ -46,6 +46,7 @@
     "vue-router": "4.4.5"
   },
   "devDependencies": {
+    "@playwright/test": "1.63.0",
     "@tauri-apps/cli": "^2.11.4",
     "@types/node": "^20.11.21",
     "@typescript-eslint/eslint-plugin": "^7.1.0",

@@ -1,6 +1,6 @@
 /** Browser E2E for local feedback, diagnostics and stable selection layout. */
 const assert = require('node:assert/strict')
-const { switchTheme } = require('./verify-browser-workbench-settings.cjs')
+const { switchTheme } = require('./workbench-settings.js')
 
 module.exports = async function verifyLocalFeedback(page, receipt) {
   // 1. 离线反馈：切页 + 电容规格匹配 0 候选 -> 标题下无跳动状态行、无障碍 live region 保留、零反馈/遥测外发
