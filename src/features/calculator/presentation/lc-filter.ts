@@ -1,3 +1,4 @@
+import { t } from '@/composables/useLocale'
 import { positive } from '@/shared/numbers'
 import {
   checkedGroups,
@@ -41,24 +42,38 @@ export function formatLcResponseFrequency(frequency: number): string {
 export function formatLcResult(r: LcResult): CalcResultGroup[] {
   return checkedGroups([
     {
-      title: '滤波器参数',
+      title: t('calculator.filter-parameters'),
       items: [
-        { label: 'LC 特征频率 f₀', value: formatFreq(r.fc), unit: '' },
-        { label: '电感值', highlight: true, value: formatInductance(r.l), unit: '' },
-        { label: '电容值', highlight: true, value: formatCapacitance(r.c), unit: '' },
-        { label: '特性阻抗', value: formatResistance(r.z0), unit: '' }
+        {
+          label: t('calculator.lc-characteristic-frequency-f0'),
+          value: formatFreq(r.fc),
+          unit: ''
+        },
+        {
+          label: t('calculator.inductance'),
+          highlight: true,
+          value: formatInductance(r.l),
+          unit: ''
+        },
+        {
+          label: t('calculator.capacitance'),
+          highlight: true,
+          value: formatCapacitance(r.c),
+          unit: ''
+        },
+        { label: t('calculator.characteristic-impedance'), value: formatResistance(r.z0), unit: '' }
       ]
     },
     {
-      title: '设计参考',
+      title: t('calculator.design-reference'),
       items: [
         {
-          label: '周期 T = 1/f₀',
+          label: t('calculator.period-t-1-f0'),
           value: `${positive(positive(1 / r.fc, '周期') * 1e6, '显示周期').toFixed(2)}`,
           unit: 'μs'
         },
         {
-          label: '角频率 ω₀',
+          label: t('calculator.angular-frequency-0'),
           value: `${(positive(2 * Math.PI * r.fc, '角频率') / 1e3).toFixed(2)}`,
           unit: 'k rad/s'
         }

@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
-import { calculatorText } from './calculator-language'
 import { computed, onMounted, ref, useId } from 'vue'
 import BoundPartBadge from './BoundPartBadge.vue'
 import CalcLinkButton from './CalcLinkButton.vue'
@@ -63,7 +62,7 @@ onMounted(() => {
     @keydown.esc.prevent.stop="emit('close')"
   >
     <header>
-      <h3 :id="id">{{ calculatorText(field.label) }}</h3>
+      <h3 :id="id">{{ field.label }}</h3>
       <div class="header-actions">
         <CalcLinkButton
           variant="slot"
@@ -78,7 +77,7 @@ onMounted(() => {
     </header>
     <div class="editor-controls">
       <label class="editor-field">
-        {{ calculatorText(field.field) }}
+        {{ field.field }}
         <span class="value-control">
           <input
             ref="input"
@@ -201,7 +200,7 @@ onMounted(() => {
     </div>
     <div v-if="isPowerPart(part)" class="editor-notes">
       <div v-if="reference" class="reference">
-        <span>{{ t('calculator.design-reference-2') }} {{ reference }}</span>
+        <span>{{ t('calculator.calculation-reference') }} {{ reference }}</span>
         <button type="button" @click="emit('adopt')">{{ t('calculator.apply-reference') }}</button>
       </div>
       <span v-else :title="referenceError">{{
@@ -242,7 +241,7 @@ onMounted(() => {
   padding: 11px 12px;
   background: var(--el-bg-color);
   border: 1px solid var(--el-color-primary-light-5);
-  border-radius: 10px;
+  border-radius: var(--tool-radius-card);
 }
 
 header,
@@ -265,7 +264,7 @@ header {
 h3 {
   margin: 0;
   font-size: 14px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .editor-controls,
@@ -315,7 +314,7 @@ button {
   color: var(--el-text-color-primary);
   background: var(--el-fill-color-blank);
   border: 1px solid var(--el-border-color);
-  border-radius: 5px;
+  border-radius: var(--tool-radius-control);
   box-sizing: border-box;
 }
 
@@ -325,7 +324,7 @@ button {
 
 button:hover,
 button[aria-pressed='true'] {
-  color: var(--el-color-primary-dark-2, #1765a8);
+  color: var(--el-color-primary-dark-2);
   background: var(--el-color-primary-light-9);
   border-color: var(--el-color-primary);
 }

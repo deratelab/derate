@@ -1,13 +1,16 @@
 <script setup lang="ts">
+import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
+import { capacitanceUnits, frequencyUnits } from './calculator-units'
+import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
 import { t } from '@/composables/useLocale'
-import { calculatorError, calculatorText } from './calculator-language'
+import { calculatorError } from './calculator-error'
 /**
  * RC 吸收电路 (Snubber) 计算器
  *
  * 实时计算、原子成功快照；非法或不可表示草稿立即撤销结果、波形读数、复制与选型联动资格。
  * 寄生电容辅助估算仍需用户显式采用；能量耗散估算严禁映射为电阻额定功率。
  */
-import { reactive, computed, getCurrentInstance, onBeforeUnmount, onMounted } from 'vue'
+import { reactive, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { calculateSnubber, type SnubberInput, type SnubberResult } from '@/domain/electrical'
 import {
@@ -17,7 +20,7 @@ import {
 import { formatSpecFormValue } from './presentation/e-series'
 import { quantizeESeries, recommendCapacitorVoltageV } from '@/domain/electrical'
 import { useCalcInputPanel, type PanelDraft } from './useCalcInputPanel'
-import CalcInputPanel, { type InputField, type UnitOption } from './CalcInputPanel.vue'
+import CalcInputPanel, { type InputField } from './CalcInputPanel.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
@@ -30,33 +33,19 @@ import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,
   startCalculatorToSelectionLinkage,
-  type BoundCalculatorPart,
-  type LinkageNavigator
+  type BoundCalculatorPart
 } from '@/features/materials/calculator-linkage'
-import { getCalculatorSessionDraft, saveCalculatorSessionDraft } from './calculator-session-draft'
+import { getCalculatorSessionDraft } from './calculator-session-draft'
 
 defineOptions({ name: 'RcSnubberCalculator' })
 
 const CALCULATOR_ID = 'rc-snubber-calculator' as const
 const CALCULATOR_ROUTE = '/tools/circuit-calc/rc-snubber'
-const instance = getCurrentInstance()
 
-function currentNavigator(): LinkageNavigator | null {
-  const router = instance?.appContext.config.globalProperties.$router as
-    | { push?: LinkageNavigator }
-    | undefined
-  return typeof router?.push === 'function' ? (to) => router.push!(to) : null
-}
+const currentNavigator = useCalculatorLinkage()
 
-const FREQ: UnitOption[] = [
-  { label: 'Hz', scale: 1 },
-  { label: 'kHz', scale: 1e3 },
-  { label: 'MHz', scale: 1e6 }
-]
-const CAP_PF: UnitOption[] = [
-  { label: 'pF', scale: 1e-12 },
-  { label: 'nF', scale: 1e-9 }
-]
+const FREQ = frequencyUnits
+const CAP_PF = capacitanceUnits.slice(0, 2)
 
 const defaults = {
   values: { fr: 50, cp: 200, vpeak: 60, vdc: 24, fsw: 100 },
@@ -66,11 +55,49 @@ const ui = reactive<Record<string, number | string>>({ ...defaults.values })
 const unitScales = reactive<Record<string, number>>({ ...defaults.unitScales })
 
 const fields: InputField[] = [
-  { key: 'fr', label: '振铃频率', unit: 'MHz', unitOptions: FREQ, hint: '50' },
-  { key: 'cp', label: '寄生电容 Cp', unit: 'pF', unitOptions: CAP_PF, hint: '200' },
-  { key: 'vpeak', label: '振铃峰值电压', unit: 'V', hint: '60' },
-  { key: 'vdc', label: '直流母线电压', unit: 'V', hint: '24' },
-  { key: 'fsw', label: '开关频率', unit: 'kHz', unitOptions: FREQ, hint: '100' }
+  {
+    key: 'fr',
+    get label() {
+      return t('calculator.ringing-frequency')
+    },
+    unit: 'MHz',
+    unitOptions: FREQ,
+    hint: '50'
+  },
+  {
+    key: 'cp',
+    get label() {
+      return t('calculator.parasitic-capacitance-cp')
+    },
+    unit: 'pF',
+    unitOptions: CAP_PF,
+    hint: '200'
+  },
+  {
+    key: 'vpeak',
+    get label() {
+      return t('calculator.peak-ringing-voltage')
+    },
+    unit: 'V',
+    hint: '60'
+  },
+  {
+    key: 'vdc',
+    get label() {
+      return t('calculator.dc-bus-voltage')
+    },
+    unit: 'V',
+    hint: '24'
+  },
+  {
+    key: 'fsw',
+    get label() {
+      return t('calculator.switching-frequency')
+    },
+    unit: 'kHz',
+    unitOptions: FREQ,
+    hint: '100'
+  }
 ]
 
 function si(k: string): number {
@@ -138,9 +165,6 @@ const {
   inputPanel,
   draftValid,
   readDraft,
-  onUpdateModelValue,
-  onUpdateUnitScales,
-  onDraftValidity,
   presetStatus,
   hasPreset,
   canRestore,
@@ -148,21 +172,29 @@ const {
   savePreset,
   restorePreset,
   resetDefaults
-} = useCalcInputPanel(ui, unitScales, persistSnubberDraft)
+} = useCalcInputPanel(ui, unitScales, persistSnubberDraft, () => ({ fields, defaults }), {
+  onFieldEdit: () => decoupleAll(),
+  onPresetRestored,
+  onResetDefaults
+})
 
-let draftReady = false
-
+const draftSession = useCalculatorSessionDraft<RcSnubberSessionDraft>(
+  () => CALCULATOR_ID,
+  () => {
+    return {
+      ...readDraft(),
+      boundParts: { ...boundParts },
+      decoupledNotes: { ...decoupledNotes }
+    }
+  },
+  []
+)
 function persistSnubberDraft(): void {
-  if (!draftReady) return
-  saveCalculatorSessionDraft<RcSnubberSessionDraft>(CALCULATOR_ID, {
-    ...readDraft(),
-    boundParts: { ...boundParts },
-    decoupledNotes: { ...decoupledNotes }
-  })
+  draftSession.persist()
 }
 
 function onPresetRestored(): void {
-  decoupleAll('已恢复预设，解除原绑定料号')
+  decoupleAll(t('calculator.restore-preset-unbound'))
   persistSnubberDraft()
 }
 
@@ -174,7 +206,10 @@ function onResetDefaults(): void {
 function evaluateSnapshot(): { snapshot: SnubberSnapshot | null; error: string } {
   const panelValid = inputPanel.value ? inputPanel.value.isDraftValid() : true
   if (!draftValid.value || !panelValid) {
-    return { snapshot: null, error: '存在空值、未完成或非法数值，请修正当前输入' }
+    return {
+      snapshot: null,
+      error: t('calculator.correct-missing-incomplete-or-invalid-numeric-input')
+    }
   }
   try {
     validateModelNumbers()
@@ -217,30 +252,27 @@ function clearSelected(slot: 'cs' | 'rs') {
   delete decoupledNotes[slot]
 }
 
-function decoupleAll(reason = '已手动修改输入，解除原厂料号绑定') {
+const { decoupleSlot, clearBinding } = calculatorBindingActions(boundParts, decoupledNotes)
+function decoupleAll(reason = t('calculator.manual-input-unbound')) {
   for (const key of ['cs', 'rs'] as const) {
-    if (boundParts[key]) {
-      delete boundParts[key]
-      decoupledNotes[key] = reason
-    }
+    decoupleSlot(key, reason)
   }
 }
 
 function clearAllBindings() {
   for (const key of ['cs', 'rs'] as const) {
-    delete boundParts[key]
-    delete decoupledNotes[key]
+    clearBinding(key)
   }
 }
 
 function adoptEstimate(capacitance: number): void {
   const value = capacitance / unitScales.cp
   if (!inputPanel.value?.replaceNumericDraft('cp', value)) {
-    ElMessage.error('当前单位下无法填写 Cp 估算值')
+    ElMessage.error(t('calculator.cp-estimate-not-representable'))
     return
   }
-  decoupleAll('已采用估算 Cp，解除原绑定料号')
-  ElMessage.success('已采用估算值到 Cp，结果已实时更新')
+  decoupleAll(t('calculator.cp-estimate-unbound'))
+  ElMessage.success(t('calculator.cp-estimate-applied'))
 }
 
 function canCopyResult(): boolean {
@@ -340,7 +372,7 @@ onMounted(() => {
     if (!check.snapshot) {
       const reason = check.error
       delete boundParts[returned.slotKey]
-      ElMessage.error('未绑定该候选，' + reason)
+      ElMessage.error(t('calculator.candidate-not-bound') + reason)
     }
     changed = true
   }
@@ -356,12 +388,7 @@ onMounted(() => {
       unitScales: { ...unitScales }
     })
   }
-  draftReady = true
-  persistSnubberDraft()
-})
-
-onBeforeUnmount(() => {
-  persistSnubberDraft()
+  draftSession.activate()
 })
 
 defineExpose({ ui, unitScales, linkSlot, canCopyResult })
@@ -389,19 +416,12 @@ defineExpose({ ui, unitScales, linkSlot, canCopyResult })
     <el-row :gutter="16" class="calc-grid">
       <el-col :xs="24" :md="10" :xl="8" class="calc-input-col">
         <CalcInputPanel
-          ref="inputPanel"
-          live
+          :controller="inputPanel"
           hide-presets
           :fields="fields"
           :model-value="ui"
           :unit-scales="unitScales"
           :defaults="defaults"
-          @update:model-value="onUpdateModelValue"
-          @update:unit-scales="onUpdateUnitScales"
-          @draft-validity="onDraftValidity"
-          @preset-restored="onPresetRestored"
-          @field-edit="decoupleAll()"
-          @reset-defaults="onResetDefaults"
         />
         <RcParasiticCapacitanceEstimate @adopt="adoptEstimate" />
       </el-col>
@@ -450,7 +470,7 @@ defineExpose({ ui, unitScales, linkSlot, canCopyResult })
             type="error"
             :closable="false"
             show-icon
-            :title="calculatorText(errorMessage)"
+            :title="errorMessage"
           />
           <el-empty
             class="calc-empty"

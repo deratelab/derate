@@ -74,7 +74,7 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
       <button
         type="button"
         class="window-control"
-        :aria-label="maximized ? '还原' : '最大化'"
+        :aria-label="maximized ? t('app.restore-window') : t('app.maximize-window')"
         @click="desktop?.toggleMaximize()"
       >
         <svg viewBox="0 0 12 12">
@@ -131,7 +131,7 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
   cursor: pointer;
   background: var(--tool-wb-surface);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 999px;
+  border-radius: var(--tool-radius-pill);
   transition:
     background-color 0.15s,
     border-color 0.15s,
@@ -205,7 +205,7 @@ onUnmounted(() => window.removeEventListener('resize', syncWindow))
 
 .window-close:hover {
   color: white;
-  background: #c42b1c;
+  background: var(--tool-wb-danger);
 }
 
 .window-control svg {

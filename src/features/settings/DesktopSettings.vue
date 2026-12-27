@@ -11,7 +11,7 @@
  * - 通过静态 typed sections 组织设置分区，不创建插件框架。
  */
 import { computed, reactive, ref, watch } from 'vue'
-import { locale, setLocale, tr, t } from '@/composables/useLocale'
+import { locale, setLocale, t } from '@/composables/useLocale'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
@@ -48,13 +48,15 @@ function resolveRouteSection(raw: unknown): SettingsSection {
 }
 
 const activeSection = ref<SettingsSection>(resolveRouteSection(route.query.section))
-const sectionEnglish: Record<SettingsSection, string> = {
-  manufacturers: 'Manufacturers',
-  'manufacturer-preferences': 'Manufacturer preferences',
-  'catalog-maintenance': 'Local Catalog',
-  'managed-mcp': 'MCP Service',
-  diagnostics: 'Diagnostics',
-  shortcuts: 'Shortcuts'
+function sectionLabel(id: SettingsSection): string {
+  return {
+    manufacturers: t('settings.section-manufacturers'),
+    'manufacturer-preferences': t('settings.section-manufacturer-preferences'),
+    'catalog-maintenance': t('settings.section-local-catalog'),
+    'managed-mcp': t('settings.section-mcp'),
+    diagnostics: t('settings.section-diagnostics'),
+    shortcuts: t('settings.shortcuts')
+  }[id]
 }
 
 // 首次打开偏好时才加载事实，切换分区保留尚未保存的编辑。
@@ -205,7 +207,7 @@ function retryPersist(): void {
 <template>
   <div class="desktop-settings" data-testid="desktop-settings">
     <header class="ds-header">
-      <h2>{{ tr(SETTINGS_ENTRY.title, 'Settings') }}</h2>
+      <h2>{{ t('app.settings') }}</h2>
       <p class="ds-subtitle">{{ t('settings.settings-are-stored-locally-and-work-offline') }}</p>
     </header>
 
@@ -221,14 +223,18 @@ function retryPersist(): void {
           :aria-current="section.id === activeSection ? 'page' : undefined"
           @click="selectSection(section.id)"
         >
-          {{ tr(section.label, sectionEnglish[section.id]) }}
+          {{ sectionLabel(section.id) }}
         </button>
         <div class="ds-theme" role="group" :aria-label="t('settings.appearance-theme')">
           <div class="ds-pref-field">
             <label for="desktop-theme">{{ t('settings.appearance') }}</label>
             <select id="desktop-theme" :value="themeMode" @change="changeTheme">
-              <option v-for="(label, mode) in themes" :key="mode" :value="mode">{{
-                tr(label, mode === 'system' ? 'System' : mode === 'dark' ? 'Dark' : 'Light')
+              <option v-for="(_, mode) in themes" :key="mode" :value="mode">{{
+                mode === 'system'
+                  ? t('settings.theme-system')
+                  : mode === 'dark'
+                    ? t('settings.theme-dark')
+                    : t('settings.theme-light')
               }}</option>
             </select>
           </div>
@@ -285,7 +291,7 @@ function retryPersist(): void {
         </div>
 
         <footer class="ds-actions">
-          <el-button type="primary" @click="save">{{
+          <el-button type="primary" :disabled="!dirty" @click="save">{{
             conflict ? t('settings.save-my-changes-anyway') : t('settings.save-and-apply')
           }}</el-button>
           <el-button :disabled="!dirty" @click="cancel">{{ t('settings.cancel') }}</el-button>
@@ -455,7 +461,7 @@ function retryPersist(): void {
 .ds-section {
   min-width: 0;
   padding: var(--tool-card-padding, 16px);
-  background: var(--tool-wb-surface, var(--el-bg-color, #fff));
+  background: var(--tool-wb-surface, var(--el-bg-color));
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
   border-radius: var(--tool-radius-card, 6px);
   flex: 1;

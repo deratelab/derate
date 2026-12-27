@@ -23,6 +23,8 @@ export default defineConfig(async ({ mode }) => {
     },
     test: {
       environment: 'node',
+      // Exercise the real ICSS breakpoint export, not Vitest's CSS module proxy.
+      css: { include: [/breakpoints\.module\.scss$/] },
       // Git/SSH 密集 fixture：避免默认高并发竞争；文件隔离仍保持默认开启。
       minWorkers: 1,
       maxWorkers: privateEvidence ? 4 : 6,

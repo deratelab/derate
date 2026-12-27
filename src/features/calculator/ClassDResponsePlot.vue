@@ -154,7 +154,7 @@ h3 {
 .range {
   padding: 2px;
   background: var(--el-fill-color-light);
-  border-radius: 6px;
+  border-radius: var(--tool-radius-control);
   gap: 1px;
 }
 
@@ -166,11 +166,11 @@ button {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--tool-radius-sm);
 }
 
 button[aria-pressed='true'] {
-  font-weight: 650;
+  font-weight: 600;
   color: var(--el-color-primary);
   background: var(--el-bg-color);
 }

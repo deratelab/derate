@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { ref, computed, shallowRef, onMounted, onUnmounted } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 import { DERATE_RELEASES_URL } from '@/infrastructure/desktop/releaseConfig'
@@ -36,26 +36,24 @@ const summaryDetail = computed(() => {
     return formatCatalogUserError(current.detail)
   }
   if (catalog.value.native)
-    return tr(
-      current.detail,
-      `Generation ${catalog.value.native.generation} · ${catalog.value.native.counts.draft} drafts`
-    )
-  return current.state === 'no-active'
-    ? tr(current.detail, 'Local Catalog is available in the desktop app only')
-    : current.detail
+    return t('settings.catalog-draft-generation', {
+      generation: String(catalog.value.native.generation),
+      draft: String(catalog.value.native.counts.draft)
+    })
+  return current.state === 'no-active' ? t('settings.desktop-catalog-only') : current.detail
 })
 const summaryLabel = computed(() => {
   const current = summary.value
   if (!current) return t('settings.reading-catalog')
   switch (current.state) {
     case 'read-failed':
-      return tr(current.label, 'Catalog read failed')
+      return t('settings.catalog-read-failed')
     case 'recovery-required':
-      return tr(current.label, 'Catalog recovery required')
+      return t('settings.catalog-recovery-required')
     case 'unavailable':
-      return tr(current.label, 'Catalog unavailable')
+      return t('settings.catalog-unavailable')
     case 'no-active':
-      return current.label === '浏览器模式' ? tr(current.label, 'Browser mode') : current.label
+      return current.label === '浏览器模式' ? t('settings.browser-mode') : current.label
     default:
       return current.label
   }
@@ -95,10 +93,10 @@ onMounted(() => {
       <strong>{{ summaryLabel }}</strong>
       <div v-if="mounts.length">
         {{
-          tr(
-            `${mounts.length} 个已启用数据包 · ${catalog.native?.counts.verified ?? 0} 条已核验`,
-            `${mounts.length} enabled packages · ${catalog.native?.counts.verified ?? 0} verified`
-          )
+          t('settings.enabled-packages-verified', {
+            length: String(mounts.length),
+            value: String(catalog.native?.counts.verified ?? 0)
+          })
         }}
       </div>
       <div v-else-if="summary?.state === 'no-active'">{{

@@ -1,6 +1,6 @@
-import { tr, t } from '@/composables/useLocale'
-import { materialViewLabel } from './materialViewLabel'
-import { PART_CATEGORY_LABELS, type RuleCategory as PartCategory } from '@/domain/part-number'
+import { t } from '@/composables/useLocale'
+import { categoryText } from './materialPresentation'
+import { type RuleCategory as PartCategory } from '@/domain/part-number'
 import { type SelectionActions } from './selectionActions'
 import type { Ref } from 'vue'
 import type { BusinessInput } from '@/features/materials/engine'
@@ -78,10 +78,9 @@ export function useSelectionQueries(
           recordCategoryRecent(category, { mode: 'match', label: summary, fields: snapshotFields })
         }
         if (!isCurrent()) return
-        srStatus.value = tr(
-          `已提交 ${PART_CATEGORY_LABELS[category]}规格请求`,
-          `Submitted ${materialViewLabel(PART_CATEGORY_LABELS[category])} specification request`
-        )
+        srStatus.value = t('materials.submitted-category-specification', {
+          category: String(categoryText(category))
+        })
       },
       (reason) => {
         categoryErrors[category].match = reason

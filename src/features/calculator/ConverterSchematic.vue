@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
-import { calculatorText } from './calculator-language'
 import { computed } from 'vue'
 import BuckSchematic from './BuckSchematic.vue'
 import BoostSchematic from './BoostSchematic.vue'
@@ -114,7 +113,7 @@ const parts = [
         class="part"
         role="button"
         tabindex="0"
-        :aria-label="t('calculator.edit') + calculatorText(converterParts[part.key].label)"
+        :aria-label="t('calculator.edit') + converterParts[part.key].label"
         :aria-expanded="activePart === part.key"
         :data-part="part.key"
         @click="activate(part.key, $event)"
@@ -241,8 +240,8 @@ text,
 
 .part-value {
   font-size: 12px;
-  font-weight: 650;
-  fill: var(--el-color-primary-dark-2, #1765a8);
+  font-weight: 600;
+  fill: var(--el-color-primary-dark-2);
 }
 
 .part-title {

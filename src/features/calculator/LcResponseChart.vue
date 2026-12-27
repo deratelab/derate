@@ -117,10 +117,10 @@ const chart = computed(() => {
   min-width: 0;
   padding: 12px 16px;
   margin: 0;
-  color: var(--el-text-color-primary, #333);
-  background: var(--el-bg-color, #fff);
-  border: 1px solid var(--el-border-color-light, #ddd);
-  border-radius: 10px;
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--tool-radius-card);
 }
 
 figcaption {
@@ -158,12 +158,12 @@ text {
 }
 
 .grid-line {
-  stroke: var(--el-border-color-light, #ddd);
+  stroke: var(--el-border-color-light);
 }
 
 .axis,
 .reference {
-  stroke: var(--el-text-color-secondary, #606266);
+  stroke: var(--el-text-color-secondary);
 }
 
 .reference {
@@ -171,19 +171,19 @@ text {
 }
 
 .half-power {
-  stroke: var(--el-color-primary-light-5, #a0cfff);
+  stroke: var(--el-color-primary-light-5);
   stroke-dasharray: 3 4;
 }
 
 .curve {
-  stroke: var(--el-color-primary, #409eff);
+  stroke: var(--el-color-primary);
   stroke-width: 2;
 }
 
 .cutoff,
 .readout {
-  fill: var(--el-bg-color, #fff);
-  stroke: var(--el-color-primary, #409eff);
+  fill: var(--el-bg-color);
+  stroke: var(--el-color-primary);
   stroke-width: 2;
 }
 
@@ -203,14 +203,14 @@ text {
 
 .reference-key {
   width: 14px;
-  border-top: 1px dashed var(--el-text-color-secondary, #606266);
+  border-top: 1px dashed var(--el-text-color-secondary);
 }
 
 .cutoff-key,
 .readout-key {
   width: 7px;
   height: 7px;
-  border: 2px solid var(--el-color-primary, #409eff);
+  border: 2px solid var(--el-color-primary);
 }
 
 .cutoff-key {

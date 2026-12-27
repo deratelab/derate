@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t, tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 /**
  * 统一输入证据诊断（恢复自 437062ba SpecUnderstandingDetails 的布局）。
  *
@@ -28,7 +28,7 @@ const blocked = computed(() => props.blocked ?? props.evidence.blocked ?? false)
 function fieldLabel(field: string): string {
   switch (field) {
     case 'value':
-      return tr('核心值', 'Core value')
+      return t('materials.core-value')
     case 'package':
       return t('materials.package')
     case 'tolerance':

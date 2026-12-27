@@ -164,9 +164,9 @@ const lowerEnvelope = points((t) => -amplitude * Math.hypot(1, slope) * Math.exp
 .ringing-guide {
   padding: 12px 16px;
   margin: 0 0 16px;
-  color: var(--el-text-color-primary, #333);
-  background: var(--el-bg-color, #fff);
-  border: 1px solid var(--el-border-color-light, #ddd);
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
   border-radius: var(--tool-radius-card, 8px);
 }
 
@@ -180,14 +180,14 @@ figcaption {
 
 figcaption span {
   font-size: 12px;
-  color: var(--el-text-color-secondary, #606266);
+  color: var(--el-text-color-secondary);
 }
 
 p {
   margin: 4px 0;
   font-size: 12px;
   line-height: 1.55;
-  color: var(--el-text-color-secondary, #606266);
+  color: var(--el-text-color-secondary);
 }
 
 .waveforms {
@@ -205,7 +205,7 @@ p {
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px 12px;
-  color: var(--el-text-color-primary, #333);
+  color: var(--el-text-color-primary);
 }
 
 svg {
@@ -236,7 +236,7 @@ text {
 .guide,
 .dimension,
 .envelope {
-  stroke: var(--el-text-color-secondary, #606266);
+  stroke: var(--el-text-color-secondary);
 }
 
 .guide,
@@ -249,12 +249,12 @@ text {
 .signal,
 .zoom,
 .peak {
-  stroke: var(--el-color-primary, #409eff);
+  stroke: var(--el-color-primary);
   stroke-width: 1.6;
 }
 
 .peak {
-  fill: var(--el-bg-color, #fff);
+  fill: var(--el-bg-color);
 }
 
 .connection {

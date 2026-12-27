@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed, ref, watch } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
 import { ElMessage } from 'element-plus'
@@ -78,20 +78,15 @@ const canCopyOrExport = computed(() => builtPreview.value.ok && !diagnosticsLoad
 const contextSummaryChips = computed(() => {
   const chips: string[] = []
   if (props.context.workspace)
-    chips.push(tr(`页面：${props.context.workspace}`, `Page: ${props.context.workspace}`))
+    chips.push(t('settings.page', { workspace: String(props.context.workspace) }))
   if (props.context.category)
-    chips.push(tr(`品类：${props.context.category}`, `Category: ${props.context.category}`))
-  if (props.context.mode)
-    chips.push(tr(`模式：${props.context.mode}`, `Mode: ${props.context.mode}`))
+    chips.push(t('settings.category', { category: String(props.context.category) }))
+  if (props.context.mode) chips.push(t('settings.mode', { mode: String(props.context.mode) }))
   if (typeof props.context.candidate_count === 'number') {
-    chips.push(
-      tr(`候选数：${props.context.candidate_count}`, `Candidates: ${props.context.candidate_count}`)
-    )
+    chips.push(t('settings.candidates', { candidatecount: String(props.context.candidate_count) }))
   }
   if (props.context.catalog_state)
-    chips.push(
-      tr(`库状态：${props.context.catalog_state}`, `Catalog status: ${props.context.catalog_state}`)
-    )
+    chips.push(t('settings.catalog-status', { catalogstate: String(props.context.catalog_state) }))
   return chips
 })
 
@@ -148,10 +143,7 @@ async function handleCopyJson(): Promise<void> {
   } else {
     actionNotice.value = {
       tone: 'warning',
-      text: tr(
-        `复制失败：${outcome.reason ?? '请改用导出反馈文件'}`,
-        'Copy failed. Please export the feedback file instead.'
-      )
+      text: t('settings.copy-feedback-failed')
     }
   }
 }
@@ -227,10 +219,9 @@ async function handleExportJson(): Promise<void> {
       <div class="fb-diag-box">
         <el-checkbox v-model="includeDiagnostics" data-testid="feedback-include-diagnostics">
           {{
-            tr(
-              `附带脱敏运行诊断（默认不勾选，上限 ${FEEDBACK_MAX_DIAGNOSTICS_BYTES / 1024} KB）`,
-              `Include redacted diagnostics (unchecked by default, limit ${FEEDBACK_MAX_DIAGNOSTICS_BYTES / 1024} KB)`
-            )
+            t('settings.include-redacted-diagnostics-unchecked-by-default-limit-kb', {
+              value: String(FEEDBACK_MAX_DIAGNOSTICS_BYTES / 1024)
+            })
           }}
         </el-checkbox>
         <p class="fb-hint">
@@ -253,10 +244,10 @@ async function handleExportJson(): Promise<void> {
           role="status"
         >
           {{
-            tr(
-              `已准备脱敏诊断：${diagnosticsBytes} B（总载荷上限 ${FEEDBACK_MAX_TOTAL_BYTES / 1024} KB）。`,
-              `Prepared redacted diagnostics: ${diagnosticsBytes} B (total payload limit ${FEEDBACK_MAX_TOTAL_BYTES / 1024} KB).`
-            )
+            t('settings.prepared-redacted-diagnostics-b-total-payload-limit-kb', {
+              diagnosticsBytes: String(diagnosticsBytes),
+              value: String(FEEDBACK_MAX_TOTAL_BYTES / 1024)
+            })
           }}
         </p>
       </div>
@@ -340,7 +331,7 @@ async function handleExportJson(): Promise<void> {
   padding: 1px 4px;
   font-size: 12px;
   background: var(--tool-wb-hover);
-  border-radius: 4px;
+  border-radius: var(--tool-radius-sm);
 }
 
 .fb-context {
@@ -355,7 +346,7 @@ async function handleExportJson(): Promise<void> {
   color: var(--tool-wb-text-secondary);
   background: var(--tool-wb-hover);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 999px;
+  border-radius: var(--tool-radius-pill);
 }
 
 .fb-field {

@@ -230,7 +230,9 @@ const progress = (stage) =>
     // 规格匹配初始投影至电阻，空表单并呈现快捷示例引导；同时校验单行品类条与四类 IC 预留位禁用
     assert.equal(await specView.getAttribute('data-category'), 'resistor')
     for (const ic of ['mcu', 'charger']) {
-      assert.equal(await specView.getByTestId(`spec-category-reserved-${ic}`).isDisabled(), true)
+      const reserved = specView.getByTestId(`spec-category-reserved-${ic}`)
+      assert.equal(await reserved.getAttribute('aria-disabled'), 'true')
+      assert.equal(await reserved.evaluate(el => el.tagName), 'SPAN')
     }
     for (const category of ['dcdc', 'ldo']) {
       await specView.getByTestId('spec-category-reserved-' + category).click()

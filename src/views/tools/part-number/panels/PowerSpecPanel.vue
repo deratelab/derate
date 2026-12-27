@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
-import { materialViewLabel } from '../materialViewLabel'
 import { computed, reactive, shallowRef, watch } from 'vue'
 import { canonicalManufacturerName } from '@/domain/part-number'
 import {
@@ -20,10 +19,10 @@ const form = reactive<PowerFilterFields>({})
 const active = shallowRef<PowerFilterRequest | null>(null)
 const invalid = shallowRef<keyof PowerFilterFields | null>(null)
 const common = [
-  ['inputMin', '最低输入电压 (V)'],
-  ['inputMax', '最高输入电压 (V)'],
-  ['outputVoltage', '所需输出电压 (V)'],
-  ['outputCurrent', '所需输出电流 (A)']
+  ['inputMin', 'materials.minimum-input-voltage-v'],
+  ['inputMax', 'materials.maximum-input-voltage-v'],
+  ['outputVoltage', 'materials.required-output-voltage-v'],
+  ['outputCurrent', 'materials.required-output-current-a']
 ] as const
 
 function specsOf(item: LocalCatalogItem): Readonly<Record<string, unknown>> {
@@ -169,7 +168,7 @@ watch(
     }}</p>
     <form class="power-spec-form" @submit.prevent="submit">
       <label v-for="[key, label] in common" :key="key">
-        <span>{{ materialViewLabel(label) }}</span>
+        <span>{{ t(label) }}</span>
         <input
           v-model="form[key]"
           :data-testid="'power-field-' + key"
@@ -341,7 +340,7 @@ watch(
   padding: 0 14px;
   font-size: 13px;
   font-weight: 500;
-  color: var(--tool-wb-accent-contrast, #fff);
+  color: var(--tool-wb-accent-contrast);
   cursor: pointer;
   background: var(--tool-wb-accent, var(--el-color-primary));
   border: 1px solid var(--tool-wb-accent, var(--el-color-primary));
@@ -424,7 +423,7 @@ watch(
   cursor: pointer;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 4px;
+  border-radius: var(--tool-radius-sm);
 }
 
 .power-action-btn:hover,

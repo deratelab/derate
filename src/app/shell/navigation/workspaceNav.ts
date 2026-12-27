@@ -2,12 +2,12 @@
  * 工作台导航投影（UI-1 §10.2）。
  *
  * 只把既有 `toolRegistry` 的结果投影为三个一级 Workspace；
- * **不新增第二套工具注册表**，不改 registry 顺序（Ctrl+1..5 仍指向原前五个工具）。
+ * **不新增第二套工具注册表**，不改 registry 顺序（Ctrl+1..9 仍指向原工具）。
  *
  * active 状态由**实际匹配路由的 toolId/category** 派生，不独立保存 activeWorkspace。
  */
 import type { InjectionKey, Ref } from 'vue'
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { translatedTool } from '@/app/router/tool-display'
 import { ToolCategory, type ToolModule } from '@/types/tool'
 
@@ -40,7 +40,7 @@ const WORKSPACE_SPECS: ReadonlyArray<{
     icon: 'ep:cpu'
   },
   {
-    id: 'buck-calculator',
+    id: 'circuit-calc',
     label: '电路计算',
     category: ToolCategory.CIRCUIT_CALC,
     defaultToolId: 'buck-calculator',
@@ -103,7 +103,7 @@ export function workspaceTargetRoute(workspace: WorkspaceDef): string | null {
 /**
  * 电路计算画布内视觉分组定义（仅通过工具 ID 引用，与 toolRegistry 顺序彻底解耦）。
  *
- * 严禁据此重排 toolRegistry，确保 Ctrl+1..5（物料选型 / Buck / Boost / LC / RC）
+ * 严禁据此重排 toolRegistry，确保 Ctrl+1..9（物料选型 / Buck / Boost / LC / RC）
  * 与 Ctrl+K 全量检索顺序不变。
  */
 export interface CalculatorNavGroupSpec {
@@ -166,9 +166,9 @@ export function buildCalculatorNavGroups(availableTools: ToolModule[]): Calculat
         toolId: tool.id,
         shortLabel:
           item.toolId === 'rc-snubber-calculator'
-            ? tr(item.shortLabel, 'RC')
+            ? t('app.nav-rc')
             : item.toolId === 'resistor-network-calculator'
-              ? tr(item.shortLabel, 'Resistors')
+              ? t('app.nav-resistor-tools')
               : item.shortLabel,
         name: display.name,
         route: tool.route,
@@ -178,16 +178,14 @@ export function buildCalculatorNavGroups(availableTools: ToolModule[]): Calculat
     if (items.length > 0) {
       groups.push({
         id: spec.id,
-        label: tr(
-          spec.label,
+        label:
           (
             {
-              power: 'Power',
-              'filter-snubber': 'Filters',
-              'resistor-network': 'Resistors'
+              power: t('app.nav-power'),
+              'filter-snubber': t('app.nav-filters'),
+              'resistor-network': t('app.nav-resistors')
             } as Record<string, string>
-          )[spec.id] ?? spec.label
-        ),
+          )[spec.id] ?? spec.label,
         items
       })
     }

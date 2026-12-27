@@ -1,4 +1,4 @@
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { CandidateGroupKey } from '@/features/materials/candidate-display'
@@ -255,10 +255,7 @@ export function useCandidateRuns({
         )
       }
       if (!isCurrent()) return
-      notice.value = tr(
-        '已加入 ' + selected.size + ' 条选型结果',
-        'Added ' + selected.size + ' selection results'
-      )
+      notice.value = t('materials.added-selection-count', { count: String(selected.size) })
     })
   }
 

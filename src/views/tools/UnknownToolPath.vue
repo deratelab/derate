@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { t } from '@/composables/useLocale'
+
 /**
  * 未注册 /tools 路径的最小反馈。
  *
@@ -18,11 +20,13 @@ const currentPath = computed(() => route.fullPath)
   <div class="unknown-tool-path">
     <el-result
       icon="warning"
-      title="页面不存在"
-      :sub-title="`没有找到可用的工具页面：${currentPath}`"
+      :title="t('app.unknown-tool-page')"
+      :sub-title="t('app.unknown-tool-path', { path: currentPath })"
     >
       <template #extra>
-        <el-button type="primary" @click="router.push(DEFAULT_TOOL_ROUTE)">返回物料选型</el-button>
+        <el-button type="primary" @click="router.push(DEFAULT_TOOL_ROUTE)">{{
+          t('app.return-to-part-selection')
+        }}</el-button>
       </template>
     </el-result>
   </div>

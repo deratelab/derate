@@ -1,4 +1,4 @@
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { ref, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { countHexBytes, validateLoopConfig } from './serial-helper'
@@ -246,10 +246,7 @@ export function useSerialToolSession(
         if (now - lastOverflowWarnAt > OVERFLOW_WARN_INTERVAL) {
           lastOverflowWarnAt = now
           ElMessage.warning(
-            tr(
-              `串口接收缓冲溢出，已丢弃 ${result.overflow} 字节`,
-              `Receive buffer overflow; dropped ${result.overflow} bytes`
-            )
+            t('serial.receive-buffer-overflow-dropped-bytes', { overflow: String(result.overflow) })
           )
         }
       }
@@ -324,12 +321,7 @@ export function useSerialToolSession(
       }
       if (!sessionAlive(session)) return
       isConnected.value = true
-      ElMessage.success(
-        tr(
-          `串口 ${serialStore.portConfig.port} 已打开`,
-          `Port ${serialStore.portConfig.port} opened`
-        )
-      )
+      ElMessage.success(t('serial.port-opened', { port: String(serialStore.portConfig.port) }))
       await drainReceived(session)
     } catch (error) {
       if (!sessionAlive(session)) return
@@ -392,9 +384,7 @@ export function useSerialToolSession(
     const bytes = hex ? hexToBytes(payload) : new TextEncoder().encode(payload)
     if (!bytes) return false
     if (bytes.length > MAX_SEND_BYTES) {
-      ElMessage.warning(
-        tr(`发送内容超过 ${MAX_SEND_BYTES} 字节上限`, `Payload exceeds ${MAX_SEND_BYTES} bytes`)
-      )
+      ElMessage.warning(t('serial.payload-exceeds-bytes', { MAXSENDBYTES: String(MAX_SEND_BYTES) }))
       return false
     }
     try {
@@ -493,10 +483,7 @@ export function useSerialToolSession(
     isLoopRunning.value = false
     if (completed) {
       ElMessage.success(
-        tr(
-          `循环发送完成，共发送 ${loopSentCount} 次`,
-          `Repeat send complete (${loopSentCount} sent)`
-        )
+        t('serial.repeat-send-complete-sent', { loopSentCount: String(loopSentCount) })
       )
     }
   }
@@ -505,7 +492,7 @@ export function useSerialToolSession(
   function handleManualStop() {
     const sent = loopSentCount
     stopLoopSend()
-    ElMessage.info(tr(`循环发送已停止（已发送 ${sent} 次）`, `Repeat send stopped (${sent} sent)`))
+    ElMessage.info(t('serial.repeat-send-stopped-sent', { sent: String(sent) }))
   }
 
   onUnmounted(() => {

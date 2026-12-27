@@ -274,7 +274,10 @@ async function run() {
     checked('impacts-and-explicit-source-replacement')
 
     await library.getByRole('button', { name: '下移', exact: true }).click()
-    await ready(panel, '代数 9')
+    const technical = panel.getByTestId('catalog-local-generation')
+    assert.equal(await technical.evaluate(el => el.open), false)
+    await technical.locator('summary').click()
+    await ready(technical, '代数 9')
     assert.deepEqual(
       await panel.locator('ol li').evaluateAll((items) => items.map((el) => el.dataset.testid)),
       ['catalog-local-mount-deratereference-seed', 'catalog-local-mount-library']

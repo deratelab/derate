@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 /**
  * LC 滤波器计算器
  *
@@ -40,7 +41,8 @@ export interface LcResponse {
 
 /** LC 滤波器计算 */
 export function calculateLc(input: LcInput): LcResult {
-  if (!['calc-fc', 'calc-l', 'calc-c'].includes(input.mode)) throw new Error('未知 LC 计算模式')
+  if (!['calc-fc', 'calc-l', 'calc-c'].includes(input.mode))
+    throw new ElectricalCalculationError('unknown-lc-calculation-mode', '未知 LC 计算模式')
   if (input.mode !== 'calc-fc') positive(input.fc, '特征频率')
   if (input.mode !== 'calc-l') positive(input.l, '电感')
   if (input.mode !== 'calc-c') positive(input.c, '电容')

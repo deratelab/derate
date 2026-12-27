@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t, tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 /**
  * 候选只读详情（分层工程师视图 + 默认折叠高级校验区）。
  *
@@ -147,9 +147,10 @@ watch(
       }}</p>
       <div v-if="relations.length" class="cd-section" data-testid="candidate-relation-details">
         <div class="cd-section-title" v-if="decision">
-          {{ tr('明确要求满足', 'Explicit requirements met') }}
+          {{ t('materials.explicit-requirements-met') }}
           {{ explicitRequirementText(decision) }}
         </div>
+        <p v-if="view.evidence">{{ t('materials.evidence-summary') }}: {{ view.evidence.label }}</p>
         <div
           v-for="row in relations"
           :key="row.field"
@@ -162,9 +163,6 @@ watch(
             {{ row.actual }}</div
           >
           <div>{{ row.text }}</div>
-          <div v-if="view.evidence"
-            >{{ t('materials.evidence-summary') }}: {{ view.evidence.label }}</div
-          >
         </div>
       </div>
       <div v-if="view.voltageReference.length" class="cd-section">
@@ -289,7 +287,7 @@ watch(
               <el-table-column prop="status" :label="t('materials.status')" width="76" />
               <el-table-column
                 prop="required"
-                :label="t('materials.required-2')"
+                :label="t('materials.required-heading')"
                 min-width="110"
                 show-overflow-tooltip
               />

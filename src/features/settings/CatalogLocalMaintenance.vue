@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
 import {
   catalogMaintenanceIpc,
@@ -391,14 +391,19 @@ onUnmounted(() => {
       >
         {{ t('catalog.legacy-catalog-backup-detected-but-not-opened-the-separate-catalog') }}
       </p>
-      <p data-testid="catalog-local-counts">
-        {{
-          tr(
-            `代数 ${summary.generation} · 有效记录：已核验 ${summary.counts.verified}、草稿 ${summary.counts.draft}、屏蔽 ${summary.counts.tombstone}`,
-            `Generation ${summary.generation} · Effective records: ${summary.counts.verified} verified, ${summary.counts.draft} draft, ${summary.counts.tombstone} tombstones`
-          )
-        }}
-      </p>
+      <p data-testid="catalog-local-counts">{{
+        t('catalog.effective-record-counts', {
+          verified: String(summary.counts.verified),
+          draft: String(summary.counts.draft),
+          tombstone: String(summary.counts.tombstone)
+        })
+      }}</p>
+      <details data-testid="catalog-local-generation" class="cl-technical">
+        <summary>{{ t('catalog.technical-details') }}</summary>
+        <p>
+          {{ t('catalog.snapshot-generation', { generation: String(summary.generation) }) }}
+        </p>
+      </details>
       <section :aria-label="t('catalog.mount-order')">
         <h4>{{ t('catalog.mount-order-high-to-low') }}</h4>
         <p v-if="!mounts.length">{{ t('catalog.no-mounted-packages') }}</p>
@@ -426,16 +431,19 @@ onUnmounted(() => {
               }}
               ·
               {{
-                tr(
-                  `包内 ${item.partCount} 条 · 被遮蔽 ${item.shadowedCount} 条`,
-                  `${item.partCount} package records · ${item.shadowedCount} shadowed`
-                )
+                t('settings.package-records-shadowed', {
+                  partCount: String(item.partCount),
+                  shadowedCount: String(item.shadowedCount)
+                })
               }}
               ·
               {{ formatLocalDateTime(item.generatedAt) }}
             </p>
-            <p v-if="item.archiveSha256"
-              >ZIP SHA-256：<code>{{ item.archiveSha256 }}</code></p
+            <details v-if="item.archiveSha256" class="cl-technical"
+              ><summary>{{ t('catalog.technical-details') }}</summary
+              ><p
+                >ZIP SHA-256：<code>{{ item.archiveSha256 }}</code></p
+              ></details
             >
             <div class="cl-actions">
               <el-button
@@ -491,10 +499,9 @@ onUnmounted(() => {
 
       <section v-if="selectionConfirmation" class="cl-card" data-testid="catalog-local-grant">
         <h4>{{
-          tr(
-            `允许自动选用 ${selectionConfirmation.packageId}？`,
-            `Allow automatic selection of ${selectionConfirmation.packageId}?`
-          )
+          t('settings.allow-automatic-selection-of', {
+            packageId: String(selectionConfirmation.packageId)
+          })
         }}</h4>
         <p>{{
           t('catalog.authorization-applies-to-this-source-only-verified-records-must-still')
@@ -512,26 +519,28 @@ onUnmounted(() => {
       <section v-if="preview" class="cl-card" data-testid="catalog-local-preview">
         <h4>{{ t('catalog.preview') }} {{ preview.packageId }} / {{ preview.version }}</h4>
         <p
-          >{{ tr(`包内 ${preview.partCount} 条`, `${preview.partCount} package records`) }} ·
+          >{{ t('settings.package-records', { partCount: String(preview.partCount) }) }} ·
           {{ formatLocalDateTime(preview.generatedAt) }}</p
         >
-        <p
-          >ZIP SHA-256：<code>{{ preview.archiveSha256 }}</code></p
+        <details class="cl-technical"
+          ><summary>{{ t('catalog.technical-details') }}</summary
+          ><p
+            >ZIP SHA-256：<code>{{ preview.archiveSha256 }}</code></p
+          ></details
         >
         <p data-testid="catalog-local-preview-impact">
           {{
-            tr(
-              `新增 ${preview.impact.added} · 覆盖 ${preview.impact.overridden} · 被遮蔽 ${preview.impact.shadowed} · 草稿 ${preview.impact.draft} · 屏蔽`,
-              `Added ${preview.impact.added} · Overridden ${preview.impact.overridden} · Shadowed ${preview.impact.shadowed} · Draft ${preview.impact.draft} · Tombstones`
-            )
+            t('settings.added-overridden-shadowed-draft-tombstones', {
+              added: String(preview.impact.added),
+              overridden: String(preview.impact.overridden),
+              shadowed: String(preview.impact.shadowed),
+              draft: String(preview.impact.draft)
+            })
           }}
           {{ preview.impact.tombstone }}
         </p>
         <p v-if="preview.impact.retiredWinners">{{
-          tr(
-            `不再胜出 ${preview.impact.retiredWinners} 条`,
-            `${preview.impact.retiredWinners} retired winners`
-          )
+          t('settings.retired-winners', { retiredWinners: String(preview.impact.retiredWinners) })
         }}</p>
         <div v-if="preview.olderDirection" data-testid="catalog-local-older-version">
           <p role="alert"
@@ -613,7 +622,7 @@ onUnmounted(() => {
         <ul class="cl-records">
           <li v-for="item in unmounted" :key="item.packageId">
             {{ item.packageId }} · {{ item.sourceId }} ·
-            {{ tr(`${item.versions} 个版本`, `${item.versions} versions`) }}
+            {{ t('settings.versions', { versions: String(item.versions) }) }}
             <el-button
               v-if="external(item.packageId)"
               size="small"
@@ -628,7 +637,7 @@ onUnmounted(() => {
 
       <section v-if="recovery" class="cl-card" data-testid="catalog-local-recovery">
         <h4>{{
-          tr(`清除 ${recovery.packageId} 的包历史`, `Clear package history: ${recovery.packageId}`)
+          t('settings.clear-package-history', { packageId: String(recovery.packageId) })
         }}</h4>
         <p
           >{{ t('catalog.source') }}{{ recovery.sourceId }} ·
@@ -706,6 +715,19 @@ onUnmounted(() => {
 </template>
 
 <style scoped>
+.cl-technical summary {
+  cursor: pointer;
+  color: var(--tool-wb-text-secondary);
+}
+
+.cl-panel input:not([type='checkbox']) {
+  padding: 8px;
+  border: 1px solid var(--tool-wb-control-border);
+  border-radius: var(--tool-radius-sm);
+  background: var(--tool-wb-surface);
+  color: var(--tool-wb-text-primary);
+}
+
 .cl-panel,
 .cl-card,
 .cl-records li {

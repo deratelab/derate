@@ -6,7 +6,7 @@
  * 只投影 props，不持有路由或业务状态；导航通过 `navigate` 事件回传目标路由。
  */
 import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { Fold, Expand, Close } from '@element-plus/icons-vue'
 import ToolIcon from '@/components/ui/ToolIcon.vue'
 import { workspaceTargetRoute, type WorkspaceDef } from './workspaceNav'
@@ -107,13 +107,12 @@ const toggleLabel = computed(() =>
 )
 
 function workspaceLabel(workspace: WorkspaceDef): string {
-  return tr(
-    workspace.label,
+  return (
     (
       {
-        'part-selection': 'Part selection',
-        'buck-calculator': 'Circuit calculators',
-        'serial-port': 'Serial communication'
+        'part-selection': t('settings.part-selection'),
+        'circuit-calc': t('calculator.circuit-calculators'),
+        'serial-port': t('app.workspace-serial-communication')
       } as Record<string, string>
     )[workspace.id] ?? workspace.label
   )
@@ -194,7 +193,7 @@ function onWorkspace(workspace: WorkspaceDef, event: MouseEvent) {
     <!-- 底部系统设置入口：展开态显示齿轮图标与「设置」文字，Rail 态仅保留图标并通过 tooltip 提示。 -->
     <div class="ws-footer">
       <el-tooltip
-        :content="tr(SETTINGS_ENTRY.label, 'Settings')"
+        :content="t('app.workspace-settings')"
         :disabled="tooltipDisabled"
         v-bind="railTooltip"
       >
@@ -203,17 +202,15 @@ function onWorkspace(workspace: WorkspaceDef, event: MouseEvent) {
           class="ws-item ws-settings"
           :class="{ 'ws-item--active': settingsActive }"
           :aria-current="settingsActive ? 'page' : undefined"
-          :aria-label="tr(SETTINGS_ENTRY.label, 'Settings')"
+          :aria-label="t('app.workspace-settings')"
           @click="onSettingsClick"
         >
           <ToolIcon
             class="ws-item-icon"
             :icon="SETTINGS_ENTRY.icon"
-            :name="tr(SETTINGS_ENTRY.label, 'Settings')"
+            :name="t('app.workspace-settings')"
           />
-          <span v-if="expanded" class="ws-item-label">{{
-            tr(SETTINGS_ENTRY.label, 'Settings')
-          }}</span>
+          <span v-if="expanded" class="ws-item-label">{{ t('app.workspace-settings') }}</span>
         </button>
       </el-tooltip>
     </div>
@@ -264,10 +261,6 @@ function onWorkspace(workspace: WorkspaceDef, event: MouseEvent) {
 
 .ws-sidebar--rail .ws-item--active {
   box-shadow: inset 0 0 0 1px currentcolor;
-}
-
-.ws-sidebar--rail .ws-item--active::before {
-  content: none;
 }
 
 .ws-title img {
@@ -368,16 +361,6 @@ function onWorkspace(workspace: WorkspaceDef, event: MouseEvent) {
   color: var(--tool-wb-accent);
   background: var(--tool-wb-selected);
   box-shadow: inset 2px 0 var(--tool-wb-accent);
-}
-
-.ws-item--active::before {
-  position: absolute;
-  left: 3px;
-  font-size: 8px;
-  color: var(--tool-wb-accent);
-
-  /* 非纯颜色选中标记（可访问性，§10.3） */
-  content: '●';
 }
 
 .ws-item--unavailable {

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
-import { calculatorError, calculatorText } from './calculator-language'
+import { calculatorError } from './calculator-error'
 import { computed, reactive } from 'vue'
 import { estimateSnubberParasiticCapacitance } from '@/domain/electrical'
 import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
@@ -58,9 +58,7 @@ const estimate = computed(() => {
         }}<span class="ref-note">Nexperia AN11160</span>
         {{ t('calculator.different-circuit-example-yields-about-807-pf') }}
       </p>
-      <p v-if="estimate.error" class="estimate-error" role="alert">{{
-        calculatorText(estimate.error)
-      }}</p>
+      <p v-if="estimate.error" class="estimate-error" role="alert">{{ estimate.error }}</p>
       <p v-else-if="estimate.capacitance !== null" data-testid="rc-cp-value" aria-live="polite">
         {{ t('calculator.estimated-cp') }}
         <strong>{{ numericItem('', estimate.capacitance, 'F').value }}</strong>

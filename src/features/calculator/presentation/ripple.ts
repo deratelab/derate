@@ -1,3 +1,4 @@
+import { t } from '@/composables/useLocale'
 import { checkedGroups, type CalcResultGroup, formatCurrent } from './common'
 import { type RippleInput, type RippleResult } from '@/domain/electrical'
 
@@ -25,47 +26,56 @@ export function defaultRippleInput(): RippleInput {
 
 /** 格式化纹波估算结果 */
 export function formatRippleResult(r: RippleResult): CalcResultGroup[] {
-  return checkedGroups(
-    [
-      {
-        title: '工作点',
-        items: [
-          { label: '占空比', value: `${(r.dutyCycle * 100).toFixed(1)}`, unit: '%' },
-          { label: '电感纹波电流 ΔIL', value: formatCurrent(r.deltaIl), unit: '' }
-        ]
-      },
-      {
-        title: '纹波分析',
-        items: [
-          {
-            label: '容值贡献',
-            value: `${(r.rippleCap * 1000).toFixed(2)}`,
-            unit: 'mV',
-            description:
-              r.topology === 'boost' ? 'CCM：ΔV = Iout·D/(fsw·Cout)' : 'ΔV = ΔIL/(8·fsw·Cout)'
-          },
-          {
-            label: 'ESR 贡献',
-            value: `${(r.rippleEsr * 1000).toFixed(2)}`,
-            unit: 'mV',
-            description: r.topology === 'boost' ? 'CCM：ΔV = IL峰值 × ESR' : 'ΔV = ΔIL × ESR'
-          },
-          {
-            label: '总纹波 (保守)',
-            highlight: true,
-            value: `${(r.rippleTotal * 1000).toFixed(2)}`,
-            unit: 'mV'
-          },
-          {
-            label: '纹波率',
-            value: `${r.rippleTotalPct.toFixed(2)}`,
-            unit: '%',
-            description:
-              r.rippleTotalPct > 2 ? '⚠ 纹波偏大，建议增大输出电容' : '纹波率 ≤ 2%（仅作提示）'
-          }
-        ]
-      }
-    ],
-    r.rippleEsr === 0 ? ['ESR 贡献'] : []
-  )
+  return checkedGroups([
+    {
+      title: t('calculator.operating-point'),
+      items: [
+        {
+          label: t('calculator.duty-cycle'),
+          value: `${(r.dutyCycle * 100).toFixed(1)}`,
+          unit: '%'
+        },
+        {
+          label: t('calculator.inductor-ripple-current-il'),
+          value: formatCurrent(r.deltaIl),
+          unit: ''
+        }
+      ]
+    },
+    {
+      title: t('calculator.ripple-analysis'),
+      items: [
+        {
+          label: t('calculator.capacitance-contribution'),
+          value: `${(r.rippleCap * 1000).toFixed(2)}`,
+          unit: 'mV',
+          description:
+            r.topology === 'boost' ? 'CCM：ΔV = Iout·D/(fsw·Cout)' : 'ΔV = ΔIL/(8·fsw·Cout)'
+        },
+        {
+          label: t('calculator.esr-contribution'),
+          numericPolicy: r.rippleEsr === 0 ? 'nonnegative' : undefined,
+          value: `${(r.rippleEsr * 1000).toFixed(2)}`,
+          unit: 'mV',
+          description:
+            r.topology === 'boost' ? t('calculator.ripple-esr-peak-formula') : 'ΔV = ΔIL × ESR'
+        },
+        {
+          label: t('calculator.total-ripple-conservative'),
+          highlight: true,
+          value: `${(r.rippleTotal * 1000).toFixed(2)}`,
+          unit: 'mV'
+        },
+        {
+          label: t('calculator.ripple-ratio'),
+          value: `${r.rippleTotalPct.toFixed(2)}`,
+          unit: '%',
+          description:
+            r.rippleTotalPct > 2
+              ? t('calculator.ripple-high-warning')
+              : t('calculator.ripple-ratio-reference')
+        }
+      ]
+    }
+  ])
 }

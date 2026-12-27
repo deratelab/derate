@@ -1,6 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
-import { materialViewLabel } from '../materialViewLabel'
+import { t } from '@/composables/useLocale'
 /**
  * BOM 批量匹配（恢复 437062ba BomMatchPanel/BomInput/BomRows 的主布局）。
  *
@@ -36,6 +35,7 @@ const props = withDefaults(
     active?: boolean
     edaReviewAvailable?: boolean
     busy?: boolean
+    importing?: boolean
     running?: boolean
     error?: string
     notice?: string
@@ -47,6 +47,7 @@ const props = withDefaults(
     active: true,
     edaReviewAvailable: false,
     busy: false,
+    importing: false,
     running: false,
     error: '',
     notice: ''
@@ -91,6 +92,26 @@ watch(pendingOnly, () => {
   page.value = 1
 })
 const panel = ref<HTMLElement>()
+const dragging = ref(false)
+
+function enterDrop(event: DragEvent): void {
+  if (!event.dataTransfer?.types.includes('Files')) return
+  event.preventDefault()
+  event.dataTransfer.dropEffect = props.importing ? 'none' : 'copy'
+  dragging.value = !props.importing
+}
+function leaveDrop(event: DragEvent): void {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null))
+    dragging.value = false
+}
+function finishDrop(): void {
+  // The native Tauri file-drop token is consumed by the workbench owner. Never read a raw DOM file.
+  dragging.value = false
+}
+function insertExample(example: string): void {
+  const current = text.value
+  text.value = current ? current + (current.endsWith('\n') ? '' : '\n') + example : example
+}
 const focusedIssue = ref('')
 async function nextPending(): Promise<void> {
   const rows = filteredRows.value
@@ -141,6 +162,7 @@ function batchFromShortcut(event: Event): void {
   if (acceptMaterialSubmitShortcut(event)) batchMatch()
 }
 function importFile(): void {
+  if (props.importing) return
   emit('import-file', category.value)
 }
 function toggleRow(id: string): void {
@@ -153,9 +175,6 @@ function toggleAll(): void {
 }
 function autoSelected(): void {
   if (selected.value.length) emit('auto-selected', [...selected.value])
-}
-function categoryLabel(value: string): string {
-  return materialViewLabel(value)
 }
 function closeCandidateDialog(value: boolean): void {
   if (!value) emit('close-candidates')
@@ -203,14 +222,15 @@ function onTargetChange(row: BomRowView, value: string): void {
         </template>
         <div class="bom-example">
           <p class="bom-example-title">{{ t('materials.example-bom-lines-click-to-insert') }}</p>
-          <div
+          <button
+            type="button"
             v-for="example in ['RC0603FR-0710KL', 'CL10B104KB8NNNC', '10kΩ 0603 ±1% 1/10W', '0603']"
             :key="example"
             class="bom-example-row"
-            @click="text = example"
+            @click="insertExample(example)"
           >
             <code>{{ example }}</code>
-          </div>
+          </button>
         </div>
       </el-popover>
       <el-popover placement="bottom-start" :width="560" trigger="click">
@@ -258,10 +278,18 @@ function onTargetChange(row: BomRowView, value: string): void {
       <div v-show="!inputCollapsed" class="section-body">
         <div
           class="bom-upload"
+          :class="{ 'is-dragging': dragging }"
           role="button"
-          tabindex="0"
+          :tabindex="importing ? -1 : 0"
+          :aria-disabled="importing"
           @click="importFile"
           @keyup.enter="importFile"
+          @keydown.space.prevent
+          @keyup.space.prevent="importFile"
+          @dragenter="enterDrop"
+          @dragover="enterDrop"
+          @dragleave="leaveDrop"
+          @drop.prevent="finishDrop"
         >
           <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
           <div class="el-upload__text"
@@ -315,7 +343,7 @@ function onTargetChange(row: BomRowView, value: string): void {
             >{{ t('materials.next-issue') }}</el-button
           >
           <span class="results-selected">{{
-            tr(`已选 ${selected.length} 行`, `${selected.length} rows selected`)
+            t('materials.rows-selected', { length: String(selected.length) })
           }}</span>
           <el-button size="small" :disabled="busy || rows.length === 0" @click="toggleAll">{{
             t('materials.select-entire-batch')
@@ -330,9 +358,7 @@ function onTargetChange(row: BomRowView, value: string): void {
             :title="t('materials.apply-verified-catalog-parts-to-selected-rows')"
             :disabled="busy || !selected.length"
             @click="autoSelected"
-            >{{
-              tr(`应用已核验 (${selected.length})`, `Apply verified (${selected.length})`)
-            }}</el-button
+            >{{ t('materials.apply-verified', { length: String(selected.length) }) }}</el-button
           >
         </span>
       </div>
@@ -358,7 +384,7 @@ function onTargetChange(row: BomRowView, value: string): void {
           <template #default="{ row }">
             <el-checkbox
               :model-value="selectedIds.has(row.id)"
-              :aria-label="tr(`勾选来源第${row.ordinal}行`, `Select source row ${row.ordinal}`)"
+              :aria-label="t('materials.select-source-row', { ordinal: String(row.ordinal) })"
               @change="toggleRow(row.id)"
             />
           </template>
@@ -371,7 +397,7 @@ function onTargetChange(row: BomRowView, value: string): void {
         <el-table-column :label="t('materials.category')" width="100">
           <template #default="{ row }">
             <el-tag v-if="row.recognized === true" size="small" type="info">{{
-              categoryLabel(row.category)
+              row.category
             }}</el-tag>
             <el-tag v-else size="small" type="warning">{{ t('materials.unrecognized') }}</el-tag>
           </template>
@@ -459,7 +485,7 @@ function onTargetChange(row: BomRowView, value: string): void {
               row.pendingReason
             }}</div>
             <span v-if="row.candidateCount" class="bom-candidate-count wb-tabular">{{
-              tr(`候选 ${row.candidateCount}`, `${row.candidateCount} candidates`)
+              t('materials.candidates', { candidateCount: String(row.candidateCount) })
             }}</span>
           </template>
         </el-table-column>
@@ -517,7 +543,7 @@ function onTargetChange(row: BomRowView, value: string): void {
     >
       <template v-if="candidateRun">
         <p class="bom-candidate-source">
-          {{ tr(`行 ${candidateRowId}`, `Row ${candidateRowId}`) }} ·
+          {{ t('materials.row-bom-match-panel', { candidateRowId: String(candidateRowId) }) }} ·
           {{ candidatePoolSummary(candidateRun.view) }}
         </p>
         <CandidateResults
@@ -547,7 +573,7 @@ function onTargetChange(row: BomRowView, value: string): void {
 <style scoped>
 .bom-panel {
   padding: var(--tool-card-padding);
-  background: var(--el-bg-color, #fff);
+  background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-light);
   border-radius: var(--tool-radius-card);
 }
@@ -606,6 +632,28 @@ function onTargetChange(row: BomRowView, value: string): void {
   cursor: pointer;
   border: 1px dashed var(--el-border-color);
   border-radius: var(--tool-radius-sm, 4px);
+}
+
+.bom-upload.is-dragging {
+  border-color: var(--tool-wb-accent);
+  background: var(--tool-wb-selected);
+}
+
+.bom-example-row {
+  display: block;
+  width: 100%;
+  text-align: left;
+  padding: 8px;
+  border: 1px solid var(--tool-wb-border);
+  border-radius: var(--tool-radius-sm);
+  background: var(--tool-wb-surface);
+  color: var(--tool-wb-text-primary);
+  cursor: pointer;
+}
+
+.bom-example-row:hover,
+.bom-example-row:focus-visible {
+  background: var(--tool-wb-selected);
 }
 
 .el-icon--upload {

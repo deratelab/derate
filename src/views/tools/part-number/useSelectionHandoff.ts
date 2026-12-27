@@ -1,9 +1,11 @@
+import { categoryText } from './materialPresentation'
+import { t } from '@/composables/useLocale'
 import { nextTick, onActivated, watch } from 'vue'
 import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Router } from 'vue-router'
 import type { SpecFormState } from './panels/spec-form-state'
-import { PART_CATEGORY_LABELS, type RuleCategory as PartCategory } from '@/domain/part-number'
+import { type RuleCategory as PartCategory } from '@/domain/part-number'
 import type { MaterialWorkspaceTarget } from './materialWorkspaceNavigation'
 import {
   clearCalculatorLinkage,
@@ -50,7 +52,7 @@ export function useSelectionHandoff({
         await catalog.loadFacts()
         catalog.localProjectionForRun()
       } catch {
-        ElMessage.error('Catalog 1.0 尚未就绪，未提交本次计算器匹配。')
+        ElMessage.error(t('materials.catalog-not-ready-handoff'))
         return
       }
     }
@@ -60,11 +62,15 @@ export function useSelectionHandoff({
     if (hasDifferentNonEmptyFormDraft(category, handoff.formFields)) {
       try {
         await ElMessageBox.confirm(
-          `目标「${PART_CATEGORY_LABELS[category]}」规格表单已有未提交条件，是否替换为来自「${handoff.calculatorName} · ${handoff.slotLabel}」的计算参数并自动匹配？`,
-          '替换规格表单确认',
+          t('materials.replace-calculation-draft', {
+            category: categoryText(category),
+            calculator: handoff.calculatorName,
+            slot: handoff.slotLabel
+          }),
+          t('materials.confirm-form-replacement'),
           {
-            confirmButtonText: '替换并匹配',
-            cancelButtonText: '保留原草稿',
+            confirmButtonText: t('materials.replace-and-match'),
+            cancelButtonText: t('materials.keep-existing-draft'),
             type: 'warning'
           }
         )

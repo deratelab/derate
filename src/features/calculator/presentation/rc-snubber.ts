@@ -1,3 +1,4 @@
+import { t } from '@/composables/useLocale'
 /** RC 吸收计算器的默认草稿和展示；纯公式由电气领域提供。 */
 import {
   checkedGroups,
@@ -32,18 +33,25 @@ export function checkSnubberParts(
   reference: SnubberResult,
   selected: { rs?: number; cs?: number }
 ): CalcResultGroup[] {
-  const group: CalcResultGroup = { title: '实选元件验算', items: [] }
+  const group: CalcResultGroup = {
+    title: t('calculator.selected-component-verification'),
+    items: []
+  }
   if (selected.rs !== undefined) {
     const deviation = (selected.rs / reference.rs - 1) * 100
-    if (!Number.isFinite(deviation)) throw new Error('实选阻值偏差不可表示')
+    if (!Number.isFinite(deviation))
+      throw new Error(t('calculator.snubber-resistance-deviation-invalid'))
     group.items.push({
-      label: '实选 Rs',
+      label: t('calculator.selected-rs'),
+      numericPolicy: selected.rs === 0 ? 'nonnegative' : undefined,
       value: formatResistance(selected.rs),
       unit: '',
       description:
         selected.rs === 0
-          ? '0 Ω 无阻尼作用，请重新选型'
-          : `相对理论阻值偏差 ${deviation.toFixed(2)}%`
+          ? t('calculator.snubber-zero-no-damping')
+          : t('calculator.snubber-resistance-deviation', {
+              deviation: String(deviation.toFixed(2))
+            })
     })
   }
   if (selected.cs !== undefined) {
@@ -51,45 +59,48 @@ export function checkSnubberParts(
     const displayPower =
       power > 0 && power < 5e-5 ? power.toExponential(3) + ' W' : formatPower(power)
     group.items.push(
-      { label: '实选 Cs', value: formatCapacitance(selected.cs), unit: '' },
+      { label: t('calculator.selected-cs'), value: formatCapacitance(selected.cs), unit: '' },
       {
-        label: '实选 Cs 的 ΔV 能量功率估算',
+        label: t('calculator.estimated-v-energy-power-for-selected-cs'),
+        numericPolicy: input.vpeak === input.vdc ? 'nonnegative' : undefined,
         value: displayPower,
         unit: '',
-        description: '按每周期一次完整充放电估算，不用于额定功率选型'
+        description: t('calculator.estimated-from-one-complete-charge-discharge-per-cycle-not-for')
       }
     )
   }
-  const zero = selected.rs === 0 ? ['实选 Rs'] : []
-  if (input.vpeak === input.vdc) zero.push('实选 Cs 的 ΔV 能量功率估算')
-  return group.items.length ? checkedGroups([group], zero) : []
+  return group.items.length ? checkedGroups([group]) : []
 }
 
 /** 格式化 Snubber 结果 */
 export function formatSnubberResult(r: SnubberResult): CalcResultGroup[] {
-  return checkedGroups(
-    [
-      {
-        title: '吸收电路参数',
-        items: [
-          {
-            label: '吸收电容 Cs',
-            highlight: true,
-            value: formatCapacitance(r.cs),
-            unit: '',
-            description: '高 dv/dt 陶瓷电容 (C0G/NP0)'
-          },
-          { label: '吸收电阻 Rs', highlight: true, value: formatResistance(r.rs), unit: '' },
-          {
-            label: 'ΔV 能量功率估算',
-            value: formatPower(r.rsPower),
-            unit: '',
-            description:
-              '假设电容跨压为 Vpeak−Vdc，且每周期一次完整充放电；不代表实际总损耗，不用于额定功率选型'
-          }
-        ]
-      }
-    ],
-    r.rsPower === 0 ? ['ΔV 能量功率估算'] : []
-  )
+  return checkedGroups([
+    {
+      title: t('calculator.snubber-parameters'),
+      items: [
+        {
+          label: t('calculator.snubber-capacitor-cs'),
+          highlight: true,
+          value: formatCapacitance(r.cs),
+          unit: '',
+          description: t('calculator.high-dv-dt-ceramic-capacitor-c0g-np0')
+        },
+        {
+          label: t('calculator.snubber-resistor-rs'),
+          highlight: true,
+          value: formatResistance(r.rs),
+          unit: ''
+        },
+        {
+          label: t('calculator.estimated-v-energy-power'),
+          numericPolicy: r.rsPower === 0 ? 'nonnegative' : undefined,
+          value: formatPower(r.rsPower),
+          unit: '',
+          description: t(
+            'calculator.assumes-capacitor-voltage-vpeak-vdc-and-one-complete-charge-discharge'
+          )
+        }
+      ]
+    }
+  ])
 }

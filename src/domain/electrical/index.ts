@@ -81,3 +81,5 @@ export {
   type CurrentSenseResult,
   calculateCurrentSense
 } from './resistor-network'
+
+export { ElectricalCalculationError, type ElectricalErrorCode } from './calculation-error'

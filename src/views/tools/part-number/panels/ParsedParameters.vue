@@ -84,7 +84,7 @@ async function copyDescription(): Promise<void> {
     </div>
 
     <p v-if="identity.resistorDescription?.missing.length" data-testid="resistor-parse-missing">
-      {{ t('materials.not-provided-2') }}{{ identity.resistorDescription.missing.join('、') }}
+      {{ t('materials.not-provided-prefix') }}{{ identity.resistorDescription.missing.join('、') }}
     </p>
     <el-descriptions
       v-if="paramsOf(identity.params).length > 0"

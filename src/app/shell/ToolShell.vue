@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import breakpoints from '@/styles/breakpoints.module.scss'
 /**
  * 工具台外壳组件（Workspace Shell）
  *
@@ -49,14 +50,14 @@ const calculatorNavGroups = computed(() => buildCalculatorNavGroups(toolRegistry
 const activeNav = computed(() =>
   resolveActiveNav(toolRegistry, route.matched.find((record) => record.meta.toolId)?.path ?? '')
 )
-const isCircuitCalcWorkspace = computed(() => activeNav.value.workspaceId === 'buck-calculator')
+const isCircuitCalcWorkspace = computed(() => activeNav.value.workspaceId === 'circuit-calc')
 /** 运行期最近使用的计算器路由（感知 Buck/Boost 快速纹波子模式，仅本会话内存记忆，重启恢复默认 Buck） */
 const DEFAULT_CIRCUIT_CALC_ROUTE = '/tools/circuit-calc/buck'
 const lastCircuitCalcRoute = ref(DEFAULT_CIRCUIT_CALC_ROUTE)
 watch(
   () => [activeNav.value.workspaceId, route.path, route.query.mode] as const,
   ([workspaceId, currentPath, rawMode]) => {
-    if (workspaceId === 'buck-calculator' && currentPath) {
+    if (workspaceId === 'circuit-calc' && currentPath) {
       const supportsRippleSubmode =
         currentPath === '/tools/circuit-calc/buck' || currentPath === '/tools/circuit-calc/boost'
       const submode = supportsRippleSubmode ? resolveConverterSubmode(rawMode) : 'design'
@@ -135,11 +136,11 @@ function syncCalcCompact(matches: boolean) {
 
 onMounted(() => {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    mediaQuery = window.matchMedia('(max-width: 1280px)')
+    mediaQuery = window.matchMedia(`(max-width: ${breakpoints.narrow})`)
     syncNarrow(mediaQuery.matches)
     mediaQuery.addEventListener?.('change', onMediaChange)
 
-    calcCompactQuery = window.matchMedia('(max-width: 1080px)')
+    calcCompactQuery = window.matchMedia(`(max-width: ${breakpoints.calcNav})`)
     syncCalcCompact(calcCompactQuery.matches)
     calcCompactQuery.addEventListener?.('change', onCalcCompactChange)
   }
@@ -273,7 +274,7 @@ function navigateTo(path: string) {
     }
   }
   // 优先级 2：切回电路计算工作区时，优先恢复本轮会话最近使用的计算器（含子模式）。
-  if (targetWorkspaceId === 'buck-calculator') {
+  if (targetWorkspaceId === 'circuit-calc') {
     const remembered = lastCircuitCalcRoute.value
     const rememberedPath = router.resolve(remembered).path
     const hasRemembered = toolRegistry.some((tool) => tool.route === rememberedPath)

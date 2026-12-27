@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
-import { materialViewLabel } from '../materialViewLabel'
+import { t } from '@/composables/useLocale'
+import { categoryText } from '../materialPresentation'
 /**
  * 智能选型主输入面板：承接「自动识别 / 指定品类模糊检索 / 显式仅解析料号」三类底层查询意图。
  *
@@ -12,7 +12,7 @@ import { CopyDocument } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import type { BusinessRunView } from '@/features/materials/engine'
-import { PART_CATEGORY_LABELS, type PartCategory, type RuleCategory } from '@/domain/part-number'
+import { type PartCategory, type RuleCategory } from '@/domain/part-number'
 import type { PassiveWorkspaceCategory } from '../materialWorkspaceNavigation'
 import type { SmartParseScope, SmartQueryIntent, SmartRecentQuery } from '../sessionView'
 import CandidateResults from './CandidateResults.vue'
@@ -39,19 +39,54 @@ import { acceptMaterialSubmitShortcut } from './materialSubmitShortcut'
 defineOptions({ name: 'SmartSelectionPanel' })
 
 const INTENT_OPTIONS: readonly { id: SmartQueryIntent; label: string }[] = [
-  { id: 'auto', label: '自动识别' },
-  { id: 'fuzzy', label: '品类模糊' },
-  { id: 'parse', label: '料号解析' }
+  {
+    id: 'auto',
+    get label() {
+      return t('materials.auto-detect')
+    }
+  },
+  {
+    id: 'fuzzy',
+    get label() {
+      return t('materials.category-fuzzy-search')
+    }
+  },
+  {
+    id: 'parse',
+    get label() {
+      return t('materials.part-number-parsing')
+    }
+  }
 ]
 
 const PASSIVE_SCOPE_OPTIONS: readonly { id: PassiveWorkspaceCategory; label: string }[] = [
-  { id: 'resistor', label: '电阻' },
-  { id: 'mlcc', label: '电容 (MLCC)' },
-  { id: 'inductor', label: '电感' }
+  {
+    id: 'resistor',
+    get label() {
+      return t('materials.resistor')
+    }
+  },
+  {
+    id: 'mlcc',
+    get label() {
+      return t('materials.capacitor-mlcc-ascii')
+    }
+  },
+  {
+    id: 'inductor',
+    get label() {
+      return t('materials.inductor')
+    }
+  }
 ]
 
 const PARSE_SCOPE_OPTIONS: readonly { id: SmartParseScope; label: string }[] = [
-  { id: 'auto', label: '不限品类' },
+  {
+    id: 'auto',
+    get label() {
+      return t('materials.any-category')
+    }
+  },
   ...PASSIVE_SCOPE_OPTIONS
 ]
 
@@ -140,13 +175,9 @@ const hasAmbiguity = computed(
 )
 const isHeroEmpty = computed(() => props.intent === 'auto' && !props.run && !props.busy)
 
-const fuzzyCategoryLabel = computed(() =>
-  materialViewLabel(PART_CATEGORY_LABELS[props.fuzzyCategory])
-)
+const fuzzyCategoryLabel = computed(() => categoryText(props.fuzzyCategory))
 const parseScopeLabel = computed(() =>
-  props.parseCategory === 'auto'
-    ? t('materials.any-category')
-    : materialViewLabel(PART_CATEGORY_LABELS[props.parseCategory])
+  props.parseCategory === 'auto' ? t('materials.any-category') : categoryText(props.parseCategory)
 )
 
 const submitButtonLabel = computed(() => {
@@ -157,20 +188,20 @@ const submitButtonLabel = computed(() => {
 
 const inputPlaceholder = computed(() => {
   if (props.intent === 'fuzzy') {
-    return tr(
-      `输入${fuzzyCategoryLabel.value}规格或描述（如 ${FUZZY_EXAMPLES[props.fuzzyCategory][0]}，Ctrl+Enter 搜索）`,
-      `Enter ${fuzzyCategoryLabel.value} specifications or description (e.g. ${FUZZY_EXAMPLES[props.fuzzyCategory][0]}, Ctrl+Enter to search)`
-    )
+    return t('materials.enter-specifications-or-description-e-g-ctrl-enter-to-search', {
+      value: String(fuzzyCategoryLabel.value),
+      value2: String(FUZZY_EXAMPLES[props.fuzzyCategory][0])
+    })
   }
   if (props.intent === 'parse') {
     const scopeHint =
       props.parseCategory === 'auto'
-        ? t('materials.any-category-2')
-        : tr(`按${parseScopeLabel.value}解析`, ` in ${parseScopeLabel.value}`)
-    return tr(
-      `输入完整料号${scopeHint}（如 ${PARSE_EXAMPLES[props.parseCategory][0]}，Ctrl+Enter 解析）`,
-      `Enter full part number${scopeHint} (e.g. ${PARSE_EXAMPLES[props.parseCategory][0]}, Ctrl+Enter to parse)`
-    )
+        ? t('materials.any-category-suffix')
+        : t('materials.in', { value: String(parseScopeLabel.value) })
+    return t('materials.enter-full-part-number-e-g-ctrl-enter-to-parse', {
+      scopeHint: String(scopeHint),
+      value: String(PARSE_EXAMPLES[props.parseCategory][0])
+    })
   }
   return t('materials.enter-full-part-number-specification-or-description-ctrl-enter-to')
 })
@@ -210,7 +241,7 @@ const resolvedCategory = computed<PartCategory | null>(
     null
 )
 const resolvedCategoryLabel = computed(() =>
-  resolvedCategory.value ? materialViewLabel(PART_CATEGORY_LABELS[resolvedCategory.value]) : ''
+  resolvedCategory.value ? categoryText(resolvedCategory.value) : ''
 )
 const resolvedPassiveCategory = computed<RuleCategory | null>(() => {
   const value = resolvedCategory.value
@@ -359,57 +390,57 @@ function addChecked(): void {
                 :data-testid="`smart-intent-${option.id}`"
                 @click="emit('update:intent', option.id)"
               >
-                {{ materialViewLabel(option.label) }}
+                {{ option.label }}
               </button>
             </div>
 
-            <template v-if="intent === 'fuzzy'">
-              <span class="smart-toolbar-divider" aria-hidden="true"></span>
-              <div
-                key="fuzzy-scope"
-                class="smart-pill-group"
-                role="radiogroup"
-                :aria-label="t('materials.fuzzy-search-category')"
-                data-testid="smart-fuzzy-category-group"
-              >
-                <button
-                  v-for="option in PASSIVE_SCOPE_OPTIONS"
-                  :key="`fuzzy-${option.id}`"
-                  type="button"
-                  role="radio"
-                  class="smart-pill"
-                  :aria-checked="fuzzyCategory === option.id"
-                  :data-testid="`smart-fuzzy-cat-${option.id}`"
-                  @click="emit('update:fuzzy-category', option.id)"
+            <div class="smart-scope-row">
+              <template v-if="intent === 'fuzzy'">
+                <div
+                  key="fuzzy-scope"
+                  class="smart-pill-group"
+                  role="radiogroup"
+                  :aria-label="t('materials.fuzzy-search-category')"
+                  data-testid="smart-fuzzy-category-group"
                 >
-                  {{ materialViewLabel(option.label) }}
-                </button>
-              </div>
-            </template>
+                  <button
+                    v-for="option in PASSIVE_SCOPE_OPTIONS"
+                    :key="`fuzzy-${option.id}`"
+                    type="button"
+                    role="radio"
+                    class="smart-pill"
+                    :aria-checked="fuzzyCategory === option.id"
+                    :data-testid="`smart-fuzzy-cat-${option.id}`"
+                    @click="emit('update:fuzzy-category', option.id)"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
+              </template>
 
-            <template v-else-if="intent === 'parse'">
-              <span class="smart-toolbar-divider" aria-hidden="true"></span>
-              <div
-                key="parse-scope"
-                class="smart-pill-group"
-                role="radiogroup"
-                :aria-label="t('materials.parsing-category-range')"
-                data-testid="smart-parse-category-group"
-              >
-                <button
-                  v-for="option in PARSE_SCOPE_OPTIONS"
-                  :key="`parse-${option.id}`"
-                  type="button"
-                  role="radio"
-                  class="smart-pill"
-                  :aria-checked="parseCategory === option.id"
-                  :data-testid="`smart-parse-cat-${option.id}`"
-                  @click="emit('update:parse-category', option.id)"
+              <template v-else-if="intent === 'parse'">
+                <div
+                  key="parse-scope"
+                  class="smart-pill-group"
+                  role="radiogroup"
+                  :aria-label="t('materials.parsing-category-range')"
+                  data-testid="smart-parse-category-group"
                 >
-                  {{ materialViewLabel(option.label) }}
-                </button>
-              </div>
-            </template>
+                  <button
+                    v-for="option in PARSE_SCOPE_OPTIONS"
+                    :key="`parse-${option.id}`"
+                    type="button"
+                    role="radio"
+                    class="smart-pill"
+                    :aria-checked="parseCategory === option.id"
+                    :data-testid="`smart-parse-cat-${option.id}`"
+                    @click="emit('update:parse-category', option.id)"
+                  >
+                    {{ option.label }}
+                  </button>
+                </div>
+              </template>
+            </div>
           </div>
           <span class="smart-shortcut-hint" aria-hidden="true">Ctrl+Enter</span>
         </div>
@@ -422,7 +453,7 @@ function addChecked(): void {
         :aria-label="t('materials.recent-queries')"
       >
         <span class="recent-label">{{
-          intent === 'parse' ? '最近解析' : t('materials.recent-queries')
+          intent === 'parse' ? t('materials.recent-parses') : t('materials.recent-queries')
         }}</span>
         <button
           class="guide-chip"
@@ -457,60 +488,110 @@ function addChecked(): void {
         }}{{ error }}
       </p>
 
-      <!-- 1. 自动识别结果 -->
-      <div v-if="intent === 'auto' && run" class="smart-outcome" data-testid="smart-outcome">
-        <div class="smart-request">
-          <p class="smart-status" :data-branch="runIntent">
-            <span>
-              {{ compactBranchLabel
-              }}<template v-if="resolvedCategoryLabel">：{{ resolvedCategoryLabel }}</template>
-            </span>
-            <el-button
-              v-if="resolvedPassiveCategory && !isPnOnly"
-              link
-              type="primary"
-              size="small"
-              class="smart-enter-category"
-              data-testid="enter-resolved-category"
-              @click="enterCategory"
-              >{{
-                tr(`进入${resolvedCategoryLabel}查询`, `Search ${resolvedCategoryLabel}`)
-              }}</el-button
+      <!-- 自动与模糊检索共用候选结果、分页及空态，只保留各自请求来源。 -->
+      <div
+        v-if="intent !== 'parse' && run"
+        class="smart-outcome"
+        :class="{ 'fuzzy-mode': intent === 'fuzzy' }"
+        :data-testid="intent === 'auto' ? 'smart-outcome' : 'smart-fuzzy-outcome'"
+      >
+        <template v-if="intent === 'auto'">
+          <div class="smart-request">
+            <p class="smart-status" :data-branch="runIntent">
+              <span>
+                {{ compactBranchLabel
+                }}<template v-if="resolvedCategoryLabel">：{{ resolvedCategoryLabel }}</template>
+              </span>
+              <el-button
+                v-if="resolvedPassiveCategory && !isPnOnly"
+                link
+                type="primary"
+                size="small"
+                class="smart-enter-category"
+                data-testid="enter-resolved-category"
+                @click="enterCategory"
+                >{{
+                  t('materials.search-smart-selection-panel', {
+                    resolvedCategoryLabel: String(resolvedCategoryLabel)
+                  })
+                }}</el-button
+              >
+            </p>
+            <p
+              class="smart-committed-source"
+              :data-testid="submittedChanged ? 'smart-committed-source' : 'smart-request-source'"
+              role="status"
             >
-          </p>
-          <p
-            class="smart-committed-source"
-            :data-testid="submittedChanged ? 'smart-committed-source' : 'smart-request-source'"
-            role="status"
-          >
-            <span v-if="submittedChanged">{{
-              t('materials.results-correspond-to-submitted-input')
-            }}</span>
-            <span v-else>{{ t('materials.submitted-input') }}</span>
+              <span v-if="submittedChanged">{{
+                t('materials.results-correspond-to-submitted-input')
+              }}</span>
+              <span v-else>{{ t('materials.submitted-input') }}</span>
+              <span class="smart-request-text">{{ submitted }}</span>
+              <el-button
+                size="small"
+                text
+                class="smart-request-copy"
+                :aria-label="
+                  t('materials.copy-submitted-input-smart-selection-panel', {
+                    submitted: String(submitted)
+                  })
+                "
+                :title="t('materials.copy-submitted-input')"
+                @click="copyCommittedSource"
+              >
+                <el-icon aria-hidden="true"><CopyDocument /></el-icon>
+              </el-button>
+            </p>
+            <p v-if="run.blocked" class="smart-error" role="alert">{{
+              hasAmbiguity
+                ? t(
+                    'materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity'
+                  )
+                : t(
+                    'materials.specification-matching-stopped-review-diagnostics-or-change-the-input'
+                  )
+            }}</p>
+          </div>
+        </template>
+        <template v-else>
+          <div class="smart-results-header">
+            <span
+              >{{
+                t('materials.keyword-search-smart-selection-panel', {
+                  fuzzyCategoryLabel: String(fuzzyCategoryLabel)
+                })
+              }}{{ candidatePoolSummary(run) }}</span
+            >
+            <el-button type="primary" size="small" :disabled="!canAddChecked" @click="addChecked">
+              {{ t('materials.add-to-selection-results') }}
+            </el-button>
+          </div>
+          <p class="smart-committed-source" data-testid="fuzzy-source" role="status">
+            <span>{{ t('materials.submitted-criteria-prefix') }}</span>
             <span class="smart-request-text">{{ submitted }}</span>
             <el-button
               size="small"
               text
               class="smart-request-copy"
-              :aria-label="tr(`复制已提交输入 ${submitted}`, `Copy submitted input ${submitted}`)"
+              :aria-label="
+                t('materials.copy-submitted-input-smart-selection-panel', {
+                  submitted: String(submitted)
+                })
+              "
               :title="t('materials.copy-submitted-input')"
               @click="copyCommittedSource"
             >
               <el-icon aria-hidden="true"><CopyDocument /></el-icon>
             </el-button>
           </p>
-          <p v-if="run.blocked" class="smart-error" role="alert">{{
-            hasAmbiguity
-              ? tr(
-                  t(
-                    'materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity'
-                  ),
-                  'Ambiguous parsing: original part number retained, no selectable identity.'
-                )
-              : t('materials.specification-matching-stopped-review-diagnostics-or-change-the-input')
-          }}</p>
-        </div>
-
+          <p v-if="run.blocked && hasAmbiguity" class="smart-error" role="alert">
+            {{
+              t(
+                'materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity'
+              )
+            }}
+          </p>
+        </template>
         <ParsedParameters
           v-if="isPnOnly"
           :identity="pnIdentity"
@@ -524,11 +605,11 @@ function addChecked(): void {
           :diagnostics="run.diagnostics"
           :blocked="run.blocked"
           mode="alerts"
-          testid-prefix="smart"
+          :testid-prefix="intent === 'auto' ? 'smart' : 'fixed'"
         />
 
         <template v-if="!isPnOnly && !run.blocked && rows.length">
-          <div class="smart-results-header">
+          <div v-if="intent === 'auto'" class="smart-results-header">
             <span>{{ candidatePoolSummary(run) }}</span>
             <el-button type="primary" size="small" :disabled="!canAddChecked" @click="addChecked">
               {{ t('materials.add-to-selection-results') }}
@@ -570,7 +651,11 @@ function addChecked(): void {
         </template>
         <el-empty
           v-else-if="!isPnOnly && !run.blocked && !run.opaqueCount"
-          :description="t('materials.no-candidates-returned')"
+          :description="
+            intent === 'auto'
+              ? t('materials.no-candidates-returned')
+              : t('materials.no-matches-found')
+          "
           :image-size="60"
         >
           <p
@@ -582,119 +667,9 @@ function addChecked(): void {
           <el-button
             v-if="canReportMissingSpec"
             size="small"
-            data-testid="smart-feedback-missing-spec"
-            @click="emit('feedback-missing-spec')"
-          >
-            {{ t('materials.report-missing-specifications') }}
-          </el-button>
-        </el-empty>
-      </div>
-
-      <!-- 2. 指定品类模糊检索结果 -->
-      <div
-        v-else-if="intent === 'fuzzy' && run"
-        class="smart-outcome fuzzy-mode"
-        data-testid="smart-fuzzy-outcome"
-      >
-        <div class="smart-results-header">
-          <span
-            >{{
-              tr(`模糊搜索（${fuzzyCategoryLabel}）：`, `Keyword search (${fuzzyCategoryLabel}): `)
-            }}{{ candidatePoolSummary(run) }}</span
-          >
-          <el-button type="primary" size="small" :disabled="!canAddChecked" @click="addChecked">
-            {{ t('materials.add-to-selection-results') }}
-          </el-button>
-        </div>
-        <p class="smart-committed-source" data-testid="fuzzy-source" role="status">
-          <span>{{ t('materials.submitted-criteria-2') }}</span>
-          <span class="smart-request-text">{{ submitted }}</span>
-          <el-button
-            size="small"
-            text
-            class="smart-request-copy"
-            :aria-label="tr(`复制已提交输入 ${submitted}`, `Copy submitted input ${submitted}`)"
-            :title="t('materials.copy-submitted-input')"
-            @click="copyCommittedSource"
-          >
-            <el-icon aria-hidden="true"><CopyDocument /></el-icon>
-          </el-button>
-        </p>
-        <p v-if="run.blocked && hasAmbiguity" class="smart-error" role="alert">
-          {{
-            tr(
-              t(
-                'materials.ambiguous-parsing-original-part-number-kept-without-a-selectable-identity'
-              ),
-              'Ambiguous parsing: original part number retained, no selectable identity.'
-            )
-          }}
-        </p>
-        <ParsedParameters
-          v-if="isPnOnly"
-          :identity="pnIdentity"
-          :summary="pnSummary"
-          packing-text=""
-          actions="none"
-        />
-        <SpecUnderstandingDetails
-          v-else
-          :evidence="evidence"
-          :diagnostics="run.diagnostics"
-          :blocked="run.blocked"
-          testid-prefix="fixed"
-          mode="alerts"
-        />
-        <template v-if="!isPnOnly && !run.blocked && rows.length">
-          <CandidateResultGroups
-            v-if="groups?.length"
-            :groups="groups"
-            :run-id="run.id"
-            :complete="run.complete"
-            :state="groupView"
-            @page="(key, page) => emit('group-page', key, page)"
-            @add="emit('add', $event)"
-            @detail="emit('detail', $event)"
-            @toggle="emit('toggle', $event)"
-          />
-          <CandidateResults
-            v-else
-            :rows="rows"
-            @add="emit('add', $event)"
-            @detail="emit('detail', $event)"
-            @toggle="emit('toggle', $event)"
-            @next-page="emit('next-page')"
-            @previous-page="emit('previous-page')"
-          />
-          <CandidatePoolPaging
-            v-if="run && (hasMore || hasPrevious)"
-            :offset="pageOffset"
-            :loaded-count="rows.length"
-            :total-count="totalCount ?? null"
-            :available-count="run.availableCount"
-            :complete="run.complete"
-            :has-more="hasMore"
-            :has-previous="hasPrevious"
-            :busy="busy"
-            @next-page="emit('next-page')"
-            @previous-page="emit('previous-page')"
-          />
-        </template>
-        <el-empty
-          v-else-if="!isPnOnly && !run.blocked && !run.opaqueCount"
-          :description="t('materials.no-matches-found')"
-          :image-size="60"
-        >
-          <p
-            v-if="shouldSuggestMlccPackage(run) && !busy && !error && !catalogDegraded"
-            data-testid="mlcc-package-suggestion"
-          >
-            {{ t('materials.mlcc-package-suggestion') }}
-          </p>
-          <el-button
-            v-if="canReportMissingSpec"
-            size="small"
-            data-testid="fuzzy-feedback-missing-spec"
+            :data-testid="
+              intent === 'auto' ? 'smart-feedback-missing-spec' : 'fuzzy-feedback-missing-spec'
+            "
             @click="emit('feedback-missing-spec')"
           >
             {{ t('materials.report-missing-specifications') }}
@@ -711,10 +686,10 @@ function addChecked(): void {
       >
         <p class="smart-committed-source" data-testid="parse-source" role="status">
           {{
-            tr(
-              `来源：${submitted}（范围：${parseScopeLabel}）`,
-              `Source: ${submitted} (scope: ${parseScopeLabel})`
-            )
+            t('materials.source-scope', {
+              submitted: String(submitted),
+              parseScopeLabel: String(parseScopeLabel)
+            })
           }}
         </p>
         <ParsedParameters
@@ -751,12 +726,7 @@ function addChecked(): void {
         />
         <el-empty
           v-else-if="!run.opaqueCount"
-          :description="
-            tr(
-              t('materials.part-number-not-recognized-or-no-match-found'),
-              'Unrecognized part number or no match'
-            )
-          "
+          :description="t('materials.part-number-not-recognized-or-no-match-found')"
           :image-size="80"
         />
         <CandidatePoolPaging
@@ -820,7 +790,7 @@ function addChecked(): void {
   width: 100%;
   padding: 8px 10px;
   background: var(--tool-wb-surface);
-  border-radius: 12px;
+  border-radius: var(--tool-radius-card);
   box-shadow: 0 0 0 1px var(--tool-wb-border);
   box-sizing: border-box;
   transition:
@@ -836,7 +806,7 @@ function addChecked(): void {
   width: min(720px, 94%);
   padding: 16px 18px 12px;
   margin-top: max(24px, calc(50vh - 236px));
-  border-radius: 20px;
+  border-radius: var(--tool-radius-pill);
   box-shadow:
     0 0 0 1px var(--tool-wb-border),
     0 8px 32px rgb(0 0 0 / 9%);
@@ -885,11 +855,16 @@ function addChecked(): void {
 }
 
 .smart-toolbar-controls {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-rows: auto minmax(32px, auto);
   align-items: center;
   gap: 6px 8px;
+  min-height: 32px;
   min-width: 0;
+}
+
+.smart-scope-row {
+  min-height: 32px;
 }
 
 .smart-pill-group {
@@ -907,7 +882,7 @@ function addChecked(): void {
   cursor: pointer;
   background-color: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--tool-radius-control);
   appearance: none;
 }
 
@@ -927,13 +902,6 @@ function addChecked(): void {
   color: var(--tool-wb-accent, var(--el-color-primary));
   background-color: var(--tool-wb-selected, var(--el-color-primary-light-9));
   border-color: var(--tool-wb-accent, var(--el-color-primary));
-}
-
-.smart-toolbar-divider {
-  width: 1px;
-  height: 16px;
-  background: var(--tool-wb-border, var(--el-border-color));
-  flex-shrink: 0;
 }
 
 .smart-shortcut-hint {

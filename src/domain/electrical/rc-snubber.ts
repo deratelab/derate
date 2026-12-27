@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 /**
  * RC 吸收电路 (Snubber) 计算器
  *
@@ -34,7 +35,10 @@ export function calculateSnubber(input: SnubberInput): SnubberResult {
   positive(cp, '寄生电容')
   positive(fsw, '开关频率')
   if (!Number.isFinite(vdc) || vdc < 0 || !Number.isFinite(vpeak) || vpeak < vdc)
-    throw new Error('电压必须满足 0 ≤ Vdc ≤ Vpeak')
+    throw new ElectricalCalculationError(
+      'voltages-must-satisfy-0-vdc-vpeak',
+      '电压必须满足 0 ≤ Vdc ≤ Vpeak'
+    )
   const pi = Math.PI
 
   // 当前模型以 Cp 作为外加吸收电容 Cs 的参考值。
@@ -66,7 +70,11 @@ export function estimateSnubberParasiticCapacitance(
   positive(originalFrequency, '并接前振铃频率')
   positive(loadedFrequency, '并接后振铃频率')
   positive(addedCapacitance, '试验电容 Cadd')
-  if (originalFrequency <= loadedFrequency) throw new Error('并接前的振铃频率必须高于并接后')
+  if (originalFrequency <= loadedFrequency)
+    throw new ElectricalCalculationError(
+      'unloaded-ringing-frequency-must-exceed-loaded-ringing-frequency',
+      '并接前的振铃频率必须高于并接后'
+    )
 
   // (f₀/f₁)²−1 = (f₀/f₁−1)(f₀/f₁+1)；近似等频时先相减保留频差。
   const ratioDelta = (originalFrequency - loadedFrequency) / loadedFrequency

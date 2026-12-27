@@ -220,7 +220,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   background: var(--tool-wb-surface);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 6px;
+  border-radius: var(--tool-radius-control);
   transition:
     background-color 0.14s,
     border-color 0.14s,
@@ -274,7 +274,7 @@ onBeforeUnmount(() => {
   padding: 6px;
   background: var(--tool-wb-raised);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 8px;
+  border-radius: var(--tool-radius-card);
   box-shadow: var(--tool-wb-shadow-overlay);
   flex-direction: column;
   gap: 2px;
@@ -301,7 +301,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--tool-radius-control);
   transition:
     background-color 0.12s,
     color 0.12s;

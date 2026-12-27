@@ -1,4 +1,4 @@
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed, ref } from 'vue'
 import type { SelectionColumnKey } from '@/features/materials/part-number/selection-columns'
 import type { MaterialService } from '@/features/materials'
@@ -56,9 +56,11 @@ export function useSelectionOutput({
     await act(async (isCurrent) => {
       const result = await application.clearSelections()
       if (!isCurrent()) return
-      notice.value = `已清空当前活动选型 ${result.removed} 条${
-        result.retained ? `；${result.retained} 条已核验选用记录保留在历史` : ''
-      }`
+      notice.value =
+        t('materials.cleared-active-selection', { removed: String(result.removed) }) +
+        (result.retained
+          ? t('materials.retained-verified-history', { retained: String(result.retained) })
+          : '')
     })
   }
   function warningNotice(): string {
@@ -89,7 +91,7 @@ export function useSelectionOutput({
         const saved = await saveSelectionExport(`选型清单.${format}`, result.bytes)
         if (!isCurrent()) return
         notice.value = saved
-          ? tr(`已导出 ${format}`, `Exported ${format}`)
+          ? t('materials.exported', { format: String(format) })
           : t('materials.export-canceled')
         if (saved && warning) notice.value += '；' + warning
         if (saved && result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
@@ -111,10 +113,9 @@ export function useSelectionOutput({
         const outcome = await writeTextToClipboard(text)
         if (!isCurrent()) return
         if (!outcome.ok) throw new Error(`复制失败：${outcome.reason}`)
-        notice.value = tr(
-          `已复制 ${matrix.rows.length} 条选型结果到剪贴板`,
-          `Copied ${matrix.rows.length} selection results to clipboard`
-        )
+        notice.value = t('materials.copied-selection-results-to-clipboard', {
+          length: String(matrix.rows.length)
+        })
         if (warning) notice.value += '；' + warning
         if (result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
       },

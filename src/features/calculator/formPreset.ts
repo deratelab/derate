@@ -1,3 +1,4 @@
+import { t } from '@/composables/useLocale'
 import { ElMessage } from 'element-plus'
 import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
 import {
@@ -14,7 +15,7 @@ export function numOrRaw(raw: string): number | string {
 export function reportPresetSave(
   result: SaveCalcPresetResult,
   success: string,
-  { invalid = '参数包含未完成或非法数值' }: { invalid?: string } = {}
+  { invalid = t('calculator.incomplete-or-invalid-parameters') }: { invalid?: string } = {}
 ): void {
   if (result.ok) {
     ElMessage.success(success)
@@ -25,13 +26,13 @@ export function reportPresetSave(
       ? invalid
       : result.reason === 'storage'
         ? calcPresetErrorMessage(result.error)
-        : '参数无效'
-  ElMessage.error('保存预设失败：' + detail)
+        : t('calculator.invalid-parameters')
+  ElMessage.error(t('calculator.could-not-save-preset') + detail)
 }
 
 export function readFormPreset(result: LoadCalcPresetResult) {
   if (result.ok) return result.payload
-  if (result.reason === 'empty') ElMessage.info('暂无已保存的预设')
-  else ElMessage.error('恢复预设失败：数据损坏或不适用于当前工具，已保留当前输入')
+  if (result.reason === 'empty') ElMessage.info(t('calculator.no-saved-preset'))
+  else ElMessage.error(t('calculator.the-preset-is-invalid-for-this-tool-current-inputs-were'))
   return null
 }

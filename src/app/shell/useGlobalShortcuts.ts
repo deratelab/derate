@@ -3,7 +3,7 @@
  *
  * - Ctrl+K / Meta+K：唤起 / 关闭工具搜索弹窗（el-dialog + 键盘导航）
  * - 弹窗打开时：↑ / ↓ 移动选中、Enter 跳转、Esc 关闭（el-dialog 默认行为）
- * - Ctrl+1..5：按 toolRegistry 顺序快速切换前 5 个工具
+ * - Ctrl+1..9：按 toolRegistry 顺序快速切换全部九个工具
  *
  * 挂载：DesktopApp.vue setup 中调用一次，内部在 onMounted 绑定 window keydown。
  */
@@ -57,8 +57,18 @@ const commands: ToolSearchEntry[] = Object.entries(themes).map(([mode, label]) =
   action: () => setTheme(mode as ThemeMode)
 }))
 
-/** Ctrl+1..5 对应的 e.code 值 */
-const QUICK_TOOL_CODES = ['Digit1', 'Digit2', 'Digit3', 'Digit4', 'Digit5'] as const
+/** Ctrl+1..9 对应的 e.code 值 */
+const QUICK_TOOL_CODES = [
+  'Digit1',
+  'Digit2',
+  'Digit3',
+  'Digit4',
+  'Digit5',
+  'Digit6',
+  'Digit7',
+  'Digit8',
+  'Digit9'
+] as const
 export const TOOL_SEARCH_KEY = 'k'
 
 export function quickToolShortcutLabel(index: number): string {
@@ -120,7 +130,7 @@ export function useGlobalShortcuts() {
       .map(translatedTool)
   })
 
-  /** Ctrl+1..5 快速切换的工具（注册表顺序前 5 个） */
+  /** Ctrl+1..9 快速切换的工具（注册表顺序前 5 个） */
   const quickTools = useQuickTools()
 
   /** 关键词变化时回到列表首项 */
@@ -163,7 +173,7 @@ export function useGlobalShortcuts() {
     searchVisible.value = false
   }
 
-  /** 全局 keydown 处理（Ctrl+K / 弹窗导航 / Ctrl+1..5） */
+  /** 全局 keydown 处理（Ctrl+K / 弹窗导航 / Ctrl+1..9） */
   function handleGlobalKeydown(event: KeyboardEvent) {
     if (event.defaultPrevented || event.isComposing || event.keyCode === 229) return
     // Ctrl+K / Meta+K：唤起 / 关闭搜索
@@ -200,7 +210,7 @@ export function useGlobalShortcuts() {
       return
     }
 
-    // Ctrl+1..5：快速切换工具（不含 Alt/Meta，避免与系统快捷键冲突）
+    // Ctrl+1..9：快速切换工具（不含 Alt/Meta，避免与系统快捷键冲突）
     if (event.ctrlKey && !event.metaKey && !event.altKey) {
       const idx = QUICK_TOOL_CODES.indexOf(event.code as (typeof QUICK_TOOL_CODES)[number])
       if (idx >= 0 && idx < quickTools.value.length) {

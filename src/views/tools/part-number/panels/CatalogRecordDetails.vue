@@ -1,13 +1,13 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
-import { materialViewLabel } from '../materialViewLabel'
+import { t } from '@/composables/useLocale'
+import { categoryText } from '../materialPresentation'
 import { ref } from 'vue'
 import type { CatalogDetail } from '@/features/materials/catalog-association'
 import type {
   LocalCatalogDetail,
   LocalCatalogRecord
 } from '@/features/catalog-records/local-catalog'
-import { PART_CATEGORY_LABELS, canonicalManufacturerName } from '@/domain/part-number'
+import { canonicalManufacturerName } from '@/domain/part-number'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import {
@@ -178,9 +178,7 @@ async function copy(value: string): Promise<void> {
 <template>
   <section class="catalog-details" data-testid="catalog-details">
     <h4 class="catalog-heading">{{ t('materials.catalog-records-and-evidence') }}</h4>
-    <p class="catalog-subnote">{{
-      t('materials.catalog-records-are-shown-as-is-rule-explanations-only-check')
-    }}</p>
+    <p class="catalog-subnote">{{ t('materials.catalog-evidence-status') }}</p>
     <p v-if="loading" role="status" class="catalog-status">{{ t('materials.loading-record') }}</p>
     <p v-if="error" role="status" class="catalog-error" data-testid="catalog-detail-error">{{
       error
@@ -194,10 +192,9 @@ async function copy(value: string): Promise<void> {
       data-testid="catalog-multiple-identities"
     >
       {{
-        tr(
-          `存在 ${page.catalogIdentityCount} 个独立身份，未自动择一。`,
-          `${page.catalogIdentityCount} distinct identities; none selected automatically.`
-        )
+        t('materials.distinct-identities-none-selected-automatically', {
+          catalogIdentityCount: String(page.catalogIdentityCount)
+        })
       }}
     </p>
 
@@ -212,7 +209,7 @@ async function copy(value: string): Promise<void> {
           <h5 class="catalog-record-title">
             <span class="catalog-mono">{{ recordOf(item).mpn }}</span>
             <span class="catalog-sep">·</span>
-            <span>{{ materialViewLabel(PART_CATEGORY_LABELS[recordOf(item).schemaKey]) }}</span>
+            <span>{{ categoryText(recordOf(item).schemaKey) }}</span>
           </h5>
           <el-tag :type="recordOf(item).status === 'verified' ? 'success' : 'info'" size="small">
             {{
@@ -222,10 +219,6 @@ async function copy(value: string): Promise<void> {
             }}
           </el-tag>
         </header>
-
-        <p class="catalog-disclaimer">{{
-          t('materials.source-local-catalog-1-0-package-sha-256-indicates-integrity')
-        }}</p>
         <p
           v-if="isIcSchemaKey(recordOf(item).schemaKey)"
           class="catalog-ic-boundary"
@@ -265,7 +258,7 @@ async function copy(value: string): Promise<void> {
             {{
               verificationOf(item)?.verifiedAt
                 ? formatLocalDateTime(verificationOf(item)?.verifiedAt)
-                : t('materials.unverified-2')
+                : t('materials.unverified-status')
             }}
           </el-descriptions-item>
           <el-descriptions-item
@@ -313,10 +306,10 @@ async function copy(value: string): Promise<void> {
           >
             <p class="catalog-evidence-meta">
               <span>{{
-                tr(
-                  `资料 ${proof.docId} · 第 ${proof.pageNo} 页`,
-                  `Document ${proof.docId} · Page ${proof.pageNo}`
-                )
+                t('materials.document-page', {
+                  docId: String(proof.docId),
+                  pageNo: String(proof.pageNo)
+                })
               }}</span>
               <el-tag :type="proof.needsRecheck ? 'warning' : 'info'" size="small">
                 {{
@@ -343,9 +336,6 @@ async function copy(value: string): Promise<void> {
 
         <div class="catalog-subblock">
           <h5 class="catalog-subblock-title">{{ t('materials.related-documents') }}</h5>
-          <p class="catalog-disclaimer">{{
-            t('materials.document-sha-256-is-a-metadata-declaration-contents-have-not')
-          }}</p>
           <p v-if="!documentsOf(item).length" class="catalog-muted">{{
             t('materials.no-related-documents-provided')
           }}</p>

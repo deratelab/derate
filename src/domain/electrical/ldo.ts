@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 /**
  * LDO 功耗、热耗散与外围元件计算器（三层输入分层：系统工况 / 芯片参数 / 外围元件槽位）。
  *
@@ -78,7 +79,7 @@ export function calculateLdo(
 ): LdoResult {
   const { conditions, chip, parts } = input
   if (chip.mode !== 'fixed' && chip.mode !== 'adjustable') {
-    throw new Error('未知 LDO 输出模式')
+    throw new ElectricalCalculationError('unknown-ldo-output-mode', '未知 LDO 输出模式')
   }
   assertNumbers(
     {
@@ -94,13 +95,22 @@ export function calculateLdo(
     ['外部负载电流', '压差', '静态电流']
   )
   if (!Number.isFinite(conditions.ta) || !Number.isFinite(chip.tjMax)) {
-    throw new Error('环境温度与最大结温必须为有限数值')
+    throw new ElectricalCalculationError(
+      'ambient-temperature-and-maximum-junction-temperature-must-be-finite',
+      '环境温度与最大结温必须为有限数值'
+    )
   }
   if (!(chip.tjMax > conditions.ta)) {
-    throw new Error('最大允许结温 Tj(max) 必须高于环境温度 Ta')
+    throw new ElectricalCalculationError(
+      'maximum-junction-temperature-tj-max-must-exceed-ambient-temperature-ta',
+      '最大允许结温 Tj(max) 必须高于环境温度 Ta'
+    )
   }
   if (!(conditions.vout < conditions.vin)) {
-    throw new Error('目标输出电压必须低于输入电压（0 < Vout < Vin）')
+    throw new ElectricalCalculationError(
+      'target-output-voltage-must-be-below-input-voltage-0-vout',
+      '目标输出电压必须低于输入电压（0 < Vout < Vin）'
+    )
   }
   if (parts.cinVoltageV !== null) positive(parts.cinVoltageV, '输入电容耐压')
   if (parts.coutVoltageV !== null) positive(parts.coutVoltageV, '输出电容耐压')
@@ -114,14 +124,20 @@ export function calculateLdo(
   if (chip.mode === 'adjustable') {
     positive(chip.vfb, '反馈基准电压 Vfb')
     if (!(chip.vfb <= conditions.vout)) {
-      throw new Error('反馈基准电压 Vfb 不得大于目标输出电压')
+      throw new ElectricalCalculationError(
+        'feedback-reference-voltage-vfb-cannot-exceed-target-output-voltage',
+        '反馈基准电压 Vfb 不得大于目标输出电压'
+      )
     }
     assertNumbers({ 上端电阻: parts.rt, 下端电阻: parts.rb }, ['上端电阻'])
     feedback = calculateFeedback(conditions.vout, chip.vfb, parts.rt, parts.rb, conditions.iout)
     effectiveVout = feedback.voltage
     totalLoadCurrentA = feedback.totalCurrent
     if (!(effectiveVout < conditions.vin)) {
-      throw new Error('可调回算输出电压必须低于输入电压 Vin')
+      throw new ElectricalCalculationError(
+        'calculated-adjustable-output-voltage-must-be-below-vin',
+        '可调回算输出电压必须低于输入电压 Vin'
+      )
     }
     rtPowerTier = quantizeResistorPowerTier(feedback.topPower, 2)
     rbPowerTier = quantizeResistorPowerTier(feedback.bottomPower, 2)
@@ -171,7 +187,10 @@ export function calculateLdo(
     ]
   )
   if (!Number.isFinite(tjEstimatedC) || !Number.isFinite(tjMarginC)) {
-    throw new Error('结温估算结果不可表示')
+    throw new ElectricalCalculationError(
+      'estimated-junction-temperature-cannot-be-represented',
+      '结温估算结果不可表示'
+    )
   }
 
   const cinRecommendedVoltageV = recommendCapacitorVoltageV(conditions.vin, 1.5)

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 /** Navigation over the existing Worker pool; this component owns no candidates or state. */
 defineProps<{
   offset: number
@@ -27,11 +27,8 @@ const emit = defineEmits<{
       {{ loadedCount ? `${offset + 1}–${offset + loadedCount}` : '0' }} /
       {{
         complete && totalCount !== null
-          ? tr(`${totalCount} 条`, `${totalCount} items`)
-          : tr(
-              `已可用 ${availableCount} 条，总数未知`,
-              `${availableCount} available; total unknown`
-            )
+          ? t('materials.items-candidate-pool-paging', { totalCount: String(totalCount) })
+          : t('materials.available-total-unknown', { availableCount: String(availableCount) })
       }}
       {{ t('materials.groups-cover-the-current-batch-only') }}
     </span>

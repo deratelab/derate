@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t, tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed, reactive, watch } from 'vue'
 import { createCandidateGroupView, type CandidateGroupView } from './ui-run'
 import type { UiCandidateGroup } from './ui-run'
@@ -89,10 +89,7 @@ function groupLabel(key: CandidateGroupKey): string {
           >（{{
             complete
               ? group.count
-              : tr(
-                  '已可用 ' + group.count + '，总数未知',
-                  group.count + ' available; total unknown'
-                )
+              : t('materials.available-group-unknown-total', { count: String(group.count) })
           }}）</span
         >
       </button>
@@ -139,7 +136,7 @@ function groupLabel(key: CandidateGroupKey): string {
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
   text-align: left;
   cursor: pointer;
-  background: var(--tool-wb-surface, var(--el-bg-color, #fff));
+  background: var(--tool-wb-surface, var(--el-bg-color));
   border: 0;
   border-radius: inherit;
 }

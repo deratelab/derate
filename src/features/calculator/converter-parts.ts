@@ -1,4 +1,5 @@
-import type { UnitOption } from './CalcInputPanel.vue'
+import { t } from '@/composables/useLocale'
+import type { UnitOption } from './calculator-input-types'
 import { numericItem } from '@/features/calculator/presentation/selection-display'
 
 export type ConverterPartKey = 'l' | 'cin' | 'cout' | 'rt' | 'rb'
@@ -20,8 +21,12 @@ export const converterParts: Record<
   { label: string; field: string; unit: string; units: UnitOption[] }
 > = {
   l: {
-    label: '电感 L',
-    field: '工作电感',
+    get label() {
+      return t('calculator.inductor-l')
+    },
+    get field() {
+      return t('calculator.operating-inductance')
+    },
     unit: 'H',
     units: [
       { label: 'μH', scale: 1e-6 },
@@ -29,10 +34,46 @@ export const converterParts: Record<
       { label: 'H', scale: 1 }
     ]
   },
-  cin: { label: '输入电容 Cin', field: '合成容量', unit: 'F', units: capacitance },
-  cout: { label: '输出电容 Cout', field: '合成容量', unit: 'F', units: capacitance },
-  rt: { label: '反馈上端电阻 Rt', field: 'Rt 阻值', unit: 'Ω', units: resistance },
-  rb: { label: '反馈下端电阻 Rb', field: 'Rb 阻值', unit: 'Ω', units: resistance }
+  cin: {
+    get label() {
+      return t('calculator.input-capacitor-cin')
+    },
+    get field() {
+      return t('calculator.combined-capacitance')
+    },
+    unit: 'F',
+    units: capacitance
+  },
+  cout: {
+    get label() {
+      return t('calculator.output-capacitor-cout')
+    },
+    get field() {
+      return t('calculator.combined-capacitance')
+    },
+    unit: 'F',
+    units: capacitance
+  },
+  rt: {
+    get label() {
+      return t('calculator.upper-feedback-resistor-rt')
+    },
+    get field() {
+      return t('calculator.rt-resistance')
+    },
+    unit: 'Ω',
+    units: resistance
+  },
+  rb: {
+    get label() {
+      return t('calculator.lower-feedback-resistor-rb')
+    },
+    get field() {
+      return t('calculator.rb-resistance')
+    },
+    unit: 'Ω',
+    units: resistance
+  }
 }
 
 export function readout(value: number, unit: string, precision = 3): string {

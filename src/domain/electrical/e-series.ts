@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 import { positive } from '@/shared/numbers'
 
 export type ESeriesName = 'E12' | 'E24' | 'E96'
@@ -38,7 +39,12 @@ export interface ESeriesQuantization {
 export function quantizeESeries(value: number, series: ESeriesName = 'E24'): ESeriesQuantization {
   positive(value, '待量化标称值')
   const table = E_SERIES_TABLES[series]
-  if (!table) throw new Error('未知标准值序列：' + String(series))
+  if (!table)
+    throw new ElectricalCalculationError(
+      'unknown-standard-value-series',
+      '未知标准值序列：' + String(series),
+      { series: String(series) }
+    )
 
   const power = Math.floor(Math.log10(value))
   let best = NaN
@@ -60,7 +66,11 @@ export function quantizeESeries(value: number, series: ESeriesName = 'E24'): ESe
     }
   }
 
-  if (!Number.isFinite(best) || best <= 0) throw new Error('标准值量化结果不可表示')
+  if (!Number.isFinite(best) || best <= 0)
+    throw new ElectricalCalculationError(
+      'standard-value-rounding-result-cannot-be-represented',
+      '标准值量化结果不可表示'
+    )
   const errorPct = ((best - value) / value) * 100
   const exact = Math.abs(errorPct) < 1e-9
   return {

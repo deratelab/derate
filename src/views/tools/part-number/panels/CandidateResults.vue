@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 /**
  * 正式候选结果表（恢复自 437062ba CandidateResults 的结构与样式）。
  *
@@ -92,14 +92,13 @@ async function copyPartNumber(row: BusinessCandidateRow): Promise<void> {
   const partNumber = row.decision.fact.entry.partNumber
   const result = await writeTextToClipboard(partNumber)
   if (result.ok) {
-    ElMessage.success(tr(`已复制料号 ${partNumber}`, `Copied part number ${partNumber}`))
+    ElMessage.success(t('materials.copied-part-number', { partNumber: String(partNumber) }))
     return
   }
   ElMessage.error(
-    tr(
-      `复制失败，请重试或手动复制（${partNumber}）`,
-      `Copy failed; retry or copy manually (${partNumber})`
-    )
+    t('materials.copy-failed-retry-or-copy-manually-candidate-results', {
+      partNumber: String(partNumber)
+    })
   )
 }
 
@@ -144,10 +143,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
           <el-checkbox
             :model-value="row.checked"
             :aria-label="
-              tr(
-                `选择 ${row.decision.fact.entry.partNumber}`,
-                `Select ${row.decision.fact.entry.partNumber}`
-              )
+              t('materials.select', { partNumber: String(row.decision.fact.entry.partNumber) })
             "
             @change="emit('toggle', row)"
           />
@@ -176,10 +172,9 @@ function scoreTitle(row: BusinessCandidateRow): string {
               class="pn-copy-btn"
               :data-testid="`pn-copy-${row.decision.fact.entry.partNumber}`"
               :aria-label="
-                tr(
-                  `复制料号 ${row.decision.fact.entry.partNumber}`,
-                  `Copy part number ${row.decision.fact.entry.partNumber}`
-                )
+                t('materials.copy-part-number', {
+                  partNumber: String(row.decision.fact.entry.partNumber)
+                })
               "
               :title="t('materials.copy-full-part-number')"
               @click.stop="copyPartNumber(row)"
@@ -215,7 +210,10 @@ function scoreTitle(row: BusinessCandidateRow): string {
           >
         </template>
       </el-table-column>
-      <el-table-column :label="tr('明确要求满足数', 'Explicit requirements met')" width="145">
+      <el-table-column
+        :label="t('materials.explicit-requirements-met-candidate-results')"
+        width="145"
+      >
         <template #default="{ row }">
           <div class="spec-score-cell wb-tabular">
             <el-tooltip :content="scoreTitle(row)" placement="top" :visible="scoreTipRow === row">
@@ -224,7 +222,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
                 tabindex="0"
                 role="note"
                 :aria-label="
-                  tr('明确要求满足 ', 'Explicit requirements met ') +
+                  t('materials.explicit-requirements-met-prefix') +
                   explicitRequirementText(row.decision) +
                   ' · ' +
                   scoreTitle(row)
@@ -324,7 +322,9 @@ function scoreTitle(row: BusinessCandidateRow): string {
         {{ rows.length ? `${pageOffset + 1}–${pageEnd}` : '0' }} /
         {{
           totalCount === undefined
-            ? tr(`已可用 ${availableCount}，总数未知`, `${availableCount} available; total unknown`)
+            ? t('materials.available-total-unknown-candidate-results', {
+                availableCount: String(availableCount)
+              })
             : totalCount
         }}
         {{ t('materials.items') }}

@@ -540,7 +540,7 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
     await searchInput.fill('串口')
     assert.equal(await searchRows.count(), 1)
     assert.match(await searchRows.first().innerText(), /串口调试/)
-    assert.equal(await searchRows.first().locator('kbd').count(), 0)
+    assert.equal(await searchRows.first().locator('kbd').innerText(), 'Ctrl+9')
     await searchInput.fill('Buck')
     assert.equal(await searchRows.first().locator('kbd').innerText(), 'Ctrl+2')
     receipt.cases.push({ entry: 'tool-search-filtered-shortcuts-and-keyboard-scroll', ok: true })

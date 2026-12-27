@@ -1,4 +1,4 @@
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed, nextTick, ref } from 'vue'
 import { ElMessage, type ScrollbarInstance } from 'element-plus'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
@@ -81,7 +81,7 @@ export function useSerialLog(serialStore: ReturnType<typeof useSerialToolStoreWi
         ElMessage.info(t('serial.export-cancelled'))
         return
       }
-      ElMessage.success(tr(`日志已导出至: ${savedPath}`, `Log exported to: ${savedPath}`))
+      ElMessage.success(t('serial.log-exported-to', { savedPath: String(savedPath) }))
     } catch (error) {
       ElMessage.error(t('serial.log-export-failed') + (error as Error).message)
     }

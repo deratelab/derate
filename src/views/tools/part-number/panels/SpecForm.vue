@@ -107,7 +107,7 @@ const hasAnyValue = computed(() =>
           :placeholder="t('materials.e-g-0603-0402')"
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in resistorPackageOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
@@ -118,7 +118,7 @@ const hasAnyValue = computed(() =>
           :placeholder="t('materials.e-g-1-5')"
           @update:model-value="(v: string) => emit('field', 'tolerance', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option
             v-for="o in toleranceOptionsMap.resistor"
             :key="o"
@@ -135,7 +135,7 @@ const hasAnyValue = computed(() =>
           class="select-wide"
           @update:model-value="(v: string) => emit('field', 'power', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in PACKAGE_POWER_OPTIONS" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
@@ -168,7 +168,7 @@ const hasAnyValue = computed(() =>
           data-testid="resistor-voltage"
           @update:model-value="(v: string) => emit('field', 'voltage', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in resistorVoltageOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
@@ -195,7 +195,7 @@ const hasAnyValue = computed(() =>
           :placeholder="t('materials.e-g-3225-2-5-2-0mm')"
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in inductorPackageOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
@@ -215,7 +215,7 @@ const hasAnyValue = computed(() =>
           :placeholder="t('materials.e-g-20-30')"
           @update:model-value="(v: string) => emit('field', 'tolerance', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option
             v-for="o in toleranceOptionsMap.inductor"
             :key="o"
@@ -253,7 +253,7 @@ const hasAnyValue = computed(() =>
           :placeholder="t('materials.e-g-0603-0402')"
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in mlccPackageOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
@@ -264,7 +264,7 @@ const hasAnyValue = computed(() =>
           :placeholder="t('materials.e-g-10-5')"
           @update:model-value="(v: string) => emit('field', 'tolerance', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option-group :label="t('materials.absolute-tolerance-pf')">
             <el-option
               v-for="o in mlccTolerancePicoFarad"
@@ -273,7 +273,7 @@ const hasAnyValue = computed(() =>
               :value="o"
             />
           </el-option-group>
-          <el-option-group :label="t('materials.tolerance-2')">
+          <el-option-group :label="t('materials.tolerance-percentage')">
             <el-option
               v-for="o in mlccTolerancePercent"
               :key="o"
@@ -299,7 +299,7 @@ const hasAnyValue = computed(() =>
           :placeholder="t('materials.e-g-x7r-c0g')"
           @update:model-value="(v: string) => emit('field', 'dielectric', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in dielectricOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>

@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
-import { materialViewLabel } from '../materialViewLabel'
+import { t } from '@/composables/useLocale'
+
 /**
  * 规格匹配面板（内置单行统一品类条：阻/容/感规格匹配 + DC-DC/LDO 器件库预筛 + MCU/充电管理预留禁用）。
  *
@@ -39,9 +39,24 @@ const activePower = ref<'dcdc' | 'ldo' | null>(null)
 const EMPTY_POWER_ITEMS: readonly LocalCatalogItem[] = []
 
 const PASSIVE_CATEGORIES: readonly { id: PassiveWorkspaceCategory; label: string }[] = [
-  { id: 'resistor', label: '电阻' },
-  { id: 'mlcc', label: '电容 (MLCC)' },
-  { id: 'inductor', label: '电感' }
+  {
+    id: 'resistor',
+    get label() {
+      return t('materials.resistor')
+    }
+  },
+  {
+    id: 'mlcc',
+    get label() {
+      return t('materials.capacitor-mlcc-ascii')
+    }
+  },
+  {
+    id: 'inductor',
+    get label() {
+      return t('materials.inductor')
+    }
+  }
 ]
 
 const RESERVED_IC_CATEGORIES: readonly { id: 'mcu' | 'dcdc' | 'ldo' | 'charger'; label: string }[] =
@@ -49,7 +64,12 @@ const RESERVED_IC_CATEGORIES: readonly { id: 'mcu' | 'dcdc' | 'ldo' | 'charger';
     { id: 'mcu', label: 'MCU' },
     { id: 'dcdc', label: 'DC-DC' },
     { id: 'ldo', label: 'LDO' },
-    { id: 'charger', label: '充电管理' }
+    {
+      id: 'charger',
+      get label() {
+        return t('materials.battery-charging')
+      }
+    }
   ]
 
 const SPEC_EXAMPLES: Record<PassiveWorkspaceCategory, readonly SpecQuickExample[]> = {
@@ -194,7 +214,7 @@ function runRecent(item: CategoryRecentQuery): void {
             :data-testid="`spec-category-${item.id}`"
             @click="selectCategory(item.id)"
           >
-            {{ materialViewLabel(item.label) }}
+            {{ item.label }}
           </button>
         </div>
 
@@ -206,28 +226,25 @@ function runRecent(item: CategoryRecentQuery): void {
           :aria-label="t('materials.catalog-ic-filtering-and-reserved-categories')"
         >
           <span class="spec-reserved-badge">IC</span>
-          <button
-            v-for="item in RESERVED_IC_CATEGORIES"
-            :key="item.id"
-            type="button"
-            class="spec-cat-btn"
-            :class="{ 'spec-cat-btn--reserved': !categoryCapabilities(item.id).filter }"
-            :disabled="!categoryCapabilities(item.id).filter"
-            :aria-disabled="!categoryCapabilities(item.id).filter"
-            :aria-pressed="activePower === item.id"
-            @click="(item.id === 'dcdc' || item.id === 'ldo') && (activePower = item.id)"
-            :aria-label="
-              categoryCapabilities(item.id).filter
-                ? materialViewLabel(item.label)
-                : tr(
-                    `${item.label}（预留，暂未开放规格匹配）`,
-                    `${materialViewLabel(item.label)} (reserved; specification matching unavailable)`
-                  )
-            "
-            :data-testid="`spec-category-reserved-${item.id}`"
-          >
-            {{ materialViewLabel(item.label) }}
-          </button>
+          <template v-for="item in RESERVED_IC_CATEGORIES" :key="item.id">
+            <button
+              v-if="categoryCapabilities(item.id).filter"
+              type="button"
+              class="spec-cat-btn"
+              :aria-pressed="activePower === item.id"
+              @click="(item.id === 'dcdc' || item.id === 'ldo') && (activePower = item.id)"
+              :data-testid="`spec-category-reserved-${item.id}`"
+              >{{ item.label }}</button
+            >
+            <span
+              v-else
+              class="spec-cat-btn spec-cat-btn--reserved"
+              aria-disabled="true"
+              :aria-label="t('materials.reserved-category', { category: item.label })"
+              :data-testid="`spec-category-reserved-${item.id}`"
+              >{{ item.label }}</span
+            >
+          </template>
         </div>
       </div>
 
@@ -395,7 +412,7 @@ function runRecent(item: CategoryRecentQuery): void {
   max-width: 100%;
   min-width: 0;
   padding: var(--tool-card-padding);
-  background: var(--tool-wb-surface, var(--el-bg-color, #fff));
+  background: var(--tool-wb-surface, var(--el-bg-color));
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
   border-radius: var(--tool-radius-card);
   box-sizing: border-box;
@@ -464,7 +481,7 @@ function runRecent(item: CategoryRecentQuery): void {
   color: var(--tool-wb-text-secondary, var(--el-text-color-secondary));
   background: var(--tool-wb-navigation, var(--el-fill-color-lighter));
   border: 1px dashed var(--tool-wb-border, var(--el-border-color));
-  border-radius: 4px;
+  border-radius: var(--tool-radius-sm);
 }
 
 .spec-cat-btn--reserved {

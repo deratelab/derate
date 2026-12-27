@@ -1,7 +1,10 @@
 <script setup lang="ts">
+import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
+import { capacitanceUnits, frequencyUnits, inductanceUnits } from './calculator-units'
+import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
 import { t } from '@/composables/useLocale'
-import { calculatorError, calculatorText } from './calculator-language'
-import { computed, getCurrentInstance, onBeforeUnmount, onMounted, reactive } from 'vue'
+import { calculatorError } from './calculator-error'
+import { computed, onMounted, reactive } from 'vue'
 import {
   calculateLc,
   calculateLcResponse,
@@ -25,56 +28,70 @@ import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,
   startCalculatorToSelectionLinkage,
-  type BoundCalculatorPart,
-  type LinkageNavigator
+  type BoundCalculatorPart
 } from '@/features/materials/calculator-linkage'
-import { getCalculatorSessionDraft, saveCalculatorSessionDraft } from './calculator-session-draft'
+import { getCalculatorSessionDraft } from './calculator-session-draft'
 
 defineOptions({ name: 'LcFilterCalculator' })
 
 const CALCULATOR_ID = 'lc-filter-calculator' as const
 const CALCULATOR_ROUTE = '/tools/circuit-calc/lc-filter'
-const instance = getCurrentInstance()
 
-function currentNavigator(): LinkageNavigator | null {
-  const router = instance?.appContext.config.globalProperties.$router as
-    | { push?: LinkageNavigator }
-    | undefined
-  return typeof router?.push === 'function' ? (to) => router.push!(to) : null
-}
+const currentNavigator = useCalculatorLinkage()
 
-const frequencyUnits = [
-  { label: 'Hz', scale: 1 },
-  { label: 'kHz', scale: 1e3 },
-  { label: 'MHz', scale: 1e6 }
-]
-const inductanceUnits = [
-  { label: 'nH', scale: 1e-9 },
-  { label: 'μH', scale: 1e-6 },
-  { label: 'mH', scale: 1e-3 },
-  { label: 'H', scale: 1 }
-]
-const capacitanceUnits = [
-  { label: 'pF', scale: 1e-12 },
-  { label: 'nF', scale: 1e-9 },
-  { label: 'μF', scale: 1e-6 },
-  { label: 'mF', scale: 1e-3 }
-]
 const modeField: InputField = {
   key: 'mode',
-  label: '计算目标',
+  get label() {
+    return t('calculator.calculation-target')
+  },
   unit: '',
   type: 'select',
   options: [
-    { label: '求特征频率 f₀', value: 'calc-fc' },
-    { label: '求电感 L', value: 'calc-l' },
-    { label: '求电容 C', value: 'calc-c' }
+    {
+      get label() {
+        return t('calculator.calculate-characteristic-frequency-f0')
+      },
+      value: 'calc-fc'
+    },
+    {
+      get label() {
+        return t('calculator.calculate-inductance-l')
+      },
+      value: 'calc-l'
+    },
+    {
+      get label() {
+        return t('calculator.calculate-capacitance-c')
+      },
+      value: 'calc-c'
+    }
   ]
 }
 const lcFields = {
-  fc: { key: 'fc', label: '特征频率 f₀', unit: 'kHz', unitOptions: frequencyUnits },
-  l: { key: 'l', label: '电感 L', unit: 'μH', unitOptions: inductanceUnits },
-  c: { key: 'c', label: '电容 C', unit: 'μF', unitOptions: capacitanceUnits }
+  fc: {
+    key: 'fc',
+    get label() {
+      return t('calculator.characteristic-frequency-f0')
+    },
+    unit: 'kHz',
+    unitOptions: frequencyUnits
+  },
+  l: {
+    key: 'l',
+    get label() {
+      return t('calculator.inductor-l')
+    },
+    unit: 'μH',
+    unitOptions: inductanceUnits
+  },
+  c: {
+    key: 'c',
+    get label() {
+      return t('calculator.capacitor-c')
+    },
+    unit: 'μF',
+    unitOptions: capacitanceUnits
+  }
 }
 const modeFields: Record<LcMode, InputField[]> = {
   'calc-fc': [lcFields.l, lcFields.c],
@@ -83,15 +100,33 @@ const modeFields: Record<LcMode, InputField[]> = {
 }
 const loadModeField: InputField = {
   key: 'responseMode',
-  label: '输出端',
+  get label() {
+    return t('calculator.output')
+  },
   unit: '',
   type: 'select',
   options: [
-    { label: '纯阻负载', value: 'on' },
-    { label: '开路', value: 'off' }
+    {
+      get label() {
+        return t('calculator.resistive-load')
+      },
+      value: 'on'
+    },
+    {
+      get label() {
+        return t('calculator.open-circuit')
+      },
+      value: 'off'
+    }
   ]
 }
-const loadField: InputField = { key: 'loadResistance', label: '纯阻负载 R', unit: 'Ω' }
+const loadField: InputField = {
+  key: 'loadResistance',
+  get label() {
+    return t('calculator.resistive-load-r')
+  },
+  unit: 'Ω'
+}
 const presetFields = [modeField, ...Object.values(lcFields)]
 const defaultLoad = 50
 const base = defaultLcInput()
@@ -119,12 +154,7 @@ const fields = computed(() => [
 const boundParts = reactive<Partial<Record<'l' | 'c', BoundCalculatorPart>>>({})
 const decoupledNotes = reactive<Partial<Record<'l' | 'c', string>>>({})
 
-function decoupleSlot(slot: 'l' | 'c', reason = '已手动修改参数，解除原厂料号绑定') {
-  if (boundParts[slot]) {
-    delete boundParts[slot]
-    decoupledNotes[slot] = reason
-  }
-}
+const { decoupleSlot } = calculatorBindingActions(boundParts, decoupledNotes)
 
 function onFieldEdit(key: string) {
   if (key === 'l' || key === 'c') decoupleSlot(key)
@@ -139,9 +169,6 @@ const {
   inputPanel,
   draftValid,
   readDraft,
-  onUpdateModelValue,
-  onUpdateUnitScales,
-  onDraftValidity,
   presetStatus,
   hasPreset,
   canRestore,
@@ -149,17 +176,27 @@ const {
   savePreset,
   restorePreset,
   resetDefaults
-} = useCalcInputPanel(ui, unitScales, persistLcDraft)
+} = useCalcInputPanel(
+  ui,
+  unitScales,
+  persistLcDraft,
+  () => ({ fields: fields.value, persistedFields: presetFields, defaults }),
+  { onFieldEdit, onPresetRestored: resetLoad, onResetDefaults: resetLoad }
+)
 
-let draftReady = false
-
+const draftSession = useCalculatorSessionDraft<LcSessionDraft>(
+  () => CALCULATOR_ID,
+  () => {
+    return {
+      ...readDraft(),
+      boundParts: { ...boundParts },
+      decoupledNotes: { ...decoupledNotes }
+    }
+  },
+  []
+)
 function persistLcDraft(): void {
-  if (!draftReady) return
-  saveCalculatorSessionDraft<LcSessionDraft>(CALCULATOR_ID, {
-    ...readDraft(),
-    boundParts: { ...boundParts },
-    decoupledNotes: { ...decoupledNotes }
-  })
+  draftSession.persist()
 }
 
 function resetLoad() {
@@ -275,13 +312,9 @@ onMounted(() => {
       unitScales: { ...unitScales }
     })
   }
-  draftReady = true
-  persistLcDraft()
+  draftSession.activate()
 })
 
-onBeforeUnmount(() => {
-  persistLcDraft()
-})
 function si(key: string) {
   return Number(ui[key]) * (unitScales[key] ?? 1)
 }
@@ -300,7 +333,8 @@ function formatGain(gain: number): string {
 }
 
 const live = computed(() => {
-  if (!draftValid.value) return { data: null, error: '请补全或修正当前输入' }
+  if (!draftValid.value)
+    return { data: null, error: t('calculator.complete-or-correct-the-current-input') }
   try {
     const result = calculateLc(readInput())
     const groups = formatLcResult(result)
@@ -311,11 +345,31 @@ const live = computed(() => {
     const gain = response ? formatGain(response.gainAt20kHz) : '—'
     if (response) {
       groups.push({
-        title: '纯阻负载下的理想频响',
+        get title() {
+          return t('calculator.ideal-response-with-a-resistive-load')
+        },
         items: [
-          { label: '负载电阻', value: resistance + ' Ω', unit: '' },
-          { label: '半功率点（−3 dB）', value: halfPower, unit: '' },
-          { label: '20 kHz 增益', value: gain, unit: '' }
+          {
+            get label() {
+              return t('calculator.load-resistance')
+            },
+            value: resistance + ' Ω',
+            unit: ''
+          },
+          {
+            get label() {
+              return t('calculator.half-power-point-3-db')
+            },
+            value: halfPower,
+            unit: ''
+          },
+          {
+            get label() {
+              return t('calculator.20-khz-gain')
+            },
+            value: gain,
+            unit: ''
+          }
         ]
       })
     }
@@ -351,20 +405,13 @@ const live = computed(() => {
         @focus-field="inputPanel?.focusField($event)"
       />
       <CalcInputPanel
-        ref="inputPanel"
-        live
+        :controller="inputPanel"
         hide-presets
         :fields="fields"
         :persisted-fields="presetFields"
         :model-value="ui"
         :unit-scales="unitScales"
         :defaults="defaults"
-        @update:model-value="onUpdateModelValue"
-        @update:unit-scales="onUpdateUnitScales"
-        @draft-validity="onDraftValidity"
-        @field-edit="onFieldEdit"
-        @preset-restored="resetLoad"
-        @reset-defaults="resetLoad"
       />
       <p
         v-if="live.error"
@@ -372,7 +419,7 @@ const live = computed(() => {
         role="status"
         data-testid="calculator-validity-error"
       >
-        {{ calculatorText(live.error) }}
+        {{ live.error }}
       </p>
       <dl class="readouts" :aria-label="t('calculator.key-results')">
         <div>
@@ -456,7 +503,7 @@ const live = computed(() => {
   padding: 10px 12px;
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-light);
-  border-radius: 10px;
+  border-radius: var(--tool-radius-card);
   gap: 8px;
 }
 
@@ -487,7 +534,7 @@ const live = computed(() => {
   margin: 0;
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-light);
-  border-radius: 10px;
+  border-radius: var(--tool-radius-card);
 }
 
 .readouts {
@@ -534,7 +581,7 @@ const live = computed(() => {
 }
 
 .notice.warning {
-  color: var(--el-color-warning-dark-2, #8c5212);
+  color: var(--el-color-warning-dark-2);
 }
 
 .details summary {

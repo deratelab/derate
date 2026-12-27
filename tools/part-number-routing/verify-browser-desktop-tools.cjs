@@ -188,7 +188,9 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
   await specView.waitFor()
   assert.equal(await specView.getAttribute('data-category'), 'resistor')
   for (const ic of ['mcu', 'charger']) {
-    assert.equal(await specView.getByTestId(`spec-category-reserved-${ic}`).isDisabled(), true)
+    const reserved = specView.getByTestId(`spec-category-reserved-${ic}`)
+      assert.equal(await reserved.getAttribute('aria-disabled'), 'true')
+      assert.equal(await reserved.evaluate(el => el.tagName), 'SPAN')
   }
   await specView.getByPlaceholder('如 10k / 4.7k / 100R').fill('10kΩ')
   await specView.getByRole('button', { name: '匹配选型', exact: true }).click()

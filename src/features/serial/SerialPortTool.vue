@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { locale, tr, t } from '@/composables/useLocale'
+import { locale, t } from '@/composables/useLocale'
 import { computed, onMounted } from 'vue'
 import { useSerialToolStoreWithOut } from './serialTool'
 import { useSerialLog } from './useSerialLog'
@@ -84,10 +84,9 @@ onMounted(() => {
               {{
                 isConnected
                   ? serialStore.portConfig.port
-                    ? tr(
-                        `已连接 · ${serialStore.portConfig.port}`,
-                        `Connected · ${serialStore.portConfig.port}`
-                      )
+                    ? t('serial.connected-serial-port-tool', {
+                        port: String(serialStore.portConfig.port)
+                      })
                     : t('serial.connected')
                   : t('serial.disconnected')
               }}
@@ -198,8 +197,8 @@ onMounted(() => {
               <el-switch v-model="autoScroll" size="small" />
             </div>
             <el-radio-group v-model="serialStore.displayMode" size="small">
-              <el-radio-button label="ascii">ASCII</el-radio-button>
-              <el-radio-button label="hex">Hex</el-radio-button>
+              <el-radio-button value="ascii">ASCII</el-radio-button>
+              <el-radio-button value="hex">Hex</el-radio-button>
             </el-radio-group>
             <el-button
               size="small"
@@ -223,7 +222,7 @@ onMounted(() => {
         />
         <span v-if="filterText" role="status"
           >{{ t('serial.showing') }} {{ visibleRecords.length }} /
-          {{ serialStore.receivedData.length }} {{ t('serial.records-2') }}</span
+          {{ serialStore.receivedData.length }} {{ t('serial.record-count-unit') }}</span
         >
       </div>
       <el-scrollbar ref="receiveScrollbarRef" class="receive-area">
@@ -365,7 +364,7 @@ onMounted(() => {
   display: flex;
   height: calc(100vh - var(--tool-titlebar-height));
   padding: var(--tool-page-padding);
-  overflow: hidden;
+  overflow: auto;
   box-sizing: border-box;
   flex-direction: column;
   gap: 12px;
@@ -376,7 +375,8 @@ onMounted(() => {
 }
 
 .io-card {
-  flex: 1;
+  flex: 1 0 auto;
+  min-height: 340px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -446,7 +446,7 @@ onMounted(() => {
   padding: 8px;
   font-family: var(--tool-font-mono);
   font-size: 12px;
-  background: var(--el-fill-color-light, #f5f7fa);
+  background: var(--el-fill-color-light);
   border-radius: var(--tool-radius-sm);
   flex: 1;
 }
@@ -485,7 +485,7 @@ onMounted(() => {
 
 .record-time {
   margin-right: 6px;
-  color: var(--el-text-color-secondary, #909399);
+  color: var(--el-text-color-secondary);
 }
 
 .record-arrow {
@@ -494,11 +494,11 @@ onMounted(() => {
 }
 
 .record.in .record-arrow {
-  color: var(--el-color-primary, #409eff);
+  color: var(--el-color-primary);
 }
 
 .record.out .record-arrow {
-  color: var(--el-color-success, #67c23a);
+  color: var(--el-color-success);
 }
 
 .send-row {

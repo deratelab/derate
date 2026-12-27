@@ -1,7 +1,9 @@
 <script setup lang="ts">
+import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
+import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
 import { t } from '@/composables/useLocale'
-import { calculatorError, calculatorText } from './calculator-language'
-import { computed, getCurrentInstance, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { calculatorError } from './calculator-error'
+import { computed, getCurrentInstance, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
@@ -24,10 +26,9 @@ import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,
   startCalculatorToSelectionLinkage,
-  type BoundCalculatorPart,
-  type LinkageNavigator
+  type BoundCalculatorPart
 } from '@/features/materials/calculator-linkage'
-import { getCalculatorSessionDraft, saveCalculatorSessionDraft } from './calculator-session-draft'
+import { getCalculatorSessionDraft } from './calculator-session-draft'
 import ClassDNetwork from './ClassDNetwork.vue'
 import ClassDResponsePlot from './ClassDResponsePlot.vue'
 
@@ -43,23 +44,13 @@ function currentRoute(): { name?: unknown; path?: string } | null {
   )
 }
 
-function currentNavigator(): LinkageNavigator | null {
-  const router = instance?.appContext.config.globalProperties.$router as
-    | { push?: LinkageNavigator }
-    | undefined
-  return typeof router?.push === 'function' ? (to) => router.push!(to) : null
-}
+const currentNavigator = useCalculatorLinkage()
 
 type ClassDSlotKey = 'l' | 'cbtl' | 'cg'
 const boundParts = reactive<Partial<Record<ClassDSlotKey, BoundCalculatorPart>>>({})
 const decoupledNotes = reactive<Partial<Record<ClassDSlotKey, string>>>({})
 
-function decoupleSlot(slot: ClassDSlotKey, reason = '已手动修改参数，解除原厂料号绑定') {
-  if (boundParts[slot]) {
-    delete boundParts[slot]
-    decoupledNotes[slot] = reason
-  }
-}
+const { decoupleSlot } = calculatorBindingActions(boundParts, decoupledNotes)
 
 const defaultDesign = { load: '4', frequency: '40', q: '0.707' }
 const defaultParts = { l: '10', cg: '0.703', cbtl: '0.68' }
@@ -74,17 +65,55 @@ const loads = ref([...defaultLoads])
 const presetFields: InputField[] = [
   {
     key: 'topology',
-    label: '输出滤波接法',
+    get label() {
+      return t('calculator.output-filter-topology')
+    },
     unit: '',
     type: 'select',
     options: Object.entries(classDFilters).map(([value, item]) => ({ label: item.name, value }))
   },
-  { key: 'load', label: '设计负载', unit: 'Ω' },
-  { key: 'frequency', label: '目标特征频率 f₀', unit: 'kHz' },
-  { key: 'q', label: '目标 Q', unit: '' },
-  { key: 'l', label: '实际电感 L', unit: 'µH' },
-  { key: 'cg', label: '对地电容 Cg', unit: 'µF' },
-  { key: 'cbtl', label: '跨线电容 C_BTL', unit: 'µF' }
+  {
+    key: 'load',
+    get label() {
+      return t('calculator.design-load')
+    },
+    unit: 'Ω'
+  },
+  {
+    key: 'frequency',
+    get label() {
+      return t('calculator.target-characteristic-frequency-f0')
+    },
+    unit: 'kHz'
+  },
+  {
+    key: 'q',
+    get label() {
+      return t('calculator.target-q')
+    },
+    unit: ''
+  },
+  {
+    key: 'l',
+    get label() {
+      return t('calculator.actual-inductance-l')
+    },
+    unit: 'µH'
+  },
+  {
+    key: 'cg',
+    get label() {
+      return t('calculator.shunt-capacitance-cg')
+    },
+    unit: 'µF'
+  },
+  {
+    key: 'cbtl',
+    get label() {
+      return t('calculator.differential-capacitance-c-btl')
+    },
+    unit: 'µF'
+  }
 ]
 
 const presetNamespace = computed(() => resolveCalcPresetNamespace(currentRoute(), CALCULATOR_ROUTE))
@@ -127,22 +156,26 @@ interface ClassDSessionDraft {
   decoupledNotes: Partial<Record<ClassDSlotKey, string>>
 }
 
-let draftReady = false
-
+const draftSession = useCalculatorSessionDraft<ClassDSessionDraft>(
+  () => CALCULATOR_ID,
+  () => {
+    return {
+      topology: topology.value,
+      design: { ...design },
+      parts: { ...parts },
+      loads: [...loads.value],
+      boundParts: { ...boundParts },
+      decoupledNotes: { ...decoupledNotes }
+    }
+  },
+  [topology, design, parts, loads, boundParts, decoupledNotes]
+)
 function persistClassDDraft(): void {
-  if (!draftReady) return
-  saveCalculatorSessionDraft<ClassDSessionDraft>(CALCULATOR_ID, {
-    topology: topology.value,
-    design: { ...design },
-    parts: { ...parts },
-    loads: [...loads.value],
-    boundParts: { ...boundParts },
-    decoupledNotes: { ...decoupledNotes }
-  })
+  draftSession.persist()
 }
 
 function savePreset(): void {
-  reportPresetSave(writePreset(), '参数预设已保存')
+  reportPresetSave(writePreset(), t('calculator.preset-saved'))
 }
 
 function restorePreset(): void {
@@ -158,7 +191,7 @@ function restorePreset(): void {
   parts.cbtl = String(v.cbtl)
   clearAllBindings()
   persistClassDDraft()
-  ElMessage.success('已恢复参数预设')
+  ElMessage.success(t('calculator.preset-restored'))
 }
 
 function resetDefaults(): void {
@@ -189,7 +222,8 @@ function display(n: number) {
 }
 function micro(si: number) {
   const value = si / 1e-6
-  if (!Number.isFinite(value)) throw new Error('参考元件值超出显示单位范围')
+  if (!Number.isFinite(value))
+    throw new Error(t('calculator.reference-component-value-exceeds-display-unit-range'))
   return value
 }
 const reference = computed(() =>
@@ -211,14 +245,14 @@ function adopt() {
   const r = reference.value.result
   if (!r) return
   parts.l = String(r.l)
-  decoupleSlot('l', '已采用设计参考值，解除原绑定料号')
+  decoupleSlot('l', t('calculator.reference-values-unbound'))
   if (r.cg !== null) {
     parts.cg = String(r.cg)
-    decoupleSlot('cg', '已采用设计参考值，解除原绑定料号')
+    decoupleSlot('cg', t('calculator.reference-values-unbound'))
   }
   if (r.cbtl !== null) {
     parts.cbtl = String(r.cbtl)
-    decoupleSlot('cbtl', '已采用设计参考值，解除原绑定料号')
+    decoupleSlot('cbtl', t('calculator.reference-values-unbound'))
   }
 }
 
@@ -299,20 +333,8 @@ if (initialReturned) {
   boundParts[slot] = initialReturned.binding
   delete decoupledNotes[slot]
 }
-draftReady = true
-persistClassDDraft()
+draftSession.activate()
 
-watch(
-  [topology, design, parts, loads, boundParts, decoupledNotes],
-  () => {
-    persistClassDDraft()
-  },
-  { deep: true }
-)
-
-onBeforeUnmount(() => {
-  persistClassDDraft()
-})
 function response(load: number) {
   return classDResponse(
     topology.value,
@@ -358,7 +380,7 @@ const error = computed(() =>
           >{{ t('calculator.output-filter-topology')
           }}<select v-model="topology" :aria-label="t('calculator.output-filter-topology')"
             ><option v-for="(m, key) in classDFilters" :key="key" :value="key">{{
-              calculatorText(m.name)
+              m.name
             }}</option></select
           ></label
         >
@@ -501,7 +523,7 @@ const error = computed(() =>
           ><span v-else>—</span>
         </div>
       </section>
-      <p v-if="error" role="alert" class="error">{{ calculatorText(error) }}</p>
+      <p v-if="error" role="alert" class="error">{{ error }}</p>
       <dl
         class="surface metrics"
         :aria-label="t('calculator.response-of-actual-components-at-design-load')"
@@ -590,7 +612,7 @@ const error = computed(() =>
   margin: 0;
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-light);
-  border-radius: 10px;
+  border-radius: var(--tool-radius-card);
 }
 
 .classd-links {
@@ -636,7 +658,7 @@ fieldset input {
   margin-top: 4px;
   background: var(--el-fill-color-blank);
   border: 1px solid var(--el-border-color);
-  border-radius: 6px;
+  border-radius: var(--tool-radius-control);
   box-sizing: border-box;
   align-items: center;
 }
@@ -718,7 +740,7 @@ h3 {
   cursor: pointer;
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color);
-  border-radius: 4px;
+  border-radius: var(--tool-radius-sm);
 }
 
 .metrics {
@@ -738,7 +760,7 @@ dt {
 dd {
   margin: 4px 0 0;
   font-size: 18px;
-  font-weight: 650;
+  font-weight: 600;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }

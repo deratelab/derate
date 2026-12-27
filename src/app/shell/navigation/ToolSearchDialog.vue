@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 /**
  * 全局工具搜索弹窗
  *
@@ -9,7 +9,7 @@ import { tr, t } from '@/composables/useLocale'
 import { ref, watch } from 'vue'
 import type { ScrollbarInstance } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
-import { TOOL_CATEGORY_LABELS, type ToolModule } from '@/types/tool'
+import { type ToolModule } from '@/types/tool'
 import { quickToolShortcutLabel, type ToolSearchEntry } from '@/app/shell/useGlobalShortcuts'
 import ToolIcon from '@/components/ui/ToolIcon.vue'
 
@@ -103,15 +103,12 @@ watch(
           <el-tag size="small" type="info" effect="plain">
             {{
               tool.category
-                ? tr(
-                    TOOL_CATEGORY_LABELS[tool.category],
-                    {
-                      'part-number': 'Part selection',
-                      'circuit-calc': 'Circuits',
-                      communication: 'Communication'
-                    }[tool.category]
-                  )
-                : t('app.settings-2')
+                ? {
+                    'part-number': t('app.category-part-number'),
+                    'circuit-calc': t('app.category-circuits'),
+                    communication: t('app.category-communication')
+                  }[tool.category]
+                : t('app.workspace-settings')
             }}
           </el-tag>
           <kbd v-if="shortcutText(tool.id)" class="search-item-kbd">{{

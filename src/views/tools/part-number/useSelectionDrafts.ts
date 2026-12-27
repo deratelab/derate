@@ -1,8 +1,10 @@
+import { categoryText } from './materialPresentation'
+import { t } from '@/composables/useLocale'
 import { clearStoredRecentInputs, recordRecentInput } from './recentInputs'
 import { computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { SpecFormState } from './panels/spec-form-state'
-import { PART_CATEGORY_LABELS, type RuleCategory as PartCategory } from '@/domain/part-number'
+import { type RuleCategory as PartCategory } from '@/domain/part-number'
 import type { MaterialWorkspaceTarget } from './materialWorkspaceNavigation'
 import {
   emptySpecForm,
@@ -123,20 +125,22 @@ export function useSelectionDrafts(
         ? categoryDrafts[transfer.category].parseInput
         : categoryDrafts[transfer.category].fuzzyInput
     if (existing && existing !== transfer.text) {
-      const categoryName = PART_CATEGORY_LABELS[transfer.category]
+      const categoryName = categoryText(transfer.category)
       try {
         await ElMessageBox.confirm(
-          `目标模式已有不同的${transfer.kind === 'parse' ? '解析' : '查询'}草稿。是否替换该输入？`,
-          `进入${categoryName}`,
+          t('materials.replace-existing-draft', {
+            mode: transfer.kind === 'parse' ? t('materials.parse') : t('materials.search')
+          }),
+          t('materials.enter-category', { category: categoryName }),
           {
-            confirmButtonText: '替换并进入',
-            cancelButtonText: '取消',
+            confirmButtonText: t('materials.replace-and-enter'),
+            cancelButtonText: t('materials.cancel'),
             type: 'warning'
           }
         )
       } catch (reason) {
         if (reason === 'cancel' || reason === 'close') return
-        ElMessage.error(`无法确认输入替换：${String(reason)}`)
+        ElMessage.error(t('materials.confirm-input-replacement-failed', { reason: String(reason) }))
         return
       }
     }

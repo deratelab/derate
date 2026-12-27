@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -290,7 +290,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
 
           <el-radio-group
             :model-value="optionConfig(option).mode"
-            :aria-label="tr(`${option.label}偏好模式`, `${option.label} preference mode`)"
+            :aria-label="t('settings.preference-mode', { label: String(option.label) })"
             @change="setMode(option, $event as AutoRecommendationMode)"
           >
             <el-radio value="all">{{ t('settings.default-include-all') }}</el-radio>
@@ -302,7 +302,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
               <div v-for="series in option.series" :key="series.key" class="mp-series-card">
                 <el-checkbox
                   :model-value="optionConfig(option).seriesKeys.includes(series.key)"
-                  :aria-label="tr(`选择系列 ${series.label}`, `Select series ${series.label}`)"
+                  :aria-label="t('settings.select-series', { label: String(series.label) })"
                   @change="setSeriesSelected(option, series, Boolean($event))"
                 >
                   {{ series.label }}
@@ -318,7 +318,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                     v-if="series.dielectrics.length"
                     :model-value="optionConfig(option).seriesDielectricKeys[series.key] ?? []"
                     :aria-label="
-                      tr(`${series.label}介质偏好`, `${series.label} dielectric preference`)
+                      t('settings.dielectric-preference', { label: String(series.label) })
                     "
                     @change="setSeriesDielectrics(option, series, $event as string[])"
                   >
@@ -361,7 +361,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
               <el-checkbox-group
                 v-if="option.series.length"
                 :model-value="optionConfig(option).seriesKeys"
-                :aria-label="tr(`${option.label}系列偏好`, `${option.label} series preference`)"
+                :aria-label="t('settings.series-preference', { label: String(option.label) })"
                 @change="setSeries(option, $event as string[])"
               >
                 <el-checkbox v-for="series in option.series" :key="series.key" :value="series.key">

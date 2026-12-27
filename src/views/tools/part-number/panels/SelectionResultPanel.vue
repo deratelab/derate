@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
-import { materialViewLabel } from '../materialViewLabel'
+import { t } from '@/composables/useLocale'
+import { categoryText, selectionColumnText } from '../materialPresentation'
 /**
  * 统一选型结果面板（恢复 437062ba SelectionResultPanel 的布局/交互）。
  *
@@ -82,15 +82,9 @@ function onColumnToggle(key: SelectionColumnKey): void {
   if (next === null) {
     ElMessage.warning({
       message: def?.fixed
-        ? tr(
-            `「${def.label}」列始终显示，不能隐藏`,
-            `The ${materialViewLabel(def.label)} column cannot be hidden`
-          )
+        ? t('materials.column-required', { column: String(selectionColumnText(def.key)) })
         : def && !defAvailable(def)
-          ? tr(
-              `「${def.label}」列仅在集合含 BOM 来源行时可用`,
-              `The ${materialViewLabel(def.label)} column is available only for selections with BOM source rows`
-            )
+          ? t('materials.column-bom-only', { column: String(selectionColumnText(def.key)) })
           : t('materials.keep-at-least-one-data-column')
     })
     return
@@ -123,7 +117,7 @@ async function copyCellText(text: string, label: string): Promise<void> {
   if (!text) return
   const outcome = await writeTextToClipboard(text)
   if (outcome.ok) {
-    ElMessage.success(tr(`已复制${label}`, `Copied ${materialViewLabel(label)}`))
+    ElMessage.success(t('materials.copied-selection-field', { label: String(label) }))
     return
   }
   ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
@@ -154,7 +148,7 @@ function selectionTrustText(index: number): string {
       ? t('materials.selection-trust-verified')
       : selection.trust === 'history-only'
         ? t('materials.selection-trust-history')
-        : t('materials.unverified-2')
+        : t('materials.unverified-status')
   return `${t('materials.selection-selected')} · ${trust}`
 }
 function selectionSourceDisplay(index: number): string {
@@ -165,33 +159,36 @@ function selectionSourceDisplay(index: number): string {
   const source = {
     'catalog-local': t('materials.source-local-catalog'),
     'rule-parsed': t('materials.source-rule-parsed'),
-    'rule-generated': tr('规则生成', 'Rule generated'),
-    'manual-unverified': tr('人工录入', 'Manual entry'),
-    'history-only': tr('文件导入', 'File import'),
-    'bundled-unverified': tr('离线参考', 'Offline reference')
+    'rule-generated': t('materials.rule-generated'),
+    'manual-unverified': t('materials.manual-entry'),
+    'history-only': t('materials.file-import'),
+    'bundled-unverified': t('materials.offline-reference')
   }[selection.fact.source]
   const match = {
     'not-evaluated': t('materials.not-evaluated'),
-    compatible: tr('兼容', 'Compatible'),
-    reference: tr('参考', 'Reference')
+    compatible: t('materials.compatible'),
+    reference: t('materials.reference')
   }[comparisonMatchState(selection.comparison)]
   const trust =
     selection.trust === 'catalog-verified'
       ? t('materials.selection-trust-verified')
-      : t('materials.unverified-2')
+      : t('materials.unverified-status')
   const entryLabel = {
     parse: t('materials.parse'),
-    form: tr('规格', 'Spec'),
+    form: t('materials.spec'),
     text: t('materials.description'),
     smart: 'Smart',
     bom: 'BOM',
-    manual: tr('人工', 'Manual'),
-    import: tr('文件', 'File')
+    manual: t('materials.manual'),
+    import: t('materials.file')
   }[row.entry]
-  return tr(
-    `${source} · ${match} · ${t('materials.selection-selected')} · ${trust}（入口：${entryLabel}）`,
-    `${source} · ${match} · ${t('materials.selection-selected')} · ${trust} (Entry: ${entryLabel})`
-  )
+  return t('materials.entry', {
+    source: String(source),
+    match: String(match),
+    value: String(t('materials.selection-selected')),
+    trust: String(trust),
+    entryLabel: String(entryLabel)
+  })
 }
 
 function selectionRecommended(index: number): boolean {
@@ -239,7 +236,7 @@ function isHistory(index: number): boolean {
               :disabled="!defAvailable(def)"
               @change="onColumnToggle(def.key)"
             >
-              {{ materialViewLabel(def.label) }}
+              {{ selectionColumnText(def.key) }}
             </el-checkbox>
           </div>
         </el-popover>
@@ -315,7 +312,11 @@ function isHistory(index: number): boolean {
       </el-table-column>
       <el-table-column v-if="isVisible('category')" :label="t('materials.category')" width="72">
         <template #default="{ $index }">{{
-          materialViewLabel(cellValue($index, 'category'))
+          selections[$index]?.selection?.trust === 'history-only'
+            ? cellValue($index, 'category')
+            : categoryText(
+                selections[$index]?.selection?.fact.entry.category ?? cellValue($index, 'category')
+              )
         }}</template>
       </el-table-column>
       <el-table-column
@@ -338,13 +339,14 @@ function isHistory(index: number): boolean {
               class="pn-copy-btn"
               :data-testid="`pn-copy-${$index}`"
               :aria-label="
-                tr(
-                  `复制料号 ${cellValue($index, 'partNumber')}`,
-                  `Copy part number ${cellValue($index, 'partNumber')}`
-                )
+                t('materials.copy-part-number-selection-result-panel', {
+                  value: String(cellValue($index, 'partNumber'))
+                })
               "
               :title="t('materials.copy-full-part-number')"
-              @click.stop="copyCellText(cellValue($index, 'partNumber'), '料号')"
+              @click.stop="
+                copyCellText(cellValue($index, 'partNumber'), t('materials.part-number'))
+              "
             >
               <el-icon class="pn-copy-icon" aria-hidden="true"><CopyDocument /></el-icon>
             </el-button>
@@ -382,13 +384,14 @@ function isHistory(index: number): boolean {
               class="pn-copy-btn"
               :data-testid="`raw-copy-${$index}`"
               :aria-label="
-                tr(
-                  `复制原始描述 ${cellValue($index, 'raw')}`,
-                  `Copy original description ${cellValue($index, 'raw')}`
-                )
+                t('materials.copy-original-description', {
+                  value: String(cellValue($index, 'raw'))
+                })
               "
               :title="t('materials.copy-full-original-description')"
-              @click.stop="copyCellText(cellValue($index, 'raw'), '原始描述')"
+              @click.stop="
+                copyCellText(cellValue($index, 'raw'), t('materials.original-description'))
+              "
             >
               <el-icon class="pn-copy-icon" aria-hidden="true"><CopyDocument /></el-icon>
             </el-button>
@@ -401,11 +404,14 @@ function isHistory(index: number): boolean {
             <span class="score-text wb-tabular">{{
               cellValue($index, 'score') || t('materials.not-evaluated')
             }}</span>
-            <el-tag v-if="selectionRecommended($index)" size="small" type="success">{{
-              t('materials.recommended')
-            }}</el-tag>
             <el-tag
-              v-else-if="selectionPrefExcluded($index)"
+              v-if="!isVisible('recommended') && selectionRecommended($index)"
+              size="small"
+              type="success"
+              >{{ t('materials.recommended') }}</el-tag
+            >
+            <el-tag
+              v-else-if="!isVisible('recommended') && selectionPrefExcluded($index)"
               size="small"
               type="info"
               :title="t('materials.excluded-from-automatic-recommendation-local-preferences')"
@@ -459,7 +465,12 @@ function isHistory(index: number): boolean {
           <span v-else class="cell-empty">—</span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('source')" :label="t('materials.source')" width="100">
+      <el-table-column
+        v-if="isVisible('source')"
+        :label="t('materials.source')"
+        min-width="140"
+        show-overflow-tooltip
+      >
         <template #default="{ $index }">{{ selectionSourceDisplay($index) }}</template>
       </el-table-column>
       <el-table-column
@@ -473,7 +484,7 @@ function isHistory(index: number): boolean {
       <el-table-column
         v-if="isVisible('bomSourceRow') && hasBomSnapshot"
         :label="t('materials.source-row')"
-        width="100"
+        min-width="110"
       >
         <template #default="{ $index }">{{ cellValue($index, 'bomSourceRow') }}</template>
       </el-table-column>
@@ -526,7 +537,7 @@ function isHistory(index: number): boolean {
 .result-panel {
   padding: var(--tool-card-padding);
   margin-top: 20px;
-  background: var(--el-bg-color, #fff);
+  background: var(--el-bg-color);
   border: 1px solid var(--el-border-color-light);
   border-radius: var(--tool-radius-card);
 }
@@ -542,7 +553,7 @@ function isHistory(index: number): boolean {
   display: flex;
   padding: 6px 0;
   margin-bottom: 6px;
-  background: var(--el-bg-color, #fff);
+  background: var(--el-bg-color);
   justify-content: space-between;
   align-items: center;
   flex-wrap: wrap;

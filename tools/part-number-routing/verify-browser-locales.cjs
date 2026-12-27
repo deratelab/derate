@@ -45,6 +45,19 @@ async function main () {
     const locale=page.locator('#desktop-locale')
     await locale.waitFor()
     assert.equal(await locale.inputValue(),'zh-CN')
+    const theme = page.locator('#desktop-theme')
+    for (const language of ['zh-CN','en-US']) {
+      await locale.selectOption(language)
+      for (const mode of ['light','dark']) {
+        await theme.selectOption(mode)
+        await theme.focus()
+        assert.equal(await theme.evaluate(el=>el===document.activeElement),true)
+        assert.equal(await page.locator('html').getAttribute('lang'),language)
+        assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('dark')),mode==='dark')
+        assert.equal(await page.locator('.desktop-settings').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
+      }
+    }
+    await theme.selectOption('light')
     await locale.selectOption('en-US')
     assert.equal(await page.locator('html').getAttribute('lang'),'en-US')
     const settingsNav = page.getByRole('button', { name: 'Settings', exact: true })
@@ -93,8 +106,76 @@ async function main () {
     await page.getByTestId('settings-nav-diagnostics').click()
     await page.getByRole('heading',{name:'诊断信息',exact:true}).waitFor()
     assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN')
+    async function setAppearance(language, mode) {
+      await page.evaluate(async ({ language, mode }) => {
+        const { setLocale } = await import('/src/composables/useLocale.ts')
+        const { setTheme } = await import('/src/composables/useDesktopTheme.ts')
+        setLocale(language)
+        setTheme(mode)
+      }, { language, mode })
+    }
+    const cases = [
+      { route: '/tools/circuit-calc/buck', input: '[data-field="vin"]', reading: '[data-testid="converter-results"] [data-result="duty"] dd:first-of-type', title: '[data-testid="converter-results"] [data-result="duty"] dt' },
+      { route: '/tools/circuit-calc/ldo', input: '[data-field="vin"]', reading: '[data-testid="ldo-readouts"] [data-result="power"] dd:first-of-type', title: '[data-testid="ldo-readouts"] [data-result="power"] dt' },
+      { route: '/tools/circuit-calc/resistor-network', input: '[data-field="vin"]', reading: '.calc-result-panel .result-value-copy', title: '.calc-result-panel .result-group-title' }
+    ]
+    for (const item of cases) {
+      await page.goto(base + '/tools/part-number-routing/workbench.html?route=' + encodeURIComponent(item.route), {waitUntil:'commit'})
+      await setAppearance('zh-CN','light')
+      const field = page.locator(item.input).first()
+      await field.waitFor()
+      const original = await field.inputValue()
+      const edited = /^\d+$/.test(original) ? original + '.00' : original
+      await field.fill(edited)
+      const value = page.locator(item.reading).first()
+      await value.waitFor()
+      const expected = await value.innerText()
+      const label = await page.locator(item.title).first().innerText()
+      await field.focus()
+      for (const language of ['zh-CN','en-US']) for (const mode of ['light','dark']) {
+        await setAppearance(language,mode)
+        await page.waitForFunction(lang => document.documentElement.lang === lang, language)
+        assert.equal(await field.inputValue(), edited, item.route)
+        assert.equal(await field.evaluate(el => el === document.activeElement), true, item.route)
+        assert.equal(await value.innerText(), expected, item.route)
+        assert.equal(await page.locator('html').evaluate(el => el.classList.contains('dark')), mode === 'dark')
+        if (language === 'en-US') assert.notEqual(await page.locator(item.title).first().innerText(), label, item.route)
+      }
+    }
+    await page.setViewportSize({width: 1024, height: 580})
+    await page.goto(base + '/tools/part-number-routing/workbench.html?route=' + encodeURIComponent('/tools/communication/serial-port'), {waitUntil:'commit'})
+    const send = page.locator('.send-input').first()
+    await send.waitFor()
+    await send.scrollIntoViewIfNeeded()
+    const sendBox = await send.boundingBox()
+    assert.ok(sendBox && sendBox.y < 580 && sendBox.y + sendBox.height > 0)
+    await page.goto(base + '/tools/part-number-routing/workbench.html?route=' + encodeURIComponent('/tools/part-number/selector'), {waitUntil:'commit'})
+    await setAppearance('zh-CN','dark')
+    await page.getByTestId('material-tab-bom').click()
+    const bom = page.getByTestId('material-view-bom')
+    const text = bom.getByRole('textbox', {name:'BOM 文本输入'})
+    await text.fill('ORIGINAL-PART')
+    await bom.getByRole('button', {name:'查看示例'}).click()
+    const example = page.locator('.bom-example-row').first()
+    await example.waitFor()
+    const sample = await example.innerText()
+    await example.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await text.inputValue(),'ORIGINAL-PART\n'+sample.trim())
+    const upload = bom.locator('.bom-upload')
+    const transfer = await page.evaluateHandle(() => {
+      const data = new DataTransfer()
+      data.items.add(new File(['synthetic'], 'synthetic.csv', {type: 'text/csv'}))
+      return data
+    })
+    await upload.dispatchEvent('dragenter',{dataTransfer:transfer})
+    assert.equal(await upload.evaluate(el=>el.classList.contains('is-dragging')),true)
+    await upload.dispatchEvent('drop',{dataTransfer:transfer})
+    assert.equal(await upload.evaluate(el=>el.classList.contains('is-dragging')),false)
+    assert.equal(await text.inputValue(),'ORIGINAL-PART\n'+sample.trim())
+    await transfer.dispose()
     assert.deepEqual(errors,[])
-    console.log('PASS isolated Chromium: default zh, en switch, accessible nav and English search, 1440/1080 settings fit, diagnostics export notification, persistence across reload, zh restore')
+    console.log('PASS isolated Chromium: default zh, zh/en x light/dark and focus, en switch, accessible nav and English search, 1440/1080 settings fit, diagnostics export notification, persistence across reload, zh restore')
   } finally {
     await browser?.close()
     server?.kill()

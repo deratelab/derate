@@ -161,7 +161,7 @@ function wrapDrawerFocus(event: KeyboardEvent) {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--tool-radius-control);
   transition:
     background-color 0.14s,
     color 0.14s;
@@ -239,7 +239,7 @@ function wrapDrawerFocus(event: KeyboardEvent) {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 7px;
+  border-radius: var(--tool-radius-control);
   transition:
     background-color 0.14s,
     color 0.14s;

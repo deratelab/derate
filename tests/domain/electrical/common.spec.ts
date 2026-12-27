@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  checkedGroups,
   parseValue,
   formatValue,
   formatFreq,
@@ -67,4 +68,12 @@ describe('业务格式化函数', () => {
     expect(formatCapacitance(4.54545e-6)).toBe('4.55 uF')
     expect(formatInductance(7.975e-6)).toBe('7.98 uH')
   })
+})
+
+it('checks zero policy independent of matching localized labels', () => {
+  const allowed = { label: 'Same', value: '0', unit: 'V', numericPolicy: 'nonnegative' as const }
+  expect(checkedGroups([{ title: 'test', items: [allowed] }])).toHaveLength(1)
+  expect(() =>
+    checkedGroups([{ title: 'test', items: [allowed, { label: 'Same', value: '0', unit: 'V' }] }])
+  ).toThrow()
 })

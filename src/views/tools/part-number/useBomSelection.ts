@@ -1,13 +1,13 @@
-import { t, tr } from '@/composables/useLocale'
+import { categoryText } from './materialPresentation'
+import { t } from '@/composables/useLocale'
 import { edaReviewTable, type AuditedEdaRow } from '@/features/materials/files/eda-bom'
 import { previewBomColumns } from '@/features/materials/files/bom-columns'
-import { configureBomLayout, confirmBomColumns } from './bomImportDialogs'
+import { useBomImportDialogs } from './bomImportDialogs'
 import { computed, ref, shallowRef, watch } from 'vue'
 import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import {
-  PART_CATEGORY_LABELS,
   canonicalManufacturerName,
   inductorDcrWarning,
   type RuleCategory as PartCategory
@@ -38,6 +38,8 @@ export function useBomSelection(
     ) => BusinessCandidateRow[]
   }
 ) {
+  const bomImportDialogs = useBomImportDialogs()
+  const { configureBomLayout, confirmBomColumns } = bomImportDialogs
   const { document, bomCandidateOptions, bomCandidateRun, bomCandidateRowId, bomError, bomNotice } =
     sessionView
 
@@ -58,10 +60,9 @@ export function useBomSelection(
   }
   function bomCategoryOf(row: (typeof document.value.rows)[number]): string | null {
     const category = row.request?.category
-    if (category) return PART_CATEGORY_LABELS[category]
+    if (category) return categoryText(category)
     const input = row.source.input as BusinessInput | undefined
-    if (input?.kind === 'bom' && input.input.category)
-      return PART_CATEGORY_LABELS[input.input.category]
+    if (input?.kind === 'bom' && input.input.category) return categoryText(input.input.category)
     return null
   }
   const rowsById = computed(() => new Map(document.value.rows.map((row) => [row.id, row])))
@@ -150,7 +151,7 @@ export function useBomSelection(
           id: row.id,
           ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
           raw: bomRaw(row),
-          category: category ?? '未识别',
+          category: category ?? t('materials.unrecognized'),
           recognized: category !== null,
           status,
           pending,
@@ -299,71 +300,85 @@ export function useBomSelection(
     | { kind: 'drop'; token: string }
     | { kind: 'history' }
 
+  const importing = ref(false)
   async function importRows(source: ImportSource): Promise<void> {
-    await act(
-      async (isCurrent, isSessionCurrent) => {
-        const { signal } = new AbortController()
-        const mapped = source.kind === 'file' && source.mapped
-        const layout = mapped ? await configureBomLayout() : undefined
-        if (layout === null || !isSessionCurrent()) return
-        const result =
-          source.kind === 'drop'
-            ? await files.consume(source.token, signal)
-            : await files.choose(signal, layout, source.kind === 'file')
-        if (!isSessionCurrent()) return
-        if (!result) {
-          if (isCurrent()) bomNotice.value = tr('已取消导入', 'Import cancelled')
-          return
-        }
-        const artifact = {
-          id: crypto.randomUUID(),
-          ...result.artifact,
-          evidence: {
-            header: result.sheet.header,
-            columnCount: result.sheet.columnCount,
-            diagnostics: result.sheet.diagnostics
-          }
-        }
-        if (source.kind === 'history') {
-          const report = await application.importSelectionImport(artifact, result.sheet)
-          if (!isCurrent()) return
-          if (report.status === 'unsupported') {
-            bomNotice.value = tr(
-              `历史选型格式不支持：读取 0 行，未支持 ${report.unsupportedCount} 行`,
-              `Unsupported selection format. Read 0, unsupported ${report.unsupportedCount}`
-            )
-            if (report.diagnostics.length) bomError.value = report.diagnostics.join(tr('；', '. '))
+    if (importing.value) {
+      bomNotice.value = t('materials.import-already-in-progress')
+      return
+    }
+    importing.value = true
+    try {
+      await act(
+        async (isCurrent, isSessionCurrent) => {
+          const { signal } = new AbortController()
+          const mapped = source.kind === 'file' && source.mapped
+          const layout = mapped ? await configureBomLayout() : undefined
+          if (layout === null || !isSessionCurrent()) return
+          const result =
+            source.kind === 'drop'
+              ? await files.consume(source.token, signal)
+              : await files.choose(signal, layout, source.kind === 'file')
+          if (!isSessionCurrent()) return
+          if (!result) {
+            if (isCurrent()) bomNotice.value = t('materials.import-cancelled')
             return
           }
-          bomNotice.value = tr(
-            `历史记录：可读取 ${report.supportedCount} 行，未支持 ${report.unsupportedCount} 行；仅作历史展示，不产生新确认资格`,
-            `History only. Readable ${report.supportedCount}, unsupported ${report.unsupportedCount}. Imported history cannot grant verification.`
+          const artifact = {
+            id: crypto.randomUUID(),
+            ...result.artifact,
+            evidence: {
+              header: result.sheet.header,
+              columnCount: result.sheet.columnCount,
+              diagnostics: result.sheet.diagnostics
+            }
+          }
+          if (source.kind === 'history') {
+            const report = await application.importSelectionImport(artifact, result.sheet)
+            if (!isCurrent()) return
+            if (report.status === 'unsupported') {
+              bomNotice.value = t('materials.unsupported-selection-format-read-0-unsupported', {
+                unsupportedCount: String(report.unsupportedCount)
+              })
+              if (report.diagnostics.length)
+                bomError.value = report.diagnostics.join(
+                  t('materials.semicolon-separator-use-bom-selection')
+                )
+              return
+            }
+            bomNotice.value = t(
+              'materials.history-only-readable-unsupported-imported-history-cannot-grant-verification',
+              {
+                supportedCount: String(report.supportedCount),
+                unsupportedCount: String(report.unsupportedCount)
+              }
+            )
+            return
+          }
+          const needsReview =
+            mapped || previewBomColumns(result.sheet).some((column) => column.ambiguous)
+          const roles = needsReview
+            ? await confirmBomColumns(result.sheet, layout?.preset)
+            : undefined
+          if (roles === null || !isSessionCurrent()) return
+          const ids = await application.importSheet(
+            artifact,
+            result.sheet,
+            source.kind === 'file' ? (source.category ?? undefined) : undefined,
+            roles,
+            layout?.preset
           )
-          return
-        }
-        const needsReview =
-          mapped || previewBomColumns(result.sheet).some((column) => column.ambiguous)
-        const roles = needsReview
-          ? await confirmBomColumns(result.sheet, layout?.preset)
-          : undefined
-        if (roles === null || !isSessionCurrent()) return
-        const ids = await application.importSheet(
-          artifact,
-          result.sheet,
-          source.kind === 'file' ? (source.category ?? undefined) : undefined,
-          roles,
-          layout?.preset
-        )
 
-        if (!isCurrent()) return
-        bomNotice.value = tr(
-          `已导入 ${ids.length} 行，保留来源列与物理行号`,
-          `Rows imported ${ids.length}. Original columns and row numbers retained.`
-        )
-      },
-      (reason) => (bomError.value = reason),
-      'bom'
-    )
+          if (!isCurrent()) return
+          bomNotice.value = t('materials.rows-imported-original-columns-and-row-numbers-retained', {
+            length: String(ids.length)
+          })
+        },
+        (reason) => (bomError.value = reason),
+        'bom'
+      )
+    } finally {
+      importing.value = false
+    }
   }
 
   async function runBomRow(rowId: string): Promise<void> {
@@ -375,16 +390,10 @@ export function useBomSelection(
         const run = application.view(rowId)
         if (!isCurrent()) return
         bomNotice.value = run?.blocked
-          ? tr('该行判定受阻，请查看诊断', 'Row blocked. Review the diagnostics.')
+          ? t('materials.row-blocked-review-the-diagnostics')
           : run?.complete
-            ? tr(
-                `已判定 · ${run.availableCount} 条候选`,
-                `Complete · Candidates ${run.availableCount}`
-              )
-            : tr(
-                `部分完成 · ${run?.availableCount ?? 0} 条候选`,
-                `Partial · Candidates ${run?.availableCount ?? 0}`
-              )
+            ? t('materials.complete-candidates', { availableCount: String(run.availableCount) })
+            : t('materials.partial-candidates', { value: String(run?.availableCount ?? 0) })
       },
       (reason) => (bomError.value = reason)
     )
@@ -413,11 +422,11 @@ export function useBomSelection(
         recordBomRowReasons([rowId], issue ? { [rowId]: issue } : {})
         bomNotice.value =
           result.outcome === 'selected'
-            ? tr('已自动选型并请求核验选用', 'Selected and submitted for verification')
+            ? t('materials.selected-and-submitted-for-verification')
             : result.outcome === 'exhausted'
-              ? tr('没有全部合格的自动候选', 'No eligible automatic candidate')
+              ? t('materials.no-eligible-automatic-candidate')
               : result.outcome === 'retained'
-                ? tr('已保留原选型', 'Kept the existing selection')
+                ? t('materials.kept-the-existing-selection')
                 : pendingReason(issue ?? { reason: 'blocked' })
       },
       (reason) => (bomError.value = reason)
@@ -450,7 +459,7 @@ export function useBomSelection(
           row.recommendation
         )
         if (!isCurrent()) return
-        bomNotice.value = tr('已应用 BOM 行目标（草稿）', 'BOM target applied as a draft')
+        bomNotice.value = t('materials.bom-target-applied-as-a-draft')
       },
       (reason) => (bomError.value = reason)
     )
@@ -465,10 +474,9 @@ export function useBomSelection(
         )
 
         if (!isCurrent()) return
-        bomNotice.value = tr(
-          `已验证并应用 ${found.fact.entry.partNumber}（草稿；库内核验选用需另行执行）`,
-          `Checked and applied ${found.fact.entry.partNumber} as a draft. Catalog verification is a separate step.`
-        )
+        bomNotice.value = t('materials.checked-and-applied-as-a-draft-catalog-verification-is-a', {
+          partNumber: String(found.fact.entry.partNumber)
+        })
       },
       (reason) => (bomError.value = reason)
     )
@@ -506,8 +514,8 @@ export function useBomSelection(
         const saved = await saveSelectionExport('derate-bom-review.csv', result.bytes)
         if (isCurrent())
           bomNotice.value = saved
-            ? tr('已导出 BOM 审核表', 'BOM review exported')
-            : tr('已取消保存', 'Save cancelled')
+            ? t('materials.bom-review-exported')
+            : t('materials.save-cancelled')
       },
       (reason) => {
         bomError.value = reason
@@ -516,6 +524,8 @@ export function useBomSelection(
     )
   }
   return {
+    bomImportDialogs,
+    importing,
     bomRows,
     bomOptionsView,
     setVisibleBomRows,

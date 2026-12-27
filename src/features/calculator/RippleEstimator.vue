@@ -1,21 +1,16 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
-import { calculatorError, calculatorText } from './calculator-language'
+import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
+import { capacitanceUnits, frequencyUnits, inductanceUnits } from './calculator-units'
+import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
+import { t } from '@/composables/useLocale'
+import { calculatorError } from './calculator-error'
 /**
  * 开关电源快速纹波验算（保留独立纹波估算模型与逻辑计算器身份）
  *
  * 容值贡献 + ESR 贡献 = 总纹波；宿主拓扑锁定（Buck 页固定 Buck，Boost 页固定 Boost）；
  * 实时计算、原子成功快照、非法输入立即撤销结果/复制/联动资格，沿用既有独立纹波预设命名空间。
  */
-import {
-  reactive,
-  computed,
-  watch,
-  getCurrentInstance,
-  onMounted,
-  onBeforeUnmount,
-  onDeactivated
-} from 'vue'
+import { reactive, computed, watch, onMounted, onDeactivated } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   calculateRipple,
@@ -28,7 +23,7 @@ import { formatRippleResult } from '@/features/calculator/presentation/ripple'
 import { formatSpecFormValue } from './presentation/e-series'
 import type { CalcPresetPayload } from '@/features/calculator/calcPreset'
 import { useCalcInputPanel, type PanelDraft } from './useCalcInputPanel'
-import CalcInputPanel, { type InputField, type UnitOption } from './CalcInputPanel.vue'
+import CalcInputPanel, { type InputField } from './CalcInputPanel.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
@@ -38,8 +33,7 @@ import type { CalcResultGroup } from '@/features/calculator/presentation/common'
 import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,
-  startCalculatorToSelectionLinkage,
-  type LinkageNavigator
+  startCalculatorToSelectionLinkage
 } from '@/features/materials/calculator-linkage'
 import {
   RIPPLE_PRESET_NAMESPACE,
@@ -49,11 +43,7 @@ import {
   defaultRippleDraftForTopology,
   stageCrossTopologyRipplePreset
 } from './converter-mode'
-import {
-  getCalculatorSessionDraft,
-  saveCalculatorSessionDraft,
-  type CalculatorDraftKey
-} from './calculator-session-draft'
+import { getCalculatorSessionDraft, type CalculatorDraftKey } from './calculator-session-draft'
 
 defineOptions({ name: 'RippleEstimator' })
 
@@ -75,14 +65,8 @@ const emit = defineEmits<{
 }>()
 
 const CALCULATOR_ID = 'ripple-estimator' as const
-const instance = getCurrentInstance()
 
-function currentNavigator(): LinkageNavigator | null {
-  const router = instance?.appContext.config.globalProperties.$router as
-    | { push?: LinkageNavigator }
-    | undefined
-  return typeof router?.push === 'function' ? (to) => router.push!(to) : null
-}
+const currentNavigator = useCalculatorLinkage()
 
 const hostTopology = computed<Topology>(() => props.topology)
 const hostLabel = computed(() => (hostTopology.value === 'boost' ? 'Boost (升压)' : 'Buck (降压)'))
@@ -91,23 +75,9 @@ const calculatorName = computed(() =>
 )
 const calculatorRoute = computed(() => converterSubmodeRoute(hostTopology.value, 'ripple'))
 
-const FREQ: UnitOption[] = [
-  { label: 'Hz', scale: 1 },
-  { label: 'kHz', scale: 1e3 },
-  { label: 'MHz', scale: 1e6 }
-]
-const IND: UnitOption[] = [
-  { label: 'nH', scale: 1e-9 },
-  { label: 'μH', scale: 1e-6 },
-  { label: 'mH', scale: 1e-3 },
-  { label: 'H', scale: 1 }
-]
-const CAP: UnitOption[] = [
-  { label: 'pF', scale: 1e-12 },
-  { label: 'nF', scale: 1e-9 },
-  { label: 'μF', scale: 1e-6 },
-  { label: 'mF', scale: 1e-3 }
-]
+const FREQ = frequencyUnits
+const IND = inductanceUnits
+const CAP = capacitanceUnits
 
 const defaults = computed(() => defaultRippleDraftForTopology(hostTopology.value))
 
@@ -119,36 +89,96 @@ const decoupledNotes = sessionState.decoupledNotes
 ui.topology = hostTopology.value
 
 const fields = computed<InputField[]>(() => [
-  { key: 'vin', label: '输入电压', unit: 'V', hint: hostTopology.value === 'boost' ? '5' : '12' },
+  {
+    key: 'vin',
+    get label() {
+      return t('calculator.input-voltage')
+    },
+    unit: 'V',
+    hint: hostTopology.value === 'boost' ? '5' : '12'
+  },
   {
     key: 'vout',
-    label: '输出电压',
+    get label() {
+      return t('calculator.output-voltage')
+    },
     unit: 'V',
     hint: hostTopology.value === 'boost' ? '12' : '3.3'
   },
-  { key: 'iout', label: '输出电流', unit: 'A', hint: hostTopology.value === 'boost' ? '1' : '2' },
-  { key: 'fsw', label: '开关频率', unit: 'kHz', unitOptions: FREQ, hint: '500' },
-  { key: 'l', label: '电感值', unit: 'μH', unitOptions: IND, hint: '10' },
+  {
+    key: 'iout',
+    get label() {
+      return t('calculator.output-current')
+    },
+    unit: 'A',
+    hint: hostTopology.value === 'boost' ? '1' : '2'
+  },
+  {
+    key: 'fsw',
+    get label() {
+      return t('calculator.switching-frequency')
+    },
+    unit: 'kHz',
+    unitOptions: FREQ,
+    hint: '500'
+  },
+  {
+    key: 'l',
+    get label() {
+      return t('calculator.inductance')
+    },
+    unit: 'μH',
+    unitOptions: IND,
+    hint: '10'
+  },
   {
     key: 'cout',
-    label: '输出电容',
+    get label() {
+      return t('calculator.output-capacitance')
+    },
     unit: 'μF',
     unitOptions: CAP,
     hint: hostTopology.value === 'boost' ? '47' : '22'
   },
-  { key: 'esr', label: '电容 ESR', unit: 'Ω', hint: '0.01' },
-  { key: 'numCaps', label: '并联数量', unit: '个', hint: '1' }
+  {
+    key: 'esr',
+    get label() {
+      return t('calculator.capacitor-esr')
+    },
+    unit: 'Ω',
+    hint: '0.01'
+  },
+  {
+    key: 'numCaps',
+    get label() {
+      return t('calculator.parallel-count')
+    },
+    unit: '个',
+    hint: '1'
+  }
 ])
 
 /** 预设完整字段（含隐藏 topology 字段，100% 兼容既有独立纹波预设 v1 存储） */
 const topologyPresetField: InputField = {
   key: 'topology',
-  label: '拓扑',
+  get label() {
+    return t('calculator.topology')
+  },
   unit: '',
   type: 'select',
   options: [
-    { label: 'Buck (降压)', value: 'buck' },
-    { label: 'Boost (升压)', value: 'boost' }
+    {
+      get label() {
+        return t('calculator.buck-step-down')
+      },
+      value: 'buck'
+    },
+    {
+      get label() {
+        return t('calculator.boost-step-up')
+      },
+      value: 'boost'
+    }
   ]
 }
 const presetFields = computed<InputField[]>(() => [topologyPresetField, ...fields.value])
@@ -170,7 +200,6 @@ const {
   readDraft,
   onUpdateModelValue,
   onUpdateUnitScales,
-  onDraftValidity,
   presetStatus,
   hasPreset,
   canRestore,
@@ -178,19 +207,40 @@ const {
   savePreset,
   restorePreset,
   resetDefaults
-} = useCalcInputPanel(ui, unitScales, persistRippleDraft)
+} = useCalcInputPanel(
+  ui,
+  unitScales,
+  persistRippleDraft,
+  () => ({
+    fields: fields.value,
+    presetFields: presetFields.value,
+    presetNamespace: RIPPLE_PRESET_NAMESPACE,
+    beforeRestorePreset: handleBeforeRestorePreset,
+    defaults: defaults.value
+  }),
+  {
+    normalizeModel: (next) => ({ ...next, topology: hostTopology.value }),
+    onFieldEdit,
+    onPresetRestored,
+    onResetDefaults
+  }
+)
 
-let draftReady = false
-
-function persistRippleDraft() {
-  if (!draftReady) return
-  const raw = readDraft()
-  saveCalculatorSessionDraft<RippleSessionDraft>(draftKey.value, {
-    ...raw,
-    values: { ...raw.values, topology: hostTopology.value },
-    boundParts: { ...boundParts },
-    decoupledNotes: { ...decoupledNotes }
-  })
+const draftSession = useCalculatorSessionDraft<RippleSessionDraft>(
+  () => draftKey.value,
+  () => {
+    const raw = readDraft()
+    return {
+      ...raw,
+      values: { ...raw.values, topology: hostTopology.value },
+      boundParts: { ...boundParts },
+      decoupledNotes: { ...decoupledNotes }
+    }
+  },
+  []
+)
+function persistRippleDraft(): void {
+  draftSession.persist()
 }
 
 watch(hostTopology, (next) => {
@@ -257,7 +307,10 @@ interface RippleSnapshot {
 function evaluateSnapshot(): { snapshot: RippleSnapshot | null; error: string } {
   const panelValid = inputPanel.value ? inputPanel.value.isDraftValid() : true
   if (!draftValid.value || !panelValid) {
-    return { snapshot: null, error: '存在空值、未完成或非法数值，请修正当前输入' }
+    return {
+      snapshot: null,
+      error: t('calculator.correct-missing-incomplete-or-invalid-numeric-input')
+    }
   }
   try {
     validateModelNumbers()
@@ -310,12 +363,7 @@ const effectiveSummary = computed(() => {
   }
 })
 
-function decoupleSlot(slot: 'l' | 'cout', reason = '已手动修改参数，解除原厂料号绑定') {
-  if (boundParts[slot]) {
-    delete boundParts[slot]
-    decoupledNotes[slot] = reason
-  }
-}
+const { decoupleSlot } = calculatorBindingActions(boundParts, decoupledNotes)
 
 function clearAllBindings(reason?: string) {
   for (const slot of ['l', 'cout'] as const) {
@@ -338,7 +386,7 @@ function applyModelUpdate(next: Record<string, number | string>) {
 }
 
 function onPresetRestored() {
-  clearAllBindings('已恢复预设，解除原绑定料号')
+  clearAllBindings(t('calculator.restore-preset-unbound'))
   persistRippleDraft()
 }
 
@@ -357,7 +405,7 @@ async function handleBeforeRestorePreset(payload: CalcPresetPayload): Promise<bo
   try {
     await ElMessageBox.confirm(
       `已保存的纹波预设属于 ${targetName} 拓扑，是否切换至 ${targetName} 快速纹波验算并恢复该预设？取消将保留当前输入。`,
-      '切换拓扑并恢复预设',
+      t('calculator.switch-topology-and-restore'),
       {
         confirmButtonText: '切换并恢复',
         cancelButtonText: '取消',
@@ -379,7 +427,7 @@ async function handleBeforeRestorePreset(payload: CalcPresetPayload): Promise<bo
       }
     } catch {
       discard()
-      ElMessage.error('切换拓扑失败，未恢复预设')
+      ElMessage.error(t('calculator.switch-topology-restore-failed'))
       return false
     }
   }
@@ -455,7 +503,7 @@ async function linkSlot(slot: 'l' | 'cout') {
 function restorePendingContexts() {
   const stagedPreset = consumeCrossTopologyRipplePreset(hostTopology.value)
   if (stagedPreset) {
-    clearAllBindings('已恢复预设，解除原绑定料号')
+    clearAllBindings(t('calculator.restore-preset-unbound'))
     const normalized: CalcPresetPayload = {
       values: { ...stagedPreset.values, topology: hostTopology.value },
       unitScales: { ...stagedPreset.unitScales }
@@ -536,15 +584,10 @@ function restorePendingContexts() {
 
 onMounted(() => {
   restorePendingContexts()
-  draftReady = true
-  persistRippleDraft()
+  draftSession.activate()
 })
 
 onDeactivated(() => {
-  persistRippleDraft()
-})
-
-onBeforeUnmount(() => {
   persistRippleDraft()
 })
 
@@ -572,9 +615,9 @@ defineExpose({
         ? { class: 'ripple-embedded', 'data-testid': `ripple-workbench-${hostTopology}` }
         : {
             title: calculatorName,
-            subtitle: tr(
-              `独立纹波模型 · 容值 + ESR 贡献 · 并联电容折算（固定 ${hostLabel}）`,
-              `Independent ripple model · Capacitance and ESR contributions · Parallel capacitance (fixed ${hostLabel})`
+            subtitle: t(
+              'calculator.independent-ripple-model-capacitance-and-esr-contributions-parallel-capacitance-fixed',
+              { hostLabel: String(hostLabel) }
             )
           }
     "
@@ -600,8 +643,7 @@ defineExpose({
           }}</span>
         </div>
         <CalcInputPanel
-          ref="inputPanel"
-          live
+          :controller="inputPanel"
           hide-presets
           :preset-namespace="RIPPLE_PRESET_NAMESPACE"
           :before-restore-preset="handleBeforeRestorePreset"
@@ -610,12 +652,6 @@ defineExpose({
           :model-value="ui"
           :unit-scales="unitScales"
           :defaults="defaults"
-          @update:model-value="applyModelUpdate"
-          @update:unit-scales="onUpdateUnitScales"
-          @draft-validity="onDraftValidity"
-          @preset-restored="onPresetRestored"
-          @field-edit="onFieldEdit"
-          @reset-defaults="onResetDefaults"
         />
       </el-col>
       <el-col :xs="24" :md="14" :xl="16" class="calc-result-col">
@@ -628,7 +664,11 @@ defineExpose({
             <span
               >{{ t('calculator.effective-output-capacitance')
               }}<strong>{{ effectiveSummary.coutEffText }}</strong
-              >（{{ effectiveSummary.numCaps }} 只并联）</span
+              >{{
+                t('calculator.parallel-capacitor-count', {
+                  count: String(effectiveSummary.numCaps)
+                })
+              }}</span
             >
             <span
               >{{ t('calculator.equivalent-esr')
@@ -678,7 +718,7 @@ defineExpose({
             type="error"
             :closable="false"
             show-icon
-            :title="calculatorText(errorMessage)"
+            :title="errorMessage"
           />
           <el-empty
             class="calc-empty"

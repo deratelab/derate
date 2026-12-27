@@ -15,10 +15,14 @@ export interface CalcResult {
   unit: string
   description?: string
   highlight?: boolean
+  /** Semantic display validation; independent of translated labels. */
+  numericPolicy?: 'nonnegative' | 'display-only'
+  displayRole?: 'slot-dissipation'
 }
 
 /** 计算结果分组 */
 export interface CalcResultGroup {
+  displayRole?: 'slot-evidence'
   title: string
   items: CalcResult[]
 }
@@ -122,14 +126,15 @@ export function formatInductance(l: number): string {
 export { assertNumbers, positive } from '@/shared/numbers'
 
 /** 显示与复制共用同一组字符串；拒绝正值格式化归零及显示派生溢出。 */
-export function checkedGroups(
-  groups: CalcResultGroup[],
-  zeroLabels: string[] = []
-): CalcResultGroup[] {
+export function checkedGroups(groups: CalcResultGroup[]): CalcResultGroup[] {
   for (const group of groups)
     for (const item of group.items) {
+      if (item.numericPolicy === 'display-only') continue
       const value = Number.parseFloat(String(item.value))
-      if (!Number.isFinite(value) || (zeroLabels.includes(item.label) ? value < 0 : value <= 0)) {
+      if (
+        !Number.isFinite(value) ||
+        (item.numericPolicy === 'nonnegative' ? value < 0 : value <= 0)
+      ) {
         throw new Error('计算结果不可表示：' + item.label + '显示值非有限或归零')
       }
     }

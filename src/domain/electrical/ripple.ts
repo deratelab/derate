@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 /**
  * 开关电源输出纹波估算
  *
@@ -41,7 +42,8 @@ export interface RippleResult {
 export function calculateRipple(input: RippleInput): RippleResult {
   const { topology, vin, vout, iout, fsw, l, cout, esr, numCaps } = input
 
-  if (topology !== 'buck' && topology !== 'boost') throw new Error('未知纹波拓扑')
+  if (topology !== 'buck' && topology !== 'boost')
+    throw new ElectricalCalculationError('unknown-ripple-topology', '未知纹波拓扑')
   assertNumbers({
     输入电压: vin,
     输出电压: vout,
@@ -50,10 +52,21 @@ export function calculateRipple(input: RippleInput): RippleResult {
     电感值: l,
     输出电容: cout
   })
-  if (!Number.isFinite(esr) || esr < 0) throw new Error('ESR 必须为非负有限值')
-  if (!Number.isSafeInteger(numCaps) || numCaps <= 0) throw new Error('并联数量必须为正安全整数')
+  if (!Number.isFinite(esr) || esr < 0)
+    throw new ElectricalCalculationError(
+      'esr-must-be-finite-and-nonnegative',
+      'ESR 必须为非负有限值'
+    )
+  if (!Number.isSafeInteger(numCaps) || numCaps <= 0)
+    throw new ElectricalCalculationError(
+      'parallel-part-count-must-be-a-positive-safe-integer',
+      '并联数量必须为正安全整数'
+    )
   if (topology === 'buck' ? !(vout < vin) : !(vin < vout))
-    throw new Error('输入输出电压不符合当前拓扑')
+    throw new ElectricalCalculationError(
+      'input-and-output-voltages-do-not-match-this-topology',
+      '输入输出电压不符合当前拓扑'
+    )
 
   // 占空比
   const dutyCycle = topology === 'buck' ? vout / vin : 1 - vin / vout
@@ -65,7 +78,11 @@ export function calculateRipple(input: RippleInput): RippleResult {
     topology === 'buck'
       ? iout
       : positive(iout / positive(1 - dutyCycle, '导通比例'), '平均电感电流')
-  if (!(deltaIl / average < 2)) throw new Error('当前工作点不满足 CCM，请调整参数')
+  if (!(deltaIl / average < 2))
+    throw new ElectricalCalculationError(
+      'this-operating-point-is-outside-ccm-adjust-the-inputs',
+      '当前工作点不满足 CCM，请调整参数'
+    )
 
   // 有效电容值 (多并联)
   const coutEff = positive(cout * numCaps, '并联电容')
@@ -97,6 +114,10 @@ export function calculateRipple(input: RippleInput): RippleResult {
     { dutyCycle, deltaIl, rippleCap, rippleEsr, rippleTotal, rippleTotalPct },
     esr === 0 ? ['rippleEsr'] : []
   )
-  if (!(dutyCycle < 1)) throw new Error('计算结果不可表示：占空比')
+  if (!(dutyCycle < 1))
+    throw new ElectricalCalculationError(
+      'duty-cycle-cannot-be-represented',
+      '计算结果不可表示：占空比'
+    )
   return { dutyCycle, deltaIl, rippleCap, rippleEsr, rippleTotal, rippleTotalPct, topology }
 }

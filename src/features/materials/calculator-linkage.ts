@@ -106,15 +106,30 @@ export interface ReversePassivePatch {
 }
 
 /** 槽位绑定的器件来源、信任与字段带入审计记录 */
+export type BoundCalculatorSourceKind =
+  | 'verified'
+  | 'history'
+  | 'catalog-embedded'
+  | 'catalog-local'
+  | 'rule-generated'
+  | 'rule-parsed'
+  | 'bundled-unverified'
+  | 'manual-unverified'
+  | 'unknown'
+
 export interface BoundCalculatorPart {
   partNumber: string
   manufacturer: string
   category: LinkagePassiveCategory
   trust: LinkageTrustState
   sourceLabel: string
+  sourceKind?: BoundCalculatorSourceKind
   appliedFields: string[]
   referenceFields: string[]
   missingFields: string[]
+  appliedFieldKeys?: ReverseSlotFieldKey[]
+  referenceFieldKeys?: ReverseSlotFieldKey[]
+  missingFieldKeys?: ReverseSlotFieldKey[]
   summary: string
   dcrWarning?: 'zero-applied' | 'zero-reference' | 'invalid-dcr'
 }
@@ -359,18 +374,20 @@ function readCustomParamNumber(
 function resolveTrustAndSource(decision: BusinessDecision): {
   trust: LinkageTrustState
   sourceLabel: string
+  sourceKind: BoundCalculatorSourceKind
 } {
   const fact = decision.fact
   if (hasVerifiedLocalCatalogFact(fact) && !fact.evidence.ruleConflict) {
-    return { trust: 'catalog-verified', sourceLabel: '已核验库 · 已核验' }
+    return { trust: 'catalog-verified', sourceLabel: '已核验库 · 已核验', sourceKind: 'verified' }
   }
   if (fact.source === 'history-only') {
-    return { trust: 'history-only', sourceLabel: '历史记录 · 未核验' }
+    return { trust: 'history-only', sourceLabel: '历史记录 · 未核验', sourceKind: 'history' }
   }
   if (fact.source === 'catalog-local') {
     const item = fact.evidence.localCatalogItem as LocalCatalogItem | undefined
     return {
       trust: 'unverified',
+      sourceKind: item?.origin === 'embedded' ? 'catalog-embedded' : 'catalog-local',
       sourceLabel:
         item?.origin === 'embedded'
           ? 'Catalog 1.0 内置虚拟参考，不可采购'
@@ -384,7 +401,13 @@ function resolveTrustAndSource(decision: BusinessDecision): {
     'manual-unverified': '人工录入'
   }
   const base = sourceNames[fact.source] ?? '本地候选'
-  return { trust: 'unverified', sourceLabel: `${base} · 未核验` }
+  return {
+    trust: 'unverified',
+    sourceLabel: `${base} · 未核验`,
+    sourceKind: Object.prototype.hasOwnProperty.call(sourceNames, fact.source)
+      ? (fact.source as BoundCalculatorSourceKind)
+      : 'unknown'
+  }
 }
 
 /**
@@ -601,16 +624,16 @@ export function extractReversePassiveData(
     }
   }
 
-  const appliedFields: string[] = []
-  const referenceFields: string[] = []
-  const missingFields: string[] = []
+  const appliedFieldKeys: ReverseSlotFieldKey[] = []
+  const referenceFieldKeys: ReverseSlotFieldKey[] = []
+  const missingFieldKeys: ReverseSlotFieldKey[] = []
   for (const field of expectedFields) {
-    if (!hasField(field)) missingFields.push(FIELD_LABELS[field])
-    else if (appliedKeys.includes(field)) appliedFields.push(FIELD_LABELS[field])
-    else referenceFields.push(FIELD_LABELS[field])
+    if (!hasField(field)) missingFieldKeys.push(field)
+    else if (appliedKeys.includes(field)) appliedFieldKeys.push(field)
+    else referenceFieldKeys.push(field)
   }
 
-  const { trust, sourceLabel } = resolveTrustAndSource(decision)
+  const { trust, sourceLabel, sourceKind } = resolveTrustAndSource(decision)
   const dcrWarning =
     category !== 'inductor'
       ? undefined
@@ -628,9 +651,13 @@ export function extractReversePassiveData(
     category,
     trust,
     sourceLabel,
-    appliedFields,
-    referenceFields,
-    missingFields,
+    sourceKind,
+    appliedFields: appliedFieldKeys.map((field) => FIELD_LABELS[field]),
+    referenceFields: referenceFieldKeys.map((field) => FIELD_LABELS[field]),
+    missingFields: missingFieldKeys.map((field) => FIELD_LABELS[field]),
+    appliedFieldKeys,
+    referenceFieldKeys,
+    missingFieldKeys,
     ...(dcrWarning ? { dcrWarning } : {}),
     summary: buildEntrySummary(fact.entry)
   }

@@ -90,7 +90,9 @@ onBeforeUnmount(() => {
 <style scoped>
 .calculator-page {
   padding: var(--tool-page-padding);
-  background: var(--el-bg-color-page, #f0f2f5);
+  max-width: 1080px;
+  margin-inline: auto;
+  background: var(--el-bg-color-page);
 }
 
 .calculator-page-back {
@@ -127,7 +129,7 @@ onBeforeUnmount(() => {
   cursor: pointer;
   background: var(--tool-wb-surface);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 6px;
+  border-radius: var(--tool-radius-control);
   transition:
     background-color 0.14s,
     border-color 0.14s,
