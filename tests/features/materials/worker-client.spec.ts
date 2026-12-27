@@ -1,3 +1,4 @@
+import { defaultAutoRecommendationConfig } from '@/features/materials/part-number/auto-recommendation-preferences'
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { createBusinessWorkerClient } from '@/features/materials/worker-client'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
@@ -302,4 +303,25 @@ describe('Worker immutable snapshots and epochs', () => {
       client.dispose()
     }
   )
+})
+
+it('requests an automatic choice by retained run and preference without transferring candidate pages', async () => {
+  const client = createBusinessWorkerClient()
+  const active = client.run(run('choice'))
+  const worker = FakeWorker.instances[0]
+  await register(worker)
+  worker.reply(worker.messages.find((item) => item.operation === 'run')!, { id: 'choice' })
+  await active
+  const captured = { namespace: { kind: 'bundled' }, revision: 7, bypass: false,
+    snapshot: { revision: 7, config: defaultAutoRecommendationConfig() } } as const
+  const result = client.automaticChoice!('choice', captured, true)
+  await tick()
+  const message = worker.messages.at(-1)!
+  expect(message).toMatchObject({ operation: 'automaticChoice', id: 'choice', captured, allowDraft: true })
+  expect(worker.messages.some((item) => item.operation === 'page')).toBe(false)
+  const pending = { judgment: { state: 'pending', reason: 'missing-evidence', field: 'power' } }
+  worker.reply(message, pending)
+  expect(await result).toEqual(pending)
+  await client.release('choice')
+  client.dispose()
 })

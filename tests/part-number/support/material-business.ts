@@ -100,6 +100,31 @@ export interface MaterialLibraryEvaluation {
   readonly decisions: readonly BusinessDecision[]
 }
 
+export interface CandidateMatchView {
+  readonly entry: PartDatabaseEntry
+  readonly source: 'library' | 'generated'
+  readonly compatible: boolean
+  readonly disposition: 'compatible' | 'reference'
+  readonly automaticApplication: boolean
+  readonly relevance: BusinessDecision['relevance']
+  readonly referenceReasons: BusinessDecision['comparison']['capabilityReasons']
+  readonly score: number
+}
+
+/** 共享强类型候选投影：仅映射已公开的 BusinessDecision 字段，不含私有数据或模式开关。 */
+export function candidateView(decision: BusinessDecision): CandidateMatchView {
+  return {
+    entry: decision.fact.entry,
+    source: decision.fact.source === 'rule-generated' ? 'generated' : 'library',
+    compatible: decision.compatible,
+    disposition: decision.compatible ? 'compatible' : 'reference',
+    automaticApplication: decision.automaticApplication,
+    relevance: decision.relevance,
+    referenceReasons: decision.comparison.capabilityReasons,
+    score: decision.comparison.specMatch?.score ?? 0
+  }
+}
+
 /**
  * 真实 BusinessEngine 装配；facts 显式传入（缺省为空，不使用隐式全局库）。
  *

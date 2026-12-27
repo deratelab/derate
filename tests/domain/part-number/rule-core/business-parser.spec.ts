@@ -3,6 +3,8 @@ import {
   existingRuleInventory,
   parseBusinessPartNumber
 } from '@/domain/part-number/rule-core/business-parser'
+import { createGrAgRule } from '@/domain/part-number/rule-core/gr-ag'
+import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
 import type { ManufacturerRule } from '@/domain/part-number/types'
 import { pnBusinessParseCases } from '../../../part-number/support/editable-fixtures'
 
@@ -127,6 +129,58 @@ describe('pure finite manufacturer parsing', () => {
     })
     expect(parseBusinessPartNumber({ kind: 'parse', partNumber: 'X'.repeat(513) }).status).toBe(
       'rejected'
+    )
+  })
+
+  it('keeps GR, AG, and TCC RuleModule.parse aligned with business-parser without granting SKU verification', () => {
+    const grRule = createGrAgRule('GR')
+    const agRule = createGrAgRule('AG')
+
+    for (const [rule, pn, ruleId] of [
+      [grRule, 'GR0402F10KTAG00', 'dingsheng-gr'],
+      [grRule, 'GR0402F10KTBG00', 'dingsheng-gr'],
+      [agRule, 'AG0603F10KT5G00', 'dingsheng-ag'],
+      [agRule, 'AG0603J4K7TBG00', 'dingsheng-ag']
+    ] as const) {
+      const moduleResult = rule.parse(pn)
+      const parserResult = parseBusinessPartNumber({ kind: 'parse', partNumber: pn })
+      expect(moduleResult.ok, pn).toBe(true)
+      expect(parserResult.status, pn).toBe('matched')
+      expect(parserResult.matches.every((m) => m.ruleId === ruleId && m.skuVerified === false)).toBe(
+        true
+      )
+    }
+
+    for (const [rule, pn] of [
+      [grRule, 'GR1205F100RT5G00'],
+      [grRule, 'GR0402F10KTZG00'],
+      [agRule, 'AG0402Z10KTAG00']
+    ] as const) {
+      expect(rule.parse(pn)).toMatchObject({ ok: false, code: 'invalid-input' })
+      expect(parseBusinessPartNumber({ kind: 'parse', partNumber: pn }).status).toBe('unknown')
+    }
+
+    // TCC verified PN preserves multi-pattern evidence in business-parser and matches in RuleModule
+    const verifiedTcc = 'TCC0603X7R104K500CT'
+    expect(cctcRule.parse(verifiedTcc)).toMatchObject({
+      ok: true,
+      partNumber: verifiedTcc,
+      fields: { package: '0603', dielectric: 'X7R', voltage: '50V', tolerance: '±10%' }
+    })
+    const parsedTcc = parseBusinessPartNumber({ kind: 'parse', partNumber: verifiedTcc })
+    expect(parsedTcc.status).toBe('matched')
+    expect(parsedTcc.matches.length).toBeGreaterThanOrEqual(2)
+    expect(parsedTcc.matches.every((m) => m.skuVerified === false)).toBe(true)
+
+    // Out-of-matrix member and trailing newline are rejected by both decoders
+    const outOfMatrix = 'TCC0603X7R104K500CZ'
+    expect(cctcRule.parse(outOfMatrix)).toMatchObject({ ok: false, code: 'matrix-miss' })
+    expect(parseBusinessPartNumber({ kind: 'parse', partNumber: outOfMatrix }).status).toBe(
+      'unknown'
+    )
+    expect(cctcRule.parse(`${verifiedTcc}\n`)).toMatchObject({ ok: false, code: 'invalid-input' })
+    expect(parseBusinessPartNumber({ kind: 'parse', partNumber: `${verifiedTcc}\n` }).status).toBe(
+      'unknown'
     )
   })
 })

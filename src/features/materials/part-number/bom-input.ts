@@ -1,3 +1,4 @@
+import { dcrFieldAtom } from './categories/inductor/projection'
 import {resolveBomFieldRole} from './bom-field-roles'
 import type {StructuredBomField} from './input-context-core'
 import type {BomSpecFieldSpan} from './spec-understanding-core'
@@ -95,7 +96,7 @@ function prepareBomUnderstandingInput(
       continue
     }
     if (SPEC_TEXT_ROLES.has(role)) {
-      const rendered = `${field.name}:${value}`
+      const rendered = `${field.name}:${role === 'dcr' ? dcrFieldAtom(value) : value}`
       // 保持既有标签 grammar 边界；复杂列名仍沿原文本语法，不能借迁移扩展其字段语义。
       if (/^[^\s:：=]{1,12}$/.test(field.name)) {
         fieldSpans.push({ role, start: specLength, valueStart: specLength + field.name.length + 1,

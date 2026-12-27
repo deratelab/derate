@@ -23,7 +23,7 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
     decisions: readonly BusinessDecision[],
     rowId: string,
     manualChecks: ReadonlyMap<string, boolean> = new Map(),
-    allowDefault = true
+    defaultIdentity?: string
   ): BusinessCandidateRow[] {
     return decisions.map((decision) => {
       const row: BusinessCandidateRow = {
@@ -32,7 +32,7 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
         recommendation: application.recommendationFor(rowId, decision)
       }
       row.checked =
-        manualChecks.get(decision.fact.identity) ?? (allowDefault && isDefaultChecked(row))
+        manualChecks.get(decision.fact.identity) ?? (decision.fact.identity === defaultIdentity && isDefaultChecked(row))
       return row
     })
   }
@@ -66,14 +66,14 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
             )
           )
         : null
+    const defaultIdentity = view.availableCount ? await application.defaultIdentity(rowId) : undefined
     const groups = grouped
-      ? (display?.groups ?? []).map((group, index) => ({
+      ? (display?.groups ?? []).map((group) => ({
           key: group.key,
           label: group.label,
           count: group.count,
           offset: group.offset,
-          // Only the primary default group inherits default checks; preloading other pages is not user intent.
-          rows: candidateRowsOf(group.decisions, rowId, manualChecks, index === 0)
+          rows: candidateRowsOf(group.decisions, rowId, manualChecks, defaultIdentity)
         }))
       : undefined
     const decisions =
@@ -87,7 +87,7 @@ export function useCandidateRuns({ sessionView, workspace, application, act, get
       throw new Error('session-view-superseded')
     const rows = groups
       ? groups.flatMap((group) => group.rows)
-      : candidateRowsOf(decisions, rowId, manualChecks)
+      : candidateRowsOf(decisions, rowId, manualChecks, defaultIdentity)
     return {
       rowId,
       view,

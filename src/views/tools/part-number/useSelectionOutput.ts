@@ -2,6 +2,8 @@ import { tr, t } from '@/composables/useLocale'
 import { computed, ref } from 'vue'
 import type { SelectionColumnKey } from '@/features/materials/part-number/selection-columns'
 import type { MaterialService } from '@/features/materials'
+import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
+import { dcrWarningText } from './panels/businessCandidateDisplay'
 import { businessSelectionOutput } from '@/features/materials/selection-output'
 import type { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
@@ -48,15 +50,23 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
       }`
     })
   }
+  function warningNotice(): string {
+    const warnings = new Set(document.value.rows.flatMap(row => row.selection ?
+      [dcrWarningText(inductorDcrWarning(row.selection.fact.entry, row.selection.fact.evidence.invalidDcr === true))] : []))
+    warnings.delete('')
+    return [...warnings].join('；')
+  }
   async function exportSelection(format: 'csv' | 'xlsx'): Promise<void> {
     await act(
       async (isCurrent, isSessionCurrent) => {
+        const warning = warningNotice()
         const matrix = businessSelectionOutput(document.value)
         const result = await files.export(matrix.headers, matrix.rows, format)
         if (!isSessionCurrent()) return
         const saved = await saveSelectionExport(`选型清单.${format}`, result.bytes)
         if (!isCurrent()) return
         notice.value = saved ? tr(`已导出 ${format}`, `Exported ${format}`) : t('materials.export-canceled')
+        if (saved && warning) notice.value += '；' + warning
         if (saved && result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
       },
       (reason) => {
@@ -67,6 +77,7 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
   async function copySelection(): Promise<void> {
     await act(
       async (isCurrent, isSessionCurrent) => {
+        const warning = warningNotice()
         const matrix = businessSelectionOutput(document.value)
         if (!matrix.rows.length) return
         const result = await files.export(matrix.headers, matrix.rows, 'tsv')
@@ -76,6 +87,7 @@ export function useSelectionOutput({ sessionView, application, files, saveSelect
         if (!isCurrent()) return
         if (!outcome.ok) throw new Error(`复制失败：${outcome.reason}`)
         notice.value = tr(`已复制 ${matrix.rows.length} 条选型结果到剪贴板`, `Copied ${matrix.rows.length} selection results to clipboard`)
+        if (warning) notice.value += '；' + warning
         if (result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
       },
       (reason) => {

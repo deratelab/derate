@@ -49,6 +49,11 @@
     "workbench-navigation": "Workbench navigation"
   },
   "materials": {
+    "pending-only": "Pending only",
+    "next-issue": "Next issue",
+    "dcr-zero-warning": "Catalog records 0 Ω DC resistance. Check the manufacturer data and measurement conditions.",
+    "dcr-invalid-warning": "Catalog DC resistance is invalid. Check the manufacturer data.",
+    "mlcc-package-suggestion": "Specify a package (e.g. 0201, 0402, 0603, 0805 or another size), then confirm and match again.",
     "absolute-tolerance-pf": "Absolute tolerance (pF)",
     "actions": "Actions",
     "actual": "Actual",
@@ -777,6 +782,9 @@
     "not-applicable": "Not applicable",
     "not-checked": "Not checked",
     "not-entered": "Not entered",
+    "zero-dcr-applied": "Winding DC loss is calculated with zero DCR. Verify the manufacturer data.",
+    "zero-dcr-reference": "The catalog records 0 Ω DCR. Verify the manufacturer data and measurement conditions.",
+    "invalid-dcr-return": "Invalid catalog DCR; existing input retained. Verify manually.",
     "not-supplied-current-inputs-kept-verify-manually": "Not supplied (current inputs kept; verify manually): ",
     "open-circuit": "Open circuit",
     "operating-and-ic-presets-restored": "Operating and IC presets restored",

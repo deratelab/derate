@@ -18,6 +18,7 @@ import { resolveManufacturerId } from '../../manufacturer-policy'
 import { GR_TOLERANCE_RUNTIME } from '../../rules/resistor/gr-tolerance'
 import { normalizeSize, parsePower } from '@/shared/units/component-units'
 import { parseBusinessPartNumber } from '../../rule-core/business-parser'
+import { resolveGiantohmResistorSeries } from '../../rule-core/capabilities'
 
 import { GR_MWV_SOURCE, GR_MWV_TABLE } from './gr-voltage-table'
 export { GR_MWV_SOURCE, GR_MWV_TABLE, type GrMwvRow } from './gr-voltage-table'
@@ -125,6 +126,10 @@ export function resolveGiantohmGrVoltageScope(
 
 /** 便捷入口：直接从库内/生成候选条目判定 */
 export function resolveEntryVoltageScope(entry: PartDatabaseEntry): GrVoltageScopeResult {
+  const series = entry.localCatalog ? resolveGiantohmResistorSeries(entry) : entry.series
+  if (series === null) {
+    return { ok: false, reason: '登记系列与 GR 料号冲突或无法确认' }
+  }
   return resolveGiantohmGrVoltageScope({
     category: entry.category,
     manufacturer: entry.manufacturer,
@@ -133,6 +138,6 @@ export function resolveEntryVoltageScope(entry: PartDatabaseEntry): GrVoltageSco
     sizeText: entry.specs?.size,
     resistanceText: entry.specs?.resistance,
     toleranceText: entry.specs?.tolerance,
-    seriesText: entry.series
+    seriesText: series
   })
 }

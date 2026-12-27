@@ -1,3 +1,5 @@
+import { comparisonMatchState } from '@/domain/part-number/candidate-facts'
+import { inductorDcrWarning } from './part-number/categories/inductor/projection'
 import { partToRow } from './part-number/selection-row'
 import { resolveBomFieldRole } from './part-number/bom-field-roles'
 import {
@@ -98,6 +100,9 @@ export function businessSelectionOutput(document: WorkbenchSnapshot) {
       if (original['结构规格'] !== undefined || original['规格'] !== undefined)
         projected.spec = original['结构规格'] ?? original['规格']
     }
+    const warning = inductorDcrWarning(entry, selection.fact.evidence.invalidDcr === true)
+    const warningText = warning === 'zero-dcr' ? '器件库记录的直流电阻为 0 Ω，请核对原厂资料及测量条件。' : warning === 'invalid-dcr' ? '器件库直流电阻数据无效，请核对原厂资料。' : ''
+    if (warningText && !projected.remark.includes(warningText)) projected.remark = [projected.remark, warningText].filter(Boolean).join('；')
     return keys.map((key) => projected[key] ?? '')
   })
   return { headers, rows }
@@ -119,11 +124,11 @@ export function selectionLabels(selection: BusinessSelection, entry: BusinessEnt
       : selection.trust === 'history-only'
         ? '历史记录，未核验'
         : '未核验'
-  const match = !selection.comparison
-    ? '未评估'
-    : selection.comparison.hardMatched && selection.comparison.capabilityReasons.length === 0
-      ? '兼容'
-      : '参考'
+  const match = {
+    'not-evaluated': '未评估',
+    compatible: '兼容',
+    reference: '参考'
+  }[comparisonMatchState(selection.comparison)]
   const input = {
     parse: '解析',
     form: '规格',

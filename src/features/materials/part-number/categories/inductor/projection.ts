@@ -14,8 +14,8 @@ import { currentDimensionLabel, parseCurrentAmps } from '@/domain/part-number/ca
 import type { CategoryRequestFields } from '@/features/materials/part-number/category-contract'
 import { applyRequestContext, firstNamedParams } from '@/features/materials/part-number/field-semantics'
 import type { RequestContext } from '@/domain/part-number/request'
-import { parseDcr, parseInductance } from '@/shared/units/component-units'
-import type { ParsedParam } from '@/domain/part-number/types'
+import { parseDcrValue, parseInductance } from '@/shared/units/component-units'
+import type { ParsedParam, PartDatabaseEntry } from '@/domain/part-number/types'
 import type { InductorSpec } from './spec'
 
 /** 投影所需的最小已解析上下文（结构上兼容 `SearchQuery`） */
@@ -74,6 +74,36 @@ export type InductorParamEntry =
   | { field: 'dcr'; display: string; value: number }
   | { field: 'current'; display: string; value: CurrentRequest }
 
+// Keep one label when a structured column already identifies the DCR value.
+export function dcrFieldAtom(text: string): string {
+  return text.trim().replace(/^(?:DCR|直流电阻)\s*[:：=]?\s*/i, '').replace(/\s+(m?Ω)$/i, '$1')
+}
+
+export function parseDcrField(text: string): number | null {
+  const value = parseDcrValue(dcrFieldAtom(text))
+  return value > 0 ? value : null
+}
+
+/** Shared source diagnostic; a text zero or a missing DCR is not a catalog zero. */
+export function inductorDcrWarning(entry: PartDatabaseEntry, invalidDcr = false): 'zero-dcr' | 'invalid-dcr' | null {
+  if (entry.category !== 'inductor') return null
+  const value = entry.catalogInductorFacts?.dcrOhm
+  if (
+    invalidDcr ||
+    (value !== undefined && value !== null &&
+      (typeof value !== 'number' || !Number.isFinite(value) || value < 0))
+  ) return 'invalid-dcr'
+  return value === 0 ? 'zero-dcr' : null
+}
+export function readInductorDcr(entry: PartDatabaseEntry): number | null {
+  if (entry.catalogInductorFacts !== undefined) {
+    const value = entry.catalogInductorFacts.dcrOhm
+    return value !== null && Number.isFinite(value) && value >= 0 ? value : null
+  }
+  if (entry.localCatalog) return null
+  return parseDcrField(entry.specs.dcr ?? '')
+}
+
 /** Package is a two-dimensional footprint. A three-axis L×W×T rule fact must not become a hard package constraint. */
 function isFootprintPackage(value: string): boolean {
   const normalized = value.trim()
@@ -99,8 +129,8 @@ export function readInductorParamSequence(
     } else if (param.name === '精度') {
       entries.push({ field: 'tolerance', display: text, value: text })
     } else if (param.name === 'DCR') {
-      const value = parseDcr(text)
-      if (value > 0) entries.push({ field: 'dcr', display: text, value })
+      const value = parseDcrField(text)
+      if (value !== null) entries.push({ field: 'dcr', display: text, value })
     } else {
       const dimension = currentDimensionLabel(param.name)
       if (!dimension || current[dimension] !== undefined) continue

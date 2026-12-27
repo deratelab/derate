@@ -19,7 +19,7 @@ import CandidateResults from './CandidateResults.vue'
 import CandidatePoolPaging from './CandidatePoolPaging.vue'
 import CandidateResultGroups from './CandidateResultGroups.vue'
 import SpecUnderstandingDetails from './SpecUnderstandingDetails.vue'
-import type { BusinessCandidateRow } from './businessCandidateDisplay'
+import { shouldSuggestMlccPackage, type BusinessCandidateRow } from './businessCandidateDisplay'
 import {
   candidatePoolSummary,
   hasCheckedCandidates,
@@ -284,6 +284,9 @@ function runRecent(item: CategoryRecentQuery): void {
             :description="t('materials.no-match-relax-specifications-or-try-fuzzy-search')"
             :image-size="60"
           >
+            <p v-if="shouldSuggestMlccPackage(run.view) && !busy && !error && !catalogDegraded" data-testid="mlcc-package-suggestion">
+              {{ t('materials.mlcc-package-suggestion') }}
+            </p>
             <el-button
               v-if="canReportMissingSpec"
               size="small"

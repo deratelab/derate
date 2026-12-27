@@ -384,6 +384,24 @@ async function main() {
             }
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
             const timing = window.__capacityEnd()
+            // Keep batch timing comparable. The UI publishes drafts after the job ends.
+            let publishedDrafts = null
+            const batchEnd = performance.now()
+            if (layer === 'component' && !error) {
+              const panel = document.querySelector('[data-testid="material-view-bom"]')
+              for (;;) {
+                const failure = panel.querySelector('.bom-error')
+                if (failure) throw new Error(failure.textContent)
+                const count = panel.querySelector('.bom-notice')?.textContent.match(/自动填入草稿 (\d+) 行/)
+                if (count) {
+                  publishedDrafts = Number(count[1])
+                  break
+                }
+                if (performance.now() - batchEnd > budget)
+                  throw new Error('BOM draft publication timed out')
+                await new Promise((resolve) => requestAnimationFrame(resolve))
+              }
+            }
             const active = workspace.current
             const newest = active.jobs.length > jobsBefore ? active.jobs.at(-1) : null
             const rowSet = new Set(newest?.rowIds ?? [])
@@ -418,6 +436,14 @@ async function main() {
                 rows.map((row) => row.entry + ':' + row.source.rowNumber)
               ).size,
               trustedWrites: rows.filter((row) => row.selection?.trust === 'catalog-verified').length,
+              publicationMs: layer === 'component' ? performance.now() - batchEnd : null,
+              publishedDrafts,
+              invalidWrites: rows.filter((row) => row.selection && (
+                row.lastRun?.state !== 'completed' || row.selection.manual !== false ||
+                row.selection.recommended !== false
+              )).length,
+              recommendedWrites: rows.filter((row) => row.selection?.recommended === true).length,
+              nonDraftWrites: rows.filter((row) => row.selection && row.selection.trust !== 'unverified').length,
               selections: rows.filter((row) => row.selection).length
             }
             if (manualCancel) {
@@ -464,8 +490,15 @@ async function main() {
           { layer, size, text, budget, warm, sampleTraffic, manualCancel, mixed, inspectPagination }
         )
         assert.deepEqual(stats.afterClear, { rows: 0, jobs: 0, cancelOwners: 0 })
-        assert.equal(stats.selections, 0)
+        if (layer === 'service') assert.equal(stats.selections, 0)
+        else {
+          assert.ok(stats.selections > 0)
+          assert.equal(stats.selections, stats.publishedDrafts)
+        }
+        assert.equal(stats.invalidWrites, 0)
         assert.equal(stats.trustedWrites, 0)
+        assert.equal(stats.recommendedWrites, 0)
+        assert.equal(stats.nonDraftWrites, 0)
         if (stats.summary) {
           assert.equal(stats.actualRows, size)
           assert.equal(stats.distinctPhysicalRows, size)

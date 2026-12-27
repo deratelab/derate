@@ -6,6 +6,8 @@ import {
   evaluateBusinessPool,
   type BusinessFact
 } from '@/features/materials/part-number/candidate-evaluation'
+import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
+import { automaticAssessment, explicitFit } from '@/features/materials/part-number/candidate-ranking'
 import { readBomDecisionScore } from '@/features/materials/part-number/bom-decision'
 import { parseBareDcrValue, parseDcrValue } from '@/shared/units/component-units'
 import { catalogFactFixture } from '../../../features/catalog/record-fixture'
@@ -23,9 +25,27 @@ const coil = catalogFactFixture('inductor', 0, {
   overrides: { specs: { inductanceH: 1e-6, tolerancePercent: 20, dcrOhm: 0.1, ratedCurrentA: 1.5 } }
 }).fact
 const withDcr = (dcr: string): BusinessFact => ({
-  ...coil,
-  entry: { ...coil.entry, specs: { ...coil.entry.specs, dcr } }
+  identity: 'text-coil',
+  source: 'bundled-unverified',
+  parameterSupport: 'supported',
+  evidence: {},
+  entry: {
+    category: 'inductor',
+    manufacturer: 'Scientic',
+    partNumber: 'TEXT-COIL',
+    series: '',
+    keywords: [],
+    description: '',
+    specs: { inductance: '1μH', size: '0603', tolerance: '±20%', ratedCurrent: '1.5A', dcr }
+  }
 })
+
+const coilRequest: CandidateRequest = {
+  category: 'inductor',
+  coreValue: 1e-6,
+  textTokens: [],
+  capability: { dcrLimit: 0.1 }
+}
 
 function pool(request: CandidateRequest, facts: BusinessFact[], fields: SpecScoreField[]) {
   return evaluateBusinessPool({
@@ -91,13 +111,17 @@ for (const { category, coreValue, fact, tolerance, fields, denominator } of matr
           }
         }
         const weight = 60 + 10 * (submitted.length - 1)
-        // The catalog projects an unlabelled ohm string. Keep the equivalent milliohm control independent.
+        // Equivalent text has the same electrical score but no catalog authorization.
         for (const candidate of category === 'inductor' ? [fact, withDcr('100mΩ')] : [fact]) {
           const [row] = pool(request, [candidate], submitted).page(0, 1)
-          const unknown = has('dcr') && candidate === coil
+          const catalog = candidate === fact
           const score = row.comparison.specMatch!
-          const expected = (weight - (unknown ? 10 : 0)) / (denominator ?? weight)
+          const expected = weight / (denominator ?? weight)
           expect(score.score).toBe(expected)
+          expect(explicitFit(row, request)).toMatchObject({
+            required: submitted.length, met: submitted.length, equal: submitted.length, fit: 1,
+            coverage: denominator ? weight / denominator : null
+          })
           expect(score.breakdown.map((item) => item.field)).toEqual(
             denominator ? ['value', ...fields] : submitted
           )
@@ -106,21 +130,22 @@ for (const { category, coreValue, fact, tolerance, fields, denominator } of matr
           ).toEqual(submitted)
           for (const item of score.breakdown) {
             expect(item.requested).toBe(has(item.field))
-            expect(item.status).toBe(
-              !has(item.field) || (unknown && item.field === 'dcr') ? 'unknown' : 'met'
-            )
+            expect(item.status).toBe(has(item.field) ? 'met' : 'unknown')
           }
           expect(score.coverage).toBe(denominator ? weight / denominator : undefined)
           expect(score.submittedScore).toBe(denominator ? 1 : undefined)
-          expect(row.comparison.capabilityReasons.map((reason) => reason.field)).toEqual(
-            unknown ? ['dcr'] : []
-          )
-          expect(row.compatible).toBe(!unknown)
-          expect(row.eligibleForVerifiedSelection).toBe(!unknown)
+          expect(row.comparison.capabilityReasons.map((reason) => reason.field)).toEqual([])
+          expect(row.compatible).toBe(true)
+          expect(row.eligibleForVerifiedSelection).toBe(catalog)
+          const pendingVoltage = category === 'mlcc' && !has('voltage')
+          expect(automaticAssessment(row, request)).toMatchObject({
+            allowed: catalog && !pendingVoltage,
+            reason: pendingVoltage ? 'voltage-required' : catalog ? null : 'reference'
+          })
           const decision = readBomDecisionScore({ category, ...score }).score!
           expect(decision).toBe(category === 'mlcc' ? 1 : expected)
           expect(row.eligibleForVerifiedSelection && decision >= 0.9).toBe(
-            !unknown && (category !== 'resistor' || mask === 7)
+            catalog && (category !== 'resistor' || mask === 7)
           )
           expect(row.automaticApplication).toBe(false)
         }
@@ -135,7 +160,11 @@ describe('winding resistance limits', () => {
     ['100mΩ', 'met'],
     ['DCR 0.1Ω', 'met'],
     ['100.001mΩ', 'unmet'],
-    ['0.1Ω', 'unknown'],
+    ['0.1Ω', 'met'],
+    ['直流电阻：0.1Ω', 'met'],
+    ['-20mΩ', 'unknown'],
+    ['100mΩjunk', 'unknown'],
+    ['DCR 0.1Ω 1mΩ', 'unknown'],
     ['', 'unknown'],
     ['invalid', 'unknown'],
     ['0mΩ', 'unknown']
@@ -151,7 +180,7 @@ describe('winding resistance limits', () => {
       status
     )
     expect(row.compatible).toBe(status === 'met')
-    expect(row.eligibleForVerifiedSelection).toBe(status === 'met')
+    expect(row.eligibleForVerifiedSelection).toBe(false)
   })
   it('distinguishes a known DCR field from free resistance text', () => {
     expect(coil.entry.specs.dcr).toBe('0.1Ω')
@@ -278,20 +307,150 @@ it.each([false, true])(
   }
 )
 
-it.each([0.099999, 0.1, 0.100001])('contrasts projected and labelled DCR at %s ohms', (dcrOhm) => {
-  const fact = catalogFactFixture('inductor', 0, {
-    overrides: { specs: { inductanceH: 1e-6, dcrOhm } }
-  }).fact
-  const request: CandidateRequest = {
-    category: 'inductor',
-    coreValue: 1e-6,
-    textTokens: [],
-    capability: { dcrLimit: 0.1 }
+it.each([0.099999, 0.1, 0.100001])(
+  'compares projected and labelled DCR equally at %s ohms',
+  (dcrOhm) => {
+    const fact = catalogFactFixture('inductor', 0, {
+      overrides: { specs: { inductanceH: 1e-6, dcrOhm } }
+    }).fact
+    const request: CandidateRequest = {
+      category: 'inductor',
+      coreValue: 1e-6,
+      textTokens: [],
+      capability: { dcrLimit: 0.1 }
+    }
+    const compare = (candidate: BusinessFact) =>
+      pool(request, [candidate], ['value', 'dcr'])
+        .page(0, 1)[0]
+        .comparison.specMatch?.breakdown.find((item) => item.field === 'dcr')?.status
+    expect(compare(fact)).toBe(dcrOhm > 0.1 ? 'unmet' : 'met')
+    expect(compare(withDcr('DCR ' + dcrOhm + 'Ω'))).toBe(dcrOhm > 0.1 ? 'unmet' : 'met')
   }
-  const compare = (candidate: BusinessFact) =>
-    pool(request, [candidate], ['value', 'dcr'])
-      .page(0, 1)[0]
-      .comparison.specMatch?.breakdown.find((item) => item.field === 'dcr')?.status
-  expect(compare(fact)).toBe('unknown')
-  expect(compare(withDcr('DCR ' + dcrOhm + 'Ω'))).toBe(dcrOhm > 0.1 ? 'unmet' : 'met')
+)
+
+it.each([0, 1e-12, 0.09999999999999999, 0.1, 0.10000000000000002])(
+  'uses the catalog DCR %s even when the display value disagrees',
+  (dcrOhm) => {
+    const { fact } = catalogFactFixture('inductor', 0, {
+      overrides: { specs: { inductanceH: 1e-6, dcrOhm } }
+    })
+    const copy = structuredClone(fact)
+    copy.entry.specs.dcr = dcrOhm > 0.1 ? '1mΩ' : '900mΩ'
+    const [row] = pool(coilRequest, [copy], ['value', 'dcr']).page(0, 1)
+    const met = dcrOhm <= 0.1
+    expect(row.comparison.specMatch?.breakdown.find((item) => item.field === 'dcr')).toMatchObject({
+      actual: String(dcrOhm) + 'Ω',
+      status: met ? 'met' : 'unmet'
+    })
+    expect(row.comparison.specMatch?.score).toBe(met ? 1 : 60 / 70)
+    expect(row.eligibleForVerifiedSelection).toBe(met)
+    expect(row.comparison.capabilityReasons.map((reason) => reason.field)).toEqual(
+      met ? [] : ['dcr']
+    )
+  }
+)
+
+it.each([undefined, null, -1, NaN, Infinity, '0.1'])(
+  'keeps absent or invalid catalog DCR %s unknown without using display text',
+  (dcrOhm) => {
+    const { fact } = catalogFactFixture('inductor', 0, {
+      overrides: { specs: { inductanceH: 1e-6, ...(dcrOhm === undefined ? {} : { dcrOhm }) } }
+    })
+    const copy = structuredClone(fact)
+    copy.entry.specs.dcr = '1mΩ'
+    const [row] = pool(coilRequest, [copy], ['value', 'dcr']).page(0, 1)
+    expect(row.comparison.specMatch?.score).toBe(60 / 70)
+    expect(row.comparison.capabilityReasons).toMatchObject([{ field: 'dcr', actual: 'unknown' }])
+    expect(row.eligibleForVerifiedSelection).toBe(false)
+  }
+)
+
+it('preserves decoded DCR below the decimal display range without granting rule trust', () => {
+  const candidate = parsedBusinessFact({
+    category: 'inductor',
+    manufacturer: 'Scientic',
+    series: 'TEST',
+    partNumber: 'TEXT-COIL',
+    ruleId: 'test-coil',
+    ruleVersion: '1',
+    contentHash: '0'.repeat(64),
+    sourceModule: 'test-coil',
+    patternIndex: 0,
+    provenance: 'rule-parsed',
+    skuVerified: false,
+    parameters: [
+      { name: '感值', value: '1μH', description: '' },
+      { name: 'DCR', value: '0.00000001Ω', description: '' }
+    ]
+  })
+  expect(candidate.entry.catalogInductorFacts).toBeUndefined()
+  expect(candidate.entry.specs.dcr).toBe('0.00000001Ω')
+  const [row] = pool(coilRequest, [candidate], ['value', 'dcr']).page(0, 1)
+  expect(row.comparison.specMatch?.score).toBe(1)
+  expect(row.eligibleForVerifiedSelection).toBe(false)
+})
+
+it('never promotes display text to a catalog DCR when the projection is absent', () => {
+  const legacy = structuredClone(coil)
+  delete legacy.entry.catalogInductorFacts
+  legacy.entry.specs.dcr = '1mΩ'
+  const [row] = pool(coilRequest, [legacy], ['value', 'dcr']).page(0, 1)
+  expect(row.comparison.capabilityReasons).toMatchObject([{ field: 'dcr', actual: 'unknown' }])
+  expect(row.eligibleForVerifiedSelection).toBe(false)
+})
+
+it('separates catalogInductorFacts from rule and text sources and preserves legacy snapshots', () => {
+  const catalogFact = catalogFactFixture('inductor', 0, {
+    overrides: { mpn: 'COIL-SAME-KEY', specs: { inductanceH: 1e-6, dcrOhm: 0.1 } }
+  }).fact
+  const ruleFact = parsedBusinessFact({
+    category: 'inductor',
+    manufacturer: 'Scientic',
+    series: 'SKFB',
+    partNumber: 'COIL-RULE-ONLY',
+    ruleId: 'scientic-skfb',
+    ruleVersion: '1',
+    contentHash: '0'.repeat(64),
+    sourceModule: 'test-coil',
+    patternIndex: 0,
+    provenance: 'rule-parsed',
+    skuVerified: false,
+    parameters: [
+      { name: '感值', value: '1μH', description: '' },
+      { name: 'DCR', value: '100mΩ', description: '' }
+    ]
+  })
+  const legacyTextFact = withDcr('100mΩ')
+
+  expect(catalogFact.entry.catalogInductorFacts).toEqual({ dcrOhm: 0.1 })
+  expect(ruleFact.entry.catalogInductorFacts).toBeUndefined()
+  expect(ruleFact.entry.specs.dcr).toBe('0.1Ω')
+  expect(legacyTextFact.entry.catalogInductorFacts).toBeUndefined()
+
+  const [catRow] = pool(coilRequest, [catalogFact], ['value', 'dcr']).page(0, 1)
+  const [ruleRow] = pool(coilRequest, [ruleFact], ['value', 'dcr']).page(0, 1)
+  const [legacyRow] = pool(coilRequest, [legacyTextFact], ['value', 'dcr']).page(0, 1)
+  expect(catRow.comparison.specMatch?.score).toBe(1)
+  expect(ruleRow.comparison.specMatch?.score).toBe(1)
+  expect(legacyRow.comparison.specMatch?.score).toBe(1)
+  expect(catRow.eligibleForVerifiedSelection).toBe(true)
+  expect(ruleRow.eligibleForVerifiedSelection).toBe(false)
+  expect(legacyRow.eligibleForVerifiedSelection).toBe(false)
+
+  // Same-key catalog missing DCR stays unknown even when a rule with DCR exists for the same key
+  const missingCatalog = catalogFactFixture('inductor', 0, {
+    overrides: { mpn: 'COIL-SAME-KEY', specs: { inductanceH: 1e-6 } }
+  }).fact
+  missingCatalog.entry.specs.dcr = '1mΩ'
+  const sameKeyRule = {
+    ...ruleFact,
+    identity: 'rule:same-key',
+    entry: { ...ruleFact.entry, partNumber: 'COIL-SAME-KEY' }
+  }
+  expect(missingCatalog.entry.catalogInductorFacts).toEqual({ dcrOhm: null })
+  const [ownedRow] = pool(coilRequest, [missingCatalog, sameKeyRule], ['value', 'dcr']).page(0, 10)
+  expect(ownedRow.fact.source).toBe('catalog-local')
+  expect(ownedRow.comparison.specMatch?.score).toBe(60 / 70)
+  expect(ownedRow.comparison.capabilityReasons).toMatchObject([{ field: 'dcr', actual: 'unknown' }])
+  expect(ownedRow.eligibleForVerifiedSelection).toBe(false)
 })

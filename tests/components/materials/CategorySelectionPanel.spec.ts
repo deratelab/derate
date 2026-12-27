@@ -380,3 +380,20 @@ it('hides passive paging and error beneath power filter and resets activePower o
   expect(wrapper.find('.panel-error').exists()).toBe(true)
   wrapper.unmount()
 })
+
+it('suggests a package only for a completed empty capacitance-only MLCC query without mutating the draft', async () => {
+  const request = { category: 'mlcc' as const, coreValue: 100e-9, capability: {}, textTokens: [] }
+  const form = emptyForm()
+  const wrapper = shallowMount(CategorySelectionPanel, {
+    global: { stubs: componentStubs },
+    props: { category: 'mlcc', form, run: completedRun({ request }), submitted: '100nF' }
+  })
+  expect(wrapper.get('[data-testid="mlcc-package-suggestion"]').text()).toContain('0603')
+  expect(wrapper.emitted('field')).toBeUndefined()
+  expect(form.pkg).toBe('')
+  await wrapper.setProps({ run: completedRun({ request: { ...request, dielectric: 'X7R' } }) })
+  expect(wrapper.find('[data-testid="mlcc-package-suggestion"]').exists()).toBe(false)
+  await wrapper.setProps({ run: completedRun({ request, complete: false, totalCount: null }) })
+  expect(wrapper.find('[data-testid="mlcc-package-suggestion"]').exists()).toBe(false)
+  wrapper.unmount()
+})

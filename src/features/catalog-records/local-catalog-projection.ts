@@ -110,6 +110,12 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
     catalogLifecycle: { status: lifecycle, sourceText: null },
     catalogPreferenceId: manufacturerConflict ? undefined : expected
   }
+  if (p.schemaKey === 'inductor') {
+    const dcr = raw.dcrOhm
+    entry.catalogInductorFacts = {
+      dcrOhm: typeof dcr === 'number' && Number.isFinite(dcr) && dcr >= 0 ? dcr : null
+    }
+  }
   if (p.schemaKey === 'resistor') entry.catalogResistorFacts = {
     resistanceOhm: scalar(raw.resistanceOhm), tolerancePercent: scalar(raw.tolerancePercent),
     ratedPowerW: scalar(raw.ratedPowerW), tcrPpmPerC: raw.tcrPpmPerC === undefined ? null :
@@ -128,7 +134,10 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
     source: 'catalog-local',
     parameterSupport: SUPPORTED.has(p.schemaKey) ? 'supported' : 'opaque',
     entry,
-    evidence: { localCatalogItem: item, generation: snapshot.summary.generation }
+    evidence: {
+      localCatalogItem: item, generation: snapshot.summary.generation,
+      ...(entry.catalogInductorFacts?.dcrOhm === null && raw.dcrOhm !== undefined ? { invalidDcr: true } : {})
+    }
   }
 }
 

@@ -2,6 +2,7 @@
 import type { ManufacturerRule, ParsedParam, PartCategory } from '../types'
 import { businessRuleAssets } from './business-assets'
 import { BUSINESS_RULE_IDENTITIES } from './business-identities'
+import { matchRuleDefinitionPatterns } from './pattern-matcher'
 
 export interface BusinessParseInput {
   readonly kind: 'parse'
@@ -66,12 +67,7 @@ export function parseBusinessPartNumber(
   const matches: BusinessParseMatch[] = []
   const conflicts = new Set<PartCategory>()
   for (const rule of assets) {
-    for (let index = 0; index < rule.patterns.length; index += 1) {
-      const pattern = rule.patterns[index]
-      const matched = input.partNumber.match(new RegExp(pattern.regex.source, pattern.regex.flags))
-      if (!matched) continue
-      const parameters = pattern.parse(matched)
-      if (parameters === null) continue
+    for (const { patternIndex: index, parameters } of matchRuleDefinitionPatterns(input.partNumber, rule)) {
       if (input.category && rule.category !== input.category) {
         conflicts.add(rule.category)
         continue

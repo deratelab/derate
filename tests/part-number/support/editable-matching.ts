@@ -4,6 +4,16 @@ import { asObject, assertNumber, expectCategory, expectExactKeys, expectNonEmpty
 import { factSets } from './editable-context'
 import type { Json } from './editable-shape'
 
+export interface CandidatePoolCandidateExpectation {
+  partNumber: string
+  manufacturer?: string
+  source: string
+  compatible: boolean
+  disposition: string
+  automaticApplication: boolean
+  referenceFields?: string[]
+}
+
 export interface CandidatePoolCase {
   caseId: string
   source: string
@@ -15,7 +25,7 @@ export interface CandidatePoolCase {
     missingCore?: boolean
     totalCount?: number | null
     complete?: boolean
-    candidates?: Json[]
+    candidates?: CandidatePoolCandidateExpectation[]
     absentPartNumbers?: string[]
     allDispositions?: 'compatible' | 'reference'
     allAutomaticApplication?: boolean

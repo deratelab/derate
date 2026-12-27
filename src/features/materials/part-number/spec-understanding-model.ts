@@ -35,6 +35,7 @@ export interface FieldOrigin {
   /** PN 回退时的来源 PN */
   partNumber?: string
   ruleVersion?: string
+  catalogKey?: string
   reason?: 'missing-allowed-field'
   requestVersion?: 2
 }
@@ -250,42 +251,4 @@ export function specFieldLabel(field: SpecFieldName, category: PartCategory | nu
     tcr: 'TCR'
   }
   return labels[field]
-}
-
-/** 诊断人类可读文本（UI 展示） */
-export function specDiagnosticText(diagnostic: SpecDiagnostic): string {
-  switch (diagnostic.kind) {
-    case 'AMBIGUOUS_CATEGORY':
-      return diagnostic.detail
-    case 'CROSS_CATEGORY_LABEL':
-      return diagnostic.detail
-    case 'CATEGORY_CONFLICT_SOURCE_PN':
-      return diagnostic.detail
-    case 'FIELD_CONFLICT':
-      return `字段冲突：${specFieldLabel(diagnostic.field, null)} 采用描述值 ${diagnostic.description}（来源 PN 为 ${diagnostic.partNumber}）`
-    case 'FIELD_SOURCE_DIFF':
-      return `字段来源差异：${specFieldLabel(diagnostic.field, null)} 采用描述值 ${diagnostic.description}（来源 PN 为 ${diagnostic.partNumber}）`
-    case 'PN_FALLBACK_CONFLICT':
-      return `多个来源 PN 的${specFieldLabel(diagnostic.field, null)}不一致（${diagnostic.values.join('、')}）；不任取第一颗`
-    case 'INVALID_FIELD':
-      return `字段无效：${specFieldLabel(diagnostic.field, null)} ${diagnostic.detail}`
-    case 'MISSING_CORE_PARAMETER':
-      return '没有类别核心参数且不能可靠回退，不生成候选'
-    case 'UNCONFIRMED_PN':
-      return diagnostic.detail
-    case 'SOURCE_MANUFACTURER_MISMATCH':
-      return diagnostic.detail
-    case 'FIXED_CATEGORY_CONFLICT':
-      return diagnostic.detail
-    case 'SERIES_CONDITION_CONFLICT':
-      return diagnostic.detail
-    case 'UNVERIFIED_RESIDUAL':
-      return diagnostic.detail
-    case 'UNVERIFIED_SOURCE_PN':
-      return diagnostic.detail
-    case 'UNSUPPORTED_DEVICE_TYPE':
-      return diagnostic.detail
-    case 'TCR_NOT_APPLIED':
-      return diagnostic.detail
-  }
 }

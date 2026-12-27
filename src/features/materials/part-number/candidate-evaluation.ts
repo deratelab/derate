@@ -1,10 +1,11 @@
 /** Target candidate evaluation: one comparison per fact, explicit sources, full pool before paging. */
-import { localCatalogPartKey } from '@/features/catalog-records/local-catalog'
+import { localCatalogPartKey, trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import type { PartDatabaseEntry, PartCategory, SpecScoreField } from '@/domain/part-number/types'
 import type { CandidateRequest } from '@/domain/part-number/request'
 import {
   computeCandidateFacts,
+  isComparisonCompatible,
   prepareCandidateValues,
   type PreparedCandidateValues,
   hasCategoryCore,
@@ -24,6 +25,9 @@ import {
   type ManufacturerId
 } from '@/domain/part-number/manufacturer-policy'
 import { normalizeSize } from '@/shared/units/component-units'
+import { resolveGiantohmResistorSeries } from '@/domain/part-number/rule-core/capabilities'
+
+import { markGroupLeaders, specificationKey, compareBusinessKeys, compareSpecificationKeys } from './candidate-ranking'
 
 const semantics: Readonly<Partial<Record<PartCategory, CategoryEvaluation>>> = Object.freeze({
   resistor: resistorSemantics,
@@ -55,6 +59,8 @@ export interface BusinessDecision {
 export interface BusinessEvaluationInput {
   readonly request: CandidateRequest
   readonly mode: 'identity' | 'spec' | 'text'
+  /** A resolved rule or manual identity must never select another manufacturer's same-spelling record. */
+  readonly identityKey?: string | null
   readonly facts: readonly BusinessFact[]
   readonly policy: ManufacturerPolicySnapshot
   readonly preferredManufacturers: readonly ManufacturerId[]
@@ -77,14 +83,22 @@ function decisionKey(
     ? fact.entry.catalogPreferenceId ?? null
     : fact.entry.catalogPreferenceId ?? resolveManufacturerId(fact.entry.manufacturer, fact.entry.category)
   return {
-    rank, textScore: decision.textScore, preferred: id !== null && preferred.has(id) ? 0 : 1,
-    ag: Number(/^AG/i.test(fact.entry.partNumber)), upperPn, identity: fact.identity
+    rank,
+    textScore: decision.textScore,
+    preferred: id !== null && preferred.has(id) ? 0 : 1,
+    upperPn,
+    identity: fact.identity
   }
 }
 
 function compareKeys(a: ReturnType<typeof decisionKey>, b: ReturnType<typeof decisionKey>): number {
-  return a.rank - b.rank || b.textScore - a.textScore || a.preferred - b.preferred ||
-    a.ag - b.ag || a.upperPn.localeCompare(b.upperPn) || a.identity.localeCompare(b.identity)
+  return (
+    a.rank - b.rank ||
+    b.textScore - a.textScore ||
+    a.preferred - b.preferred ||
+    a.upperPn.localeCompare(b.upperPn) ||
+    a.identity.localeCompare(b.identity)
+  )
 }
 
 export function businessDecisionComparator(
@@ -96,16 +110,63 @@ export function businessDecisionComparator(
   return (a, b) => compareKeys(decisionKey(a, preferred, exact), decisionKey(b, preferred, exact))
 }
 
+function reorderGiantohmGrAgSlots<K>(
+  ordered: Array<{ decision: BusinessDecision; key: K }>,
+  sameTier: (a: K, b: K) => boolean
+): void {
+  let start = 0
+  while (start < ordered.length) {
+    const tier = ordered[start].key
+    let end = start + 1
+    while (
+      end < ordered.length &&
+      sameTier(ordered[end].key, tier)
+    ) {
+      end++
+    }
+    const slots: number[] = []
+    const grItems: (typeof ordered)[number][] = []
+    const agItems: (typeof ordered)[number][] = []
+    for (let i = start; i < end; i++) {
+      const series = resolveGiantohmResistorSeries(ordered[i].decision.fact.entry)
+      if (series === 'GR') {
+        slots.push(i)
+        grItems.push(ordered[i])
+      } else if (series === 'AG') {
+        slots.push(i)
+        agItems.push(ordered[i])
+      }
+    }
+    if (grItems.length > 0 && agItems.length > 0) {
+      const reordered = [...grItems, ...agItems]
+      for (let i = 0; i < slots.length; i++) ordered[slots[i]] = reordered[i]
+    }
+    start = end
+  }
+}
+
 function sortDecisions(
   decisions: BusinessDecision[],
   preferredManufacturers: readonly ManufacturerId[],
-  partNumberTokens: readonly string[] = []
+  partNumberTokens: readonly string[] = [],
+  explicitSeries = false,
+  specification?: CandidateRequest
 ): void {
   if (decisions.length < 2) return
   const preferred = new Set(preferredManufacturers)
   const exact = new Set(partNumberTokens.map((part) => part.toUpperCase()))
+  if (specification) {
+    const ranked = decisions.map((decision) => ({ decision, key: specificationKey(decision, specification, preferred) }))
+    markGroupLeaders(ranked, specification)
+    ranked.sort((a, b) => compareSpecificationKeys(a.key, b.key))
+    if (!explicitSeries) reorderGiantohmGrAgSlots(ranked, (a, b) => compareBusinessKeys(a, b) === 0)
+    for (let i = 0; i < ranked.length; i++) decisions[i] = ranked[i].decision
+    return
+  }
   const ordered = decisions.map((decision) => ({ decision, key: decisionKey(decision, preferred, exact) }))
   ordered.sort((a, b) => compareKeys(a.key, b.key))
+  if (!explicitSeries) reorderGiantohmGrAgSlots(ordered, (a, b) =>
+    a.rank === b.rank && a.textScore === b.textScore && a.preferred === b.preferred)
   for (let i = 0; i < ordered.length; i++) decisions[i] = ordered[i].decision
 }
 
@@ -151,7 +212,7 @@ export class BusinessFactIndex {
       this.positions.set(fact, position)
       append(this.categories, fact.entry.category, item)
       if (fact.source === 'catalog-local') {
-        append(this.catalogParts, pn, item)
+        append(this.catalogParts, trimCatalogMpn(pn), item)
         const key = businessCandidatePartKey(fact.entry)
         if (!storedParts.has(key)) {
           storedParts.add(key)
@@ -265,7 +326,7 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
       !exact ||
       (legacyCase
         ? entry.partNumber.toUpperCase() === exact.toUpperCase()
-        : entry.partNumber === exact)
+        : trimCatalogMpn(entry.partNumber) === exact && (input.identityKey === undefined || input.identityKey === partKey))
     if (entry.category !== request.category || !identityMatches) {
       rejected.hard += 1
       return
@@ -287,11 +348,10 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
     }
     const comparison = computeCandidateFacts(
       definition,
-      legacyCase && exact && identityMatches
+      exact && identityMatches && entry.partNumber !== exact
         ? { ...request, exactPartNumber: entry.partNumber }
         : request,
       entry,
-      entry.partNumber,
       input.explicitlySubmittedFields,
       prepared
     )
@@ -309,7 +369,7 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
       }
     }
     const relevance = hitCount === tokens.length ? 'strong' : 'partial'
-    const compatible = comparison.capabilityReasons.length === 0
+    const compatible = isComparisonCompatible(comparison)
     const decision = Object.freeze({
         fact,
         comparison,
@@ -332,7 +392,14 @@ function createBusinessEvaluation(input: BusinessEvaluationInput, index?: Busine
       for (let i = 0; i < decisions.length; i++)
         if (decisions[i].eligibleForVerifiedSelection)
           decisions[i] = Object.freeze({ ...decisions[i], eligibleForVerifiedSelection: false })
-    if (sort) sortDecisions(decisions, input.preferredManufacturers, request.partNumberTokens)
+    if (sort)
+      sortDecisions(
+        decisions,
+        input.preferredManufacturers,
+        request.partNumberTokens,
+        Boolean(request.series),
+        input.mode === 'spec' ? request : undefined
+      )
     return Object.freeze({
       complete: complete && !errors.length && !missingCore,
       totalCount: complete && !errors.length && !missingCore ? decisions.length : null,

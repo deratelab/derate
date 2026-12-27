@@ -1,4 +1,4 @@
-import { t } from '@/composables/useLocale'
+import { t, tr } from '@/composables/useLocale'
 import { edaReviewTable, type AuditedEdaRow } from '@/features/materials/files/eda-bom'
 import { previewBomColumns } from '@/features/materials/files/bom-columns'
 import { configureBomLayout, confirmBomColumns } from './bomImportDialogs'
@@ -7,12 +7,16 @@ import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
-import { entrySummaryFor, selectionTone, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
+import { dcrWarningText, entrySummaryFor, selectionTone, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import type { BomCandidateOption, BomRowView } from './panels/ui-run'
 import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { type SelectionActions } from './selectionActions'
+
+import type { BomRowReason } from '@/features/materials/material-application'
+import { matchNotice, pendingReason, publicationNotice, stoppedNotice } from './panels/bomMessages'
 
 export function useBomSelection(
   { application, sessionView, busy, act, loadRun, currentRun }: SelectionActions,
@@ -46,6 +50,17 @@ export function useBomSelection(
     return null
   }
   const rowsById = computed(() => new Map(document.value.rows.map((row) => [row.id, row])))
+  const bomRowReasons = ref<Record<string, { runId: string; issue: BomRowReason }>>({})
+  function recordBomRowReasons(rowIds: readonly string[], reasons: Readonly<Record<string, BomRowReason>>): void {
+    const next = { ...bomRowReasons.value }
+    for (const id of rowIds) {
+      const issue = reasons[id]
+      const runId = rowsById.value.get(id)?.lastRun?.id
+      if (issue && runId) next[id] = { runId, issue }
+      else delete next[id]
+    }
+    bomRowReasons.value = next
+  }
   const visibleIds = ref<readonly string[]>([])
   function setVisibleBomRows(ids: readonly string[]): void {
     visibleIds.value = ids
@@ -81,6 +96,12 @@ export function useBomSelection(
           lastRun?.state === 'failed' ||
           lastRun?.state === 'partial' ||
           lastRun?.summary.replacementOutcome === 'failed'
+        const dcrWarning = selection ? inductorDcrWarning(selection.fact.entry, selection.fact.evidence.invalidDcr === true) : null
+        const pending = !eda?.excluded && (selection?.trust !== 'catalog-verified' || hasRunWarning || Boolean(dcrWarning))
+        const recorded = bomRowReasons.value[row.id]
+        const rowReason = recorded && recorded.runId === lastRun?.id
+          ? recorded.issue
+          : typeof lastRun?.summary.reason === 'string' ? { reason: lastRun.summary.reason } : undefined
         return {
           id: row.id,
           ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
@@ -88,6 +109,9 @@ export function useBomSelection(
           category: category ?? '未识别',
           recognized: category !== null,
           status,
+          pending,
+          warning: dcrWarningText(dcrWarning),
+          pendingReason: pending ? (dcrWarningText(dcrWarning) || (rowReason ? pendingReason(rowReason) : status)) : '',
           matchedPartNumber: selection?.fact.entry.partNumber ?? '',
           selectionIdentity: selection?.fact.identity ?? '',
           selectionTrust: selection?.trust ?? null,
@@ -177,44 +201,23 @@ export function useBomSelection(
               batchRows.value = liveBomRows.value
             }
           }, { flush: 'sync' })
-          const { rowIds, textCount, summary, failure } = await application.runBomBatch(text, category, imported)
+          const batch = await application.runBomBatch(text, category, imported)
             .finally(stop)
           if (!isSessionCurrent()) return
+          const { rowIds, summary, failure } = batch
           if (!summary.complete) {
             if (isCurrent()) {
-              bomNotice.value = summary.total === 0 ? '没有可匹配的 BOM 行'
-                : `BOM 匹配未全部完成：共 ${summary.total} 行，完成 ${summary.completed}、部分完成 ${summary.partial}、受阻 ${summary.blocked}、失败 ${summary.failed}、取消 ${summary.cancelled}、未处理 ${summary.unprocessed}`
+              bomNotice.value = matchNotice(batch)
               if (failure) bomError.value = failure.cause instanceof Error ? failure.cause.message : String(failure.cause)
             }
 
-            return
+            if (!summary.total || failure || batch.cancelled || !summary.completed) return
           }
-          let drafted = 0
-          let confirmed = 0
-          let retained = 0
-          let failed = 0
-          for (const id of rowIds) {
-            if (!isSessionCurrent()) return
-            try {
-              const result = await application.autoApply(id, 'bom-default')
-              if (result.outcome === 'drafted') drafted++
-              if (result.outcome === 'selected') confirmed++
-              if (result.outcome === 'retained') retained++
-            } catch (reason) {
-              failed++
-              if (isCurrent()) bomError.value = `${failed} 行自动选用未完成：${reason instanceof Error ? reason.message : String(reason)}`
-            }
-          }
-
+          const result = await application.applyBomRows(rowIds, batch)
           if (!isCurrent()) return
-          if (textCount && imported.length)
-            bomNotice.value = `已完成 ${textCount} 行文本与 ${imported.length} 行导入 BOM 匹配`
-          else if (textCount) bomNotice.value = `已完成 ${textCount} 行 BOM 匹配`
-          else bomNotice.value = `已完成 ${imported.length} 行导入 BOM 匹配`
-          const parts = [`自动填入草稿 ${drafted} 行`]
-          if (confirmed > 0) parts.push(`已核验应用 ${confirmed} 行`)
-          if (retained > 0) parts.push(`沿用原选型 ${retained} 行`)
-          bomNotice.value += `（${parts.join('，')}）`
+          recordBomRowReasons(rowIds, result.rowReasons)
+          if (result.stopped) bomError.value = stoppedNotice(result.stopped, result.unprocessed)
+          bomNotice.value = publicationNotice(result, batch)
         },
         (reason) => {
           bomError.value = reason
@@ -242,7 +245,7 @@ export function useBomSelection(
           : await files.choose(signal, layout, source.kind === 'file')
         if (!isSessionCurrent()) return
         if (!result) {
-          if (isCurrent()) bomNotice.value = '已取消导入'
+          if (isCurrent()) bomNotice.value = tr('已取消导入', 'Import cancelled')
           return
         }
         const artifact = {
@@ -258,11 +261,15 @@ export function useBomSelection(
           const report = await application.importSelectionImport(artifact, result.sheet)
           if (!isCurrent()) return
           if (report.status === 'unsupported') {
-            bomNotice.value = `历史选型格式不支持：读取 0 行，未支持 ${report.unsupportedCount} 行`
-            if (report.diagnostics.length) bomError.value = report.diagnostics.join('；')
+            bomNotice.value = tr(`历史选型格式不支持：读取 0 行，未支持 ${report.unsupportedCount} 行`,
+              `Unsupported selection format. Read 0, unsupported ${report.unsupportedCount}`)
+            if (report.diagnostics.length) bomError.value = report.diagnostics.join(tr('；', '. '))
             return
           }
-          bomNotice.value = `历史记录：可读取 ${report.supportedCount} 行，未支持 ${report.unsupportedCount} 行；仅作历史展示，不产生新确认资格`
+          bomNotice.value = tr(
+            `历史记录：可读取 ${report.supportedCount} 行，未支持 ${report.unsupportedCount} 行；仅作历史展示，不产生新确认资格`,
+            `History only. Readable ${report.supportedCount}, unsupported ${report.unsupportedCount}. Imported history cannot grant verification.`
+          )
           return
         }
         const needsReview = mapped || previewBomColumns(result.sheet).some((column) => column.ambiguous)
@@ -273,7 +280,8 @@ export function useBomSelection(
         )
 
         if (!isCurrent()) return
-        bomNotice.value = `已导入 ${ids.length} 行，保留来源列与物理行号`
+        bomNotice.value = tr(`已导入 ${ids.length} 行，保留来源列与物理行号`,
+          `Rows imported ${ids.length}. Original columns and row numbers retained.`)
       },
       (reason) => (bomError.value = reason),
       'bom'
@@ -284,14 +292,15 @@ export function useBomSelection(
     await act(
       async (isCurrent) => {
         await application.runRow(rowId)
+        recordBomRowReasons([rowId], {})
 
         const run = application.view(rowId)
         if (!isCurrent()) return
         bomNotice.value = run?.blocked
-          ? '该行判定受阻；请查看诊断'
+          ? tr('该行判定受阻，请查看诊断', 'Row blocked. Review the diagnostics.')
           : run?.complete
-            ? `已判定 · ${run.availableCount} 条候选`
-            : `部分完成 · ${run?.availableCount ?? 0} 条候选`
+            ? tr(`已判定 · ${run.availableCount} 条候选`, `Complete · Candidates ${run.availableCount}`)
+            : tr(`部分完成 · ${run?.availableCount ?? 0} 条候选`, `Partial · Candidates ${run?.availableCount ?? 0}`)
       },
       (reason) => (bomError.value = reason)
     )
@@ -316,12 +325,17 @@ export function useBomSelection(
       async (isCurrent) => {
         await requireRowRun(rowId)
         const result = await application.autoApply(rowId)
-        if (isCurrent()) bomNotice.value =
+        if (!isCurrent()) return
+        const issue = result.reason ? { reason: result.reason, field: result.field } : undefined
+        recordBomRowReasons([rowId], issue ? { [rowId]: issue } : {})
+        bomNotice.value =
           result.outcome === 'selected'
-            ? '已自动选型并请求核验选用'
+            ? tr('已自动选型并请求核验选用', 'Selected and submitted for verification')
             : result.outcome === 'exhausted'
-              ? '没有全部合格的自动候选'
-              : '当前行判定受阻或候选池不完整'
+              ? tr('没有全部合格的自动候选', 'No eligible automatic candidate')
+              : result.outcome === 'retained'
+                ? tr('已保留原选型', 'Kept the existing selection')
+                : pendingReason(issue ?? { reason: 'blocked' })
 
       },
       (reason) => (bomError.value = reason)
@@ -330,19 +344,11 @@ export function useBomSelection(
   async function autoBomSelected(ids: string[]): Promise<void> {
     await act(
       async (isCurrent) => {
-        let selected = 0
-        let exhausted = 0
-        let blocked = 0
-        for (const id of ids) {
-          await requireRowRun(id)
-          const result = await application.autoApply(id)
-          if (result.outcome === 'selected') selected++
-          else if (result.outcome === 'exhausted') exhausted++
-          else blocked++
-
-        }
+        const result = await application.applyBomRows(ids)
         if (!isCurrent()) return
-        bomNotice.value = `自动选型：选中 ${selected}，无合格 ${exhausted}，受阻 ${blocked}`
+        recordBomRowReasons(ids, result.rowReasons)
+        if (result.stopped) bomError.value = stoppedNotice(result.stopped, result.unprocessed)
+        bomNotice.value = publicationNotice(result)
       },
       (reason) => (bomError.value = reason)
     )
@@ -362,7 +368,7 @@ export function useBomSelection(
           row.recommendation
         )
         if (!isCurrent()) return
-        bomNotice.value = '已应用 BOM 行目标（草稿）'
+        bomNotice.value = tr('已应用 BOM 行目标（草稿）', 'BOM target applied as a draft')
       },
       (reason) => (bomError.value = reason)
     )
@@ -377,7 +383,8 @@ export function useBomSelection(
         )
 
         if (!isCurrent()) return
-        bomNotice.value = `已验证并应用 ${found.fact.entry.partNumber}（草稿；库内核验选用需另行执行）`
+        bomNotice.value = tr(`已验证并应用 ${found.fact.entry.partNumber}（草稿；库内核验选用需另行执行）`,
+          `Checked and applied ${found.fact.entry.partNumber} as a draft. Catalog verification is a separate step.`)
       },
       (reason) => (bomError.value = reason)
     )
@@ -398,7 +405,7 @@ export function useBomSelection(
       const result = await files.export(matrix.headers, matrix.rows, 'csv')
       if (!isSessionCurrent()) return
       const saved = await saveSelectionExport('derate-bom-review.csv', result.bytes)
-      if (isCurrent()) bomNotice.value = saved ? '已导出 BOM 审核表' : '已取消保存'
+      if (isCurrent()) bomNotice.value = saved ? tr('已导出 BOM 审核表', 'BOM review exported') : tr('已取消保存', 'Save cancelled')
     }, (reason) => { bomError.value = reason }, 'bom')
   }
   return {

@@ -41,6 +41,9 @@ export interface BomRowView {
   selectionIdentity: string
   trustTone?: 'verified' | 'rule' | 'reference' | 'warning'
   selectionTrust: 'catalog-verified' | 'unverified' | 'history-only' | null
+  pending?: boolean
+  warning?: string
+  pendingReason?: string
   matchedDescription: string
   candidateCount: number
   hasSelection: boolean

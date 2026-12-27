@@ -1,4 +1,5 @@
-import * as bomScoring from '@/features/materials/part-number/bom-decision'
+import * as evaluation from '@/features/materials/part-number/candidate-evaluation'
+import { readInductorParams } from '@/features/materials/part-number/categories/inductor/projection'
 import { describe, expect, it, vi } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
@@ -9,7 +10,11 @@ import {
   understandBusinessForm
 } from '@/features/materials/part-number/input-understanding'
 import { createCatalogContext } from '@/features/materials/part-number/catalog-context'
-import { createSpecUnderstandingCore } from '@/features/materials/part-number/spec-understanding-core'
+import {
+  createLexicalSpecUnderstandingCore,
+  createSpecUnderstandingCore
+} from '@/features/materials/part-number/spec-understanding-core'
+import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
 import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
@@ -428,7 +433,7 @@ describe('Intent and staged source supplementation', () => {
     engine.verifyTarget(view.id, 'RC0603FR-0710KL')
     expect(parse).toHaveBeenCalledTimes(1)
   })
-  it('BOM low-score supplement retains explicit core and captured Intent', async () => {
+  it('BOM pre-generation supplement retains explicit core and captured Intent', async () => {
     const { registry, parse } = observed()
     const reference = parsedBusinessFact(
       materialRules.parse!({ kind: 'parse', partNumber: 'GR0603F2KT5G00' }).matches[0]
@@ -456,14 +461,14 @@ describe('Intent and staged source supplementation', () => {
     expect(view.request).toMatchObject({ coreValue: 2000, package: '0603' })
     expect(view.inputEvidence.supplementation).toMatchObject({
       stage: 'supplemented',
-      trigger: 'first-score-below-0.9'
+      trigger: 'missing-fields'
     })
     expect(view.diagnostics).toContainEqual(
       expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' })
     )
     expect(parse).toHaveBeenCalledTimes(1)
   })
-  it('BOM no first candidate cannot trigger source decoding', async () => {
+  it('BOM source decoding is independent of an empty pool', async () => {
     const { registry, parse } = observed()
     const engine = new BusinessEngine(registry)
     const view = await engine.run(
@@ -485,7 +490,7 @@ describe('Intent and staged source supplementation', () => {
     )
     expect(view.blocked).toBe(false)
     expect(view.availableCount).toBe(0)
-    expect(parse).not.toHaveBeenCalled()
+    expect(parse).toHaveBeenCalledTimes(1)
   })
   it('pure PN is decoded once after an IdentityLookupIntent', async () => {
     const { registry, parse } = observed()
@@ -681,18 +686,15 @@ describe('shared spec understanding core source-PN boundaries', () => {
   })
 })
 
-describe('BOM source supplementation threshold', () => {
-  it.each([0.899999, 0.9, 0.900001, 1])('uses a strict comparison at %s', async (score) => {
+describe('BOM source supplementation before scoring', () => {
+  it('decodes the source MPN once and supplements 1/16W into the request before candidate generation', async () => {
     const { registry, parse } = observed()
     const engine = new BusinessEngine(registry)
-    const metric = vi
-      .spyOn(bomScoring, 'readBomDecisionScore')
-      .mockReturnValue({ score, label: 'controlled score' })
     try {
       const view = await engine.run(
         {
           ...base,
-          id: 'threshold',
+          id: 'pre-generation-supplement',
           input: {
             kind: 'bom',
             input: {
@@ -709,16 +711,16 @@ describe('BOM source supplementation threshold', () => {
         },
         { aborted: false }
       )
-      expect(metric).toHaveBeenCalledWith(
-        expect.objectContaining({ category: 'resistor', score: 80 / 90 })
-      )
-      expect(parse).toHaveBeenCalledTimes(score < 0.9 ? 1 : 0)
+      expect(parse).toHaveBeenCalledTimes(1)
+      expect(view.request?.capability.power).toBe(0.0625)
       expect(view.inputEvidence.supplementation).toMatchObject({
-        stage: score < 0.9 ? 'supplemented' : 'initial'
+        stage: 'supplemented',
+        changed: true,
+        requestVersion: 2
       })
+      expect(view.availableCount).toBeGreaterThan(0)
     } finally {
-      metric.mockRestore()
-      engine.release('threshold')
+      engine.release('pre-generation-supplement')
     }
   })
 })
@@ -768,14 +770,15 @@ it.each(['no source', 'rule only', 'owned without power'] as const)(
     expect(view.request?.coreValue).toBe(10000)
     expect(parse).toHaveBeenCalledTimes(state === 'no source' ? 0 : 1)
     const [first] = engine.page(view.id, 0, 1)
-    if (state === 'no source') {
-      expect(view.inputEvidence.supplementation).toMatchObject({ stage: 'initial' })
+    if (state !== 'rule only') {
+      expect(view.inputEvidence.supplementation).toMatchObject(state === 'no source'
+        ? { stage: 'initial' } : { stage: 'supplemented', changed: false, requestVersion: 1 })
       expect(first.comparison.specMatch?.score).toBe(80 / 90)
       expect(view.request?.capability.power).toBeUndefined()
     } else {
       expect(view.inputEvidence.supplementation).toMatchObject({
         stage: 'supplemented',
-        trigger: 'first-score-below-0.9',
+        trigger: 'missing-fields',
         requestVersion: 2
       })
       expect(view.inputEvidence.fieldOrigins).toContainEqual(
@@ -790,3 +793,292 @@ it.each(['no source', 'rule only', 'owned without power'] as const)(
     }
   }
 )
+
+describe('DCR field boundaries', () => {
+  it.each(['100mΩ', '0.1Ω', 'DCR 0.1Ω', '直流电阻：0.1Ω', '100 mΩ'])(
+    'reads one explicit DCR value %s from a BOM column and a rule parameter',
+    (value) => {
+      const prepared = prepareBusinessBom(
+        {
+          context: 'STRUCTURED_BOM_FIELDS',
+          category: 'inductor',
+          fields: [
+            { name: '感值', value: '1uH' },
+            { name: 'DCR', value }
+          ]
+        },
+        { facts: [] }
+      )
+      expect(prepared.classification?.fieldErrors).toEqual([])
+      expect(prepared.blocked).toBe(false)
+      expect(prepared.request?.capability.dcrLimit).toBe(0.1)
+      expect(readInductorParams([{ name: 'DCR', value, description: '' }]).dcr).toBe(0.1)
+    }
+  )
+
+  it.each(['-1mΩ', '100mΩjunk', '1mΩ 2mΩ', '0Ω'])('rejects invalid DCR %s', (value) => {
+    const prepared = prepareBusinessBom(
+      {
+        context: 'STRUCTURED_BOM_FIELDS',
+        category: 'inductor',
+        fields: [
+          { name: '感值', value: '1uH' },
+          { name: 'DCR', value }
+        ]
+      },
+      { facts: [] }
+    )
+    expect(prepared.blocked).toBe(true)
+    expect(prepared.classification?.fieldErrors).toContainEqual({
+      field: 'dcr',
+      value,
+      code: 'INVALID_VALUE'
+    })
+    expect(readInductorParams([{ name: 'DCR', value, description: '' }]).dcr).toBeUndefined()
+  })
+
+  it('keeps bare ohms as resistance and requires a DCR context for ohms on an inductor', () => {
+    const parse = (text: string) => prepareBusinessText(text, { facts: [] }).request
+    expect(parse('电阻 0.1Ω')).toMatchObject({ category: 'resistor', coreValue: 0.1 })
+    expect(parse('电感 1uH 0.1Ω')?.capability.dcrLimit).toBeUndefined()
+    expect(parse('电感 1uH DCR 0.1Ω')?.capability.dcrLimit).toBe(0.1)
+    expect(parse('电感 1uH 100mΩ')?.capability.dcrLimit).toBe(0.1)
+  })
+})
+
+it('compares a structured BOM DCR against the catalog through paging and target verification', async () => {
+  const pair = (mpn: string, dcrOhm: number) =>
+    catalogPairFixture('inductor', 0, { mpn, specs: { inductanceH: 1e-6, dcrOhm } })
+  const { facts, projection } = catalogFactsFromPairs([
+    pair('COIL-OVER', 0.10000000000000002),
+    pair('COIL-EQUAL', 0.1)
+  ])
+  const engine = new BusinessEngine(materialRules)
+  const view = await engine.run(
+    {
+      ...base, id: 'coil-limit', facts, catalogRules: projection.rules,
+      input: {
+        kind: 'bom',
+        input: {
+          context: 'STRUCTURED_BOM_FIELDS', category: 'inductor',
+          fields: [{ name: '感值', value: '1uH' }, { name: 'DCR', value: '100mΩ' }]
+        }
+      }
+    },
+    { aborted: false }
+  )
+  expect(view).toMatchObject({ blocked: false, complete: true, totalCount: 2 })
+  for (const [offset, mpn, met] of [[0, 'COIL-EQUAL', true], [1, 'COIL-OVER', false]] as const) {
+    const [row] = engine.page(view.id, offset, 1)
+    expect(row.fact.entry.partNumber).toBe(mpn)
+    for (const result of [row, engine.verifyTarget(view.id, mpn)]) {
+      expect(result.compatible).toBe(met)
+      expect(result.eligibleForVerifiedSelection).toBe(met)
+      expect(result.comparison.specMatch?.score).toBe(met ? 1 : 60 / 70)
+    }
+  }
+  engine.release(view.id)
+  expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+})
+
+describe('resistance values matching EIA package digits', () => {
+  it.each(['0603', '1206', ''])('rejects ambiguous bare package digits in the resistance field with package "%s"', (size) => {
+    const form = understandBusinessForm({
+      category: 'resistor',
+      fields: { resistance: '1206', package: size, tolerance: '±1%', power: '', voltage: '', raw: '' }
+    })
+    expect(form.requestErrors).toEqual([{ code: 'INVALID_FORM_FIELD', field: 'resistance', raw: '1206' }])
+    expect(form.request?.coreValue).not.toBe(1206)
+  })
+
+  it.each([
+    ['1206Ω', '1.206kΩ', 1206],
+    ['1210Ω', '1.21kΩ', 1210],
+    ['1812Ω', '1.812kΩ', 1812],
+    ['2010Ω', '2.01kΩ', 2010],
+    ['2512Ω', '2.512kΩ', 2512]
+  ] as const)(
+    'treats %s identically to %s without conflicting with explicit 0603 and 0.1W',
+    async (ohmLiteral, kOhmLiteral, expectedOhm) => {
+      const engine = new BusinessEngine(materialRules)
+      const ohmView = await engine.run(
+        {
+          ...base,
+          id: `ohm-${expectedOhm}`,
+          input: {
+            kind: 'bom',
+            input: { context: 'FULL_BOM_ROW', text: `电阻 ${ohmLiteral} 0603 ±1% 0.1W` }
+          }
+        },
+        { aborted: false }
+      )
+      const kOhmView = await engine.run(
+        {
+          ...base,
+          id: `kohm-${expectedOhm}`,
+          input: {
+            kind: 'bom',
+            input: { context: 'FULL_BOM_ROW', text: `电阻 ${kOhmLiteral} 0603 ±1% 0.1W` }
+          }
+        },
+        { aborted: false }
+      )
+      try {
+        expect(ohmView.blocked).toBe(false)
+        expect(ohmView.diagnostics).toEqual([])
+        expect(ohmView.request).toMatchObject({
+          category: 'resistor',
+          coreValue: expectedOhm,
+          package: '0603',
+          capability: { tolerance: '±1%', power: 0.1 }
+        })
+        expect(ohmView.availableCount).toBe(kOhmView.availableCount)
+        expect(ohmView.availableCount).toBe(2)
+        expect(engine.page(ohmView.id, 0, 10).map((d) => d.fact.entry.partNumber)).toEqual(
+          engine.page(kOhmView.id, 0, 10).map((d) => d.fact.entry.partNumber)
+        )
+      } finally {
+        engine.release(ohmView.id)
+        engine.release(kOhmView.id)
+      }
+    }
+  )
+
+  it('keeps package extraction accurate for compound values, forms, and manufacturer PNs', () => {
+    expect(extractResistorSpec('1206Ω')).toMatchObject({ package_: '', resistance: 1206, power: 0 })
+    expect(extractResistorSpec('1206kΩ')).toMatchObject({ package_: '', resistance: 1206000, power: 0 })
+    expect(extractResistorSpec('1206R')).toMatchObject({ package_: '', resistance: 1206, power: 0 })
+    expect(extractResistorSpec('1206mΩ')).toMatchObject({ package_: '', resistance: 1.206, power: 0 })
+    expect(extractResistorSpec('1206.5Ω')).toMatchObject({ package_: '', resistance: 1206.5, power: 0 })
+    expect(extractResistorSpec('0.1206Ω')).toMatchObject({ package_: '', resistance: 0.1206, power: 0 })
+    expect(extractResistorSpec('12060Ω')).toMatchObject({ package_: '', resistance: 12060, power: 0 })
+    expect(extractResistorSpec('1206Ω 0603')).toMatchObject({ package_: '0603', resistance: 1206 })
+    expect(extractResistorSpec('1206 1206Ω')).toMatchObject({ package_: '1206', resistance: 1206 })
+    expect(extractResistorSpec('RC0805FR-0710KL')).toMatchObject({ package_: '0805', resistance: 10000 })
+    expect(extractResistorSpec('0201WMF200KTEE')).toMatchObject({ package_: '0201', resistance: 200000 })
+    expect(extractResistorSpec('CRCW060310K0FKEA')).toMatchObject({ package_: '0603' })
+
+    const form = understandBusinessForm({
+      category: 'resistor',
+      fields: {
+        resistance: '1206Ω',
+        package: '0603',
+        tolerance: '±1%',
+        power: '0.1W',
+        voltage: '',
+        raw: ''
+      }
+    })
+    expect(form.requestErrors).toEqual([])
+    expect(form.request).toMatchObject({
+      category: 'resistor',
+      coreValue: 1206,
+      package: '0603',
+      capability: { tolerance: '±1%', power: 0.1 }
+    })
+  })
+})
+
+describe('lexical core isolation and BOM MPN-only supplementation', () => {
+  it('keeps lexical core strictly free of PN_ONLY confirmation and note reinjection', () => {
+    const lexical = createLexicalSpecUnderstandingCore()
+    const emptyCatalog = createCatalogContext([])
+    const standalone = lexical.understandSpecInput('GR0603F10KT5G00', { catalog: emptyCatalog })
+    expect(standalone.intent).toBe('KEYWORD_SEARCH')
+    expect(standalone.sourceIdentity).toBeNull()
+    expect(standalone.sourcePartNumbers).toEqual(['GR0603F10KT5G00'])
+
+    const noted = lexical.understandSpecInput('电阻 1kΩ (MPN:GR0603F10KT5G00)', { catalog: emptyCatalog })
+    expect(noted.unverifiedSourcePns.map((note) => note.value)).toEqual(['GR0603F10KT5G00'])
+  })
+
+  it('routes MPN-only BOM rows through source supplementation while keeping verifyTarget independent', async () => {
+    const engine = new BusinessEngine(materialRules)
+    const view = await engine.run(
+      {
+        ...base,
+        id: 'bom-mpn-only',
+        input: {
+          kind: 'bom',
+          input: { context: 'FULL_BOM_ROW', text: 'GR0402F10KTAG00' }
+        }
+      },
+      { aborted: false }
+    )
+    try {
+      expect(view.blocked).toBe(false)
+      expect(view.request).toMatchObject({
+        category: 'resistor',
+        coreValue: 10000,
+        package: '0402',
+        capability: { tolerance: '±1%', power: 0.0625 }
+      })
+      expect(view.inputEvidence.supplementation).toMatchObject({
+        stage: 'supplemented',
+        trigger: 'missing-core'
+      })
+      const manualTarget = engine.verifyTarget(view.id, 'GR0402F10KTBG00')
+      expect(manualTarget.fact.entry.partNumber).toBe('GR0402F10KTBG00')
+      expect(manualTarget.compatible).toBe(true)
+    } finally {
+      engine.release(view.id)
+    }
+  })
+})
+
+describe('BOM execution and cache budgets', () => {
+  it.each(['verified', 'tombstone', 'ambiguous', 'complete', 'blocked'] as const)(
+    'enforces single-pass supplementation, derivation, and pool evaluation budgets for %s', async (state) => {
+      const mpn = 'ZZZ10000'
+      const pair = catalogPairFixture('resistor', 0, { mpn, status: state === 'tombstone' ? 'tombstone' : 'verified',
+        specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 } })
+      const { facts, projection } = catalogFactsFromPairs(state === 'ambiguous'
+        ? [pair, catalogPairFixture('resistor', 2, { mpn, mfr: 'yageo', manufacturerName: 'Yageo' })] : [pair])
+      const fields = [{ name: 'MPN', value: mpn }, { name: 'value', value: '10kΩ' },
+        { name: 'package', value: '0603' }, { name: 'tolerance', value: '±1%' }]
+      if (state === 'complete') fields.push({ name: 'power', value: '0.1W' })
+      if (state === 'blocked') fields.push({ name: 'power', value: '-1W' })
+      const { registry, parse } = observed()
+      const evaluate = vi.spyOn(evaluation, 'evaluateBusinessPoolAsync')
+      const plan = vi.fn(registry.rules.find((rule) => rule.plan)!.plan!)
+      const engine = new BusinessEngine({ ...registry, rules: registry.rules.map((rule) =>
+        rule === registry.rules.find((item) => item.plan) ? { ...rule, plan } : rule) })
+      try {
+        const run = { ...base, facts, catalogRules: projection.rules, id: state,
+          input: { kind: 'bom', input: { context: 'STRUCTURED_BOM_FIELDS', category: 'resistor', fields } } } as const
+        const view = await engine.run(run, { aborted: false })
+        expect(view.blocked).toBe(state === 'blocked')
+        expect(view.request?.capability.power).toBe(state === 'verified' ? 0.25 : state === 'complete' ? 0.1 : undefined)
+        if (state === 'verified') {
+          expect(view.inputEvidence.fieldOrigins).toContainEqual(expect.objectContaining({
+            field: 'power', catalogKey: pair.item.partKey, source: 'pn-fallback' }))
+          expect(plan.mock.calls[0][0].capability.power).toBe(0.25)
+          expect(view.complete).toBe(true)
+        }
+        expect(parse).toHaveBeenCalledTimes(state === 'complete' || state === 'blocked' ? 0 : 1)
+        expect(plan).toHaveBeenCalledTimes(state === 'blocked' ? 0 : 1)
+        expect(evaluate).toHaveBeenCalledTimes(state === 'blocked' ? 0 : 1)
+      } finally {
+        evaluate.mockRestore()
+      }
+    }
+  )
+
+  it('does not parse, supplement or evaluate again on an exact full-row cache hit', async () => {
+    const { registry, parse } = observed()
+    const engine = new BusinessEngine(registry)
+    const evaluate = vi.spyOn(evaluation, 'evaluateBusinessPoolAsync')
+    const run = { ...base, reuseScope: 'same-job', input: { kind: 'bom',
+      input: { context: 'FULL_BOM_ROW', text: 'RC0603FR-0710KL' } } } as const
+    try {
+      const first = await engine.run({ ...run, id: 'first' }, { aborted: false })
+      const next = await engine.run({ ...run, id: 'next' }, { aborted: false })
+      expect(next.inputEvidence.supplementation).toMatchObject({ stage: 'supplemented', changed: true })
+      expect(next.request).toEqual(first.request)
+      expect(evaluate).toHaveBeenCalledTimes(1)
+      expect(parse).toHaveBeenCalledTimes(1)
+    } finally {
+      evaluate.mockRestore()
+    }
+  })
+})

@@ -1,13 +1,20 @@
 /**
- * S01 搜索语义：normalization / 结构化约束 / 候选处置 / 文本相关度 / 稳定排序
+ * 搜索语义：normalization / 结构化约束 / 候选处置 / 文本相关度 / 稳定排序
  *
  * 规则来源：docs/architecture.md#candidate-contract
  * 覆盖：电阻、电感、MLCC、厂商偏好、分隔符与料号边界
  *
- * 说明：为得到确定性夹具，全部用例通过 fuzzySearch 的 entries 参数注入受控库；
+ * 说明：为得到确定性夹具，全部用例通过 entries 参数注入受控参考库；
  * 夹具即该用例的「未验证参考库」，不依赖随包数据库的具体内容。
  */
-import { evaluateMaterialLibraryBom, evaluateMaterialLibraryText, evaluateMaterialLibraryRequest, runMaterialBusiness } from '../../part-number/support/material-business'
+import {
+  candidateView,
+  evaluateMaterialLibraryBom,
+  evaluateMaterialLibraryText,
+  evaluateMaterialLibraryRequest,
+  runMaterialBusiness,
+  type CandidateMatchView
+} from '../../part-number/support/material-business'
 import { normalizeSeriesToken, normalizeQueryTokenSpans } from '@/domain/part-number/query-tokens'
 import { describe, expect, it } from 'vitest'
 import {
@@ -24,9 +31,9 @@ import { bundledBusinessFacts } from '@/features/materials/part-number/candidate
 import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
 import {
   engineCases,
-  factSets,
-  poolCases
+  factSets
 } from '../../part-number/support/editable-fixtures'
+import { registerEditablePoolCases } from '../../part-number/support/pool-fixture-runner'
 
 /** 受控事实集（`editable/context/fact-sets.json`）；描述缺省等由数据文件显式给出。 */
 const factSetEntries = (name: string): PartDatabaseEntry[] =>
@@ -62,40 +69,20 @@ const factsOf = (entries: readonly PartDatabaseEntry[]) =>
 function requestPool(
   request: Parameters<typeof evaluateMaterialLibraryRequest>[0],
   entries: readonly PartDatabaseEntry[]
-) {
+): CandidateMatchView[] {
   const pool = evaluateMaterialLibraryRequest(request, entries, request.exactPartNumber ? 'identity' : 'spec')
-  return pool.page(0, 100).map((decision) => ({
-    entry: decision.fact.entry,
-    source: decision.fact.source === 'rule-generated' ? ('generated' as const) : ('library' as const),
-    compatible: decision.compatible,
-    disposition: decision.compatible ? ('compatible' as const) : ('reference' as const),
-    automaticApplication: decision.automaticApplication,
-    relevance: decision.relevance,
-    referenceReasons: decision.comparison.capabilityReasons
-  }))
+  return pool.page(0, 100).map(candidateView)
 }
 
-/** 断言视图：字段名沿用旧矩阵，但输入/判定/排序全部来自真实 V2 文本理解与候选池。 */
+/** 断言视图：输入、判定与排序全部来自真实文本理解与候选池，displayPool 与 candidates 共用同一切片。 */
 function evaluateSearch(
   category: 'resistor' | 'inductor' | 'mlcc',
   text: string,
   limit = 10,
-  _series?: string,
-  entries: readonly PartDatabaseEntry[] = partDatabase,
-  _policy?: unknown,
-  _allowGenerated?: boolean
+  entries: readonly PartDatabaseEntry[] = partDatabase
 ) {
   const out = evaluateMaterialLibraryText(text, category, entries)
-  const candidates = out.decisions.slice(0, limit).map((decision) => ({
-    entry: decision.fact.entry,
-    source: decision.fact.source === 'rule-generated' ? ('generated' as const) : ('library' as const),
-    compatible: decision.compatible,
-    disposition: decision.compatible ? ('compatible' as const) : ('reference' as const),
-    automaticApplication: decision.automaticApplication,
-    relevance: decision.relevance,
-    referenceReasons: decision.comparison.capabilityReasons,
-    score: decision.comparison.specMatch?.score ?? 0
-  }))
+  const candidates = out.decisions.slice(0, limit).map(candidateView)
   return {
     ...out,
     candidates,
@@ -117,18 +104,18 @@ const inductorDb: PartDatabaseEntry[] = factSetEntries('searchInductor')
 const mlccDb: PartDatabaseEntry[] = factSetEntries('searchMlcc')
 
 /** 取指定料号的结果 */
-function pick(results: readonly any[], pn: string) {
+function pick(results: readonly CandidateMatchView[], pn: string): CandidateMatchView | undefined {
   return results.find((r) => r.entry.partNumber === pn)
 }
 
 /** 结果中的全部料号 */
-function pns(results: readonly any[]): string[] {
+function pns(results: readonly CandidateMatchView[]): string[] {
   return results.map((r) => r.entry.partNumber)
 }
 
-describe('S01-R 电阻：未输入精度不构成过滤、功率不足为 reference', () => {
+describe('电阻：未输入精度不构成过滤、功率不足为 reference', () => {
   it('`10k 0603 1/2W` 下 ±1% 与 ±5% 条目均为 compatible', () => {
-    const r = evaluateSearch('resistor', '10k 0603 1/2W', 10, undefined, resistorDb).candidates
+    const r = evaluateSearch('resistor', '10k 0603 1/2W', 10, resistorDb).candidates
     const f1 = pick(r, 'RS-10K-0603-1-2W')
     const f5 = pick(r, 'RS-10K-0603-5-2W')
     expect(f1?.compatible).toBe(true)
@@ -138,22 +125,22 @@ describe('S01-R 电阻：未输入精度不构成过滤、功率不足为 refere
   })
 
   it('功率不足的同阻值同封装条目作为 reference 返回，并记录 power < required', () => {
-    const r = evaluateSearch('resistor', '10k 0603 1/2W', 10, undefined, resistorDb).candidates
+    const r = evaluateSearch('resistor', '10k 0603 1/2W', 10, resistorDb).candidates
     const weak = pick(r, 'RS-10K-0603-1-10W')
     expect(weak).toBeDefined()
     expect(weak?.disposition).toBe('reference')
     expect(weak?.compatible).toBe(false)
     expect(weak?.automaticApplication).toBe(false)
-    expect(weak?.referenceReasons?.map((x: any) => x.text)).toContain('power < required')
+    expect(weak?.referenceReasons?.map((x) => x.text)).toContain('power < required')
   })
 
   it('hard 命中与 capability 分离，reference 排在 compatible 之后', () => {
-    const r = evaluateSearch('resistor', '10k 0603 1/2W', 10, undefined, resistorDb).candidates
+    const r = evaluateSearch('resistor', '10k 0603 1/2W', 10, resistorDb).candidates
     const ok = pick(r, 'RS-10K-0603-1-2W')
     expect(ok?.compatible).toBe(true)
     const reference = pick(r, 'RS-10K-0603-1-10W')
     expect(reference?.compatible).toBe(false)
-    expect(reference?.referenceReasons?.map((x: any) => x.text)).toContain('power < required')
+    expect(reference?.referenceReasons?.map((x) => x.text)).toContain('power < required')
 
     const order = pns(r)
     const lastCompatible = order.findLastIndex((pn) => pick(r, pn)?.compatible === true)
@@ -162,13 +149,13 @@ describe('S01-R 电阻：未输入精度不构成过滤、功率不足为 refere
   })
 
   it('未知 token 保留为 residual，不伪造 hard 条件', () => {
-    const out = evaluateSearch('resistor', '10k 0603 1/2W no-such-token', 10, undefined, resistorDb)
+    const out = evaluateSearch('resistor', '10k 0603 1/2W no-such-token', 10, resistorDb)
     expect(out.understanding.residualTokens).toContain('no-such-token')
     expect(out.candidates.some((item) => item.entry.partNumber === 'RS-10K-0603-1-2W')).toBe(true)
   })
 
   it('`10 0.1%` 不支持该精度时，主体匹配条目最多为 reference，不得冒充 compatible', () => {
-    const r = evaluateSearch('resistor', '10 0.1%', 10, undefined, resistorDb).candidates
+    const r = evaluateSearch('resistor', '10 0.1%', 10, resistorDb).candidates
     expect(r.length).toBeGreaterThan(0)
     expect(r.every((x) => x.disposition === 'reference')).toBe(true)
     expect(r.every((x) => x.compatible === false)).toBe(true)
@@ -177,9 +164,9 @@ describe('S01-R 电阻：未输入精度不构成过滤、功率不足为 refere
   })
 
   it('核心值冲突的条目仍然 filtered（不返回）', () => {
-    const byTolerance = evaluateSearch('resistor', '10 0.1%', 10, undefined, resistorDb).candidates
+    const byTolerance = evaluateSearch('resistor', '10 0.1%', 10, resistorDb).candidates
     expect(pick(byTolerance, 'RS-1K-0603-1-10W')).toBeUndefined()
-    const byValue = evaluateSearch('resistor', '10k 0603 1/2W', 10, undefined, resistorDb).candidates
+    const byValue = evaluateSearch('resistor', '10k 0603 1/2W', 10, resistorDb).candidates
     expect(pick(byValue, 'RS-1K-0603-1-10W')).toBeUndefined()
   })
 
@@ -195,39 +182,39 @@ describe('S01-R 电阻：未输入精度不构成过滤、功率不足为 refere
   })
 })
 
-describe('S01-I 电感：核心参数冲突 filtered、能力不足 reference', () => {
+describe('电感：核心参数冲突 filtered、能力不足 reference', () => {
   it('电流不足条目返回 reference，原因含 current < required，处置不得用 partial 代替', () => {
-    const r = evaluateSearch('inductor', '10uH 4x4 1A shielded', 10, undefined, inductorDb).candidates
+    const r = evaluateSearch('inductor', '10uH 4x4 1A shielded', 10, inductorDb).candidates
     const weak = pick(r, 'IND-10UH-4X4-0.8A')
     expect(weak).toBeDefined()
     expect(weak?.disposition).toBe('reference')
     expect(weak?.compatible).toBe(false)
     expect(weak?.automaticApplication).toBe(false)
     expect(weak?.relevance).toBe('strong')
-    expect(weak?.referenceReasons?.map((x: any) => x.text)).toContain('current < required')
+    expect(weak?.referenceReasons?.map((x) => x.text)).toContain('current < required')
   })
 
   it('核心感值冲突条目 filtered（4.7µH 不出现在 10µH 查询中）', () => {
-    const r = evaluateSearch('inductor', '10uH 4x4 1A shielded', 10, undefined, inductorDb).candidates
+    const r = evaluateSearch('inductor', '10uH 4x4 1A shielded', 10, inductorDb).candidates
     expect(pick(r, 'IND-4R7UH-4X4-2A')).toBeUndefined()
   })
 })
 
-describe('S01-C MLCC：封装/介质冲突 filtered、耐压不足 reference', () => {
+describe('MLCC：封装/介质冲突 filtered、耐压不足 reference', () => {
   it('16V 条目返回 reference，compatible=false、automaticApplication=false，原因含 voltage < required', () => {
-    // CCTC 矩阵会产生更多 compatible 候选；此契约断言观察完整判定池，不依赖 UI 页大小。
-    const out = evaluateSearch('mlcc', '100nF 0603 X7R 25V', 10, undefined, mlccDb, undefined, true)
-    expect(out.totalCount).not.toBeNull()
-    expect(out.displayPool).toHaveLength(out.totalCount!)
-    const r = out.displayPool ?? out.candidates
-    const low = pick(r, 'CAP-100N-0603-X7R-16V')
+    // 文本辅助函数仅在给定夹具事实池内求值，不展开外部规则；此处核对完整夹具池中的 16V 与 50V 判定。
+    const out = evaluateSearch('mlcc', '100nF 0603 X7R 25V', 10, mlccDb)
+    expect(out.complete).toBe(true)
+    expect(out.totalCount).toBe(2)
+    expect(out.candidates).toHaveLength(2)
+    const low = pick(out.candidates, 'CAP-100N-0603-X7R-16V')
     expect(low).toBeDefined()
     expect(low?.disposition).toBe('reference')
     expect(low?.compatible).toBe(false)
     expect(low?.automaticApplication).toBe(false)
-    expect(low?.referenceReasons?.map((x: any) => x.text)).toContain('voltage < required')
+    expect(low?.referenceReasons?.map((x) => x.text)).toContain('voltage < required')
 
-    const ok = pick(r, 'CAP-100N-0603-X7R-50V')
+    const ok = pick(out.candidates, 'CAP-100N-0603-X7R-50V')
     expect(ok?.disposition).toBe('compatible')
     expect(ok?.compatible).toBe(true)
   })
@@ -243,7 +230,7 @@ describe('S01-C MLCC：封装/介质冲突 filtered、耐压不足 reference', (
     expect(q.voltage).toBe(25)
     expect(q.textTokens).toEqual([])
 
-    const r = evaluateSearch('mlcc', query, 10, undefined, mlccDb).candidates
+    const r = evaluateSearch('mlcc', query, 10, mlccDb).candidates
     expect(pick(r, 'CAP-100N-0603-C0G-50V')).toBeUndefined()
 
     // 反证：仅去掉 dielectric 约束（X7R）后，同一条目即为合法候选
@@ -251,7 +238,7 @@ describe('S01-C MLCC：封装/介质冲突 filtered、耐压不足 reference', (
     const withoutDielectric = parseSearchQuery('mlcc', '100nF 0603 25V', mlccDb)
     expect(withoutDielectric.dielectric).toBeUndefined()
     expect(withoutDielectric.textTokens).toEqual([])
-    const counterfactual = evaluateSearch('mlcc', '100nF 0603 25V', 10, undefined, mlccDb).candidates
+    const counterfactual = evaluateSearch('mlcc', '100nF 0603 25V', 10, mlccDb).candidates
     const c0g = pick(counterfactual, 'CAP-100N-0603-C0G-50V')
     expect(c0g).toBeDefined()
     expect(c0g?.compatible).toBe(true)
@@ -259,7 +246,7 @@ describe('S01-C MLCC：封装/介质冲突 filtered、耐压不足 reference', (
   })
 })
 
-describe('S01-M 厂商策略：鼎声仅为同质量排序偏好', () => {
+describe('厂商策略：鼎声仅为同质量排序偏好', () => {
   it('同质量下鼎声优先，非鼎声仍可见（仅排序偏好）', () => {
     const preferred = resolveManufacturerId(GAINSHENG, 'resistor')
     expect(preferred).not.toBeNull()
@@ -303,8 +290,8 @@ describe('S01-M 厂商策略：鼎声仅为同质量排序偏好', () => {
     expect(decisions.indexOf(strong!)).toBeLessThan(decisions.indexOf(partial!))
   })
 
-  it('S01-M：automaticApplication 只由「未验证参考库命中 + hard 命中 + compatible」决定（§1.3/§5）', () => {
-    const r = evaluateSearch('resistor', '10k 0603 1/2W', 10, undefined, resistorDb).candidates
+  it('automaticApplication 仅受未验证参考库命中、hard 命中与 compatible 约束', () => {
+    const r = evaluateSearch('resistor', '10k 0603 1/2W', 10, resistorDb).candidates
     const actual = pns(r)
     expect(actual, `实际返回：${actual.join(', ')}`).toContain('RS-10K-0603-5-2W')
     const other = pick(r, 'RS-10K-0603-5-2W')
@@ -320,7 +307,7 @@ describe('S01-M 厂商策略：鼎声仅为同质量排序偏好', () => {
   })
 })
 
-describe('S01-N normalization 与 tokenization', () => {
+describe('normalization 与 tokenization', () => {
   const baseline = '10k 0603 1/2W'
 
   const variants: Array<[string, string]> = [
@@ -341,16 +328,16 @@ describe('S01-N normalization 与 tokenization', () => {
   }
 
   it('空格、中英文逗号、竖线、斜杠、中英文分号、tab、换行结果完全一致', () => {
-    const expected = fingerprint(evaluateSearch('resistor', baseline, 10, undefined, resistorDb).candidates)
+    const expected = fingerprint(evaluateSearch('resistor', baseline, 10, resistorDb).candidates)
     expect(expected).not.toBe('[]')
     for (const [name, input] of variants) {
-      const actual = fingerprint(evaluateSearch('resistor', input, 10, undefined, resistorDb).candidates)
+      const actual = fingerprint(evaluateSearch('resistor', input, 10, resistorDb).candidates)
       expect(actual, `${name} 应与空格分隔一致`).toBe(expected)
     }
   })
 
   it('`10k/0603/1/2W` 中 1/2W 保持为一个规格值（不得拆成 1 与 2W）', () => {
-    const r = evaluateSearch('resistor', '10k/0603/1/2W', 10, undefined, resistorDb).candidates
+    const r = evaluateSearch('resistor', '10k/0603/1/2W', 10, resistorDb).candidates
     const ok = pick(r, 'RS-10K-0603-1-2W')
     expect(ok?.compatible).toBe(true)
     // 若 1/2W 被拆错，功率约束不会成立，1/2W 条目会退化为 reference
@@ -371,10 +358,10 @@ describe('S01-N normalization 与 tokenization', () => {
   })
 
   it('连续混合分隔符与首尾分隔符不产生空 token，结果与空格分隔一致', () => {
-    const expected = fingerprint(evaluateSearch('resistor', baseline, 10, undefined, resistorDb).candidates)
+    const expected = fingerprint(evaluateSearch('resistor', baseline, 10, resistorDb).candidates)
     const messy = ',，|;;；  10k,,|；\t0603///1/2W；|'
     expect(normalizeQueryTokens(messy)).toEqual(['10k', '0603', '1/2W'])
-    expect(fingerprint(evaluateSearch('resistor', messy, 10, undefined, resistorDb).candidates)).toBe(expected)
+    expect(fingerprint(evaluateSearch('resistor', messy, 10, resistorDb).candidates)).toBe(expected)
   })
 
   it('精确料号走真实公开 parse 入口，不按分隔符拆分', async () => {
@@ -401,7 +388,7 @@ describe('S01-N normalization 与 tokenization', () => {
   })
 
   it('合法单位与内部符号保持完整（1/2W、±1%、10µH、4×4、小数、料号内部 - _ /）', () => {
-    const r = evaluateSearch('inductor', '10µH 4×4', 10, undefined, [
+    const r = evaluateSearch('inductor', '10µH 4×4', 10, [
       entry('LQH-10UH-4X4', 'Murata', 'inductor', {
         inductance: '10μH',
         tolerance: '±20%',
@@ -413,7 +400,7 @@ describe('S01-N normalization 与 tokenization', () => {
     expect(r[0].disposition).toBe('compatible')
     expect(r[0].compatible).toBe(true)
 
-    const r2 = evaluateSearch('resistor', '10.5R ±1% 0603', 10, undefined, [
+    const r2 = evaluateSearch('resistor', '10.5R ±1% 0603', 10, [
       entry('RC-0603-10R5', 'Yageo (国巨)', 'resistor', {
         resistance: '10.5Ω',
         tolerance: '±1%',
@@ -441,7 +428,7 @@ describe('S01-N normalization 与 tokenization', () => {
     ])
   })
 
-  it('U2：全角规格原子用原串等长 shadow 找边界，token.text/span 仍取自原串', () => {
+  it('全角规格原子用原串等长 shadow 找边界，token.text/span 仍取自原串', () => {
     const input = '１０ ｋΩ ０６０３ ±１％'
     const spans = normalizeQueryTokenSpans(input)
     expect(spans.map((span) => span.text)).toEqual(['１０ ｋΩ', '０６０３', '±１％'])
@@ -504,7 +491,7 @@ describe('S01-N normalization 与 tokenization', () => {
 
     const fingerprint = (text: string): string =>
       JSON.stringify(
-        evaluateSearch('mlcc', text, 10, undefined, db).candidates.map((x) => [
+        evaluateSearch('mlcc', text, 10, db).candidates.map((x) => [
           x.entry.partNumber,
           x.disposition,
           x.relevance,
@@ -521,7 +508,7 @@ describe('S01-N normalization 与 tokenization', () => {
       db: PartDatabaseEntry[]
     ): string =>
       JSON.stringify(
-        evaluateSearch(category, text, 10, undefined, db).candidates.map((x) => [
+        evaluateSearch(category, text, 10, db).candidates.map((x) => [
           x.entry.partNumber,
           x.disposition,
           x.relevance,
@@ -548,7 +535,7 @@ describe('S01-N normalization 与 tokenization', () => {
   })
 })
 
-describe('S01-N 微符号等价（u / µ / μ）：parser、tokenizer、constraint、结果', () => {
+describe('微符号等价（u / µ / μ）：parser、tokenizer、constraint、结果', () => {
   const variants = ['10uH', '10\u00b5H', '10\u03bcH']
 
   it('parser：parseInductance 对三种写法解析等价', () => {
@@ -577,7 +564,7 @@ describe('S01-N 微符号等价（u / µ / μ）：parser、tokenizer、constrai
   it('结果：三种写法的候选与排序完全一致', () => {
     const fingerprint = (text: string): string =>
       JSON.stringify(
-        evaluateSearch('inductor', text, 10, undefined, inductorDb).candidates.map((x) => [
+        evaluateSearch('inductor', text, 10, inductorDb).candidates.map((x) => [
           x.entry.partNumber,
           x.disposition,
           x.relevance,
@@ -622,7 +609,7 @@ describe('精确料号：类别与显式 hard structural constraint 校验', () 
 
   it('精确料号 + 显式封装冲突：显式约束优先，冲突条目 filtered 不返回', () => {
     // 库内该料号为 0603；`0402` 为用户显式 hard structural constraint
-    const r = evaluateSearch('resistor', 'GR0603F10KT5G00 0402', 10, undefined, mixedDb).candidates
+    const r = evaluateSearch('resistor', 'GR0603F10KT5G00 0402', 10, mixedDb).candidates
     expect(r.some((x) => x.entry.partNumber === 'GR0603F10KT5G00')).toBe(false)
   })
 
@@ -641,7 +628,7 @@ describe('精确料号：类别与显式 hard structural constraint 校验', () 
   })
 })
 
-describe('S01-S 系列支持（SERIES_SUPPORT）：inductor / mlcc 已登记系列', () => {
+describe('系列支持：inductor / mlcc 已登记系列', () => {
   /** 系列取值取自随包料号库已登记系列（电感 LQH32P / VLS252010，MLCC GRM / CL），不发明系列 */
   const seriesInductorDb: PartDatabaseEntry[] = factSetEntries('searchSeriesInductor')
 
@@ -653,17 +640,17 @@ describe('S01-S 系列支持（SERIES_SUPPORT）：inductor / mlcc 已登记系�
     expect(q.value).toBeCloseTo(1e-5, 12)
     expect(q.textTokens).toEqual([])
 
-    const r = evaluateSearch('inductor', '10uH LQH32P', 10, undefined, seriesInductorDb).candidates
+    const r = evaluateSearch('inductor', '10uH LQH32P', 10, seriesInductorDb).candidates
     expect(pns(r)).toEqual(['LQH32PN100MGR0'])
     expect(pick(r, 'LQH32PN100MGR0')?.disposition).toBe('compatible')
 
     // 正向对照：另一已登记系列
-    const vls = evaluateSearch('inductor', '10uH VLS252010', 10, undefined, seriesInductorDb).candidates
+    const vls = evaluateSearch('inductor', '10uH VLS252010', 10, seriesInductorDb).candidates
     expect(pns(vls)).toEqual(['VLS252010HBX-100M'])
   })
 
   it('系列冲突候选 filtered（LQH32P 查询下 VLS 条目不返回）', () => {
-    const r = evaluateSearch('inductor', '10uH LQH32P', 10, undefined, seriesInductorDb).candidates
+    const r = evaluateSearch('inductor', '10uH LQH32P', 10, seriesInductorDb).candidates
     expect(pick(r, 'VLS252010HBX-100M')).toBeUndefined()
   })
 
@@ -676,12 +663,12 @@ describe('S01-S 系列支持（SERIES_SUPPORT）：inductor / mlcc 已登记系�
     expect(q.value).toBeCloseTo(100e-9, 15)
     expect(q.textTokens).toEqual([])
 
-    const r = evaluateSearch('mlcc', query, 10, undefined, seriesMlccDb).candidates
+    const r = evaluateSearch('mlcc', query, 10, seriesMlccDb).candidates
     expect(pns(r)).toEqual(['GRM188R71H104KA93'])
     expect(pick(r, 'CL10B104KB8NNNC')).toBeUndefined()
 
     // 正向对照：另一已登记系列
-    const cl = evaluateSearch('mlcc', '100nF X7R 0603 CL', 10, undefined, seriesMlccDb).candidates
+    const cl = evaluateSearch('mlcc', '100nF X7R 0603 CL', 10, seriesMlccDb).candidates
     expect(pns(cl)).toEqual(['CL10B104KB8NNNC'])
   })
 
@@ -691,7 +678,7 @@ describe('S01-S 系列支持（SERIES_SUPPORT）：inductor / mlcc 已登记系�
     expect(q.textTokens).toEqual(['LQH99X'])
 
     // V2 将未知 token 保留为 residual，不伪造 series，也不静默取首条。
-    const out = evaluateSearch('inductor', '10uH LQH99X', 10, undefined, seriesInductorDb)
+    const out = evaluateSearch('inductor', '10uH LQH99X', 10, seriesInductorDb)
     expect(out.understanding.residualTokens).toContain('LQH99X')
     expect(out.candidates.map((item) => item.entry.partNumber).sort()).toEqual([
       'LQH32PN100MGR0',
@@ -724,22 +711,22 @@ describe('S01-S 系列支持（SERIES_SUPPORT）：inductor / mlcc 已登记系�
 
   it('series 与其它结构化条件组合（封装 / 感值 / 介质 / 耐压）', () => {
     // 系列 + 封装（LQH 3225 → metric 1210）+ 感值：一致 → compatible
-    expect(pns(evaluateSearch('inductor', '10uH LQH32P 3225', 10, undefined, seriesInductorDb).candidates)).toEqual([
+    expect(pns(evaluateSearch('inductor', '10uH LQH32P 3225', 10, seriesInductorDb).candidates)).toEqual([
       'LQH32PN100MGR0'
     ])
     // 系列 + 封装冲突（VLS252010 为 2520 → metric 1008，与 3225 冲突）→ filtered
-    expect(evaluateSearch('inductor', '10uH VLS252010 3225', 10, undefined, seriesInductorDb).candidates).toEqual([])
+    expect(evaluateSearch('inductor', '10uH VLS252010 3225', 10, seriesInductorDb).candidates).toEqual([])
     // MLCC：系列 + 容值 + 介质 + 封装 + 耐压 组合（各项均为 hard structural / capability constraint）
     const mlcc = parseSearchQuery('mlcc', '100nF X7R 0603 50V GRM', seriesMlccDb)
     expect(mlcc.series).toBe('GRM')
     expect(mlcc.package).toBe('0603')
     expect(mlcc.dielectric).toBe('X7R')
     expect(mlcc.voltage).toBe(50)
-    expect(pns(evaluateSearch('mlcc', '100nF X7R 0603 50V GRM', 10, undefined, seriesMlccDb).candidates)).toEqual([
+    expect(pns(evaluateSearch('mlcc', '100nF X7R 0603 50V GRM', 10, seriesMlccDb).candidates)).toEqual([
       'GRM188R71H104KA93'
     ])
     // 系列 + 耐压：系列命中不改变 capability 语义（50V ≥ 25V → compatible），非该系列仍 filtered
-    const lowV = evaluateSearch('mlcc', '100nF X7R 0603 25V GRM', 10, undefined, seriesMlccDb).candidates
+    const lowV = evaluateSearch('mlcc', '100nF X7R 0603 25V GRM', 10, seriesMlccDb).candidates
     expect(pns(lowV)).toEqual(['GRM188R71H104KA93'])
     expect(pick(lowV, 'GRM188R71H104KA93')?.compatible).toBe(true)
   })
@@ -797,86 +784,11 @@ describe('S01-S 系列支持（SERIES_SUPPORT）：inductor / mlcc 已登记系�
 // ═══════════════════════════════════════════════════════════
 
 describe('候选池纯数据（editable/matching/pool）', () => {
-  const cases = poolCases.filter((item) => item.consumer === 'search-semantics')
-  for (const item of cases) {
-    it(`pool ${item.caseId} ${item.note}`, () => {
-      const label = `fixture=${item.sourceFile} | caseId=${item.caseId} | request=${JSON.stringify(item.request)} | expected=${JSON.stringify(item.expected)}`
-      const entries = factSetEntries(item.factSet)
-      const facts = bundledBusinessFacts(entries, {
-        module: item.sourceFile,
-        sha256: 'E'.repeat(64)
-      })
-      const pool = evaluateBusinessPool({
-        request: item.request as unknown as Parameters<typeof evaluateBusinessPool>[0]['request'],
-        mode: (item.request as Record<string, unknown>).exactPartNumber ? 'identity' : 'spec',
-        facts,
-        policy: createAllEnabledPolicySnapshot(),
-        preferredManufacturers: [],
-        enumerationComplete: true
-      })
-      const decisions = pool.page(0, 100)
-      const expected = item.expected
-
-      if (expected.missingCore !== undefined) {
-        expect(pool.missingCore, `${label} | field=missingCore`).toBe(expected.missingCore)
-      }
-      if (expected.complete !== undefined) {
-        expect(pool.complete, `${label} | field=complete`).toBe(expected.complete)
-      }
-      if (expected.totalCount !== undefined) {
-        expect(pool.totalCount, `${label} | field=totalCount`).toBe(expected.totalCount)
-      }
-      for (const candidate of expected.candidates ?? []) {
-        const pn = String(candidate.partNumber)
-        const expectedManufacturer = candidate.manufacturer === undefined ? undefined : String(candidate.manufacturer)
-        const found = decisions.find(
-          (decision) =>
-            decision.fact.entry.partNumber === pn &&
-            (expectedManufacturer === undefined || decision.fact.entry.manufacturer === expectedManufacturer)
-        )
-        expect(
-          found,
-          `${label} | missingCandidate=${pn}${expectedManufacturer ? `@${expectedManufacturer}` : ''} | actual=${decisions.map((d) => `${d.fact.entry.partNumber}@${d.fact.entry.manufacturer}`).join(',')}`
-        ).toBeDefined()
-        if (!found) continue
-        if (expectedManufacturer !== undefined) {
-          expect(found.fact.entry.manufacturer, `${label} | field=${pn}.manufacturer`).toBe(expectedManufacturer)
-        }
-        expect(found.fact.source, `${label} | field=${pn}.source`).toBe(
-          candidate.source === 'generated' ? 'rule-generated' : 'bundled-unverified'
-        )
-        expect(found.compatible, `${label} | field=${pn}.compatible`).toBe(candidate.compatible)
-        expect(found.compatible ? 'compatible' : 'reference', `${label} | field=${pn}.disposition`).toBe(candidate.disposition)
-        expect(found.automaticApplication, `${label} | field=${pn}.automaticApplication`).toBe(candidate.automaticApplication)
-        if (candidate.referenceFields !== undefined) {
-          expect(
-            found.comparison.capabilityReasons.map((reason) => reason.field),
-            `${label} | field=${pn}.referenceFields`
-          ).toEqual(candidate.referenceFields)
-        }
-      }
-      for (const pn of expected.absentPartNumbers ?? []) {
-        expect(
-          decisions.some((decision) => decision.fact.entry.partNumber === pn),
-          `${label} | unexpectedCandidate=${pn}`
-        ).toBe(false)
-      }
-      if (expected.allDispositions !== undefined) {
-        expect(decisions.length, `${label} | decisions 为空`).toBeGreaterThan(0)
-        expect(
-          decisions.every((decision) => (decision.compatible ? 'compatible' : 'reference') === expected.allDispositions),
-          `${label} | field=allDispositions`
-        ).toBe(true)
-      }
-      if (expected.allAutomaticApplication !== undefined) {
-        expect(decisions.length, `${label} | decisions 为空`).toBeGreaterThan(0)
-        expect(
-          decisions.every((decision) => decision.automaticApplication === expected.allAutomaticApplication),
-          `${label} | field=allAutomaticApplication`
-        ).toBe(true)
-      }
-    })
-  }
+  registerEditablePoolCases({
+    consumer: 'search-semantics',
+    sha256: 'E'.repeat(64),
+    resolveEntries: factSetEntries
+  })
 })
 
 describe('Engine 应用输入（editable/matching/engine）', () => {

@@ -251,7 +251,7 @@ describe('candidate-selection', () => {
     expect(mocks.computation.run).toHaveBeenCalledTimes(1)
   })
 
-  it('defaults only the primary signed group and retains explicit choices in secondary groups across group pages', async () => {
+  it('defaults only the whole-pool winner and retains explicit choices in secondary groups across group pages', async () => {
     const decisions = installGroupedCandidates(true)
     const page = await mountPage()
     const category = await openMlccQuery(page)
@@ -260,7 +260,7 @@ describe('candidate-selection', () => {
     expect(
       run()
         .groups!.find((group) => group.key === 'exact')!
-        .rows.every((row) => row.checked)
+        .rows.every((row, index) => row.checked === (index === 0))
     ).toBe(true)
     const compatible = run().groups!.find((group) => group.key === 'compatible')!
     expect(
@@ -273,7 +273,7 @@ describe('candidate-selection', () => {
       .find((button) => button.text() === '加入选型结果')!
       .trigger('click')
     await vi.waitFor(() =>
-      expect(service.workspace.current.rows.filter((row) => row.selection)).toHaveLength(8)
+      expect(service.workspace.current.rows.filter((row) => row.selection)).toHaveLength(1)
     )
     expect(
       service.workspace.current.rows
@@ -320,7 +320,7 @@ describe('candidate-selection', () => {
       .find((button) => button.text() === '加入选型结果')!
       .trigger('click')
     await vi.waitFor(() =>
-      expect(service.workspace.current.rows.filter((row) => row.selection)).toHaveLength(9)
+      expect(service.workspace.current.rows.filter((row) => row.selection)).toHaveLength(2)
     )
     expect(
       service.workspace.current.rows.some(

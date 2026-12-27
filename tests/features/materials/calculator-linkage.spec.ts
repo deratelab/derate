@@ -13,7 +13,7 @@ import {
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { catalogFactFixture } from '../catalog/record-fixture'
 
-function makeCatalogInductorDecision(overrides?: { customParams: { key: string; label: string; value: string; unit: string }[] }): BusinessDecision {
+function makeCatalogInductorDecision(overrides?: { dcrOhm?: number; customParams?: { key: string; label: string; value: string; unit: string }[] }): BusinessDecision {
   const { fact } = catalogFactFixture('inductor', 0, {
     hydrated: true,
     overrides: {
@@ -284,4 +284,31 @@ describe('计算器 ↔ 选型页 双向内存联动服务', () => {
       consumeCalculatorSnapshot('buck-calculator', { topology: 'buck', submode: 'design' })?.conditions
     ).toEqual({ vin: '18' })
   })
+})
+
+it.each(['0.1Ω', '100mΩ', 'DCR 0.1Ω'])('carries a rule DCR of %s into the calculator', (dcr) => {
+  const row = makeUnverifiedRuleDecision('inductor', { inductance: '1μH', dcr })
+  const { patch } = extractReversePassiveData(row, ['dcr'])
+  expect(patch.dcrOhm).toBe(0.1)
+})
+
+it.each([undefined, -1])('keeps missing or invalid catalog DCR (%s) unknown despite custom text', (dcrOhm) => {
+  const decision = makeCatalogInductorDecision({
+    dcrOhm,
+    customParams: [{ key: 'coil_dcr', label: '直流电阻', value: '100', unit: 'mΩ' }]
+  })
+  const { patch, binding } = extractReversePassiveData(decision, ['dcr'])
+  expect(patch.dcrOhm).toBeUndefined()
+  expect(binding.missingFields).toContain('DCR')
+  expect(binding.dcrWarning).toBe(dcrOhm === undefined ? undefined : 'invalid-dcr')
+})
+
+it('preserves explicit zero catalog DCR and never substitutes a malformed rule value', () => {
+  const measured = makeCatalogInductorDecision({ dcrOhm: 0 })
+  const malformed = makeUnverifiedRuleDecision('inductor', { inductance: '1μH', dcr: '-5mΩ' })
+  const returned = extractReversePassiveData(measured, ['dcr'])
+  expect(returned.patch.dcrOhm).toBe(0)
+  expect(returned.binding.dcrWarning).toBe('zero-applied')
+  expect(extractReversePassiveData(measured, ['dcr'], []).binding.dcrWarning).toBe('zero-reference')
+  expect(extractReversePassiveData(malformed, ['dcr']).patch.dcrOhm).toBeUndefined()
 })

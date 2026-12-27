@@ -71,8 +71,6 @@ export function sessionNavigationCases(): void {
     const decision: BusinessDecision = {
       fact,
       comparison: {
-        entry: fact.entry,
-        grPn: fact.entry.partNumber,
         hardMatched: true,
         capabilityReasons: [],
         specMatch: null,
@@ -139,8 +137,6 @@ export function sessionNavigationCases(): void {
           entry: { ...fact.entry, partNumber: 'PN-' + index }
         },
         comparison: {
-          entry: fact.entry,
-          grPn: fact.entry.partNumber,
           hardMatched: true,
           capabilityReasons: [],
           specMatch: null,
@@ -199,8 +195,6 @@ export function sessionNavigationCases(): void {
     const decision: BusinessDecision = {
       fact,
       comparison: {
-        entry: fact.entry,
-        grPn: fact.entry.partNumber,
         hardMatched: true,
         capabilityReasons: [],
         specMatch: null,

@@ -152,7 +152,7 @@ export const BUSINESS_RULE_IDENTITIES: Readonly<
   },
   "cctc-mlcc": {
     "ruleVersion": "1",
-    "contentHash": "ba543c0d4692a6f192a93d1533af8c7adf096b97e2ea4cf6e792f97be40fa47c",
+    "contentHash": "239add966b812c256ecfb4b04ba72718f322814bb39e69711e237ecd6c32f626",
     "sourceModule": "src/domain/part-number/rules/mlcc/cctc-tcc.definitions.ts"
   }
 })

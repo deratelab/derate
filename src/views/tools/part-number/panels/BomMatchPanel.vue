@@ -8,7 +8,7 @@ import { materialViewLabel } from '../materialViewLabel'
  * 行状态/目标只读 workspace row.lastRun/selection；自动选型经 application.autoApply。
  * 不恢复旧 bomMatch.ts 的解析器/候选/应用链。
  */
-import { computed, ref, toRefs, watch } from 'vue'
+import { computed, nextTick, ref, toRefs, watch } from 'vue'
 import type { BomInputDraft } from '../sessionView'
 import { ArrowDown, ArrowUp, UploadFilled } from '@element-plus/icons-vue'
 import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
@@ -80,8 +80,27 @@ const category = computed<PartCategory | null>(() =>
 )
 const pageSize = 100
 const page = ref(1)
-const pageCount = computed(() => Math.max(1, Math.ceil(props.rows.length / pageSize)))
-const visibleRows = computed(() => props.rows.slice((page.value - 1) * pageSize, page.value * pageSize))
+const pendingOnly = ref(false)
+const filteredRows = computed(() => pendingOnly.value ? props.rows.filter(row => row.pending) : props.rows)
+const pageCount = computed(() => Math.max(1, Math.ceil(filteredRows.value.length / pageSize)))
+watch(pendingOnly, () => { page.value = 1 })
+const panel = ref<HTMLElement>()
+const focusedIssue = ref('')
+async function nextPending(): Promise<void> {
+  const rows = filteredRows.value
+  const current = rows.findIndex(row => row.id === focusedIssue.value)
+  const next = rows.findIndex((row, index) => index > current && row.pending)
+  const index = next < 0 ? rows.findIndex(row => row.pending) : next
+  if (index < 0) return
+  focusedIssue.value = rows[index].id
+  page.value = Math.floor(index / pageSize) + 1
+  await nextTick()
+  const target = Array.from(panel.value?.querySelectorAll<HTMLElement>('[data-bom-issue-id]') ?? [])
+    .find(element => element.dataset.bomIssueId === focusedIssue.value)
+  target?.scrollIntoView({ block: 'nearest' })
+  target?.focus()
+}
+const visibleRows = computed(() => filteredRows.value.slice((page.value - 1) * pageSize, page.value * pageSize))
 const visibleIds = computed(() => JSON.stringify(props.active ? visibleRows.value.map((row) => row.id) : []))
 watch(visibleIds, () => emit('visible-rows', props.active ? visibleRows.value.map((row) => row.id) : []), { immediate: true })
 const selectedIds = computed(() => new Set(selected.value))
@@ -141,7 +160,7 @@ function onTargetChange(row: BomRowView, value: string): void {
 </script>
 
 <template>
-  <div class="bom-panel">
+  <div ref="panel" class="bom-panel">
     <div class="bom-toolbar">
       <span class="toolbar-label">{{ t('materials.type') }}</span>
       <el-select v-model="typeMode" class="type-select" :aria-label="t('materials.type')">
@@ -246,6 +265,8 @@ function onTargetChange(row: BomRowView, value: string): void {
           </span>
         </div>
         <span class="results-actions">
+          <el-checkbox v-model="pendingOnly" data-testid="bom-pending-only">{{ t('materials.pending-only') }}</el-checkbox>
+          <el-button size="small" data-testid="bom-next-issue" :disabled="!rows.some(row => row.pending)" @click="nextPending">{{ t('materials.next-issue') }}</el-button>
           <span class="results-selected">{{ tr(`已选 ${selected.length} 行`, `${selected.length} rows selected`) }}</span>
           <el-button size="small" :disabled="busy || rows.length === 0" @click="toggleAll"
             >{{ t('materials.select-entire-batch') }}</el-button
@@ -357,7 +378,8 @@ function onTargetChange(row: BomRowView, value: string): void {
         </el-table-column>
         <el-table-column :label="t('materials.status')" min-width="150">
           <template #default="{ row }">
-            <span class="bom-status wb-trust-badge" :data-trust-tone="row.trustTone">{{ row.status }}</span>
+            <span :data-bom-issue-id="row.id" tabindex="-1" class="bom-status wb-trust-badge" :data-trust-tone="row.trustTone">{{ row.status }}</span>
+            <div v-if="row.pendingReason && row.pendingReason !== row.status" class="bom-warning">{{ row.pendingReason }}</div>
             <span v-if="row.candidateCount" class="bom-candidate-count wb-tabular"
               >{{ tr(`候选 ${row.candidateCount}`, `${row.candidateCount} candidates`) }}</span
             >
@@ -396,7 +418,7 @@ function onTargetChange(row: BomRowView, value: string): void {
         v-if="pageCount > 1"
         v-model:current-page="page"
         :page-size="pageSize"
-        :total="rows.length"
+        :total="filteredRows.length"
         layout="prev, pager, next, total"
         size="small"
         :aria-label="t('materials.bom-row-paging')"
@@ -592,6 +614,12 @@ function onTargetChange(row: BomRowView, value: string): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.bom-warning {
+  font-size: 12px;
+  color: var(--tool-wb-warning);
+  white-space: normal;
 }
 
 .bom-status {

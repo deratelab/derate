@@ -10,7 +10,8 @@ import {
   toleranceStatus,
   unsupportedTcrErrors
 } from '@/domain/part-number/candidate-facts'
-import { parseDcr, parseInductance } from '@/shared/units/component-units'
+import { readInductorDcr } from './projection'
+import { parseInductance } from '@/shared/units/component-units'
 import { normalizeSeriesToken } from '@/domain/part-number/query-tokens'
 
 export const inductorSemantics: CategoryEvaluation = {
@@ -78,11 +79,11 @@ export const inductorSemantics: CategoryEvaluation = {
                 };
             }
             case 'dcr': {
-                const actual = parseDcr(specs.dcr ?? '');
+                const actual = readInductorDcr(entry);
                 return {
-                    status: actual <= 0 ? 'unknown' : actual <= (cap.dcrLimit ?? 0) ? 'met' : 'unmet',
+                    status: actual === null ? 'unknown' : actual <= (cap.dcrLimit ?? 0) ? 'met' : 'unmet',
                     required: `${cap.dcrLimit ?? 0}Ω`,
-                    actual: actual > 0 ? `${actual}Ω` : 'unknown'
+                    actual: actual === null ? 'unknown' : `${actual}Ω`
                 };
             }
             case 'current': {

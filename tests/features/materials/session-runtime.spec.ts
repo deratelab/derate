@@ -415,7 +415,7 @@ describe('BOM feedback: paste batch identity and default generated draft', () =>
     expect(first).toHaveLength(2)
     expect(h.workspace.current.rows.map(row => row.source.rowNumber)).toEqual([1, 3])
     expect(h.run).toHaveBeenCalledTimes(2)
-    expect(await h.application.autoApply(first[0], 'bom-default')).toEqual({ outcome: 'drafted', checked: 1 })
+    expect(await h.application.autoApply(first[0], 'bom-default')).toEqual({ outcome: 'drafted', checked: 2 })
     const selected = h.workspace.current.rows[0].selection
     expect(selected).toMatchObject({ trust: 'unverified', manual: false, recommended: false,
       fact: { source: 'rule-generated', entry: { partNumber: 'GR0201F29K4TBG00', specs: { resistance: '29400 Ω' } } } })

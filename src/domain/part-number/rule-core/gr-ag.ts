@@ -8,11 +8,12 @@ import {
 import { PACKAGE_SIZES, getPower } from '../package-config'
 import { getPackageCode, tolToGRCode } from '../categories/resistor/encoding'
 import { ruleDefinitions } from '../rules/resistor/index.definitions'
+import { matchRuleDefinitionPatterns } from './pattern-matcher'
 import { shiftDecimal } from './semantics'
 import { ruleBudgetStopped } from './budget'
 import type { RuleGenerateOutcome, RuleModule } from './types'
 
-export const GR_AG_CONTENT_HASH = '46a187bd6eb4f6a89e2b662eca9052c404cc8ba1f98c9130bd5f712b2af9b62d'
+export const GR_AG_CONTENT_HASH = 'dc1dd95fbeba016d8a1b7697079c103db865ff9ebe8f362af4743588f650117e'
 
 function decimal(value: unknown): string | null {
   if (typeof value !== 'number' && typeof value !== 'string') return null
@@ -80,12 +81,7 @@ export function generateGrAg(
   const definition = ruleDefinitions.find(
     (rule) => rule.id === `dingsheng-${series.toLowerCase()}`
   )!
-  if (
-    !definition.patterns.some((pattern) => {
-      const match = partNumber.match(pattern.regex)
-      return match !== null && pattern.parse(match) !== null
-    })
-  )
+  if (matchRuleDefinitionPatterns(partNumber, definition).length === 0)
     return reject('rule-unsupported', '请求组合不在现有 GR/AG 规则内')
   return {
     rejected: [],
@@ -171,18 +167,14 @@ export function createGrAgRule(series: 'GR' | 'AG'): RuleModule {
       })
     },
     parse(partNumber) {
-      for (const pattern of definition.patterns) {
-        const match = partNumber.match(pattern.regex)
-        if (!match) continue
-        const params = pattern.parse(match)
-        if (params)
-          return {
-            ok: true,
-            partNumber,
-            fields: Object.fromEntries(params.map((p) => [p.name, p.value])),
-            assumptions: ['按已有规则解析；不证明 SKU 存在']
-          }
-      }
+      const first = matchRuleDefinitionPatterns(partNumber, definition)[0]
+      if (first)
+        return {
+          ok: true,
+          partNumber,
+          fields: Object.fromEntries(first.parameters.map((p) => [p.name, p.value])),
+          assumptions: ['按已有规则解析；不证明 SKU 存在']
+        }
       return { ok: false, code: 'invalid-input', message: '不支持的 GR/AG 料号' }
     },
     generate(fields, budget) {

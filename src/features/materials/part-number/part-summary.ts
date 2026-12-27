@@ -2,6 +2,10 @@ import { canonicalPackageCode } from '@/shared/units/component-units'
 import type { ParsedPart, PartDatabaseEntry } from '@/domain/part-number/types'
 import { normalizeDielectricKey } from '@/features/materials/part-number/categories/mlcc/spec'
 import { getPackageConfig } from '@/domain/part-number/package-config'
+import {
+  isGiantohmAgParsedPart,
+  resolveGiantohmResistorSeries
+} from '@/domain/part-number/rule-core/capabilities'
 import { parseOhm, shiftDecimal } from '@/domain/part-number/rule-core/semantics'
 
 /**
@@ -87,7 +91,7 @@ export function missingResistorParseFields(parsed: ParsedPart): string[] {
  * - **电阻 display**：`封装 阻值 精度 功率`；**MLCC display**：`封装 容值 精度 耐压 介质`；
  *   其余字段和 `export` 沿原顺序。仅为展示层投影，回写数值仍取自 ParsedPart.params，不改请求／score／raw。
  * - 字段取自 ParsedPart.params（封装取尺寸码如 '0402'；阻值去除「数字与单位间空格」如 '200 kΩ' → '200kΩ'）；
- * - 系列含 'AG'（车规级，以解析结果 series 为准）时末尾追加「 车规级」；
+ * - 仅在已确认鼎声电阻 AG 明确系列证据时末尾追加「 车规级」，不据此授予认证，也不按子串猜测；
  * - 只显示当前类别已有字段，不从 PN 补造缺失规格；电容/电感无对应字段时返回空串。
  */
 // export 仅供 BOM 备注兼容投影，不影响 params 的标准十列序列化。
@@ -116,7 +120,7 @@ export function buildPartSummary(parsed: ParsedPart, order: 'display' | 'export'
     parsed.category === 'resistor' && order === 'display' ? [sizeCode, resistance, tolerance, power] : [sizeCode, power, tolerance, resistance]
   ).filter(Boolean)
   if (fields.length === 0) return ''
-  const isAg = /AG/.test(parsed.series)
+  const isAg = isGiantohmAgParsedPart(parsed)
   return `${fields.join(' ')}${isAg ? ' 车规级' : ''}`
 }
 
@@ -143,7 +147,7 @@ export function buildPackingText(sizeRaw: string): string {
  *   其它字段和 `export` 沿原顺序。仅为展示层投影，回写数值仍取自 entry.specs，不改请求／score／raw 或十列「规格」字符串。
  * - 字段取自 entry.specs（size/power/tolerance/resistance 均为字符串），缺失字段跳过
  *   （如 `0402 200kΩ ±5% 1/16W`）；
- * - entry.partNumber 前缀 AG（或 entry.series 含 AG）→ 末尾追加「 车规级」；
+ * - 仅在已确认鼎声电阻 AG 明确系列证据（本地仓只读规范 series 字段）时末尾追加「 车规级」，不按 PN 前缀或展示名子串猜测；
  * - specs 四字段全缺 → 回退 entry.description（库内旧条目无结构化规格）。
  * 与 buildPartSummary（ParsedPart 版）互补：本函数面向 MatchResult/PartDatabaseEntry，
  * 仅做展示层转换，不改动 entry.description 数据本身。
@@ -182,7 +186,7 @@ export function buildEntrySummary(entry: PartDatabaseEntry, order: 'display' | '
     entry.category === 'resistor' && order === 'display' ? [size, resistance, tolerance, power] : [size, power, tolerance, resistance]
   ).filter(Boolean)
   if (fields.length === 0) return entry.description
-  const isAg = /^AG/i.test(entry.partNumber) || /AG/.test(entry.series)
+  const isAg = resolveGiantohmResistorSeries(entry) === 'AG'
   return `${fields.join(' ')}${isAg ? ' 车规级' : ''}`
 }
 

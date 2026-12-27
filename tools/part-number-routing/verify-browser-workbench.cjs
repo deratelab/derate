@@ -403,7 +403,10 @@ const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
         page.setDefaultNavigationTimeout(previousTimeout)
       }
     }
-    if (process.env.TAURI_VERIFY_SCOPE === 'catalog-contract') {
+    if (process.env.TAURI_VERIFY_SCOPE === 'matching-presentation') {
+      await open('/tools/part-number/selector?view=smart')
+      await require('./verify-browser-matching-presentation.cjs')(page, receipt)
+    } else if (process.env.TAURI_VERIFY_SCOPE === 'catalog-contract') {
       await open('/tools/part-number/selector?view=smart')
       await require('./verify-browser-workbench-catalog.cjs')(page, receipt)
     } else if (process.env.TAURI_VERIFY_SCOPE === 'feedback') {

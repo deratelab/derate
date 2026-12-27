@@ -189,11 +189,15 @@ function hash(value: unknown): value is string {
   return typeof value === 'string' && HASH.test(value)
 }
 
-/** Canonical keys are case-sensitive and keep punctuation and packaging suffixes. */
-export function localCatalogPartKey(mfr: string, mpn: string): string {
+export function trimCatalogMpn(mpn: string): string {
   // Rust str::trim follows Unicode White_Space; ECMAScript trim additionally
   // strips U+FEFF, which is valid inside an MPN and must not alias another key.
-  const pn = mpn.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+  return mpn.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '')
+}
+
+/** Canonical keys are case-sensitive and keep punctuation and packaging suffixes. */
+export function localCatalogPartKey(mfr: string, mpn: string): string {
+  const pn = trimCatalogMpn(mpn)
   invariant(SLUG.test(mfr) &&
     !!pn && [...pn].length <= 255 && !/[\x00-\x1f\x7f-\x9f]/.test(mpn))
   return mfr + ':' + pn

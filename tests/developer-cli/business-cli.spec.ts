@@ -38,6 +38,9 @@ describe('standalone business CLI', () => {
     expect(result.response.result).toMatchObject({ complete: true, totalCount: 1, candidates: [
       { fact: { entry: { partNumber }, source: 'rule-parsed' }, eligibleForVerifiedSelection: false, automaticApplication: false }
     ] })
+    expect(result.response.result.candidates[0].comparison).not.toHaveProperty('entry')
+    expect(result.response.result.candidates[0].comparison).not.toHaveProperty('grPn')
+    expect(result.response.result.candidates[0].comparison.hardMatched).toBe(true)
     const wrongValue = run({ command: 'match', category: 'resistor', coreValue: 123, partNumbers: [partNumber] })
     expect(wrongValue.response.result.totalCount).toBe(0)
     const zeroResistor = run({ command: 'match', category: 'resistor', coreValue: 0, partNumbers: ['GR0603J0000T5G00'] })

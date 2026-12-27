@@ -25,6 +25,10 @@ export type { BusinessContext } from './application-context'
 export { SELECTION_HISTORY_LIMIT } from './application-context'
 export type CatalogApplicationDetails = CatalogDetailPage & { readonly recommendations: readonly (BusinessRecommendation | null)[] }
 export type { BusinessRecommendation } from './candidate-display'
+export interface BomRowReason {
+  readonly reason: string
+  readonly field?: string
+}
 export class MaterialApplication {
   private readonly pools: CandidatePoolOwnership
   private readonly selection: MaterialSelection
@@ -58,6 +62,7 @@ export class MaterialApplication {
     pending: Promise<BomBatchResult>
   } | null = null
   private disposed = false
+  private publicationRevision = 0
   constructor(
     readonly workspace: WorkbenchSession,
     private readonly computation: BusinessComputationPort,
@@ -140,7 +145,7 @@ export class MaterialApplication {
     const pasted = reuse ? previous.rowIds : rows.map((row) => row.id)
     const rowIds = [...pasted, ...importedIds]
     if (!rowIds.length) return {
-      rowIds, textCount: 0, cancelled: false,
+      rowIds, textCount: 0, cancelled: false, completedRuns: new Map(),
       summary: { total: 0, completed: 0, partial: 0, blocked: 0, failed: 0, cancelled: 0, unprocessed: 0, complete: false }
     }
     const generation = this.workspace.generationToken
@@ -158,6 +163,51 @@ export class MaterialApplication {
       if (this.activeBomBatch === active) this.activeBomBatch = null
     }
   }
+  /** Publish only completed rows from this batch. A stale context ends the whole write loop. */
+  async applyBomRows(ids: readonly string[], batch?: BomBatchResult) {
+    const rowReasons: Record<string, BomRowReason> = {}
+    const counts = { drafted: 0, selected: 0, retained: 0, blocked: 0, exhausted: 0, failed: 0, unprocessed: ids.length, firstReason: undefined as BomRowReason | undefined, rowReasons }
+    const generation = this.workspace.generationToken
+    const revision = this.publicationRevision
+    const runs = batch?.completedRuns ?? new Map(ids.map((id) => [id, this.view(id)?.id]))
+    if (batch && (batch.failure || batch.cancelled || batch.summary.failed || batch.summary.unprocessed))
+      return { ...counts, stopped: batch.cancelled ? 'cancelled' : 'batch-failed' }
+    for (const id of ids) {
+      if (revision !== this.publicationRevision) return { ...counts, stopped: 'cancelled' }
+      const runId = runs.get(id)
+      if (!runId) {
+        counts.blocked++
+        counts.unprocessed--
+        continue
+      }
+      const row = this.workspace.row(id)
+      if (this.disposed || this.workspace.generationToken !== generation || this.view(id)?.id !== runId ||
+          row?.lastRun?.id !== runId || row.lastRun.summary.replacementOutcome)
+        return { ...counts, stopped: 'session-selection-superseded' }
+      const context = this.context()
+      if (row.lastRun.summary.recommendationRevision !== context.recommendation.revision ||
+          (row.lastRun.summary.policy as BusinessContext['policy'])?.revision !== context.policy.revision ||
+          this.pools.get(id)?.catalogKey !== context.catalogRules?.key)
+        return { ...counts, stopped: 'context-changed-rerun-required' }
+      try {
+        const result = await this.autoApply(id, batch ? 'bom-default' : 'catalog-verified')
+        counts[result.outcome]++
+        if (result.reason) {
+          const issue = { reason: result.reason, field: result.field }
+          rowReasons[id] = issue
+          counts.firstReason ??= issue
+        }
+      } catch (error) {
+        const reason = error instanceof Error ? error.message : String(error)
+        if (/^(cancelled|catalog-local-|policy-changed|preference-changed|session-|workspace-|business-worker-|pool-not-found|page-invalid)/.test(reason))
+          return { ...counts, stopped: reason }
+        counts.failed++
+      }
+      counts.unprocessed--
+    }
+    return { ...counts, stopped: null }
+  }
+
   async importSheet(
     source: BusinessSource,
     sheet: ImportedSheet,
@@ -261,6 +311,7 @@ export class MaterialApplication {
     }, rowIds, added)
   }
   cancelAll(): void {
+    this.publicationRevision++
     this.selection.cancelAll()
     for (const cancel of this.workspace.cancellations.values()) cancel()
   }
@@ -479,6 +530,9 @@ export class MaterialApplication {
   }
   applyStoredVerifiedSelection(...args: Parameters<MaterialSelection['applyStoredVerifiedSelection']>): ReturnType<MaterialSelection['applyStoredVerifiedSelection']> {
     return this.selection.applyStoredVerifiedSelection(...args)
+  }
+  defaultIdentity(rowId: string) {
+    return this.selection.defaultIdentity(rowId)
   }
   autoApply(...args: Parameters<MaterialSelection['autoApply']>): ReturnType<MaterialSelection['autoApply']> {
     return this.selection.autoApply(...args)

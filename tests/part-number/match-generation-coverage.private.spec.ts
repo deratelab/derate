@@ -1,16 +1,11 @@
 /**
- * PART_NUMBER_MATCH_GENERATION_COVERAGE_IMPLEMENTATION —— 真实候选入口 × 当前 94 条库的端到端覆盖。
+ * 真实候选入口 × 私有历史参考库（94 条）的端到端覆盖回归。
  *
- * 事实来源（Frozen planning `PART_NUMBER_MATCH_GENERATION_COVERAGE_PLANNING.md`）：
- * 早期查询断言曾依赖已退役的旧 `searchParts` helper，其 token/score
- * 语义**不能替代** `evaluateSearch` / `evaluateSpec` / `evaluateContext` 对真实库数据的
- * `source / disposition / compatible / automaticApplication / referenceReasons` 验收。
- * 本文件补齐该证据缺口。
- *
- * 约束（同 Frozen planning Frozen DoD / 边界）：
- * - 唯一候选判定为 `evaluateCandidates`；本文件只从三个已冻结适配入口进入，不直接调用 evaluator 内部；
- * - expected 来自**当前 catalog 事实与原厂来源**，不从待测结果反推；
- * - 只验证既有冻结语义；generated 恒不推荐、库内同 PN 优先生效；
+ * 约束：
+ * - 所有断言只通过 `evaluateSearch` / `evaluateSpec` / `evaluateContext` / `runMaterialBusiness` 进入，
+ *   验证 `source / disposition / compatible / automaticApplication / referenceReasons`；
+ * - expected 来自当前 catalog 事实与原厂来源，不从待测结果反推；
+ * - generated 恒不推荐、库内同 PN 优先生效；
  * - 电感无 PN 生成路径；MLCC 生成仅来自 CCTC 有界联合矩阵，生成项仍不可推荐。
  *
  * 条目标识（catalog = 94：resistor 24 / inductor 13 / MLCC 57）：
@@ -23,75 +18,47 @@ import { partDatabase } from './support/historical-reference-catalog'
 import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { extractMlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
 import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
-import { evaluateMaterialLibraryText, evaluateMaterialLibrarySpec, evaluateMaterialLibraryBom, classifyMaterialInput, runMaterialBusiness, materialRegistry } from './support/historical-material-business'
+import {
+  candidateView,
+  evaluateMaterialLibraryText,
+  evaluateMaterialLibrarySpec,
+  evaluateMaterialLibraryBom,
+  classifyMaterialInput,
+  runMaterialBusiness,
+  materialRegistry,
+  type CandidateMatchView
+} from './support/historical-material-business'
 import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'
 import { representativePns } from './support/editable-fixtures'
 
-type MaterialDecision = ReturnType<typeof evaluateMaterialLibraryText>['decisions'][number]
-
-interface ComparisonView {
-  entry: PartDatabaseEntry
-  source: 'library' | 'generated'
-  compatible: boolean
-  disposition: 'compatible' | 'reference'
-  automaticApplication: boolean
-  relevance: 'strong' | 'partial'
-  referenceReasons: readonly { field: string; text: string; actual?: string; required?: string }[]
-  score: number
-}
-
-interface ComparisonOutcome {
-  request: any
-  candidates: ComparisonView[]
-  requestErrors: readonly { code: string }[]
-  missingCoreParameter: boolean
-  complete: boolean
-  totalCount: number | null
-  understanding: any
-  blocked: boolean
-  decisions: readonly MaterialDecision[]
-  displayPool?: ComparisonView[]
-  [key: string]: any
-}
-
-function candidateView(decision: MaterialDecision): ComparisonView {
-  return {
-    entry: decision.fact.entry,
-    source: decision.fact.source === 'rule-generated' ? 'generated' : 'library',
-    compatible: decision.compatible,
-    disposition: decision.compatible ? 'compatible' : 'reference',
-    automaticApplication: decision.automaticApplication,
-    relevance: decision.relevance,
-    referenceReasons: decision.comparison.capabilityReasons,
-    score: decision.comparison.specMatch?.score ?? 0
-  }
-}
+type MaterialContextInput =
+  | { readonly context: 'FREE_TEXT_SEARCH'; readonly category: PartCategory; readonly text: string }
+  | Parameters<typeof evaluateMaterialLibraryBom>[0]
 
 function evaluateSearch(
   category: PartCategory,
   text: string,
   limit = 100,
-  _series?: string,
   entries: readonly PartDatabaseEntry[] = partDatabase
-): ComparisonOutcome {
+) {
   const out = evaluateMaterialLibraryText(text, category, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
-  return { ...out, request: out.request, candidates, displayPool: candidates, missingCoreParameter: out.missingCore }
+  return { ...out, candidates, displayPool: candidates, missingCoreParameter: out.missingCore }
 }
 
-function evaluateSpec(category: PartCategory, spec: object, limit = 100, entries: readonly PartDatabaseEntry[] = partDatabase): ComparisonOutcome {
+function evaluateSpec(category: PartCategory, spec: object, limit = 100, entries: readonly PartDatabaseEntry[] = partDatabase) {
   const out = evaluateMaterialLibrarySpec(category, spec, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
-  return { ...out, request: out.request, understanding: (out as any).understanding, candidates, missingCoreParameter: out.missingCore }
+  return { ...out, candidates, missingCoreParameter: out.missingCore }
 }
 
-function evaluateContext(input: any, limit = 100, entries: readonly PartDatabaseEntry[] = partDatabase): ComparisonOutcome {
+function evaluateContext(input: MaterialContextInput, limit = 100, entries: readonly PartDatabaseEntry[] = partDatabase) {
   if (input.context === 'FREE_TEXT_SEARCH') {
-    return evaluateSearch(input.category, input.text, limit, undefined, entries)
+    return evaluateSearch(input.category, input.text, limit, entries)
   }
   const out = evaluateMaterialLibraryBom(input, entries)
   const candidates = out.decisions.slice(0, limit).map(candidateView)
-  return { ...out, request: out.request, understanding: (out as any).understanding, candidates, missingCoreParameter: out.missingCore }
+  return { ...out, candidates, missingCoreParameter: out.missingCore }
 }
 
 const classifyInput = classifyMaterialInput
@@ -116,19 +83,22 @@ const materialGeneratedPns = (decisions: readonly { fact: { source: string; entr
 const { R3, L3, L3B, M3 } = representativePns
 
 /** 库内候选查找（未命中返回 undefined，便于区分 filtered 与缺失） */
-function find(out: ReturnType<typeof evaluateSearch>, pn: string) {
+function find(out: { readonly candidates: readonly CandidateMatchView[] }, pn: string) {
   return out.candidates.find((c) => c.entry.partNumber === pn)
 }
 
 /** 断言 outcome 无请求侧错误（避免把 requestErrors 短路误读为“过滤”） */
-function expectNoRequestErrors(out: ReturnType<typeof evaluateSearch>): void {
+function expectNoRequestErrors(out: {
+  readonly requestErrors: readonly { readonly code: string }[]
+  readonly missingCoreParameter: boolean
+}): void {
   expect(out.requestErrors).toEqual([])
   expect(out.missingCoreParameter).toBe(false)
 }
 
 /** 候选处置的完整断言（source / disposition / compatible / automaticApplication） */
 function expectDisposition(
-  result: ReturnType<typeof candidateView> | undefined,
+  result: CandidateMatchView | undefined,
   expected: {
     source: 'library' | 'generated'
     disposition: 'compatible' | 'reference'
@@ -144,7 +114,7 @@ function expectDisposition(
 }
 
 /** reference 原因字段集合（无原因时为空数组） */
-function referenceFields(result: ReturnType<typeof candidateView> | undefined): string[] {
+function referenceFields(result: CandidateMatchView | undefined): string[] {
   return (result?.referenceReasons ?? []).map((r) => r.field)
 }
 
@@ -164,8 +134,8 @@ describe('真实 evaluateSearch：resistor R3', () => {
   it('参数查询 2.2kΩ 0603 命中库内并推荐；同 PN 只出现一次', () => {
     const out = evaluateSearch('resistor', '2.2kΩ 0603')
     expectNoRequestErrors(out)
-    expect(out.request.coreValue).toBe(2200)
-    expect(out.request.package).toBe('0603')
+    expect(out.request?.coreValue).toBe(2200)
+    expect(out.request?.package).toBe('0603')
     const hit = find(out, R3)
     expectDisposition(hit, {
       source: 'library',
@@ -179,14 +149,14 @@ describe('真实 evaluateSearch：resistor R3', () => {
   it('显式 hard 冲突（0805）→ R3 filtered，不返回', () => {
     const out = evaluateSearch('resistor', '2.2kΩ 0805')
     expectNoRequestErrors(out)
-    expect(out.request.package).toBe('0805')
+    expect(out.request?.package).toBe('0805')
     expect(find(out, R3)).toBeUndefined()
   })
 
   it('错误核心值（4.7kΩ 0603）→ R3 filtered，不返回', () => {
     const out = evaluateSearch('resistor', '4.7kΩ 0603')
     expectNoRequestErrors(out)
-    expect(out.request.coreValue).toBe(4700)
+    expect(out.request?.coreValue).toBe(4700)
     expect(find(out, R3)).toBeUndefined()
   })
 
@@ -195,7 +165,7 @@ describe('真实 evaluateSearch：resistor R3', () => {
     // 生成器对 10kΩ 只应产出 AG 前缀（GR 前缀与库内 GR0603F10KT5G00 同 PN 时优先保留库内）。
     const out = evaluateSearch('resistor', '10kΩ 0603 ±1%')
     expectNoRequestErrors(out)
-    expect(out.request.capability.tolerance).toBe('±1%')
+    expect(out.request?.capability.tolerance).toBe('±1%')
 
     const libGr = out.candidates.filter(
       (c) => c.entry.partNumber === 'GR0603F10KT5G00' && c.source === 'library'
@@ -224,7 +194,7 @@ describe('真实 evaluateSearch：inductor L3', () => {
   it('参数查询 12μH 5.0×5.0mm 命中库内并推荐', () => {
     const out = evaluateSearch('inductor', '12μH 5.0×5.0mm')
     expectNoRequestErrors(out)
-    expect(out.request.coreValue).toBeCloseTo(12e-6, 12)
+    expect(out.request?.coreValue).toBeCloseTo(12e-6, 12)
     const hit = find(out, L3)
     expectDisposition(hit, {
       source: 'library',
@@ -237,14 +207,14 @@ describe('真实 evaluateSearch：inductor L3', () => {
 
   it('尺寸语义：5.0×5.0mm 与 5.0×4.0mm 都作为 package 硬约束；错误旧尺寸不误命中', () => {
     const ok = evaluateSearch('inductor', '12μH 5.0×5.0mm')
-    expect(ok.request.package).toBe('5.0×5.0')
+    expect(ok.request?.package).toBe('5.0×5.0')
     expect(find(ok, L3)).toBeDefined()
 
     // `5.0×4.0mm` 是 Sunlord SWPA5040 尺寸反例已证伪的旧写法；公制 mm 尺寸是 package 硬约束，
     // 库内不存在该 footprint，因此不会误命中任何条目。
     const legacy = evaluateSearch('inductor', '12μH 5.0×4.0mm')
     expectNoRequestErrors(legacy)
-    expect(legacy.request.package).toBe('5.0×4.0')
+    expect(legacy.request?.package).toBe('5.0×4.0')
     expect(legacy.understanding.residualTokens).not.toContain('5.0×4.0mm')
     expect(legacy.decisions).toEqual([])
 
@@ -262,7 +232,7 @@ describe('真实 evaluateSearch：inductor L3', () => {
   it('未被登记的电流维度：显式无修饰电流 → reference，原因字段为电流维度', () => {
     const out = evaluateSearch('inductor', '12μH 5.0×5.0mm 1A')
     expectNoRequestErrors(out)
-    expect(out.request.capability.current).toEqual({ effective: 1 })
+    expect(out.request?.capability.current).toEqual({ effective: 1 })
     const hit = find(out, L3)
     // 条目无 ratedCurrent / saturationCurrent / rmsCurrent 任何维度 → capability 数据缺失 → reference
     expectDisposition(hit, {
@@ -306,10 +276,10 @@ describe('真实 evaluateSearch：MLCC M3', () => {
   it('参数查询 82nF 0603 X7R 50V 命中库内并推荐', () => {
     const out = evaluateSearch('mlcc', '82nF 0603 X7R 50V')
     expectNoRequestErrors(out)
-    expect(out.request.coreValue).toBeCloseTo(82e-9, 15)
-    expect(out.request.package).toBe('0603')
-    expect(out.request.dielectric).toBe('X7R')
-    expect(out.request.capability.voltage).toBe(50)
+    expect(out.request?.coreValue).toBeCloseTo(82e-9, 15)
+    expect(out.request?.package).toBe('0603')
+    expect(out.request?.dielectric).toBe('X7R')
+    expect(out.request?.capability.voltage).toBe(50)
     const hit = find(out, M3)
     expectDisposition(hit, {
       source: 'library',
@@ -330,21 +300,21 @@ describe('真实 evaluateSearch：MLCC M3', () => {
   it('介质冲突（C0G）→ M3 filtered，不返回', () => {
     const out = evaluateSearch('mlcc', '82nF 0603 C0G')
     expectNoRequestErrors(out)
-    expect(out.request.dielectric).toBe('C0G')
+    expect(out.request?.dielectric).toBe('C0G')
     expect(find(out, M3)).toBeUndefined()
   })
 
   it('封装冲突（0805）→ M3 filtered，不返回', () => {
     const out = evaluateSearch('mlcc', '82nF 0805 X7R')
     expectNoRequestErrors(out)
-    expect(out.request.package).toBe('0805')
+    expect(out.request?.package).toBe('0805')
     expect(find(out, M3)).toBeUndefined()
   })
 
   it('耐压不足：100V 要求下 50V 条目 → reference，原因为 voltage', () => {
     const out = evaluateSearch('mlcc', '82nF 0603 X7R 100V')
     expectNoRequestErrors(out)
-    expect(out.request.capability.voltage).toBe(100)
+    expect(out.request?.capability.voltage).toBe(100)
     const hit = find(out, M3)
     expectDisposition(hit, {
       source: 'library',
@@ -364,7 +334,7 @@ describe('真实 evaluateSearch：MLCC M3', () => {
 })
 
 // ═══════════════════════════════════════════
-// 2. 真实 evaluateSpec × 三类别（D-3 核心参数门槛 / capability / reference）
+// 2. 真实 evaluateSpec × 三类别（核心参数门槛 / capability / reference）
 // ═══════════════════════════════════════════
 
 describe('真实 evaluateSpec：resistor R3', () => {
@@ -373,10 +343,10 @@ describe('真实 evaluateSpec：resistor R3', () => {
     expect(spec).not.toBeNull()
     const out = evaluateSpec('resistor', spec!, 8)
     expectNoRequestErrors(out)
-    expect(out.request.coreValue).toBe(2200)
-    expect(out.request.package).toBe('0603')
-    expect(out.request.capability.tolerance).toBe('±1%')
-    expect(out.request.capability.power).toBeCloseTo(0.1, 10)
+    expect(out.request?.coreValue).toBe(2200)
+    expect(out.request?.package).toBe('0603')
+    expect(out.request?.capability.tolerance).toBe('±1%')
+    expect(out.request?.capability.power).toBeCloseTo(0.1, 10)
     expectDisposition(find(out, R3), {
       source: 'library',
       disposition: 'compatible',
@@ -390,7 +360,7 @@ describe('真实 evaluateSpec：resistor R3', () => {
     expect(spec).not.toBeNull()
     const out = evaluateSpec('resistor', spec!, 8)
     expectNoRequestErrors(out)
-    expect(out.request.capability.power).toBeCloseTo(0.5, 10)
+    expect(out.request?.capability.power).toBeCloseTo(0.5, 10)
     const hit = find(out, R3)
     expectDisposition(hit, {
       source: 'library',
@@ -410,7 +380,7 @@ describe('真实 evaluateSpec：resistor R3', () => {
     expect(out.requestErrors).toEqual([])
   })
 
-  it('规格匹配路径的库内优先与 V2 规则候选分开：R3 仍是库事实，生成候选不可自动应用', async () => {
+  it('规格匹配路径的库内优先与规则候选分开：R3 仍是库事实，生成候选不可自动应用', async () => {
     const { decisions } = await runMaterialBusiness(
       { kind: 'text', text: '2.2kΩ 0603 ±1% 1/10W' },
       materialLibraryFacts
@@ -434,8 +404,8 @@ describe('真实 evaluateSpec：inductor L3', () => {
       8
     )
     expectNoRequestErrors(out)
-    expect(out.request.coreValue).toBeCloseTo(12e-6, 12)
-    expect(out.request.package).toBe('5.0×5.0mm')
+    expect(out.request?.coreValue).toBeCloseTo(12e-6, 12)
+    expect(out.request?.package).toBe('5.0×5.0mm')
     expectDisposition(find(out, L3), {
       source: 'library',
       disposition: 'compatible',
@@ -451,7 +421,7 @@ describe('真实 evaluateSpec：inductor L3', () => {
       8
     )
     expectNoRequestErrors(out)
-    expect(out.request.capability.current).toEqual({ effective: 1 })
+    expect(out.request?.capability.current).toEqual({ effective: 1 })
     const hit = find(out, L3)
     expectDisposition(hit, {
       source: 'library',
@@ -469,9 +439,9 @@ describe('真实 evaluateSpec：MLCC M3', () => {
     expect(spec).not.toBeNull()
     const out = evaluateSpec('mlcc', spec!, 8)
     expectNoRequestErrors(out)
-    expect(out.request.coreValue).toBeCloseTo(82e-9, 15)
-    expect(out.request.dielectric).toBe('X7R')
-    expect(out.request.capability.voltage).toBe(50)
+    expect(out.request?.coreValue).toBeCloseTo(82e-9, 15)
+    expect(out.request?.dielectric).toBe('X7R')
+    expect(out.request?.capability.voltage).toBe(50)
     expectDisposition(find(out, M3), {
       source: 'library',
       disposition: 'compatible',
@@ -536,9 +506,9 @@ describe('三种 Input Context 一致：resistor R3', () => {
 
     for (const out of [freeText, bomRow, structured]) {
       expectNoRequestErrors(out)
-      expect(out.request.coreValue).toBe(2200)
-      expect(out.request.package).toBe('0603')
-      expect(out.request.capability.tolerance).toBe('±1%')
+      expect(out.request?.coreValue).toBe(2200)
+      expect(out.request?.package).toBe('0603')
+      expect(out.request?.capability.tolerance).toBe('±1%')
       expectDisposition(find(out, R3), {
         source: 'library',
         disposition: 'compatible',
@@ -571,7 +541,7 @@ describe('三种 Input Context 一致：resistor R3', () => {
     )
     for (const out of [freeText, bomRow, structured]) {
       expectNoRequestErrors(out)
-      expect(out.request.package).toBe('0805')
+      expect(out.request?.package).toBe('0805')
       expect(find(out, R3)).toBeUndefined()
     }
   })
@@ -619,8 +589,8 @@ describe('三种 Input Context 一致：inductor L3', () => {
 
     for (const out of [freeText, bomRow, structured]) {
       expectNoRequestErrors(out)
-      expect(out.request.coreValue).toBeCloseTo(12e-6, 12)
-      expect(out.request.capability.tolerance).toBe('±20%')
+      expect(out.request?.coreValue).toBeCloseTo(12e-6, 12)
+      expect(out.request?.capability.tolerance).toBe('±20%')
       expectDisposition(find(out, L3), {
         source: 'library',
         disposition: 'compatible',
@@ -652,10 +622,10 @@ describe('三种 Input Context 一致：inductor L3', () => {
       { context: 'FREE_TEXT_SEARCH', category: 'inductor' as PartCategory, text: '12μH 5.0×5.0mm ±20%' },
       5
     )
-    expect(bomRow.request.package).toBe('5.0×5.0')
-    expect(freeText.request.package).toBe('5.0×5.0')
-    expect(bomRow.request.coreValue).toBeCloseTo(12e-6, 12)
-    expect(freeText.request.coreValue).toBeCloseTo(12e-6, 12)
+    expect(bomRow.request?.package).toBe('5.0×5.0')
+    expect(freeText.request?.package).toBe('5.0×5.0')
+    expect(bomRow.request?.coreValue).toBeCloseTo(12e-6, 12)
+    expect(freeText.request?.coreValue).toBeCloseTo(12e-6, 12)
     // 同一处置：库内 compatible 且推荐
     expectDisposition(find(bomRow, L3), {
       source: 'library',
@@ -698,9 +668,9 @@ describe('三种 Input Context 一致：MLCC M3', () => {
 
     for (const out of [freeText, bomRow, structured]) {
       expectNoRequestErrors(out)
-      expect(out.request.coreValue).toBeCloseTo(82e-9, 15)
-      expect(out.request.package).toBe('0603')
-      expect(out.request.dielectric).toBe('X7R')
+      expect(out.request?.coreValue).toBeCloseTo(82e-9, 15)
+      expect(out.request?.package).toBe('0603')
+      expect(out.request?.dielectric).toBe('X7R')
       expectDisposition(find(out, M3), {
         source: 'library',
         disposition: 'compatible',
@@ -733,7 +703,7 @@ describe('三种 Input Context 一致：MLCC M3', () => {
     )
     for (const out of [freeText, bomRow, structured]) {
       expectNoRequestErrors(out)
-      expect(out.request.dielectric).toBe('C0G')
+      expect(out.request?.dielectric).toBe('C0G')
       expect(find(out, M3)).toBeUndefined()
     }
   })
@@ -753,7 +723,7 @@ describe('三种 Input Context 一致：MLCC M3', () => {
       5
     )
     expectNoRequestErrors(out)
-    expect(out.request.capability.voltage).toBe(100)
+    expect(out.request?.capability.voltage).toBe(100)
     const hit = find(out, M3)
     expectDisposition(hit, {
       source: 'library',
@@ -877,7 +847,7 @@ describe('电感 / MLCC 生成边界', () => {
 })
 
 // ═══════════════════════════════════════════
-// 生成候选与参考库事实分离：V2 BusinessEngine 对 hard / capability 的统一判定
+// 生成候选与参考库事实分离：BusinessEngine 对 hard / capability 的统一判定
 // ═══════════════════════════════════════════
 /** 库内 specs 与料号编码不一致的冲突条目（编码 22kΩ，specs 标 22.1kΩ） */
 function contradictory22kEntry(): PartDatabaseEntry {
@@ -892,7 +862,7 @@ function contradictory22kEntry(): PartDatabaseEntry {
   }
 }
 
-describe('生成候选 hard 约束（V2 生成与参考事实分离）', () => {
+describe('生成候选 hard 约束（规则生成与参考事实分离）', () => {
   it('参考库规格冲突时被 hard 过滤，规则生成保持正确编码且不被参考事实改写', async () => {
     const facts = bundledBusinessFacts([contradictory22kEntry()], {
       module: 'match-generation-coverage.poison',

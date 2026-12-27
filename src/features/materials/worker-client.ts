@@ -2,6 +2,7 @@ import type { BusinessRun, BusinessRunView } from './engine'
 import type { BusinessDecision, BusinessFact } from './part-number/candidate-evaluation'
 import type { PartCategory } from '@/domain/part-number/types'
 import type {
+  AutomaticChoice,
   CandidateDisplayPage,
   CandidateGroupOffsets,
   PreferenceCapture
@@ -10,6 +11,7 @@ import type { CatalogDetailPage } from '@/features/catalog-records/association'
 export interface BusinessComputationPort {
   run(request: BusinessRun): Promise<BusinessRunView>
   page(id: string, offset: number, limit: number): Promise<readonly BusinessDecision[]>
+  automaticChoice?(id: string, captured: PreferenceCapture, allowDraft: boolean): Promise<AutomaticChoice>
   displayPage(
     id: string,
     captured: PreferenceCapture,
@@ -234,6 +236,7 @@ export function createBusinessWorkerClient(): BusinessComputationPort & { reset(
       existing(id, 'catalogDetails', { candidateIdentity, offset, limit }),
     verifyTarget: (id, partNumber) => existing(id, 'verifyTarget', { partNumber }),
     page: (id, offset, limit) => existing(id, 'page', { offset, limit }),
+    automaticChoice: (id, captured, allowDraft) => existing(id, 'automaticChoice', { captured, allowDraft }),
     displayPage: (id, captured, category, offsets, size) =>
       existing(id, 'displayPage', { captured, category, offsets, size }),
     opaquePage: (id, offset, limit) => existing(id, 'opaquePage', { offset, limit }),

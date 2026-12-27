@@ -1,17 +1,20 @@
 import { t, tr } from '@/composables/useLocale'
 import { materialViewLabel } from '../materialViewLabel'
 import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
-import { recommendationState } from '@/features/materials/candidate-display'
+import { explicitRequirementCounts, isExplicitRequirement } from '@/features/materials/part-number/candidate-ranking'
+import { recommendationState, voltageReferenceAllowsAutoProcessing } from '@/features/materials/candidate-display'
 /**
  * 物料候选的只读展示投影（正式物料界面）。
  *
  * 只读取 BusinessDecision / BusinessFact / CandidateFacts 与本次 application 捕获的
  * 自动推荐偏好决定；不调用 evaluator、不重算 hard/score/recommended，也不构造旧 MatchResult。
  */
+import type { BusinessRunView } from '@/features/materials/engine'
 import type { BusinessRecommendation } from '@/features/materials/material-application'
 import type { BusinessSelection } from '@/features/materials/workbench-session'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business-parser'
+import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
 import type { SpecScoreItem } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
@@ -75,13 +78,21 @@ export function candidateTone(decision: BusinessDecision): CandidateTone {
     decision.fact.evidence.ruleConflict ||
     !decision.compatible ||
     !lifecycleAllowsAutoRecommendation(decision.fact.entry) ||
-    decision.comparison.voltageReference?.status === 'unsatisfied'
+    !voltageReferenceAllowsAutoProcessing(decision)
   )
     return 'warning'
   if (mayAuthorizeLocalCatalog(decision.fact)) return 'verified'
   return decision.fact.source === 'rule-generated' || decision.fact.source === 'rule-parsed'
     ? 'rule'
     : 'reference'
+}
+
+/** Source identity and qualification are not the match or recommendation verdict. */
+export function candidateSourceTone(decision: BusinessDecision): CandidateTone {
+  if (decision.fact.evidence.ruleConflict) return 'warning'
+  if (mayAuthorizeLocalCatalog(decision.fact)) return 'verified'
+  return decision.fact.source === 'rule-generated' || decision.fact.source === 'rule-parsed'
+    ? 'rule' : 'reference'
 }
 
 export function selectionTone(
@@ -117,7 +128,12 @@ export function specMatchScoreText(decision: BusinessDecision): string {
   return scorePercent(score.score)
 }
 
-function fieldLabelOf(field: string): string {
+export function explicitRequirementText(decision: BusinessDecision): string {
+  const { met, required } = explicitRequirementCounts(decision)
+  return required ? `${met}/${required}` : t('materials.not-evaluated')
+}
+
+export function fieldLabelOf(field: string): string {
   switch (field) {
     case 'value': return tr('核心值', 'Core value')
     case 'package': return t('materials.package')
@@ -127,6 +143,15 @@ function fieldLabelOf(field: string): string {
     case 'dielectric': return t('materials.dielectric')
     case 'dcr': return 'DCR'
     case 'current': return tr('电流能力', 'Current capability')
+    case 'rated':
+    case 'ratedCurrent': return tr('额定电流', 'Rated current')
+    case 'saturation':
+    case 'saturationCurrent': return tr('饱和电流', 'Saturation current')
+    case 'rms':
+    case 'rmsCurrent': return tr('有效值电流', 'RMS current')
+    case 'effectiveCurrentLimit': return tr('有效电流上限', 'Effective current limit')
+    case 'temperature': return tr('工作温度', 'Operating temperature')
+    case 'tcr': return tr('电阻温度系数', 'TCR')
     default: return field
   }
 }
@@ -165,10 +190,38 @@ function shortComparison(item: SpecScoreItem): string {
   }
 }
 
+export function shouldSuggestMlccPackage(run: BusinessRunView | null): boolean {
+  const req = run?.request
+  return !!run?.complete && !run.blocked && run.totalCount === 0 && !run.opaqueCount &&
+    req?.category === 'mlcc' && req.coreValue !== undefined && !req.package &&
+    !req.dielectric && !req.series && !req.exactPartNumber && !req.partNumberTokens?.length &&
+    !req.textTokens.length && !Object.keys(req.capability).length
+}
+
+export function dcrWarningText(code: 'zero-dcr' | 'invalid-dcr' | null): string {
+  return code === 'zero-dcr' ? t('materials.dcr-zero-warning')
+    : code === 'invalid-dcr' ? t('materials.dcr-invalid-warning') : ''
+}
+
+export function candidateDcrWarningText(decision: BusinessDecision): string {
+  return dcrWarningText(inductorDcrWarning(decision.fact.entry, decision.fact.evidence.invalidDcr === true))
+}
+
+export function candidateRelationRows(decision: BusinessDecision) {
+  return (decision.comparison.specMatch?.breakdown ?? [])
+    .filter(isExplicitRequirement)
+    .map(item => ({
+      field: fieldLabelOf(item.field),
+      required: item.required || missingText(),
+      actual: actualOf(item) || missingText(),
+      text: shortComparison(item),
+      tone: item.relation === 'not-satisfied' || item.status === 'unmet' ? 'danger'
+        : item.relation === 'unknown' || item.status === 'unknown' ? 'warning' : 'normal'
+    }))
+}
+
 export function specMatchTooltipText(decision: BusinessDecision): string {
-  const fields = (decision.comparison.specMatch?.breakdown ?? []).filter(
-    (item) => item.explicitlySubmitted === true
-  )
+  const fields = (decision.comparison.specMatch?.breakdown ?? []).filter(isExplicitRequirement)
   const parts = fields.length ? fields.map(shortComparison) : [tr('字段比较证据未提供', 'Field comparison evidence not provided')]
   for (const reason of decision.comparison.capabilityReasons) {
     parts.push(
@@ -305,6 +358,7 @@ export interface CandidateDetailsView {
   isRecommended: boolean
   compatible: boolean
   tone: CandidateTone
+  sourceTone: CandidateTone
   sourceAuthorized: boolean
   source: string
   evidence: CandidateEvidenceView | null
@@ -374,6 +428,7 @@ export function candidateDetailsView(
     isRecommended: recommendationState(decision, recommendation?.allowed !== false) === 'recommended',
     compatible: decision.compatible,
     tone: candidateTone(decision),
+    sourceTone: candidateSourceTone(decision),
     sourceAuthorized: mayAuthorizeLocalCatalog(decision.fact),
     recommended:
       recommendationState(decision, recommendation?.allowed !== false) === 'recommended'

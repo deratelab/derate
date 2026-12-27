@@ -171,7 +171,7 @@ describe('B03 可选边界：未输入电压不检查；MWV 下/等/上', () => 
     })
   })
 
-  it('超过 MWV 不改变候选集合、来源与自动应用资格（只多了只读参考）', async () => {
+  it('超过 MWV 保留候选与来源，明确超限排在待核实之后', async () => {
     const without = (await runMaterialBusiness({ kind: 'text', text: base })).decisions
     const with26 = (await runMaterialBusiness({ kind: 'text', text: `${base} 26V` })).decisions
     const project = (list: readonly BusinessDecision[]) =>
@@ -182,7 +182,8 @@ describe('B03 可选边界：未输入电压不检查；MWV 下/等/上', () => 
         c.automaticApplication,
         c.eligibleForVerifiedSelection
       ])
-    expect(project(with26)).toEqual(project(without))
+    expect(without.map((row) => row.fact.entry.partNumber)).toEqual(['GR0201J1RTBG00', 'AG0201J1RTBG00'])
+    expect(project(with26)).toEqual(project(without).reverse())
   })
 
 

@@ -5,6 +5,12 @@ import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacture
 import { recommendationState } from '@/features/materials/candidate-display'
 import {
   candidateDetailsView,
+  candidateRelationRows,
+  explicitRequirementText,
+  specMatchScoreText,
+  candidateDcrWarningText,
+  candidateSourceTone,
+  dcrWarningText,
   candidateTone,
   candidateEvidenceOf,
   isDefaultChecked,
@@ -21,6 +27,7 @@ const active = evaluateBusinessPool({
     textTokens: []
   },
   facts: [catalogFactFixture('resistor').fact],
+  explicitlySubmittedFields: new Set(['value', 'package', 'tolerance', 'power']),
   mode: 'spec',
   policy: createAllEnabledPolicySnapshot(),
   preferredManufacturers: [],
@@ -78,6 +85,29 @@ describe('one recommendation state across selection projections', () => {
     expect(candidateDetailsView(active, excluded)?.recommended).toBe('未推荐')
     expect(isDefaultChecked(row)).toBe(false)
   })
+
+  it.each([
+    ['omitted', undefined, 'recommended', true, 'verified'],
+    ['satisfied', { requestedV: 50, mwvV: 75, status: 'satisfied' as const, reason: '', source: 'table' }, 'recommended', true, 'verified'],
+    ['unsatisfied', { requestedV: 100, mwvV: 75, status: 'unsatisfied' as const, reason: '', source: 'table' }, 'ineligible', false, 'warning'],
+    ['unverified', { requestedV: 50, mwvV: null, status: 'unverified' as const, reason: '非 GR', source: 'table' }, 'ineligible', false, 'warning']
+  ] as const)(
+    'prevents default check and recommendation bypass when MWV voltageReference is %s',
+    (_, voltageReference, expectedState, expectedChecked, expectedTone) => {
+      const decision = {
+        ...active,
+        comparison: {
+          ...active.comparison,
+          ...(voltageReference ? { voltageReference } : {})
+        }
+      }
+      const row = { decision, recommendation: preference, checked: false }
+      expect(recommendationState(decision, true)).toBe(expectedState)
+      expect(isDefaultChecked(row)).toBe(expectedChecked)
+      expect(candidateTone(decision)).toBe(expectedTone)
+      expect(candidateDetailsView(decision, preference)?.isRecommended).toBe(expectedChecked)
+    }
+  )
 })
 
 it('exposes four stable trust tones without upgrading reference or rule candidates', () => {
@@ -131,4 +161,39 @@ it('selectionTone never paints unconfirmed or deprecated selections as verified'
       }
     })
   ).toBe('warning')
+})
+
+it('shows explicit met counts independently of supplemented fields and the historical score', () => {
+  const decision = (fields: ('value' | 'package' | 'power')[]) => evaluateBusinessPool({
+    request: { category: 'resistor', coreValue: 100, package: '0603', capability: { power: 0.25 }, textTokens: [] },
+    facts: [active.fact], mode: 'spec', policy: createAllEnabledPolicySnapshot(), preferredManufacturers: [],
+    enumerationComplete: true, explicitlySubmittedFields: new Set(fields)
+  }).page(0, 1)[0]
+  const supplemented = decision(['value', 'package'])
+  const explicit = decision(['value', 'package', 'power'])
+  expect(explicitRequirementText(supplemented)).toBe('2/2')
+  expect(candidateRelationRows(supplemented)).toHaveLength(2)
+  expect(explicitRequirementText(explicit)).toBe('2/3')
+  expect(specMatchScoreText(supplemented)).toBe(specMatchScoreText(explicit))
+  expect(explicitRequirementText(decision([]))).toBe('未评估')
+  expect(candidateRelationRows(decision([]))).toEqual([])
+})
+
+it('renders existing comparison relations and explicit zero/invalid diagnostics without granting trust', () => {
+  const rows = candidateRelationRows(active)
+  expect(rows.length).toBeGreaterThan(0)
+  expect(rows.every(row => !!row.required && !!row.actual && !!row.text)).toBe(true)
+  expect(dcrWarningText('zero-dcr')).toContain('0 Ω')
+  expect(dcrWarningText('invalid-dcr')).toContain('无效')
+  expect(dcrWarningText(null)).toBe('')
+})
+
+it('keeps an authoritative source badge independent from an unmatched candidate comparison and shows only real catalog DCR zero', () => {
+  const unmatched = { ...active, compatible: false }
+  expect(candidateTone(unmatched)).toBe('warning')
+  expect(candidateSourceTone(unmatched)).toBe('verified')
+  const fact = catalogFactFixture('inductor').fact
+  const candidate = { ...active, fact: { ...fact, entry: { ...fact.entry, catalogInductorFacts: { dcrOhm: 0 } } } }
+  expect(candidateDcrWarningText(candidate)).toContain('0 Ω')
+  expect(candidateDcrWarningText({ ...candidate, fact: { ...candidate.fact, entry: { ...candidate.fact.entry, catalogInductorFacts: { dcrOhm: null } } } })).toBe('')
 })

@@ -8,8 +8,8 @@ export interface BomDecisionScore {
 }
 
 /**
- * BOM 两个既有0.9决策点共用一个分数读取规则。
- * 新MLCC的综合C改为固定分母100，门槛继续使用同次评分的已提交基础项命中率H；
+ * 保留历史评分口径以对比旧策略，不参与来源补充、默认勾选或自动应用。
+ * 新MLCC的综合C改为固定分母100，历史门槛使用同次评分的已提交基础项命中率H；
  * 旧/未标basis快照及电阻/电感保持原specMatchScore语义。
  */
 export function readBomDecisionScore(candidate: {category:PartCategory;basis?:SpecScoreBasis;score?:number|null;submittedScore?:number|null}): BomDecisionScore {

@@ -1,11 +1,12 @@
 /** Raw evidence -> Intent -> controlled decode -> one staged request owner. */
 import {
-  createSpecUnderstandingCore,
+  createLexicalSpecUnderstandingCore,
   type SpecUnderstanding,
   type SpecUnderstandingOptions,
   type SpecFieldName,
   type SpecDiagnostic
 } from './spec-understanding-core'
+import { trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import { createCatalogContext } from './catalog-context'
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
 import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
@@ -111,7 +112,7 @@ function prepare(
   declaredSources: readonly string[] = [],
   classification: InputClassification | null = null
 ): PreparedBusinessInput {
-  const core = createSpecUnderstandingCore(() => null, { lexicalOnly: true })
+  const core = createLexicalSpecUnderstandingCore()
   let understanding = core.understandSpecInput(raw, options)
   const tokens = normalizeQueryTokenSpans(raw)
   const categoryLedDescription = tokens.some(({text}) =>
@@ -130,11 +131,12 @@ function prepare(
       ...tokens.map((token) => token.text).filter(sourceCandidate)
     ])
   ]
+  const exact = trimCatalogMpn(raw)
   const target =
     !options.bomContext &&
-    (sourceCandidate(raw.trim()) || /^\d{6,}$/.test(raw.trim())) &&
+    (sourceCandidate(exact) || /^\d{6,}$/.test(exact)) &&
     understanding.fieldOrigins.length === 0
-      ? raw.trim()
+      ? exact
       : undefined
   const category = understanding.category ?? options.fixedCategory ?? null
   const fields: Partial<
@@ -249,7 +251,7 @@ export function prepareBusinessBom(
       : input.text.length > 16384
   )
     throw new Error('input-limit')
-  const core = createSpecUnderstandingCore(() => null, { lexicalOnly: true })
+  const core = createLexicalSpecUnderstandingCore()
   const assembled = createBomInputAssembler(
     core.isKnownSourceWord,
     core.recognizeAttribute
@@ -350,16 +352,22 @@ function requestFromMatch(match: BusinessParseResult['matches'][number]): Candid
 /** Sole request assembly owner. Consumes the retained Intent; never re-tokenizes the original. */
 export function supplementBusinessInput(
   value: PreparedBusinessInput,
-  registry: RuleRegistry
+  registry: RuleRegistry,
+  resolve?: (pn: string, result: BusinessParseResult) => { request: CandidateRequest; catalogKey: string } | null | undefined,
+  withinBudget: () => boolean = () => true
 ): PreparedBusinessInput {
   if (!hasSupplementOpportunity(value)) return value
-  const decoded = value.sourcePns.map((partNumber) => ({
-    partNumber,
-    result: registry.parse!({ kind: 'parse', partNumber })
-  }))
-  const reliable = new Set(
-    decoded.filter(({ result }) => result.status === 'matched').map(({ partNumber }) => partNumber)
-  )
+  const decoded = []
+  for (const partNumber of value.sourcePns) {
+    if (!withinBudget()) return value
+    const result = registry.parse!({ kind: 'parse', partNumber })
+    const catalog = resolve?.(partNumber, result)
+    // Only absence allows rule fallback. Occupied but unavailable keys return null.
+    const source = catalog === undefined && result.status === 'matched'
+      ? requestFromMatch(result.matches[0]) : catalog?.request
+    decoded.push({ partNumber, result, source, catalogKey: catalog?.catalogKey })
+  }
+  const reliable = new Set(decoded.filter(({ source }) => source).map(({ partNumber }) => partNumber))
   const diagnostics: SpecDiagnostic[] = [
     ...value.understanding.diagnostics.filter(
       (d) =>
@@ -370,59 +378,54 @@ export function supplementBusinessInput(
   ]
   let category = value.intent.category
   if (!category) {
-    const categories = [
-      ...new Set(
-        decoded.flatMap(({ result }) =>
-          result.status === 'matched' ? result.matches.map((match) => match.category) : []
-        )
-      )
-    ]
+    const categories = [...new Set(decoded.flatMap(({ source }) => source ? [source.category] : []))]
     if (categories.length === 1) category = categories[0]
     else if (categories.length > 1)
       diagnostics.push({ kind: 'AMBIGUOUS_CATEGORY', detail: '多个来源 PN 类别不一致，不选择首项' })
   }
+  for (const { partNumber, result, source } of decoded) {
+    if (!source)
+      diagnostics.push({
+        kind: 'UNVERIFIED_SOURCE_PN',
+        raw: partNumber,
+        value: partNumber,
+        label: null,
+        detail: '来源料号不可用于补充：' + (result.status === 'matched' ? '身份或仓事实不可用' : result.status)
+      })
+    if (source && category && source.category !== category)
+      diagnostics.push({
+        kind: 'CATEGORY_CONFLICT_SOURCE_PN',
+        description: category,
+        partNumber: source.category,
+        detail: '来源 PN 跨类，禁止补充：' + partNumber
+      })
+  }
   if (!category)
-    return { ...value, ruleEvidence: decoded.map(({ result }) => result), blocked: true }
+    return { ...value, understanding: { ...value.understanding, diagnostics: [...diagnostics, { kind: 'MISSING_CORE_PARAMETER' }] },
+      ruleEvidence: decoded.map(({ result }) => result), blocked: true }
   const request: CandidateRequest = {
     ...(value.request ?? { category, textTokens: [] }),
     category,
     capability: { ...value.request?.capability }
   }
   const origins = [...value.understanding.fieldOrigins]
-  for (const { partNumber, result } of decoded) {
-    if (result.status !== 'matched')
-      diagnostics.push({
-        kind: 'UNVERIFIED_SOURCE_PN',
-        raw: partNumber,
-        value: partNumber,
-        label: null,
-        detail: '来源规则解码不可用于补充：' + result.status
-      })
-    if (result.status === 'matched' && result.matches[0]?.category !== category)
-      diagnostics.push({
-        kind: 'CATEGORY_CONFLICT_SOURCE_PN',
-        description: category,
-        partNumber: result.matches[0].category,
-        detail: '来源 PN 跨类，禁止补充：' + partNumber
-      })
-  }
   for (const field of whitelist[category]) {
     const candidates = decoded
-      .flatMap(({ partNumber, result }) =>
-        result.status === 'matched' && result.matches.every((match) => match.category === category)
-          ? [{ partNumber, value: fieldValue(requestFromMatch(result.matches[0]), field) }]
+      .flatMap(({ partNumber, result, source, catalogKey }) =>
+        source?.category === category
+          ? [{ partNumber, value: fieldValue(source, field), catalogKey, ruleVersion: result.matches[0]?.ruleVersion }]
           : []
       )
       .filter((candidate) => candidate.value !== undefined)
     const distinct = [...new Set(candidates.map((candidate) => JSON.stringify(candidate.value)))]
     const existing = fieldValue(request, field)
     if (existing !== undefined) {
-      if (distinct.length === 1 && distinct[0] !== JSON.stringify(existing))
+      for (const difference of candidates.filter((item) => JSON.stringify(item.value) !== JSON.stringify(existing)))
         diagnostics.push({
           kind: 'FIELD_SOURCE_DIFF',
           field,
           description: String(existing),
-          partNumber: String(candidates[0].value)
+          partNumber: String(difference.value)
         })
       continue
     }
@@ -455,8 +458,7 @@ export function supplementBusinessInput(
         source: 'pn-fallback',
         display: String(proposed),
         partNumber: candidate.partNumber,
-        ruleVersion: decoded.find((entry) => entry.partNumber === candidate.partNumber)!.result
-          .matches[0].ruleVersion,
+        ...(candidate.catalogKey ? { catalogKey: candidate.catalogKey } : { ruleVersion: candidate.ruleVersion }),
         reason: 'missing-allowed-field',
         requestVersion: 2
       })
@@ -468,7 +470,7 @@ export function supplementBusinessInput(
     diagnostics.some((d) => ['PN_FALLBACK_CONFLICT', 'AMBIGUOUS_CATEGORY'].includes(d.kind)) ||
     (value.blocked &&
       !value.understanding.diagnostics.some((d) => d.kind === 'MISSING_CORE_PARAMETER'))
-  const changed = JSON.stringify(request) !== JSON.stringify(value.request)
+  const changed = origins.length > value.understanding.fieldOrigins.length
   const understanding = {
     ...value.understanding,
     residualTokens: value.understanding.residualTokens.filter((token) => !reliable.has(token)),
@@ -582,7 +584,8 @@ export function understandBusinessForm(input: BusinessFormInput) {
         ...errors,
         { code: 'INVALID_FORM_CORE', field: 'value', raw: String(request.coreValue) }
       ]
-      const { coreValue: _invalidCore, ...validFields } = request
+      const validFields: CandidateRequest = { ...request }
+      delete (validFields as { coreValue?: number }).coreValue
       request = validFields
     }
     const invalid = Object.entries(input.fields)

@@ -34,7 +34,13 @@ export function parsedBusinessFact(match: BusinessParseMatch): BusinessFact {
     if (fields.value) specs.inductance = fields.value.display
     if (fields.package) specs.size = fields.package
     if (fields.tolerance) specs.tolerance = fields.tolerance
-    if (fields.dcr !== undefined) specs.dcr = fields.dcr + 'Ω'
+    if (fields.dcr !== undefined) {
+      const key = decimalKey(String(fields.dcr))
+      if (key !== null) {
+        const [digits, exponent] = key.split('e')
+        specs.dcr = shiftDecimal(digits, Number(exponent ?? 0)) + 'Ω'
+      }
+    }
     if (fields.current?.rated !== undefined) specs.ratedCurrent = fields.current.rated + 'A'
     if (fields.current?.saturation !== undefined)
       specs.saturationCurrent = fields.current.saturation + 'A'

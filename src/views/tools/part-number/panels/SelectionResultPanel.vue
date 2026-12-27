@@ -14,8 +14,10 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, CopyDocument } from '@element-plus/icons-vue'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
-import { selectionTone } from './businessCandidateDisplay'
+import { dcrWarningText, selectionTone } from './businessCandidateDisplay'
+import { comparisonMatchState } from '@/domain/part-number/candidate-facts'
 import type { WorkbenchSnapshot } from '@/features/materials/workbench-session'
+import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
 import { businessSelectionOutput } from '@/features/materials/selection-output'
 import {
   columnAvailable,
@@ -131,6 +133,13 @@ async function copyCellText(text: string, label: string): Promise<void> {
 function onExportCommand(command: string | number | object): void {
   if (command === 'csv' || command === 'xlsx') emit('export', command)
 }
+function selectionWarning(index: number): string {
+  const selection = selections.value[index]?.selection
+  return selection ? dcrWarningText(inductorDcrWarning(selection.fact.entry, selection.fact.evidence.invalidDcr === true)) : ''
+}
+const hasSelectionWarnings = computed(() =>
+  selections.value.some((_, index) => Boolean(selectionWarning(index)))
+)
 function selectionTrustTone(index: number) {
   return selectionTone(selections.value[index]?.selection)
 }
@@ -158,11 +167,11 @@ function selectionSourceDisplay(index: number): string {
     'history-only': tr('文件导入', 'File import'),
     'bundled-unverified': tr('离线参考', 'Offline reference')
   }[selection.fact.source]
-  const match = !selection.comparison
-    ? t('materials.not-evaluated')
-    : selection.comparison.hardMatched && selection.comparison.capabilityReasons.length === 0
-      ? tr('兼容', 'Compatible')
-      : tr('参考', 'Reference')
+  const match = {
+    'not-evaluated': t('materials.not-evaluated'),
+    compatible: tr('兼容', 'Compatible'),
+    reference: tr('参考', 'Reference')
+  }[comparisonMatchState(selection.comparison)]
   const trust =
     selection.trust === 'catalog-verified'
       ? t('materials.selection-trust-verified')
@@ -265,6 +274,11 @@ function isHistory(index: number): boolean {
       {{ t('materials.selection-results-preserve-original-input-and-source-removing-results-does') }}
     </p>
 
+    <ul v-if="!isVisible('partNumber') && hasSelectionWarnings" class="selection-warning">
+      <template v-for="(row, index) in selections" :key="row.id">
+        <li v-if="selectionWarning(index)">{{ row.selection?.fact.entry.partNumber }}: {{ selectionWarning(index) }}</li>
+      </template>
+    </ul>
     <DisplaySettingsStatus />
 
     <el-table
@@ -310,6 +324,7 @@ function isHistory(index: number): boolean {
             </el-button>
           </span>
           <span v-else class="cell-empty">—</span>
+          <p v-if="selectionWarning($index)" class="selection-warning">{{ selectionWarning($index) }}</p>
         </template>
       </el-table-column>
       <el-table-column
@@ -498,6 +513,13 @@ function isHistory(index: number): boolean {
   font-size: 12px;
   font-weight: 400;
   color: var(--el-text-color-secondary);
+}
+
+.selection-warning {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--tool-wb-warning);
+  white-space: normal;
 }
 
 .result-hint {

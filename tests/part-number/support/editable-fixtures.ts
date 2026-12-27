@@ -31,7 +31,7 @@ export type { GenerationCase } from './editable-generation'
 export { factSets, representativePns }
 export type { ControlledEntry } from './editable-context'
 export { poolCases, engineCases }
-export type { CandidatePoolCase, EngineViewExpectation, EngineDecisionExpectation, EngineOrderSelector, EngineRuleEvidenceExpectation, CandidateEngineCase } from './editable-matching'
+export type { CandidatePoolCandidateExpectation, CandidatePoolCase, EngineViewExpectation, EngineDecisionExpectation, EngineOrderSelector, EngineRuleEvidenceExpectation, CandidateEngineCase } from './editable-matching'
 export { parserCorrectness as parserCorrectnessCases }
 
 // ── 跨文件引用校验（模块末尾执行，factSets 已解析） ─────────────────────────
