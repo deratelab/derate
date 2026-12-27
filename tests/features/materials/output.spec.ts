@@ -317,3 +317,35 @@ describe('V2 workspace export projection', () => {
     ])
   })
 })
+
+it('exports zero and invalid catalog DCR diagnostics in existing remarks without mutating the chosen row', () => {
+  const base = workspaceWithParsedSelection()
+  const row = base.rows[0]
+  const selection = row.selection!
+  for (const [dcrOhm, invalid, warning] of [
+    [0, false, '器件库记录的直流电阻为 0 Ω，请核对原厂资料及测量条件。'],
+    [null, true, '器件库直流电阻数据无效，请核对原厂资料。'],
+    [null, false, '']
+  ] as const) {
+    const document = {
+      ...base,
+      rows: [{
+        ...row,
+        selection: {
+          ...selection, manual: true,
+          fact: {
+            ...selection.fact,
+            entry: { ...selection.fact.entry, category: 'inductor' as const, catalogInductorFacts: { dcrOhm } },
+            evidence: { ...selection.fact.evidence, invalidDcr: invalid }
+          }
+        }
+      }]
+    }
+    const before = JSON.stringify(document)
+    const matrix = businessSelectionOutput(document)
+    expect(matrix.headers).toEqual(businessSelectionOutput(base).headers)
+    const remark = matrix.rows[0][matrix.headers.indexOf('备注')]
+    const original = businessSelectionOutput(base).rows[0][matrix.headers.indexOf('备注')]; expect(remark).toBe(warning ? original + '；' + warning : original)
+    expect(JSON.stringify(document)).toBe(before)
+  }
+})

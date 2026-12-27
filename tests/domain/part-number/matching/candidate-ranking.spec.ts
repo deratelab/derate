@@ -6,6 +6,7 @@ import type { CandidateRequest } from '@/domain/part-number/request'
 import type { SpecScoreField } from '@/domain/part-number/types'
 import { evaluateBusinessPool, type BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import { automaticAssessment, compareSpecificationKeys, explicitFit, specificationKey } from '@/features/materials/part-number/candidate-ranking'
+import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
 import { catalogFactFixture } from '../../../features/catalog/record-fixture'
 
 const resistor: CandidateRequest = { category: 'resistor', coreValue: 10000, capability: {}, textTokens: [] }
@@ -180,4 +181,14 @@ it('does not use lexical order to resolve a large current versus resistance trad
   expect(list).toHaveLength(facts.length)
   for (const order of [list, [...list].reverse()])
     expect(assess(request, order, 7)).toEqual({ state: 'pending', reason: 'tradeoff' })
+})
+
+it('shares a source diagnostic without mistaking text zero or resistor zero for catalog DCR', () => {
+  const fact = catalogFactFixture('inductor', 0, { overrides: { specs: { inductanceH: 1e-6, dcrOhm: 0 } } }).fact
+  expect(inductorDcrWarning(fact.entry)).toBe('zero-dcr')
+  const textOnly = { ...fact.entry, catalogInductorFacts: undefined, localCatalog: undefined, specs: { dcr: '0Ω' } }
+  expect(inductorDcrWarning(textOnly)).toBeNull()
+  expect(inductorDcrWarning({ ...fact.entry, category: 'resistor' })).toBeNull()
+  expect(inductorDcrWarning({ ...fact.entry, catalogInductorFacts: { dcrOhm: null } })).toBeNull()
+  expect(inductorDcrWarning({ ...fact.entry, catalogInductorFacts: { dcrOhm: null } }, true)).toBe('invalid-dcr')
 })

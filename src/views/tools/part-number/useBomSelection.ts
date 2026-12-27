@@ -7,8 +7,9 @@ import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
-import { entrySummaryFor, selectionTone, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
+import { dcrWarningText, entrySummaryFor, selectionTone, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import type { BomCandidateOption, BomRowView } from './panels/ui-run'
 import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
@@ -97,6 +98,8 @@ export function useBomSelection(
           lastRun?.state === 'failed' ||
           lastRun?.state === 'partial' ||
           lastRun?.summary.replacementOutcome === 'failed'
+        const dcrWarning = selection ? inductorDcrWarning(selection.fact.entry, selection.fact.evidence.invalidDcr === true) : null
+        const pending = !eda?.excluded && (selection?.trust !== 'catalog-verified' || hasRunWarning || Boolean(dcrWarning))
         return {
           id: row.id,
           ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
@@ -104,6 +107,9 @@ export function useBomSelection(
           category: category ?? '未识别',
           recognized: category !== null,
           status,
+          pending,
+          warning: dcrWarningText(dcrWarning),
+          pendingReason: pending ? (dcrWarningText(dcrWarning) || (typeof lastRun?.summary.reason === 'string' ? pendingReason(lastRun.summary.reason) : status)) : '',
           matchedPartNumber: selection?.fact.entry.partNumber ?? '',
           selectionIdentity: selection?.fact.identity ?? '',
           selectionTrust: selection?.trust ?? null,

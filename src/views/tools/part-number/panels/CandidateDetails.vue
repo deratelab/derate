@@ -13,7 +13,7 @@ import CatalogRecordDetails from './CatalogRecordDetails.vue'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import type { BusinessRecommendation } from '@/features/materials/material-application'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import { candidateDetailsView, missingText } from './businessCandidateDisplay'
+import { candidateDetailsView, candidateRelationRows, candidateDcrWarningText, missingText } from './businessCandidateDisplay'
 
 defineOptions({ name: 'CandidateDetails' })
 
@@ -27,6 +27,8 @@ const props = defineProps<{
 
 const emit = defineEmits<{ catalogPage: [offset: number] }>()
 const view = computed(() => candidateDetailsView(props.decision, props.recommendation ?? null))
+const relations = computed(() => props.decision ? candidateRelationRows(props.decision) : [])
+const dcrWarning = computed(() => props.decision ? candidateDcrWarningText(props.decision) : '')
 const local = shallowRef<LocalCatalogDetail | null>(null)
 const localError = shallowRef(false)
 const localLoading = shallowRef(false)
@@ -93,7 +95,7 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
             </span>
           </el-descriptions-item>
           <el-descriptions-item :label="t('materials.data-source')">
-            <span class="wb-trust-badge" :data-trust-tone="view.tone">
+            <span class="wb-trust-badge" :data-trust-tone="view.sourceTone">
               {{ view.source }}<template v-if="!view.sourceAuthorized"> {{ t('materials.unverified') }}</template>
             </span>
           </el-descriptions-item>
@@ -105,6 +107,16 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
         </el-descriptions>
       </div>
 
+      <p v-if="dcrWarning" class="cd-relation-warning" data-testid="candidate-detail-dcr-warning">{{ dcrWarning }}</p>
+      <div v-if="relations.length" class="cd-section" data-testid="candidate-relation-details">
+        <div class="cd-section-title">{{ t('materials.specification-match') }}</div>
+        <div v-for="row in relations" :key="row.field" class="cd-summary-box" :data-relation-tone="row.tone">
+          <strong>{{ row.field }}</strong>
+          <div>{{ t('materials.required') }}: {{ row.required }} / {{ t('materials.actual') }}: {{ row.actual }}</div>
+          <div>{{ row.text }}</div>
+          <div v-if="view.evidence">{{ t('materials.evidence-summary') }}: {{ view.evidence.label }}</div>
+        </div>
+      </div>
       <div v-if="view.voltageReference.length" class="cd-section">
         <div class="cd-section-title">{{ t('materials.package-mwv-reference') }}</div>
         <el-descriptions
@@ -269,6 +281,15 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
   border-radius: var(--tool-radius-sm, 4px);
   overflow-wrap: anywhere;
+}
+
+.cd-relation-warning,
+.cd-summary-box[data-relation-tone="warning"] {
+  color: var(--tool-wb-warning);
+}
+
+.cd-summary-box[data-relation-tone="danger"] {
+  color: var(--tool-wb-danger);
 }
 
 .cd-inline-tags {

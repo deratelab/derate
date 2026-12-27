@@ -14,9 +14,11 @@ import { CopyDocument } from '@element-plus/icons-vue'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import {
   candidateEvidenceOf,
+  candidateRelationRows,
+  candidateDcrWarningText,
   entrySummaryFor,
   candidateRecommendation,
-  candidateTone,
+  candidateSourceTone,
   referenceSummaryOf,
   sourceLabelOf,
   specMatchScoreText,
@@ -183,9 +185,15 @@ function scoreTitle(row: BusinessCandidateRow): string {
           }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('materials.specification-summary')" min-width="210" show-overflow-tooltip>
+      <el-table-column :label="t('materials.specification-summary')" min-width="210">
         <template #default="{ row }">
           <span class="summary-cell">{{ summaryOf(row) || t('materials.not-provided') }}</span>
+          <span
+            v-for="relation in candidateRelationRows(row.decision)" :key="relation.field"
+            class="candidate-relation" :data-relation-tone="relation.tone">{{ relation.text }}</span>
+          <span
+            v-if="candidateDcrWarningText(row.decision)" class="candidate-relation" data-relation-tone="warning"
+            data-testid="candidate-dcr-warning">{{ candidateDcrWarningText(row.decision) }}</span>
         </template>
       </el-table-column>
       <el-table-column :label="t('materials.match-score')" width="115">
@@ -225,13 +233,11 @@ function scoreTitle(row: BusinessCandidateRow): string {
       </el-table-column>
       <el-table-column :label="t('materials.source-status')" min-width="145">
         <template #default="{ row }">
-          <span class="status-cell wb-trust-badge" :data-trust-tone="candidateTone(row.decision)" :title="candidateEvidenceOf(row.decision)?.summary">
+          <span class="status-cell wb-trust-badge" :data-trust-tone="candidateSourceTone(row.decision)" :title="candidateEvidenceOf(row.decision)?.summary">
             {{ sourceLabelOf(row.decision)
             }}<template v-if="!mayAuthorizeLocalCatalog(row.decision.fact)"> {{ t('materials.unverified') }}</template>
-            <template v-if="statusLabelOf(row.decision)">
-              · {{ statusLabelOf(row.decision) }}</template
-            >
           </span>
+          <span v-if="statusLabelOf(row.decision)" class="status-cell reference-hint">{{ statusLabelOf(row.decision) }}</span>
           <span
             v-if="referenceSummaryOf(row.decision)"
             class="status-cell reference-hint"
@@ -313,9 +319,8 @@ function scoreTitle(row: BusinessCandidateRow): string {
 
 .pn-cell {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .pn-copy-btn {
@@ -332,6 +337,21 @@ function scoreTitle(row: BusinessCandidateRow): string {
 .summary-cell {
   font-size: 12px;
   color: var(--el-text-color-regular);
+}
+
+.candidate-relation {
+  display: block;
+  margin-top: 2px;
+  color: var(--tool-wb-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.candidate-relation[data-relation-tone="warning"] {
+  color: var(--tool-wb-warning);
+}
+
+.candidate-relation[data-relation-tone="danger"] {
+  color: var(--tool-wb-danger);
 }
 
 .candidate-pagination {
@@ -382,8 +402,9 @@ function scoreTitle(row: BusinessCandidateRow): string {
   cursor: help;
 }
 
+.candidate-results :deep(.el-button:focus-visible),
 .spec-score-text:focus-visible {
-  outline: 2px solid var(--el-color-primary);
+  outline: 2px solid var(--tool-wb-accent);
   outline-offset: 2px;
 }
 </style>

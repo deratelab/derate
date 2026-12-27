@@ -29,6 +29,7 @@ import {
 } from './ui-run'
 import type { CandidateGroupKey } from '@/features/materials/candidate-display'
 import {
+  shouldSuggestMlccPackage,
   parsedIdentityFromDecision,
   parsedIdentityFromMatch,
   type BusinessCandidateRow,
@@ -525,6 +526,9 @@ function addChecked(): void {
           :description="t('materials.no-candidates-returned')"
           :image-size="60"
         >
+          <p v-if="shouldSuggestMlccPackage(run) && !busy && !error && !catalogDegraded" data-testid="mlcc-package-suggestion">
+            {{ t('materials.mlcc-package-suggestion') }}
+          </p>
           <el-button
             v-if="canReportMissingSpec"
             size="small"
@@ -620,6 +624,9 @@ function addChecked(): void {
           :description="t('materials.no-matches-found')"
           :image-size="60"
         >
+          <p v-if="shouldSuggestMlccPackage(run) && !busy && !error && !catalogDegraded" data-testid="mlcc-package-suggestion">
+            {{ t('materials.mlcc-package-suggestion') }}
+          </p>
           <el-button
             v-if="canReportMissingSpec"
             size="small"

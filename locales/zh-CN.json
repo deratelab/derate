@@ -49,6 +49,11 @@
     "workbench-navigation": "工作台导航"
   },
   "materials": {
+    "pending-only": "仅待处理",
+    "next-issue": "下一异常",
+    "dcr-zero-warning": "器件库记录的直流电阻为 0 Ω，请核对原厂资料及测量条件。",
+    "dcr-invalid-warning": "器件库直流电阻数据无效，请核对原厂资料。",
+    "mlcc-package-suggestion": "请补充封装（例如 0201、0402、0603、0805 或其他），确认后重新匹配。",
     "absolute-tolerance-pf": "绝对值容差 (pF)",
     "actions": "操作",
     "actual": "实际",
@@ -777,6 +782,9 @@
     "not-applicable": "不适用",
     "not-checked": "未核查",
     "not-entered": "未填写",
+    "zero-dcr-applied": "当前按零直流电阻计算绕组直流损耗，请核对原厂资料。",
+    "zero-dcr-reference": "器件库记录的直流电阻为 0 Ω，请核对原厂资料及测量条件。",
+    "invalid-dcr-return": "器件库直流电阻异常，保留已有输入，请手工核对。",
     "not-supplied-current-inputs-kept-verify-manually": "未提供（已有输入保留，请手工核对）：",
     "open-circuit": "开路",
     "operating-and-ic-presets-restored": "已恢复工况与芯片参数预设",

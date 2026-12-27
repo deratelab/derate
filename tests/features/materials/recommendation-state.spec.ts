@@ -5,6 +5,10 @@ import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacture
 import { recommendationState } from '@/features/materials/candidate-display'
 import {
   candidateDetailsView,
+  candidateRelationRows,
+  candidateDcrWarningText,
+  candidateSourceTone,
+  dcrWarningText,
   candidateTone,
   candidateEvidenceOf,
   isDefaultChecked,
@@ -154,4 +158,23 @@ it('selectionTone never paints unconfirmed or deprecated selections as verified'
       }
     })
   ).toBe('warning')
+})
+
+it('renders existing comparison relations and explicit zero/invalid diagnostics without granting trust', () => {
+  const rows = candidateRelationRows(active)
+  expect(rows.length).toBeGreaterThan(0)
+  expect(rows.every(row => !!row.required && !!row.actual && !!row.text)).toBe(true)
+  expect(dcrWarningText('zero-dcr')).toContain('0 Ω')
+  expect(dcrWarningText('invalid-dcr')).toContain('无效')
+  expect(dcrWarningText(null)).toBe('')
+})
+
+it('keeps an authoritative source badge independent from an unmatched candidate comparison and shows only real catalog DCR zero', () => {
+  const unmatched = { ...active, compatible: false }
+  expect(candidateTone(unmatched)).toBe('warning')
+  expect(candidateSourceTone(unmatched)).toBe('verified')
+  const fact = catalogFactFixture('inductor').fact
+  const candidate = { ...active, fact: { ...fact, entry: { ...fact.entry, catalogInductorFacts: { dcrOhm: 0 } } } }
+  expect(candidateDcrWarningText(candidate)).toContain('0 Ω')
+  expect(candidateDcrWarningText({ ...candidate, fact: { ...candidate.fact, entry: { ...candidate.fact.entry, catalogInductorFacts: { dcrOhm: null } } } })).toBe('')
 })

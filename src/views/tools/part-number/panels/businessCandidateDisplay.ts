@@ -8,10 +8,12 @@ import { recommendationState, voltageReferenceAllowsAutoProcessing } from '@/fea
  * 只读取 BusinessDecision / BusinessFact / CandidateFacts 与本次 application 捕获的
  * 自动推荐偏好决定；不调用 evaluator、不重算 hard/score/recommended，也不构造旧 MatchResult。
  */
+import type { BusinessRunView } from '@/features/materials/engine'
 import type { BusinessRecommendation } from '@/features/materials/material-application'
 import type { BusinessSelection } from '@/features/materials/workbench-session'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business-parser'
+import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
 import type { SpecScoreItem } from '@/domain/part-number/types'
 import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
@@ -82,6 +84,14 @@ export function candidateTone(decision: BusinessDecision): CandidateTone {
   return decision.fact.source === 'rule-generated' || decision.fact.source === 'rule-parsed'
     ? 'rule'
     : 'reference'
+}
+
+/** Source identity and qualification are not the match or recommendation verdict. */
+export function candidateSourceTone(decision: BusinessDecision): CandidateTone {
+  if (decision.fact.evidence.ruleConflict) return 'warning'
+  if (mayAuthorizeLocalCatalog(decision.fact)) return 'verified'
+  return decision.fact.source === 'rule-generated' || decision.fact.source === 'rule-parsed'
+    ? 'rule' : 'reference'
 }
 
 export function selectionTone(
@@ -163,6 +173,36 @@ function shortComparison(item: SpecScoreItem): string {
         return tr(`${label}满足（要求${item.required}，候选${actualOf(item)}）`, `${label} met (req ${item.required}, actual ${actualOf(item)})`)
       return tr(`${label}满足`, `${label} met`)
   }
+}
+
+export function shouldSuggestMlccPackage(run: BusinessRunView | null): boolean {
+  const req = run?.request
+  return !!run?.complete && !run.blocked && run.totalCount === 0 && !run.opaqueCount &&
+    req?.category === 'mlcc' && req.coreValue !== undefined && !req.package &&
+    !req.dielectric && !req.series && !req.exactPartNumber && !req.partNumberTokens?.length &&
+    !req.textTokens.length && !Object.keys(req.capability).length
+}
+
+export function dcrWarningText(code: 'zero-dcr' | 'invalid-dcr' | null): string {
+  return code === 'zero-dcr' ? t('materials.dcr-zero-warning')
+    : code === 'invalid-dcr' ? t('materials.dcr-invalid-warning') : ''
+}
+
+export function candidateDcrWarningText(decision: BusinessDecision): string {
+  return dcrWarningText(inductorDcrWarning(decision.fact.entry, decision.fact.evidence.invalidDcr === true))
+}
+
+export function candidateRelationRows(decision: BusinessDecision) {
+  return (decision.comparison.specMatch?.breakdown ?? [])
+    .filter(item => item.requested !== false && item.explicitlySubmitted !== false)
+    .map(item => ({
+      field: fieldLabelOf(item.field),
+      required: item.required || missingText(),
+      actual: actualOf(item) || missingText(),
+      text: shortComparison(item),
+      tone: item.relation === 'not-satisfied' || item.status === 'unmet' ? 'danger'
+        : item.relation === 'unknown' || item.status === 'unknown' ? 'warning' : 'normal'
+    }))
 }
 
 export function specMatchTooltipText(decision: BusinessDecision): string {
@@ -305,6 +345,7 @@ export interface CandidateDetailsView {
   isRecommended: boolean
   compatible: boolean
   tone: CandidateTone
+  sourceTone: CandidateTone
   sourceAuthorized: boolean
   source: string
   evidence: CandidateEvidenceView | null
@@ -374,6 +415,7 @@ export function candidateDetailsView(
     isRecommended: recommendationState(decision, recommendation?.allowed !== false) === 'recommended',
     compatible: decision.compatible,
     tone: candidateTone(decision),
+    sourceTone: candidateSourceTone(decision),
     sourceAuthorized: mayAuthorizeLocalCatalog(decision.fact),
     recommended:
       recommendationState(decision, recommendation?.allowed !== false) === 'recommended'

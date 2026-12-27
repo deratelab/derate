@@ -66,6 +66,10 @@ const emit = defineEmits<{
         {{ t('calculator.not-supplied-current-inputs-kept-verify-manually') }}{{ binding.missingFields.map(calculatorText).join(t('calculator.text')) }}
       </span>
     </div>
+    <p v-if="binding.dcrWarning" class="bound-dcr-warning" role="status" :data-testid="`bound-part-dcr-warning-${slotKey}`">
+      {{ binding.dcrWarning === 'zero-applied' ? t('calculator.zero-dcr-applied') :
+        binding.dcrWarning === 'zero-reference' ? t('calculator.zero-dcr-reference') : t('calculator.invalid-dcr-return') }}
+    </p>
   </div>
   <p
     v-else-if="decoupledNote"
@@ -169,6 +173,11 @@ const emit = defineEmits<{
 }
 
 .bound-missing {
+  color: var(--el-color-warning-dark-2, var(--el-color-warning));
+}
+
+.bound-dcr-warning {
+  margin: 0;
   color: var(--el-color-warning-dark-2, var(--el-color-warning));
 }
 

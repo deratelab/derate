@@ -6,7 +6,7 @@ import { resolveManufacturerId, type ManufacturerId } from '@/domain/part-number
 import { normalizeSize, parsePower, parseVoltage, tolerancePercentOf } from '@/shared/units/component-units'
 import type { BusinessDecision } from './candidate-evaluation'
 import { lifecycleAllowsAutoRecommendation } from './catalog-authority'
-import { readInductorDcr } from './categories/inductor/projection'
+import { inductorDcrWarning, readInductorDcr } from './categories/inductor/projection'
 
 const resistorPreset = { sizes: ['0402', '0201', '0603'], tolerance: [5, 1] }
 const capacitorPreset = { dielectric: ['X5R'], voltage: [6.3, 10, 16, 25, 50] }
@@ -73,8 +73,7 @@ export function explicitFit(row: BusinessDecision, request: CandidateRequest) {
 export function automaticAssessment(row: BusinessDecision, request: CandidateRequest) {
   const { fact, comparison } = row
   const source = row.eligibleForVerifiedSelection ? 'verified' : fact.source === 'rule-generated' ? 'draft' : 'reference'
-  const dcr = fact.entry.catalogInductorFacts?.dcrOhm
-  const warning = fact.evidence.invalidDcr ? 'invalid-dcr' : dcr === 0 ? 'zero-dcr' : null
+  const warning = inductorDcrWarning(fact.entry, fact.evidence.invalidDcr === true)
   const mwv = comparison.voltageReference?.status
   const unmet = comparison.capabilityReasons.find((item) => item.actual !== 'unknown')
   const missing = comparison.capabilityReasons.find((item) => item.actual === 'unknown')

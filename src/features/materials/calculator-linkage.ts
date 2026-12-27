@@ -31,7 +31,7 @@ import {
   parseVoltage
 } from '@/shared/units/component-units'
 import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
-import { readInductorDcr } from './part-number/categories/inductor/projection'
+import { inductorDcrWarning, readInductorDcr } from './part-number/categories/inductor/projection'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import type { CalculatorLinkageFormFields } from './calculator-linkage-contract'
 
@@ -110,6 +110,7 @@ export interface BoundCalculatorPart {
   referenceFields: string[]
   missingFields: string[]
   summary: string
+  dcrWarning?: 'zero-applied' | 'zero-reference' | 'invalid-dcr'
 }
 
 /** 正向（计算器 → 选型页）交接会话 */
@@ -393,6 +394,7 @@ export function extractReversePassiveData(
   const localItem = fact.evidence?.localCatalogItem as LocalCatalogItem | undefined
   const rawSpecs = ((detail?.record.specs ?? localItem?.record.specs ?? {}) as Record<string, unknown>)
   const patch: ReversePassivePatch = { category }
+  const sourceDcrWarning = inductorDcrWarning(fact.entry, fact.evidence.invalidDcr === true)
 
   if (category === 'resistor') {
     if (typeof rawSpecs.resistanceOhm === 'number' && Number.isFinite(rawSpecs.resistanceOhm) && rawSpecs.resistanceOhm >= 0) {
@@ -467,11 +469,15 @@ export function extractReversePassiveData(
       if (Number.isFinite(l) && l > 0) patch.inductanceH = l
     }
 
-    if (typeof rawSpecs.dcrOhm === 'number' && Number.isFinite(rawSpecs.dcrOhm) && rawSpecs.dcrOhm >= 0) {
-      patch.dcrOhm = rawSpecs.dcrOhm
-    } else {
-      const dcr = readInductorDcr(fact.entry)
-      if (dcr !== null) patch.dcrOhm = dcr
+    if (sourceDcrWarning !== 'invalid-dcr') {
+      if (rawSpecs.dcrOhm !== undefined) {
+        if (typeof rawSpecs.dcrOhm === 'number' && Number.isFinite(rawSpecs.dcrOhm) && rawSpecs.dcrOhm >= 0) {
+          patch.dcrOhm = rawSpecs.dcrOhm
+        }
+      } else {
+        const dcr = readInductorDcr(fact.entry)
+        if (dcr !== null) patch.dcrOhm = dcr
+      }
     }
 
     if (typeof rawSpecs.saturationCurrentA === 'number' && Number.isFinite(rawSpecs.saturationCurrentA) && rawSpecs.saturationCurrentA > 0) {
@@ -539,6 +545,10 @@ export function extractReversePassiveData(
   }
 
   const { trust, sourceLabel } = resolveTrustAndSource(decision)
+  const dcrWarning = category !== 'inductor' ? undefined
+    : sourceDcrWarning === 'invalid-dcr' || (rawSpecs.dcrOhm !== undefined && patch.dcrOhm === undefined) ? 'invalid-dcr'
+      : patch.dcrOhm === 0 ? (expectedFields.includes('dcr') && appliedKeys.includes('dcr') ? 'zero-applied' : 'zero-reference')
+        : undefined
   const binding: BoundCalculatorPart = {
     partNumber: fact.entry.partNumber,
     manufacturer: canonicalManufacturerName(fact.entry.manufacturer, category),
@@ -548,6 +558,7 @@ export function extractReversePassiveData(
     appliedFields,
     referenceFields,
     missingFields,
+    ...(dcrWarning ? { dcrWarning } : {}),
     summary: buildEntrySummary(fact.entry)
   }
 

@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { nextTick } from 'vue'
+import { setLocale } from '@/composables/useLocale'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ElementPlus, { ElMessage, ElMessageBox } from 'element-plus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -47,7 +48,7 @@ async function clickPreset(wrapper: VueWrapper, action: 'save' | 'restore' | 're
   await wrapper.get(`[data-testid="calc-preset-${action}"]`).trigger('click')
 }
 
-function makePartialInductorDecision(): BusinessDecision {
+function makePartialInductorDecision(dcrOhm?: number): BusinessDecision {
   const { fact } = catalogFactFixture('inductor', 0, {
     hydrated: true,
     overrides: {
@@ -58,7 +59,7 @@ function makePartialInductorDecision(): BusinessDecision {
       series: 'swpa',
       seriesName: 'SWPA',
       specsSummary: '15uH Isat=4.5A',
-      specs: { inductanceH: 15e-6, saturationCurrentA: 4.5 },
+      specs: { inductanceH: 15e-6, saturationCurrentA: 4.5, ...(dcrOhm !== undefined ? { dcrOhm } : {}) },
       archiveSha256: 'b'.repeat(64)
     }
   })
@@ -83,6 +84,8 @@ afterEach(() => {
   routeState.name = 'linkage-ui-test'
   routeState.path = '/test'
   routeState.query = {}
+  setLocale('zh-CN')
+  document.documentElement.classList.remove('dark')
   localStorage.clear()
   vi.restoreAllMocks()
 })
@@ -172,6 +175,25 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     await buck2.get<HTMLInputElement>('input[data-field="isat"]').setValue('5.0')
     expect(buck2.find('[data-testid="bound-part-l"]').exists()).toBe(false)
     expect(buck2.get('[data-testid="bound-part-decoupled-l"]').text()).toContain('解除')
+  })
+
+  it.each([BuckCalculator, BoostCalculator])('preserves explicit zero DCR with bilingual warning on converter return', async (calculator) => {
+    const before = setup(calculator)
+    await before.get('[data-part="l"]').trigger('click')
+    await before.get<HTMLInputElement>('input[data-field="dcr"]').setValue('0.12')
+    await before.get('[data-testid="converter-link-l"]').trigger('click')
+    await flushPromises()
+    before.unmount()
+    await commitCandidateBackToCalculator(makePartialInductorDecision(0))
+    const after = setup(calculator)
+    await nextTick()
+    expect(after.get<HTMLInputElement>('input[data-field="dcr"]').element.value).toBe('0')
+    const warning = after.get('[data-testid="bound-part-dcr-warning-l"]')
+    expect(warning.text()).toContain('当前按零直流电阻计算绕组直流损耗')
+    setLocale('en-US')
+    document.documentElement.classList.add('dark')
+    await nextTick()
+    expect(warning.text()).toContain('Winding DC loss is calculated with zero DCR')
   })
 
   it('LDO 固定/可调双模式切换、Vfb 改值实时重算 E96 分压并合法归档功率档', async () => {

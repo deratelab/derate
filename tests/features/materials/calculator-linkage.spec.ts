@@ -300,11 +300,15 @@ it.each([undefined, -1])('keeps missing or invalid catalog DCR (%s) unknown desp
   const { patch, binding } = extractReversePassiveData(decision, ['dcr'])
   expect(patch.dcrOhm).toBeUndefined()
   expect(binding.missingFields).toContain('DCR')
+  expect(binding.dcrWarning).toBe(dcrOhm === undefined ? undefined : 'invalid-dcr')
 })
 
 it('preserves explicit zero catalog DCR and never substitutes a malformed rule value', () => {
   const measured = makeCatalogInductorDecision({ dcrOhm: 0 })
   const malformed = makeUnverifiedRuleDecision('inductor', { inductance: '1μH', dcr: '-5mΩ' })
-  expect(extractReversePassiveData(measured, ['dcr']).patch.dcrOhm).toBe(0)
+  const returned = extractReversePassiveData(measured, ['dcr'])
+  expect(returned.patch.dcrOhm).toBe(0)
+  expect(returned.binding.dcrWarning).toBe('zero-applied')
+  expect(extractReversePassiveData(measured, ['dcr'], []).binding.dcrWarning).toBe('zero-reference')
   expect(extractReversePassiveData(malformed, ['dcr']).patch.dcrOhm).toBeUndefined()
 })

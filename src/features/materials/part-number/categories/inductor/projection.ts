@@ -84,6 +84,17 @@ export function parseDcrField(text: string): number | null {
   return value > 0 ? value : null
 }
 
+/** Shared source diagnostic; a text zero or a missing DCR is not a catalog zero. */
+export function inductorDcrWarning(entry: PartDatabaseEntry, invalidDcr = false): 'zero-dcr' | 'invalid-dcr' | null {
+  if (entry.category !== 'inductor') return null
+  const value = entry.catalogInductorFacts?.dcrOhm
+  if (
+    invalidDcr ||
+    (value !== undefined && value !== null &&
+      (typeof value !== 'number' || !Number.isFinite(value) || value < 0))
+  ) return 'invalid-dcr'
+  return value === 0 ? 'zero-dcr' : null
+}
 export function readInductorDcr(entry: PartDatabaseEntry): number | null {
   if (entry.catalogInductorFacts !== undefined) {
     const value = entry.catalogInductorFacts.dcrOhm
