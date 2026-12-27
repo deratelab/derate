@@ -32,8 +32,8 @@ function versionPackage(file) {
   return { packageRoot, manifest }
 }
 
-async function workbookInventory() {
-  const { metafile, outputFiles } = await buildWorkbookBrowser()
+async function workbookInventory(compile = buildWorkbookBrowser) {
+  const { metafile, outputFiles } = await compile()
   const emitted = Object.values(metafile.outputs).flatMap(output => Object.entries(output.inputs))
   const integrities = integrityMap(fs.readFileSync(path.join(root, 'pnpm-lock.yaml'), 'utf8'))
   const packages = new Map()
@@ -110,8 +110,8 @@ function noticeBundle(rows) {
 }
 
 const noticeName = 'workbook-third-party.txt'
-async function verifyWorkbookNotices() {
-  const info = await workbookInventory()
+async function verifyWorkbookNotices(compile) {
+  const info = await workbookInventory(compile)
   const committed = path.join(licenses, listing)
   if (fs.readFileSync(committed, 'utf8').replace(/\r\n/g, '\n') !== inventoryText(info.rows) ||
       fs.readFileSync(path.join(licenses, noticeName), 'utf8').replace(/\r\n/g, '\n') !== noticeBundle(info.rows)) {
@@ -120,11 +120,11 @@ async function verifyWorkbookNotices() {
   return info
 }
 
-function workbookNoticePlugin() {
+function workbookNoticePlugin(compile) {
   return {
     name: 'derate-workbook-notices',
     async generateBundle() {
-      await verifyWorkbookNotices()
+      await verifyWorkbookNotices(compile)
       for (const file of [listing, noticeName]) {
         this.emitFile({ type: 'asset', fileName: 'legal/' + file, source: fs.readFileSync(path.join(licenses, file)) })
       }

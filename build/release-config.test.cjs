@@ -180,6 +180,11 @@ test('managed MCP script and manifest are identical across clean in-memory build
   const { buildManagedMcp } = require('./release-mcp.cjs')
   const first = buildManagedMcp()
   const second = buildManagedMcp()
+  const cli = spawnSync(process.execPath, [path.resolve(__dirname, '../tools/mcp-server/cli.cjs'), '--bundle'], {
+    maxBuffer: 4 * 1024 * 1024
+  })
+  assert.equal(cli.status, 0, cli.stderr?.toString())
+  assert.deepEqual(first.script, cli.stdout)
   assert.deepEqual(first.script, second.script)
   assert.deepEqual(first.manifestBytes, second.manifestBytes)
   assert.deepEqual(first.inputs, second.inputs)

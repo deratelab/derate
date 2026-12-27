@@ -24,7 +24,6 @@ jobs:
     timeout-minutes: 60
     env:
       CI: 'true'
-      DERATE_EVIDENCE_DIR: ''
       CARGO_TERM_COLOR: always
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
@@ -41,10 +40,33 @@ jobs:
           node-version-file: .nvmrc
           package-manager-cache: false
 
-      - name: Install project dependencies
+      - name: Locate public package and browser caches
+        id: paths
         run: |
           npm install --global "$(node -p "require('./package.json').packageManager")"
-          pnpm install --frozen-lockfile
+          echo "store=$(pnpm store path)" >> "$GITHUB_OUTPUT"
+          echo "PLAYWRIGHT_BROWSERS_PATH=$RUNNER_TEMP/playwright" >> "$GITHUB_ENV"
+
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ steps.paths.outputs.store }}
+          key: pnpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: ${{ runner.temp }}/playwright
+          key: chromium-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('src-tauri/Cargo.lock') }}
+
+      - name: Install project dependencies
+        run: pnpm install --frozen-lockfile
 
       - name: Install Linux desktop prerequisites
         if: runner.os == 'Linux'
@@ -89,6 +111,7 @@ jobs:
         run: |
           pnpm lint:eslint
           pnpm lint:style
+          pnpm lint:format
 
       - name: Release configuration contract
         run: node --test build/release-config.test.cjs
@@ -118,10 +141,8 @@ jobs:
           cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --features workbench-validation -- -D warnings
           cargo clippy --locked --manifest-path src-tauri/Cargo.toml --all-targets --no-default-features -- -D warnings
 
-      - name: Rust warnings and MSRV 1.88.0 checks
+      - name: MSRV 1.88.0 checks
         run: |
-          cargo rustc --locked --manifest-path src-tauri/Cargo.toml --lib -- -D warnings
-          cargo rustc --locked --manifest-path src-tauri/Cargo.toml --lib --features workbench-validation -- -D warnings
           cargo +1.88.0 check --locked --manifest-path src-tauri/Cargo.toml --all-targets
           cargo +1.88.0 check --locked --manifest-path src-tauri/Cargo.toml --all-targets --features workbench-validation
           cargo +1.88.0 check --locked --manifest-path src-tauri/Cargo.toml --all-targets --no-default-features

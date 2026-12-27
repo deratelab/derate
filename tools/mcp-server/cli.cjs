@@ -3,7 +3,7 @@
 
 const path = require('node:path')
 const Module = require('node:module')
-try {
+function buildMcpBundle() {
   const { buildSync } = require('esbuild')
   const root = path.resolve(__dirname, '../..')
   const bundle = buildSync({
@@ -23,16 +23,24 @@ try {
   )) {
     throw new Error('unsupported-dependency')
   }
-  const source = bundle.outputFiles[0].text
-  if (process.argv.length === 3 && process.argv[2] === '--bundle') {
-    process.stdout.write(source)
-  } else {
-    const compiled = new Module(__filename, module)
-    compiled.filename = __filename
-    compiled.paths = module.paths
-    compiled._compile(source, __filename)
+  return bundle
+}
+
+module.exports = { buildMcpBundle }
+
+if (require.main === module) {
+  try {
+    const source = buildMcpBundle().outputFiles[0].text
+    if (process.argv.length === 3 && process.argv[2] === '--bundle') {
+      process.stdout.write(source)
+    } else {
+      const compiled = new Module(__filename, module)
+      compiled.filename = __filename
+      compiled.paths = module.paths
+      compiled._compile(source, __filename)
+    }
+  } catch {
+    process.stderr.write('mcp-startup-unavailable\n')
+    process.exitCode = 2
   }
-} catch {
-  process.stderr.write('mcp-startup-unavailable\n')
-  process.exitCode = 2
 }
