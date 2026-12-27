@@ -311,17 +311,19 @@ impl NativeChild {
         };
         Self::spawn_fixed(exe, cwd, system_root, args, ticket)
     }
-    #[cfg(test)]
     pub(super) fn spawn_reader(runtime: &VerifiedRuntime, ticket: JobTicket) -> Result<Self> {
         let (_, _, cwd, system_root) = runtime.launch_parts().map_err(runtime_error)?;
-        let exe = std::env::current_exe()?;
-        Self::spawn_fixed(
-            &exe,
-            cwd,
-            system_root,
+        #[cfg(test)]
+        let (exe, args) = (
+            std::env::current_exe()?,
             "--exact desktop::catalog::managed_active::reader_child --nocapture".to_owned(),
-            Some(ticket),
-        )
+        );
+        #[cfg(not(test))]
+        let (exe, args) = (
+            runtime.launcher_path().map_err(runtime_error)?,
+            "managed-mcp-reader".to_owned(),
+        );
+        Self::spawn_fixed(&exe, cwd, system_root, args, Some(ticket))
     }
     fn spawn_fixed(
         exe: &Path,

@@ -32,6 +32,8 @@ pub(super) fn run() {
             commands::managed_mcp::managed_mcp_recheck,
             commands::managed_mcp::managed_mcp_enable,
             commands::managed_mcp::managed_mcp_disable,
+            commands::managed_mcp::managed_mcp_enable_catalog,
+            commands::managed_mcp::managed_mcp_disable_catalog,
             commands::managed_mcp::managed_mcp_template,
             catalog::host::material_file_choose,
             catalog::host::material_file_consume,
@@ -68,6 +70,10 @@ pub(super) fn run() {
             }
             let host = catalog::host::attach(app.handle())?;
             app.manage(host);
+            #[cfg(windows)]
+            if let Ok(controller) = super::managed_mcp::controller::Controller::production() {
+                controller.reconcile_catalog_state(None);
+            }
             Ok(())
         })
         .build(tauri::generate_context!())

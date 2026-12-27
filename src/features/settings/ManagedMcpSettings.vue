@@ -7,6 +7,7 @@ import {
   FolderOpened,
   Monitor,
   Document,
+  Files,
   Lock,
   ChatLineRound,
   CircleCheckFilled
@@ -17,7 +18,9 @@ import {
   chooseManagedNode,
   detectManagedNodes,
   disableManagedMcp,
+  disableManagedMcpCatalog,
   enableManagedMcp,
+  enableManagedMcpCatalog,
   formatManagedMcpTemplate,
   managedMcpStatus,
   managedMcpTemplate,
@@ -46,12 +49,35 @@ const template = ref<ManagedMcpTemplate | null>(null)
 const format = ref<'json' | 'toml'>('json')
 const detected = ref<DetectedManagedNode[]>([])
 const detectedChecked = ref(false)
+const confirmingCatalog = ref(false)
 
 const preview = computed(() =>
   template.value ? formatManagedMcpTemplate(template.value, format.value) : ''
 )
-const guideCopy = computed(() => managedMcpGuideCopy(status.value.catalogAvailable))
+const catalogSharingActive = computed(
+  () =>
+    status.value.supported &&
+    status.value.catalogAvailable &&
+    status.value.state === 'enabled' &&
+    status.value.catalogMode === 'active'
+)
+const guideCopy = computed(() => managedMcpGuideCopy(catalogSharingActive.value))
 const tryPrompt = computed(() => t(guideCopy.value.tryPromptKey))
+const catalogStatusKey = computed<PlainLocaleMessageKey>(() => {
+  if (!status.value.supported || !status.value.catalogAvailable) {
+    return 'settings.mcp-catalog-unavailable'
+  }
+  return catalogSharingActive.value ? 'settings.mcp-catalog-active' : 'settings.mcp-catalog-off'
+})
+const catalogDescKey = computed<PlainLocaleMessageKey>(() => {
+  if (!status.value.supported || !status.value.catalogAvailable) {
+    return 'settings.mcp-catalog-desc-unavailable'
+  }
+  if (status.value.state !== 'enabled') return 'settings.mcp-catalog-desc-requires-mcp'
+  return catalogSharingActive.value
+    ? 'settings.mcp-catalog-desc-active'
+    : 'settings.mcp-catalog-desc-off'
+})
 const canChoose = computed(
   () =>
     status.value.supported &&
@@ -112,7 +138,12 @@ const errorKeys: Readonly<Record<string, PlainLocaleMessageKey>> = {
   'runtime-self-check-timeout': 'settings.mcp-timeout',
   'runtime-self-check-failed': 'settings.mcp-check-failed',
   'runtime-start-failed': 'settings.mcp-check-failed',
-  'runtime-environment-invalid': 'settings.mcp-check-failed'
+  'runtime-environment-invalid': 'settings.mcp-check-failed',
+  'catalog-permit-denied': 'settings.mcp-catalog-enable-failed',
+  'query-unavailable': 'settings.mcp-catalog-enable-failed',
+  'database-unavailable': 'settings.mcp-catalog-enable-failed',
+  'catalog-profile-in-use': 'settings.mcp-catalog-enable-failed',
+  'database-recovery-required': 'settings.mcp-catalog-enable-failed'
 }
 function messageForCode(code?: string): string {
   return code ? t(errorKeys[code] ?? 'settings.mcp-unavailable') : ''
@@ -123,6 +154,7 @@ async function act(action: () => Promise<ManagedMcpStatus>): Promise<void> {
   if (busy.value) return
   busy.value = true
   notice.value = undefined
+  confirmingCatalog.value = false
   if (action === chooseManagedNode) {
     detected.value = []
     detectedChecked.value = false
@@ -220,6 +252,23 @@ async function copyTryPrompt(): Promise<void> {
   } finally {
     busy.value = false
   }
+}
+
+function onCatalogToggle(): void {
+  if (busy.value) return
+  if (catalogSharingActive.value) {
+    confirmingCatalog.value = false
+    void act(disableManagedMcpCatalog)
+    return
+  }
+  if (!status.value.canEnableCatalog) return
+  confirmingCatalog.value = !confirmingCatalog.value
+}
+
+function confirmEnableCatalog(): void {
+  if (busy.value || !status.value.canEnableCatalog) return
+  confirmingCatalog.value = false
+  void act(enableManagedMcpCatalog)
 }
 
 function selectFormat(next: 'json' | 'toml'): void {
@@ -387,6 +436,57 @@ function onFormatKeydown(event: KeyboardEvent): void {
         data-testid="managed-mcp-notice"
         >{{ busy ? t('settings.mcp-working') : notice ? t(notice) : '' }}</p
       >
+    </section>
+    <section class="block" data-testid="managed-mcp-catalog-section">
+      <div class="row">
+        <h4><Files aria-hidden="true" />{{ t('settings.mcp-catalog-title') }}</h4>
+        <div class="controls">
+          <span
+            class="status"
+            :class="{ active: catalogSharingActive }"
+            data-testid="managed-mcp-catalog-status"
+            aria-live="polite"
+            >{{ t(catalogStatusKey) }}</span
+          >
+          <button
+            class="switch"
+            type="button"
+            role="switch"
+            :aria-checked="catalogSharingActive"
+            :aria-label="t('settings.mcp-catalog-title')"
+            data-testid="managed-mcp-catalog-toggle"
+            :disabled="busy || (!catalogSharingActive && !status.canEnableCatalog)"
+            @click="onCatalogToggle"
+          ></button>
+        </div>
+      </div>
+      <p data-testid="managed-mcp-catalog-desc">{{ t(catalogDescKey) }}</p>
+      <div
+        v-if="confirmingCatalog && status.canEnableCatalog"
+        class="catalog-confirm"
+        role="region"
+        :aria-label="t('settings.mcp-catalog-title')"
+        data-testid="managed-mcp-catalog-confirm"
+      >
+        <p>{{ t('settings.mcp-catalog-confirm-text') }}</p>
+        <div class="controls">
+          <button
+            type="button"
+            class="primary"
+            :disabled="busy"
+            data-testid="managed-mcp-catalog-confirm-enable"
+            @click="confirmEnableCatalog"
+            >{{ t('settings.mcp-catalog-confirm-enable') }}</button
+          >
+          <button
+            type="button"
+            :disabled="busy"
+            data-testid="managed-mcp-catalog-confirm-cancel"
+            @click="confirmingCatalog = false"
+            >{{ t('settings.mcp-catalog-confirm-cancel') }}</button
+          >
+        </div>
+      </div>
     </section>
     <section class="block">
       <div class="row">
@@ -792,6 +892,19 @@ textarea {
 .warning {
   color: var(--tool-wb-text-primary);
   background: var(--el-color-warning-light-9);
+}
+
+.catalog-confirm {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--el-color-warning-light-9);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.catalog-confirm p {
+  color: var(--tool-wb-text-primary);
 }
 
 details {

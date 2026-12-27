@@ -19,7 +19,9 @@ const defaults: ManagedMcpStatus = {
   canEnable: false,
   minNodeMajor: 20,
   observedSessions: 0,
-  catalogAvailable: false
+  catalogAvailable: false,
+  catalogMode: 'off',
+  canEnableCatalog: false
 }
 const ready: ManagedMcpStatus = {
   ...defaults,
@@ -32,6 +34,18 @@ const ready: ManagedMcpStatus = {
   source: 'user-selected'
 }
 const enabled: ManagedMcpStatus = { ...ready, state: 'enabled', canEnable: false }
+const enabledCatalogReady: ManagedMcpStatus = {
+  ...enabled,
+  catalogAvailable: true,
+  catalogMode: 'off',
+  canEnableCatalog: true
+}
+const enabledCatalogActive: ManagedMcpStatus = {
+  ...enabled,
+  catalogAvailable: true,
+  catalogMode: 'active',
+  canEnableCatalog: false
+}
 const stopping: ManagedMcpStatus = {
   ...enabled,
   state: 'stopping',
@@ -61,8 +75,10 @@ describe('managed MCP settings native authority', () => {
       expect(wrapper.get(by('enable')).attributes()).toHaveProperty('disabled')
       expect(wrapper.get(by('copy')).attributes()).toHaveProperty('disabled')
       expect(wrapper.findAll('input[type=checkbox]')).toHaveLength(0)
-      expect(wrapper.findAll('[role=switch]')).toHaveLength(1)
-      expect(wrapper.get('[role=switch]').attributes('aria-checked')).toBe('false')
+      expect(wrapper.findAll('[role=switch]')).toHaveLength(2)
+      expect(wrapper.get(by('enable')).attributes('aria-checked')).toBe('false')
+      expect(wrapper.get(by('catalog-toggle')).attributes('aria-checked')).toBe('false')
+      expect(wrapper.get(by('catalog-toggle')).attributes()).toHaveProperty('disabled')
       expect(wrapper.find('details').attributes('open')).toBeUndefined()
     } finally {
       wrapper.unmount()
@@ -267,7 +283,7 @@ describe('managed MCP settings native authority', () => {
         cmd === 'managed_mcp_recheck'
           ? ++recheck === 1
             ? { ...ready, canEnable: false, code: 'runtime-integrity-invalid' }
-            : { ...ready, canEnable: true, catalogAvailable: true }
+            : { ...ready, canEnable: true, catalogAvailable: true, catalogMode: 'active' }
           : ready
       )
     )
@@ -437,7 +453,7 @@ describe('managed MCP settings native authority', () => {
     const wrapper = mount(ManagedMcpSettings)
     try {
       await flushPromises()
-      expect(wrapper.get('[role=switch]').attributes('aria-checked')).toBe('true')
+      expect(wrapper.get(by('disable')).attributes('aria-checked')).toBe('true')
       expect(wrapper.find(by('steps')).exists()).toBe(false)
       expect(wrapper.get(by('value')).text()).toContain('offline circuit calculators')
       expect(wrapper.get(by('format-cards')).findAll('img')).toHaveLength(0)
@@ -458,6 +474,98 @@ describe('managed MCP settings native authority', () => {
       expect(native.invoke.mock.calls).toEqual([['managed_mcp_status'], ['managed_mcp_template']])
     } finally {
       wrapper.unmount()
+    }
+  })
+
+  it('requires explicit confirmation to enable read-only Catalog sharing, updates guide copy dynamically, and revokes immediately on disable', async () => {
+    native.invoke.mockImplementation((cmd: string) => {
+      if (cmd === 'managed_mcp_status') return Promise.resolve(enabledCatalogReady)
+      if (cmd === 'managed_mcp_template')
+        return Promise.resolve({
+          command: 'C:\\Synthetic\\derate-catalog.exe',
+          args: ['managed-mcp']
+        })
+      if (cmd === 'managed_mcp_enable_catalog') return Promise.resolve(enabledCatalogActive)
+      if (cmd === 'managed_mcp_disable_catalog') return Promise.resolve(enabledCatalogReady)
+      return Promise.resolve(enabledCatalogReady)
+    })
+    const wrapper = mount(ManagedMcpSettings)
+    try {
+      await flushPromises()
+      expect(wrapper.get(by('catalog-status')).text()).toBe('Off')
+      expect(wrapper.get(by('catalog-toggle')).attributes('aria-checked')).toBe('false')
+      expect(wrapper.get(by('catalog-toggle')).attributes('disabled')).toBeUndefined()
+      expect(wrapper.get(by('value')).text()).toContain('offline circuit calculators')
+      expect(wrapper.get(by('value')).text()).not.toContain('Catalog')
+
+      // Opening confirmation does not invoke native enable; cancel leaves state untouched.
+      await wrapper.get(by('catalog-toggle')).trigger('click')
+      expect(wrapper.find(by('catalog-confirm')).exists()).toBe(true)
+      expect(wrapper.get(by('catalog-confirm')).text()).toContain('model providers')
+      expect(wrapper.get(by('catalog-confirm')).text()).toContain('zero-trust')
+      await wrapper.get(by('catalog-confirm-cancel')).trigger('click')
+      expect(wrapper.find(by('catalog-confirm')).exists()).toBe(false)
+      expect(native.invoke.mock.calls).toEqual([['managed_mcp_status'], ['managed_mcp_template']])
+
+      // Confirming enables read-only Catalog sharing and dynamically upgrades guide copy.
+      await wrapper.get(by('catalog-toggle')).trigger('click')
+      await wrapper.get(by('catalog-confirm-enable')).trigger('click')
+      await flushPromises()
+      expect(wrapper.get(by('catalog-status')).text()).toBe('Shared (read-only)')
+      expect(wrapper.get(by('catalog-toggle')).attributes('aria-checked')).toBe('true')
+      expect(wrapper.get(by('value')).text()).toContain('read-only local Catalog')
+      expect(wrapper.get(by('value')).text()).toContain('no local trust')
+      expect(wrapper.get(by('try-prompt')).text()).toContain('datasheet verification')
+
+      // Disabling revokes immediately without confirmation and restores offline-only copy.
+      await wrapper.get(by('catalog-toggle')).trigger('click')
+      await flushPromises()
+      expect(wrapper.get(by('catalog-status')).text()).toBe('Off')
+      expect(wrapper.get(by('catalog-toggle')).attributes('aria-checked')).toBe('false')
+      expect(wrapper.get(by('value')).text()).toContain('offline circuit calculators')
+      expect(wrapper.get(by('value')).text()).not.toContain('Catalog')
+      expect(native.invoke.mock.calls.map(([cmd]) => cmd)).toEqual([
+        'managed_mcp_status',
+        'managed_mcp_template',
+        'managed_mcp_enable_catalog',
+        'managed_mcp_template',
+        'managed_mcp_disable_catalog',
+        'managed_mcp_template'
+      ])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('fails closed on malformed or impossible catalog sharing payloads', async () => {
+    const malformedPayloads = [
+      { ...enabledCatalogReady, catalogMode: 'unexpected' },
+      { ...enabledCatalogReady, catalogAvailable: false, catalogMode: 'active' },
+      { ...enabledCatalogReady, catalogAvailable: false, canEnableCatalog: true },
+      { ...ready, catalogAvailable: true, catalogMode: 'active', canEnableCatalog: false },
+      { ...ready, catalogAvailable: true, catalogMode: 'off', canEnableCatalog: true },
+      { ...enabledCatalogActive, canEnableCatalog: true },
+      {
+        ...defaults,
+        supported: false,
+        state: 'unavailable',
+        catalogAvailable: true,
+        catalogMode: 'off',
+        canEnableCatalog: false
+      }
+    ]
+    for (const payload of malformedPayloads) {
+      native.invoke.mockResolvedValueOnce(payload)
+      const wrapper = mount(ManagedMcpSettings)
+      try {
+        await flushPromises()
+        expect(wrapper.get(by('status')).text()).toBe('Unavailable')
+        expect(wrapper.get(by('catalog-toggle')).attributes('aria-checked')).toBe('false')
+        expect(wrapper.get(by('catalog-toggle')).attributes()).toHaveProperty('disabled')
+        expect(wrapper.get(by('value')).text()).not.toContain('Catalog')
+      } finally {
+        wrapper.unmount()
+      }
     }
   })
 })

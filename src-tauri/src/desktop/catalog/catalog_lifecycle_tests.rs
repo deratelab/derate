@@ -95,6 +95,10 @@ fn host(f: &Fixture) -> Host {
     let mut host = Host {
         root,
         profile_lock: Mutex::new(Some(profile_lock)),
+        #[cfg(all(windows, not(feature = "workbench-validation")))]
+        active_bridge: Mutex::new(None),
+        #[cfg(all(windows, not(feature = "workbench-validation")))]
+        sharing_op: Mutex::new(()),
         closing: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         draining: AtomicBool::new(false),

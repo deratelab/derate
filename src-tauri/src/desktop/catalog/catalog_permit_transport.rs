@@ -10,13 +10,17 @@ use std::{
     os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     ptr::{null, null_mut},
+    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
 type Handle = *mut c_void;
 const INVALID: isize = -1;
 const MAX_MESSAGE: usize = 4096;
+#[cfg(test)]
 const PIPE_PREFIX: &str = r"\\.\pipe\derate-catalog-validation-";
+#[cfg(not(test))]
+const PIPE_PREFIX: &str = r"\\.\pipe\derate-catalog-active-";
 const WAIT_TIMEOUT: u32 = 258;
 #[repr(C)]
 struct SecurityAttributes {
@@ -353,9 +357,58 @@ fn peer(pipe: Handle, expect: &VerifiedImage, server_side: bool) -> Result<PeerP
     }
     Ok(proof)
 }
-fn name_valid(name: &str) -> bool {
+pub(in crate::desktop) fn is_valid_pipe_name(name: &str) -> bool {
     name.strip_prefix(PIPE_PREFIX)
         .is_some_and(|tail| tail.len() == 32 && tail.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+#[cfg(not(test))]
+pub(in crate::desktop) fn sibling_exe(file_name: &str) -> Result<PathBuf> {
+    let current = std::env::current_exe().map_err(|_| denied())?;
+    let normalized = match current.to_str().and_then(|s| s.strip_prefix(r"\\?\")) {
+        Some(rest) if rest.as_bytes().get(1) == Some(&b':') => PathBuf::from(rest),
+        _ => current,
+    };
+    let dir = normalized.parent().ok_or_else(denied)?;
+    Ok(dir.join(file_name))
+}
+fn create_pipe_instance(name: &str, max_instances: u32, first: bool) -> Result<OwnedHandle> {
+    let sddl = wide(&format!("D:P(A;;GA;;;SY)(A;;GA;;;{})", current_sid()?));
+    let mut descriptor = null_mut();
+    // SAFETY: valid UTF-16 SDDL with explicit DACL, initialized allocation pointer.
+    if unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl.as_ptr(),
+            1,
+            &mut descriptor,
+            null_mut(),
+        )
+    } == 0
+        || descriptor.is_null()
+    {
+        return Err(denied());
+    }
+    let _memory = LocalMemory(descriptor);
+    let attrs = SecurityAttributes {
+        length: std::mem::size_of::<SecurityAttributes>() as u32,
+        descriptor,
+        inherit: 0,
+    };
+    let open_mode = if first { 0x0008_0003 } else { 0x0000_0003 };
+    // SAFETY: live descriptor and name. PIPE_ACCESS_DUPLEX (with FIRST_INSTANCE on first),
+    // byte, NOWAIT, REJECT_REMOTE_CLIENTS; no inherited handle and small bounded buffers.
+    let handle = unsafe {
+        CreateNamedPipeW(
+            wide(name).as_ptr(),
+            open_mode,
+            0x0000_0009,
+            max_instances,
+            8192,
+            8192,
+            0,
+            &attrs,
+        )
+    };
+    OwnedHandle::new(handle)
 }
 pub(super) struct Server {
     name: String,
@@ -364,52 +417,31 @@ pub(super) struct Server {
 impl Server {
     pub(super) fn bind() -> Result<Self> {
         let name = format!("{PIPE_PREFIX}{}", uuid::Uuid::new_v4().simple());
-        let sddl = wide(&format!("D:P(A;;GA;;;SY)(A;;GA;;;{})", current_sid()?));
-        let mut descriptor = null_mut();
-        // SAFETY: valid UTF-16 SDDL with explicit DACL, initialized allocation pointer.
-        if unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
-                1,
-                &mut descriptor,
-                null_mut(),
-            )
-        } == 0
-            || descriptor.is_null()
-        {
-            return Err(denied());
-        }
-        let _memory = LocalMemory(descriptor);
-        let attrs = SecurityAttributes {
-            length: std::mem::size_of::<SecurityAttributes>() as u32,
-            descriptor,
-            inherit: 0,
-        };
-        // SAFETY: live descriptor and name. PIPE_ACCESS_DUPLEX|FIRST_INSTANCE, byte, NOWAIT,
-        // REJECT_REMOTE_CLIENTS; no inherited handle and small bounded buffers.
-        let handle = unsafe {
-            CreateNamedPipeW(
-                wide(&name).as_ptr(),
-                0x0008_0003,
-                0x0000_0009,
-                1,
-                8192,
-                8192,
-                0,
-                &attrs,
-            )
-        };
+        let pipe = create_pipe_instance(&name, 1, true)?;
         Ok(Self {
             name,
-            pipe: Some(OwnedHandle::new(handle)?),
+            pipe: Some(pipe),
         })
     }
     pub(super) fn name(&self) -> &str {
         &self.name
     }
+    #[cfg(test)]
     pub(super) fn accept(&mut self, expect: &VerifiedImage, deadline: Instant) -> Result<Channel> {
+        let never = AtomicBool::new(false);
+        self.accept_until(expect, deadline, &never)
+    }
+    pub(super) fn accept_until(
+        &mut self,
+        expect: &VerifiedImage,
+        deadline: Instant,
+        stop: &AtomicBool,
+    ) -> Result<Channel> {
         let pipe = self.pipe.take().ok_or_else(denied)?;
         loop {
+            if stop.load(Ordering::Acquire) {
+                return Err(denied());
+            }
             timely(deadline)?;
             // SAFETY: owned PIPE_NOWAIT handle; no overlapped operation.
             if unsafe { ConnectNamedPipe(pipe.0, null_mut()) } != 0 {
@@ -426,13 +458,67 @@ impl Server {
     }
 }
 
+#[cfg(not(feature = "workbench-validation"))]
+pub(super) struct ControlListener {
+    name: String,
+    max_instances: u32,
+    next: Option<OwnedHandle>,
+}
+#[cfg(not(feature = "workbench-validation"))]
+impl ControlListener {
+    pub(super) fn bind(max_instances: u32) -> Result<Self> {
+        if !(1..=8).contains(&max_instances) {
+            return Err(denied());
+        }
+        let name = format!("{PIPE_PREFIX}{}", uuid::Uuid::new_v4().simple());
+        let first = create_pipe_instance(&name, max_instances, true)?;
+        Ok(Self {
+            name,
+            max_instances,
+            next: Some(first),
+        })
+    }
+    pub(super) fn name(&self) -> &str {
+        &self.name
+    }
+    pub(super) fn try_accept(&mut self, expect: &VerifiedImage) -> Result<Option<Channel>> {
+        if self.next.is_none() {
+            match create_pipe_instance(&self.name, self.max_instances, false) {
+                Ok(handle) => self.next = Some(handle),
+                Err(_) if errno() == 231 => return Ok(None),
+                Err(error) => return Err(error),
+            }
+        }
+        let Some(handle) = self.next.as_ref() else {
+            return Ok(None);
+        };
+        // SAFETY: owned PIPE_NOWAIT handle; no overlapped operation.
+        let connected = unsafe { ConnectNamedPipe(handle.0, null_mut()) } != 0 || errno() == 535;
+        if connected {
+            let pipe = self.next.take().ok_or_else(denied)?;
+            // Reject unauthorized peer without taking down the listener.
+            match peer(pipe.0, expect, true) {
+                Ok(proof) => return Ok(Some(Channel { pipe, proof })),
+                Err(_) => return Ok(None),
+            }
+        }
+        match errno() {
+            536 => Ok(None), // ERROR_PIPE_LISTENING
+            _ => {
+                self.next = None;
+                Err(denied())
+            }
+        }
+    }
+}
+
 pub(super) struct Channel {
     pipe: OwnedHandle,
     proof: PeerProof,
 }
 impl Channel {
     pub(super) fn connect(name: &str, expect: &VerifiedImage, deadline: Instant) -> Result<Self> {
-        if !name_valid(name) {
+        if !is_valid_pipe_name(name) {
             return Err(denied());
         }
         let name = wide(name);
@@ -486,6 +572,28 @@ impl Channel {
                     null_mut(),
                 )
             } != 0
+    }
+    #[cfg(not(feature = "workbench-validation"))]
+    pub(super) fn has_bytes(&self) -> Result<bool> {
+        if !self.proof.is_alive() {
+            return Err(denied());
+        }
+        let mut available = 0u32;
+        // SAFETY: valid owned pipe handle; non-consuming byte count probe.
+        if unsafe {
+            PeekNamedPipe(
+                self.pipe.0,
+                null_mut(),
+                0,
+                null_mut(),
+                &mut available,
+                null_mut(),
+            )
+        } == 0
+        {
+            return Err(denied());
+        }
+        Ok(available > 0)
     }
     fn check(&self, deadline: Instant) -> Result<()> {
         timely(deadline)?;

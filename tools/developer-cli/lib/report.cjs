@@ -37,9 +37,9 @@ const VITEST_ASSERTION_STATUS = new Map([
 ])
 
 /**
- * 解析已安装 Vitest 1.6 JSON reporter（缺失/损坏/未知/重复/未完成返回 null）。
+ * 解析已安装 Vitest 3 JSON reporter（缺失/损坏/未知/重复/未完成返回 null）。
  *
- * - 计数完全由 `testResults[].assertionResults[].status` 派生，不采信与 skipped 语义不一致的顶层计数；
+ * - 计数完全由 `testResults[].assertionResults[].status` 派生，并核对顶层 passed / failed / pending / todo 记账一致；
  * - assertion 状态未知、文件记录重复、同一文件内用例身份重复、结构缺失 → 拒绝（null）；
  * - 套件级 failed 却没有失败 assertion（导入/收集/setup 抛错）→ 结构自相矛盾，同样拒绝（null）；
  * - 全 skipped 不构成执行证据：计数如实返回，由调用方按 passed===0 阻断，不在此伪造通过。
@@ -52,7 +52,7 @@ function parseVitestJson(file) {
     const counterKeys = ['numTotalTests', 'numPassedTests', 'numFailedTests', 'numPendingTests', 'numTodoTests',
       'numTotalTestSuites', 'numPassedTestSuites', 'numFailedTestSuites', 'numPendingTestSuites']
     if (counterKeys.some(key => !Number.isInteger(doc[key]) || doc[key] < 0) || typeof doc.success !== 'boolean') return null
-    if (doc.numPendingTests !== 0 || doc.numPendingTestSuites !== 0) return null
+    if (doc.numPendingTestSuites !== 0) return null
     if (doc.numTotalTestSuites < doc.testResults.length ||
         doc.numPassedTestSuites + doc.numFailedTestSuites !== doc.numTotalTestSuites) return null
     const names = new Set()
@@ -85,9 +85,11 @@ function parseVitestJson(file) {
     }
     const total = counts.passed + counts.failed + counts.skipped
     if (total === 0) return null
-    // 1.6 顶层 passed 包括 skip/todo；保留此真实记账关系，不能直接丢弃总量校验。
+    const skippedNonTodo = counts.skipped - todo
+    // Vitest 3 顶层 passed 仅计实际通过，skipped（非 todo）记入 numPendingTests；保持总量与分项严格一致。
     if (doc.numTotalTests !== total || doc.numFailedTests !== counts.failed ||
-        doc.numPassedTests !== total - counts.failed || doc.numTodoTests !== todo) return null
+        doc.numPassedTests !== counts.passed || doc.numPendingTests !== skippedNonTodo ||
+        doc.numTodoTests !== todo) return null
     if (doc.success !== (doc.numFailedTestSuites === 0 && counts.failed === 0)) return null
     if (!doc.success && counts.failed === 0) return null
     return {

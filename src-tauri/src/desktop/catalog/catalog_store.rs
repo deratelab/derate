@@ -580,8 +580,8 @@ impl CatalogDatabase {
         Ok(ConnectionGuard(guard))
     }
 
-    #[cfg(all(windows, any(test, feature = "workbench-validation")))]
-    pub(super) fn enable_validation_wal(&self) -> Result<()> {
+    #[cfg(windows)]
+    pub(super) fn enable_wal(&self) -> Result<()> {
         let connection = self.lock()?;
         catalog_schema::verify_full(&connection)?;
         let locking: String =
@@ -604,7 +604,21 @@ impl CatalogDatabase {
         connection.pragma_update(None, "wal_autocheckpoint", 1000)?;
         // Enter the WAL pager through an actual bounded read. Switching mode
         // alone may leave SQLite unable to checkpoint an idle connection.
-        generation(&connection)?;
+        let _ = generation(&connection)?;
+        let wal = sidecar(&self.target, "-wal");
+        let shm = sidecar(&self.target, "-shm");
+        if !plain_file_exists(&wal)? || !plain_file_exists(&shm)? {
+            connection.execute(
+                "UPDATE catalog_state SET generation = generation WHERE singleton = 1",
+                [],
+            )?;
+        }
+        if !plain_file_exists(&wal)? || !plain_file_exists(&shm)? {
+            return Err(failure(
+                "database-unavailable",
+                "Catalog WAL sidecars did not initialize",
+            ));
+        }
         let sync: i64 = connection.pragma_query_value(None, "synchronous", |r| r.get(0))?;
         if sync != 2 {
             return Err(failure(
@@ -613,6 +627,11 @@ impl CatalogDatabase {
             ));
         }
         Ok(())
+    }
+
+    #[cfg(all(windows, any(test, feature = "workbench-validation")))]
+    pub(super) fn enable_validation_wal(&self) -> Result<()> {
+        self.enable_wal()
     }
 
     /// Retain ownership on a busy/failed checkpoint. No user files are removed

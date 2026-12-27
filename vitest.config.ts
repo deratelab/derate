@@ -29,7 +29,16 @@ export default defineConfig(({ mode }) => {
       environment: 'node',
       // Git/SSH 密集 fixture：避免默认高并发竞争；文件隔离仍保持默认开启。
       minWorkers: 1,
-      maxWorkers: 6,
+      maxWorkers: privateEvidence ? 4 : 6,
+      // Vitest 3 对同步子进程（Git/SSH/CLI 回放）严格执行默认 5s 超时，并在单文件累计 >60s 同步阻塞时
+      // 触发 worker IPC 回执超时；仅在私有回放模式放宽超时并在用例间让出单次宏任务。
+      ...(privateEvidence
+        ? {
+            testTimeout: 120_000,
+            hookTimeout: 120_000,
+            setupFiles: ['./tools/part-number-series-import/private-evidence-setup.ts']
+          }
+        : {}),
       benchmark: { include: ['tests/**/*.bench.ts'] },
       include: [privateEvidence ? 'tests/**/*.private.spec.ts' : 'tests/**/*.spec.ts'],
       exclude: privateEvidence ? configDefaults.exclude : [...configDefaults.exclude, 'tests/**/*.private.spec.ts']

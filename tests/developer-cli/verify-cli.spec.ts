@@ -310,12 +310,13 @@ function finalizeReceipt(file: string) {
 }
 
 describe('Vitest receipt 适配（真实 reporter，不采信 skipped 记账）', () => {
-  it('真实 reporter 将 skipped 计入顶层 passed；适配后按 assertion 状态拆分', () => {
+  it('真实 reporter 按 assertion 状态精确拆分 passed 与 skipped', () => {
     const file = realVitestReceipt('receipt selected')
     try {
       const doc = JSON.parse(readFileSync(file, 'utf8'))
-      // 缺陷形态：1 passed + N skipped，但顶层 numPassedTests = numTotalTests
-      expect(doc.numPassedTests).toBe(doc.numTotalTests)
+      // Vitest 3 顶层 passed 仅计实际通过，未选中的跳过项计入 numPendingTests
+      expect(doc.numPassedTests).toBe(1)
+      expect(doc.numPendingTests).toBe(doc.numTotalTests - 1)
       const parsed = reportLib.parseVitestJson(file)
       expect(parsed).not.toBeNull()
       expect(parsed!.total).toBe(doc.numTotalTests)

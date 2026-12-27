@@ -625,3 +625,69 @@ fn overwrite_upgrade_rebinds_install_id_safely_without_inheriting_enable() {
     assert_eq!(corrupt.state, "unavailable");
     assert_eq!(corrupt.code.as_deref(), Some("managed-unavailable"));
 }
+
+#[test]
+fn catalog_sharing_mode_defaults_off_increments_epoch_and_clears_stale_active() {
+    let f = Fixture::new(false);
+    let controller = f.controller();
+    let store = StateStore::test_initialize(&f.root, controller.install_id()).unwrap();
+    let node = f.root.join("synthetic-node.exe");
+    fs::write(&node, b"non-executed").unwrap();
+    let stamp = super::state::NodeStamp {
+        volume: 1,
+        file_index: 2,
+        bytes: 12,
+        write_time: 3,
+    };
+    store
+        .select_verified(&node, stamp.clone(), "20.19.4".into(), deadline())
+        .unwrap();
+
+    // Unconfigured/disabled MCP: catalog_available reflects host capability, but sharing cannot be enabled.
+    let mut disabled_status = controller.status();
+    controller.apply_catalog_host(&mut disabled_status, true, None);
+    assert!(disabled_status.catalog_available);
+    assert_eq!(disabled_status.catalog_mode, "off");
+    assert!(!disabled_status.can_enable_catalog);
+
+    // Enable MCP directly in state: sharing stays OFF by default until explicit grant.
+    store.enable_checked(&node, deadline(), || Ok(())).unwrap();
+    let before_epoch = store.snapshot(deadline()).unwrap().catalog_epoch;
+    let pipe = format!(
+        r"\\.\pipe\derate-catalog-validation-{}",
+        uuid::Uuid::new_v4().simple()
+    );
+    controller.grant_active_catalog(pipe.clone()).unwrap();
+    let granted_epoch = store.snapshot(deadline()).unwrap().catalog_epoch;
+    assert_eq!(granted_epoch, before_epoch + 1);
+
+    // Live matching pipe => active; mismatched/missing live pipe => stays off and reconciles.
+    let mut active_status = disabled_status.clone();
+    active_status.state = "enabled";
+    controller.apply_catalog_host(&mut active_status, true, Some(&pipe));
+    assert_eq!(active_status.catalog_mode, "active");
+    assert!(!active_status.can_enable_catalog);
+
+    // Stale Active (no live host bridge) is automatically revoked with epoch bump.
+    controller.reconcile_catalog_state(None);
+    let after_reconcile = store.snapshot(deadline()).unwrap();
+    assert_eq!(after_reconcile.catalog_epoch, granted_epoch + 1);
+    assert!(after_reconcile.catalog_active_pipe().is_none());
+
+    // Explicit grant then revoke monotonically increments catalog_epoch again.
+    controller.grant_active_catalog(pipe).unwrap();
+    let regranted_epoch = store.snapshot(deadline()).unwrap().catalog_epoch;
+    assert_eq!(regranted_epoch, after_reconcile.catalog_epoch + 1);
+    controller.revoke_active_catalog(deadline()).unwrap();
+    let revoked = store.snapshot(deadline()).unwrap();
+    assert_eq!(revoked.catalog_epoch, regranted_epoch + 1);
+    assert!(revoked.catalog_active_pipe().is_none());
+
+    // Host unavailable => fail closed even when MCP is enabled.
+    let mut host_off = disabled_status;
+    host_off.state = "enabled";
+    controller.apply_catalog_host(&mut host_off, false, None);
+    assert!(!host_off.catalog_available);
+    assert_eq!(host_off.catalog_mode, "off");
+    assert!(!host_off.can_enable_catalog);
+}

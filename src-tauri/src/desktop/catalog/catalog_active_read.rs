@@ -276,6 +276,7 @@ impl ActiveReadGuard {
     }
 }
 /// No transport output while SQLite or the reader lease remain owned.
+#[cfg(test)]
 pub(super) fn active_batch(
     lease: ReadLease,
     profile: &Path,
@@ -297,6 +298,7 @@ pub(super) fn active_batch_with_hook(
 }
 /// Deliberately keep a fixed read-only statement unfinalized in the owned
 /// validation reader process, to exercise SQLite's actual BUSY close path.
+#[cfg(test)]
 pub(super) fn active_batch_close_fault(
     lease: ReadLease,
     profile: &Path,
@@ -405,6 +407,7 @@ fn active_batch_inner(
                     return Err(rejected("query-budget"));
                 }
                 guard.check_live(cancel)?;
+                #[cfg(test)]
                 super::catalog_readonly::VERIFY_READS.with(|count| count.set(count.get() + 1));
                 catalog_schema::verify_full(&tx)?;
                 guard.check_live(cancel)?;
