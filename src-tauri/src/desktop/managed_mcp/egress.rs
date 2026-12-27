@@ -22,6 +22,10 @@ const FILE_TYPE_PIPE: u32 = 3;
 const PIPE_TYPE_MESSAGE: u32 = 4;
 const ERROR_IO_PENDING: i32 = 997;
 const MAX_FRAME_BYTES: usize = 262_144;
+// Windows can expose an entire pending WriteFile to PeekNamedPipe even
+// beyond the pipe quota. Bound each submission so a stalled client cannot
+// queue the rest of a large frame before cancellation.
+const WRITE_CHUNK_BYTES: usize = 4096;
 // Only used while a frame is actually in flight. The launcher should wake
 // this owner on its shared stop/epoch notification; no idle polling occurs.
 const CANCEL_SAMPLE: Duration = Duration::from_millis(25);
@@ -89,13 +93,14 @@ fn write_owned(output: Arc<OwnedOutput>, bytes: Vec<u8>, stop: Arc<AtomicBool>) 
         };
         let mut written = 0u32;
         let remaining = &bytes[receipt.completed_bytes..];
+        let chunk = &remaining[..remaining.len().min(WRITE_CHUNK_BYTES)];
         // SAFETY: bounded frame memory and its OVERLAPPED remain alive until
         // the synchronous call or GetOverlappedResult reports terminal status.
         let mut ok = unsafe {
             WriteFile(
                 output.0,
-                remaining.as_ptr().cast(),
-                remaining.len() as u32,
+                chunk.as_ptr().cast(),
+                chunk.len() as u32,
                 &mut written,
                 &mut overlapped,
             )
@@ -104,7 +109,7 @@ fn write_owned(output: Arc<OwnedOutput>, bytes: Vec<u8>, stop: Arc<AtomicBool>) 
             // Standard asynchronous pipe completion, cancellable by CancelIoEx.
             ok = unsafe { GetOverlappedResult(output.0, &mut overlapped, &mut written, 1) };
         }
-        if ok == 0 || written == 0 || written as usize > remaining.len() {
+        if ok == 0 || written == 0 || written as usize > chunk.len() {
             receipt.uncertain = true;
             return receipt;
         }
@@ -631,6 +636,7 @@ mod tests {
         // Actual client stops reading. Wait for a stable nonempty kernel pipe
         // buffer shorter than the complete frame: a partially delivered frame.
         let end = deadline();
+        let expected = frame("large");
         let mut previous = 0usize;
         let mut stable = 0;
         while stable < 5 {
@@ -641,14 +647,12 @@ mod tests {
                 stable = 0;
             }
             previous = n;
-            assert!(
-                n < frame("large").len(),
-                "fixture did not create backpressure"
-            );
+            assert!(n < expected.len(), "fixture did not create backpressure");
             assert!(Instant::now() < end, "no pipe backpressure");
             std::thread::sleep(Duration::from_millis(10));
         }
-        assert!(previous > 0);
+        assert!(previous > WRITE_CHUNK_BYTES);
+        assert!(!fixture.path.join("receipt").exists());
         let before = Instant::now();
         let _drained = state.disable(deadline()).unwrap();
         assert!(
@@ -656,10 +660,13 @@ mod tests {
             "revoke waited on blocked stdout"
         );
         assert!(!state.snapshot(deadline()).unwrap().enabled);
-        let boundary = buffered(child.0.stdout.as_ref().unwrap());
+        // Peek includes the one pending write. Cancellation removes that
+        // submission; every earlier completed chunk must remain intact.
+        let boundary = previous - WRITE_CHUNK_BYTES;
         assert_eq!(
-            boundary, previous,
-            "new bytes while saturated during revoke"
+            buffered(child.0.stdout.as_ref().unwrap()),
+            boundary,
+            "unexpected pipe contents after revoke"
         );
         // Immediately re-enable: old service epoch must remain invalid even
         // after authority is available to a newly admitted process.
@@ -667,6 +674,8 @@ mod tests {
             .test_enable(&std::env::current_exe().unwrap(), deadline())
             .unwrap();
         assert_ne!(auth.service_epoch, new.service_epoch);
+        assert!(state.delivery_snapshot(&auth, deadline()).is_err());
+        assert!(state.delivery_snapshot(&new, deadline()).is_ok());
         // Do not drain the saturated pipe before the native writer reports
         // terminal cancellation; already submitted bytes cannot be recalled.
         child.join();
@@ -685,15 +694,12 @@ mod tests {
             late.is_empty(),
             "stale bytes reached actual client after revoke"
         );
-        assert_eq!(already, frame("large")[..boundary]);
+        assert_eq!(already, expected[..boundary]);
         assert_ne!(already.last(), Some(&b'\n'));
         let receipt: serde_json::Value =
             serde_json::from_slice(&fs::read(fixture.path.join("receipt")).unwrap()).unwrap();
         assert_eq!(receipt["ok"], false);
-        let known = receipt["committed"].as_u64().unwrap() as usize;
-        assert!(known <= boundary);
-        if known != boundary {
-            assert_eq!(receipt["uncertain"], true);
-        }
+        assert_eq!(receipt["committed"], boundary);
+        assert_eq!(receipt["uncertain"], true);
     }
 }

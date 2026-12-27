@@ -232,7 +232,7 @@ fn operation(
             }
             return Err(denied());
         }
-        if result == 258 && !cancelled() && !deadline.is_some_and(|d| Instant::now() >= d) {
+        if result == WAIT_TIMEOUT && !cancelled() && deadline.is_none_or(|d| Instant::now() < d) {
             continue;
         }
         // Cancel only our exact operation. Await its terminal status before
