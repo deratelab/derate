@@ -5,7 +5,7 @@
  * 例：CC0603KRX7R9BB104 → 0603, 100nF, ±10%, 50V, X7R
  */
 import type { ManufacturerRule, ParsedParam } from '../../types'
-import { fmtMlccSize } from '@/shared/units/component-units'
+import { fmtMlccSize } from '@/shared/units'
 import { MLCC_TOL, parseCapacitanceCode } from './shared'
 
 /** Yageo 耐压码 → 展示值 */

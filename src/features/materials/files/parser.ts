@@ -7,7 +7,7 @@ import {
   type ImportedSheet
 } from './contract'
 import { inferBomHeader } from './bom-columns'
-import { rejectLegacyXls, type SpreadsheetFileFormat } from './format'
+import { rejectLegacyXls, type SpreadsheetFileFormat } from '@/shared/spreadsheet'
 
 export { FILE_LIMITS } from './contract'
 export type { ImportedSheet, SourceCell, SourceRow } from './contract'

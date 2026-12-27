@@ -8,7 +8,7 @@ import { tr, t } from '@/composables/useLocale'
  */
 import { computed, ref } from 'vue'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import { canonicalManufacturerName } from '@/domain/part-number'
 import { ElMessage } from 'element-plus'
 import { CopyDocument } from '@element-plus/icons-vue'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'

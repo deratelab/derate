@@ -9,10 +9,12 @@ import { t } from '@/composables/useLocale'
  */
 import { computed } from 'vue'
 import { QuestionFilled } from '@element-plus/icons-vue'
-import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
-import { toleranceDisplayLabel } from '@/domain/part-number/categories/resistor/encoding'
-import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
-import { GR_MWV_TABLE } from '@/domain/part-number/categories/resistor/gr-voltage-table'
+import {
+  GR_MWV_TABLE,
+  PACKAGE_POWER_OPTIONS,
+  toleranceDisplayLabel,
+  type RuleCategory as PartCategory
+} from '@/domain/part-number'
 import type { SpecFormState } from './spec-form-state'
 
 defineOptions({ name: 'SpecForm' })

@@ -1,13 +1,12 @@
 /** Readable exported Selection records are history, never new SKU/authority evidence. */
 import type { ImportedSheet, SourceRow } from './files/parser'
 import type { BusinessRow, BusinessSource } from './workbench-session'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
+import { PART_CATEGORY_LABELS, type PartCategory } from '@/domain/part-number'
 import {
   SELECTION_COLUMN_DEFS,
   selectionImportColumn,
   type SelectionColumnKey
 } from './part-number/selection-columns'
-import type { PartCategory } from '@/domain/part-number/types'
 
 export interface SelectionImportReport {
   readonly status: 'history-only' | 'unsupported'

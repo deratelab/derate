@@ -1,14 +1,15 @@
 /** Slim Worker facts and generation-bound evidence hydration for the optional Catalog 1.0 host. */
-import { categoryCapabilities } from '@/domain/part-number'
-import { canonicalPackageCode } from '@/shared/units/component-units'
-import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
-import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
-import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import {
   MANUFACTURER_IDENTITIES,
-  resolveManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
-import type { PartDatabaseEntry } from '@/domain/part-number/types'
+  categoryCapabilities,
+  decimalFromNumber,
+  resolveManufacturerId,
+  type BusinessFact,
+  type PartDatabaseEntry,
+  type RuleCandidate
+} from '@/domain/part-number'
+import { canonicalPackageCode, parseCurrent } from '@/shared/units'
+import { lifecycleAllowsAutoRecommendation } from '@/features/catalog-records/record-facts'
 import { decimalKey, type FieldComparison } from './verification'
 import { normalizeCatalogLifecycleStatus } from './record-facts'
 import {
@@ -44,21 +45,7 @@ function text(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value : null
 }
 function scalar(value: unknown): string | null {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return null
-  const [significand, exponentString] = String(value).split('e')
-  if (!exponentString) return significand
-  const negative = significand.startsWith('-')
-  const unsigned = negative ? significand.slice(1) : significand
-  const [integer, fraction = ''] = unsigned.split('.')
-  const digits = integer + fraction
-  const shift = integer.length + Number(exponentString)
-  const decimal =
-    shift <= 0
-      ? '0.' + '0'.repeat(-shift) + digits
-      : shift >= digits.length
-        ? digits + '0'.repeat(shift - digits.length)
-        : digits.slice(0, shift) + '.' + digits.slice(shift)
-  return (negative ? '-' : '') + decimal
+  return typeof value === 'number' ? decimalFromNumber(value) : null
 }
 function isKnownManufacturer(mfr: string, category: PartDatabaseEntry['category']) {
   return MANUFACTURER_IDENTITIES.find((id) => id.id === mfr && id.categories.includes(category))?.id
@@ -88,11 +75,33 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
     ratedVoltageV: ['voltage', 'V'],
     dcrOhm: ['dcr', 'Ω'],
     ratedCurrentA: ['ratedCurrent', 'A'],
-    saturationCurrentA: ['saturationCurrent', 'A']
+    saturationCurrentA: ['saturationCurrent', 'A'],
+    rmsCurrentA: ['rmsCurrent', 'A']
   } as const
-  for (const [name, [key, unit]] of Object.entries(labels)) {
+  const numeric: NonNullable<PartDatabaseEntry['numeric']> = {}
+  for (const name of Object.keys(labels) as (keyof typeof labels)[]) {
+    const [key, unit] = labels[name]
+    const number = raw[name]
+    // DCR 的零值与非法来源诊断由 catalogInductorFacts 单独负责。
+    if (
+      name !== 'dcrOhm' &&
+      typeof number === 'number' &&
+      Number.isFinite(number) &&
+      (number > 0 || (number === 0 && (name === 'resistanceOhm' || name === 'tolerancePercent')))
+    ) {
+      numeric[name] = number
+    }
     const value = scalar(raw[name])
     if (value !== null) specs[key] = (name === 'tolerancePercent' ? '±' : '') + value + unit
+  }
+  // A legacy source column can carry a unit-bearing RMS value; decode only at ingestion.
+  if (
+    p.schemaKey === 'inductor' &&
+    raw.rmsCurrentA === undefined &&
+    typeof raw.rmsCurrent === 'string'
+  ) {
+    const rms = parseCurrent(raw.rmsCurrent)
+    if (rms > 0) numeric.rmsCurrentA = rms
   }
   const packageCode = text(p.packageCode)
   if (packageCode) specs.size = packageCode
@@ -113,6 +122,7 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
     description: text(p.specsSummary) ?? '',
     keywords: series && seriesName && series !== seriesName ? [series] : [],
     specs,
+    numeric,
     localCatalog: {
       partKey: item.partKey,
       manufacturerSlug: p.mfr,
@@ -132,9 +142,9 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
   }
   if (p.schemaKey === 'resistor')
     entry.catalogResistorFacts = {
-      resistanceOhm: scalar(raw.resistanceOhm),
-      tolerancePercent: scalar(raw.tolerancePercent),
-      ratedPowerW: scalar(raw.ratedPowerW),
+      resistanceOhm: scalar(numeric.resistanceOhm),
+      tolerancePercent: scalar(numeric.tolerancePercent),
+      ratedPowerW: scalar(numeric.ratedPowerW),
       tcrPpmPerC:
         raw.tcrPpmPerC === undefined
           ? null
@@ -144,9 +154,9 @@ function fact(item: LocalCatalogItem, snapshot: LocalCatalogSnapshot): BusinessF
     }
   if (p.schemaKey === 'mlcc')
     entry.catalogFacts = {
-      capacitanceF: scalar(raw.capacitanceF),
-      tolerancePercent: scalar(raw.tolerancePercent),
-      ratedVoltageV: scalar(raw.ratedVoltageV),
+      capacitanceF: scalar(numeric.capacitanceF),
+      tolerancePercent: scalar(numeric.tolerancePercent),
+      ratedVoltageV: scalar(numeric.ratedVoltageV),
       dielectric:
         typeof raw.dielectric === 'string'
           ? { code: raw.dielectric, standard: 'unspecified' }

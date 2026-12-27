@@ -4,10 +4,10 @@ import {
   evaluateBusinessPool,
   type BusinessFact
 } from './part-number/candidate-evaluation'
-import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
-import type { RuleIdentity } from '@/domain/part-number/rule-core/types'
-import type { PartCategory, SpecScoreField } from '@/domain/part-number/types'
-import type { CandidateRequest } from '@/domain/part-number/request'
+import type { BusinessParseResult } from '@/domain/part-number/rule-core'
+import type { RuleIdentity } from '@/domain/part-number'
+import type { PartCategory, SpecScoreField } from '@/domain/part-number'
+import type { CandidateRequest } from '@/domain/part-number'
 import {
   buildCandidateDisplayIndex,
   readCandidateDisplayPage,
@@ -15,7 +15,7 @@ import {
   type CandidateGroupOffsets,
   type CandidateGroupKey
 } from './candidate-display'
-import { catalogAssociationKey } from '@/features/catalog-records/association'
+import { catalogAssociationKey } from '@/features/materials/catalog-association'
 import type { BusinessRun, BusinessRunView } from './engine'
 
 export const BUSINESS_POOL_BUDGET = Object.freeze({

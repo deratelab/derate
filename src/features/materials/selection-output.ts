@@ -1,5 +1,4 @@
-import { comparisonMatchState } from '@/domain/part-number/candidate-facts'
-import { inductorDcrWarning } from './part-number/categories/inductor/projection'
+import { comparisonMatchState, inductorDcrWarning } from '@/domain/part-number'
 import { partToRow } from './part-number/selection-row'
 import { resolveBomFieldRole } from './part-number/bom-field-roles'
 import { SELECTION_COLUMN_DEFS, resolveEffectiveColumnKeys } from './part-number/selection-columns'

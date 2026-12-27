@@ -1,50 +1,69 @@
 /** Rule adapters and bundled reference fact projections. */
-import type { BusinessFact } from './candidate-evaluation'
+import { parsePower, parseVoltage, tolerancePercentOf } from '@/shared/units'
 import { decimalKey } from '@/features/catalog-records/verification'
-import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business-parser'
-import type { RuleCandidate, RuleIdentity } from '@/domain/part-number/rule-core/types'
-import type { PartDatabaseEntry, PartCategory } from '@/domain/part-number/types'
+import type { BusinessParseMatch } from '@/domain/part-number/rule-core'
 import {
+  decimalFromNumber,
   manufacturersForCategory,
   resolveManufacturerId,
-  type ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
+  shiftDecimal,
+  type BusinessFact,
+  type ManufacturerId,
+  type PartCategory,
+  type PartDatabaseEntry,
+  type RuleCandidate,
+  type RuleIdentity
+} from '@/domain/part-number'
 import { readResistorParams } from './categories/resistor/projection'
 import { readMlccParams } from './categories/mlcc/projection'
 import { readInductorParams } from './categories/inductor/projection'
-import { shiftDecimal } from '@/domain/part-number/rule-core/semantics'
+
 export function parsedBusinessFact(match: BusinessParseMatch): BusinessFact {
   const params = match.parameters
+  const numeric: NonNullable<PartDatabaseEntry['numeric']> = {}
   const specs: Record<string, string> = {}
+  const common = (fields: { package?: string; tolerance?: string }) => {
+    if (fields.package) specs.size = fields.package
+    if (fields.tolerance) {
+      specs.tolerance = fields.tolerance
+      const tolerance = tolerancePercentOf(fields.tolerance)
+      if (tolerance !== null && Number.isFinite(tolerance)) numeric.tolerancePercent = tolerance
+    }
+  }
   if (match.category === 'resistor') {
     const fields = readResistorParams(params)
+    if (fields.value && Number.isFinite(fields.value.spec.resistance))
+      numeric.resistanceOhm = fields.value.spec.resistance
+    if (fields.power) numeric.ratedPowerW = fields.power.value
     if (fields.value) specs.resistance = fields.value.display
-    if (fields.package) specs.size = fields.package
-    if (fields.tolerance) specs.tolerance = fields.tolerance
+    common(fields)
     if (fields.power) specs.power = fields.power.display
   } else if (match.category === 'mlcc') {
     const fields = readMlccParams(params)
+    if (fields.value && Number.isFinite(fields.value.value))
+      numeric.capacitanceF = fields.value.value
+    if (fields.voltage && Number.isFinite(fields.voltage.value))
+      numeric.ratedVoltageV = fields.voltage.value
     if (fields.value) specs.capacitance = fields.value.display
-    if (fields.package) specs.size = fields.package
-    if (fields.tolerance) specs.tolerance = fields.tolerance
+    common(fields)
     if (fields.voltage) specs.voltage = fields.voltage.display
     if (fields.dielectric) specs.dielectric = fields.dielectric
   } else {
     const fields = readInductorParams(params)
+    if (fields.value && Number.isFinite(fields.value.value))
+      numeric.inductanceH = fields.value.value
     if (fields.value) specs.inductance = fields.value.display
-    if (fields.package) specs.size = fields.package
-    if (fields.tolerance) specs.tolerance = fields.tolerance
+    common(fields)
     if (fields.dcr !== undefined) {
-      const key = decimalKey(String(fields.dcr))
-      if (key !== null) {
-        const [digits, exponent] = key.split('e')
-        specs.dcr = shiftDecimal(digits, Number(exponent ?? 0)) + 'Ω'
-      }
+      numeric.dcrOhm = fields.dcr
+      specs.dcr = decimalFromNumber(fields.dcr) + 'Ω'
     }
-    if (fields.current?.rated !== undefined) specs.ratedCurrent = fields.current.rated + 'A'
-    if (fields.current?.saturation !== undefined)
-      specs.saturationCurrent = fields.current.saturation + 'A'
-    if (fields.current?.rms !== undefined) specs.rmsCurrent = fields.current.rms + 'A'
+    for (const dimension of ['rated', 'saturation', 'rms'] as const) {
+      const amps = fields.current?.[dimension]
+      if (amps === undefined) continue
+      numeric[`${dimension}CurrentA`] = amps
+      specs[`${dimension}Current`] = amps + 'A'
+    }
   }
   return {
     identity: `rule:${match.ruleId}@${match.ruleVersion}:${match.patternIndex}:${match.partNumber}`,
@@ -57,6 +76,7 @@ export function parsedBusinessFact(match: BusinessParseMatch): BusinessFact {
       series: match.series,
       description: params.map((param) => param.name + '=' + param.value).join(';'),
       keywords: [],
+      numeric,
       specs
     },
     evidence: { kind: 'rule-parsed', match }
@@ -67,19 +87,34 @@ export function generatedBusinessFact(candidate: RuleCandidate, rule: RuleIdenti
   const category = candidate.categoryId as PartCategory
   if (category !== 'resistor' && category !== 'mlcc')
     throw new Error('generation-category-unsupported')
+  const numeric: NonNullable<PartDatabaseEntry['numeric']> = {}
   const specs: Record<string, string> = { size: fields.package }
   if (fields.tolerance) specs.tolerance = fields.tolerance
   if (category === 'resistor') {
+    const ohms = Number(fields.resistanceOhm)
+    const key = decimalKey(fields.resistanceOhm)
+    if (key === null || !Number.isFinite(ohms) || ohms < 0 || (ohms === 0 && key !== '0'))
+      throw new Error('generated-resistance-invalid')
+    numeric.resistanceOhm = ohms
+    const power = parsePower(fields.derivedPower ?? '')
+    if (power > 0) numeric.ratedPowerW = power
     specs.resistance = fields.resistanceOhm + ' Ω'
     if (fields.derivedPower) specs.power = fields.derivedPower
   } else {
     const key = decimalKey(fields.capacitanceF)
-    if (key === null) throw new Error('generated-capacitance-invalid')
+    const farads = Number(fields.capacitanceF)
+    if (key === null || !Number.isFinite(farads) || farads <= 0)
+      throw new Error('generated-capacitance-invalid')
+    numeric.capacitanceF = farads
+    const voltage = parseVoltage(fields.voltage ?? '')
+    if (voltage > 0 && Number.isFinite(voltage)) numeric.ratedVoltageV = voltage
     const [digits, exponent] = key.split('e')
     specs.capacitance = shiftDecimal(digits, Number(exponent ?? 0)) + 'F'
     if (fields.voltage) specs.voltage = fields.voltage
     if (fields.dielectric) specs.dielectric = fields.dielectric
   }
+  const tolerance = tolerancePercentOf(fields.tolerance ?? '')
+  if (tolerance !== null) numeric.tolerancePercent = tolerance
   const manufacturer =
     manufacturersForCategory(category).find((identity) => identity.id === candidate.manufacturerId)
       ?.aliases[0] ?? candidate.manufacturerId
@@ -94,6 +129,7 @@ export function generatedBusinessFact(candidate: RuleCandidate, rule: RuleIdenti
       series: candidate.seriesCode,
       description: '',
       keywords: [],
+      numeric,
       specs,
       catalogPreferenceId: candidate.manufacturerId as ManufacturerId
     },

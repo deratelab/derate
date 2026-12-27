@@ -1,5 +1,5 @@
 import type { ResistorSpec } from './spec'
-import { parsePower } from '@/shared/units/component-units'
+import { parsePower } from '@/shared/units'
 import { getPower } from '../../package-config'
 /** GR 命名规则合法封装（规格可还原为有效 GR 编码的判定；含 1812——包装码 T4） */
 export const GR_SIZE_REGEX = /^(0105|0201|0402|0603|0805|1206|1210|1812|2010|2512)$/

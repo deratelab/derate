@@ -1,5 +1,5 @@
-import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
-import { parsePower } from '@/shared/units/component-units'
+import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number'
+import { parsePower } from '@/shared/units'
 import { selectResistorPowerTier, type QuantizedPowerTier } from '@/domain/electrical'
 
 export {

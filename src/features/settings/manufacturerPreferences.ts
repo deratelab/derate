@@ -1,14 +1,15 @@
-import type { RuleCapability } from '@/domain/part-number/rule-core/types'
-import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
+import {
+  manufacturerLabel,
+  resolveManufacturerId,
+  type ManufacturerId,
+  type PartCategory,
+  type PartDatabaseEntry,
+  type RuleCapability
+} from '@/domain/part-number'
 import {
   autoRecommendationIdentityForEntry,
   type AutoRecommendationNamespace
 } from '@/features/materials/part-number/auto-recommendation-preferences'
-import {
-  resolveManufacturerId,
-  manufacturerLabel,
-  type ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
 
 export interface ManufacturerPreferenceDielectric {
   key: string

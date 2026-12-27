@@ -5,7 +5,7 @@
  * 例：C1608X7R1H104K080AA → 0603, 100nF, ±10%, 50V, X7R
  */
 import type { ManufacturerRule, ParsedParam } from '../../types'
-import { fmtMlccSize } from '@/shared/units/component-units'
+import { fmtMlccSize } from '@/shared/units'
 import { MLCC_VOLT, MLCC_TOL, parseCapacitanceCode } from './shared'
 
 /** 介质码（TDK 直接用全码）→ 归一展示 */

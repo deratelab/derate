@@ -1,4 +1,4 @@
-import { mapSpecWidthCharacters } from '@/shared/units/component-units'
+import { mapSpecWidthCharacters } from '@/shared/units'
 import { CATEGORY_SYNONYMS } from './category-labels'
 
 /** 分隔符集合：空白（含 tab/换行）、中英文逗号、分号、竖线、以及作为字段分隔符的 `/` */

@@ -10,7 +10,7 @@ import {
   toleranceStatus,
   unsupportedTcrErrors
 } from '@/domain/part-number/candidate-facts'
-import { parseCapacitance, parseVoltage, tolerancePercentOf } from '@/shared/units/component-units'
+import { parseCapacitance, parseVoltage, tolerancePercentOf } from '@/shared/units'
 import {
   compareDecimal,
   decimalFromNumber
@@ -36,6 +36,7 @@ function thresholdRelation(
 export const mlccSemantics: CategoryEvaluation = {
   category: 'mlcc',
   entryCoreValue(entry) {
+    if (entry.numeric) return entry.numeric.capacitanceF ?? NaN
     return parseCapacitance(entry.specs.capacitance || '')
   },
   seriesMatches(request, entry) {
@@ -177,8 +178,10 @@ export const mlccSemantics: CategoryEvaluation = {
         }
         const actual = specs.tolerance ?? ''
         const requiredPercent = tolerancePercentOf(cap.tolerance ?? '')
-        const actualPercent = tolerancePercentOf(actual)
-        const status = toleranceStatus(cap.tolerance ?? '', actual)
+        const actualPercent = entry.numeric
+          ? (entry.numeric.tolerancePercent ?? null)
+          : tolerancePercentOf(actual)
+        const status = toleranceStatus(cap.tolerance ?? '', actual, actualPercent)
         return {
           status,
           required: cap.tolerance ?? '',
@@ -215,7 +218,9 @@ export const mlccSemantics: CategoryEvaluation = {
                     : 'not-satisfied'
           }
         }
-        const rated = parseVoltage(specs.voltage ?? '')
+        const rated = entry.numeric
+          ? (entry.numeric.ratedVoltageV ?? 0)
+          : parseVoltage(specs.voltage ?? '')
         const status = rated <= 0 ? 'unknown' : rated >= (cap.voltage ?? 0) ? 'met' : 'unmet'
         return {
           status,

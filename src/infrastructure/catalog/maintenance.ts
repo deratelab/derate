@@ -1,36 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export interface Mount {
-  packageId: string
-  version: string
-  archiveSha256: string
-  sourceId: string
-  usage: 'reference' | 'selection'
-  enabled: boolean
-  priority: number
-  generatedAt: string
-  partCount: number
-  origin: 'external' | 'embedded'
-  shadowedCount: number
-}
-
-interface History {
-  packageId: string
-  sourceId: string
-  generatedAt: string
-  versions: number
-  versionIds: string[]
-}
-
-export interface Summary {
-  protocolVersion: 'derate.catalog/1.0'
-  generation: number
-  mounts: Mount[]
-  history: History[]
-  counts: Record<'draft' | 'verified' | 'tombstone', number>
-  snapshotKey: string
-  legacyDetected?: boolean
-}
+import type {
+  LocalCatalogMount as Mount,
+  LocalCatalogHistory as History,
+  LocalCatalogSummary as Summary,
+  LocalCatalogStatus
+} from '@/shared/catalog'
+export type { Mount, Summary }
 
 interface VersionPoint {
   version: string
@@ -67,7 +43,7 @@ export interface Lookup {
   packageId: string
   version: string
   record: {
-    status: 'draft' | 'verified' | 'tombstone'
+    status: LocalCatalogStatus
     series?: string | null
     seriesName?: string | null
   }

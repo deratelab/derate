@@ -31,11 +31,11 @@ Views (src/views/, src/app/)
 
 | 模块 | 核心职责 | 边界约束 |
 | --- | --- | --- |
-| `src/shared/` | 数值与单位基础工具（SI 换算、料号单位解析） | 不依赖 `domain/`、Vue、Pinia 或平台 I/O |
+| `src/shared/` | 数值与单位、不可变数据、Catalog 与表格文件的共享契约 | 不依赖 `domain/`、Vue、Pinia 或平台 I/O |
 | `src/domain/electrical/` | 电路计算纯数学模型、标准值（E 系列/耐压/功率档）与有效域 | 纯函数，零 UI/状态/IPC 依赖 |
 | `src/domain/part-number/` | 料号编码规则、厂家策略、领域类型与核心语义 | 独立于 UI、Pinia 与 Tauri IPC |
 | `src/features/materials/` | 应用级选型服务、内存会话、Web Worker 引擎、BOM 文件链与计算器联动 | 独占 Worker 与候选池生命周期；计算 Worker 不引入 Tauri IPC |
-| `src/features/catalog/`、`catalog-records/` | 前端 Catalog 状态 owner、冻结快照投影与规则冲突核对 | 传输无关；单向消费原生读取结果 |
+| `src/features/catalog/`、`catalog-records/` | 前端 Catalog 状态 owner、冻结快照投影与规则冲突核对 | Catalog 应用层按代次管理详情租约，记录层只接收数据，不依赖选型服务 |
 | `src/features/calculator/`、`serial/`、`settings/` | 各类电路计算工作台、串口调试、应用设置与本地库维护 | 消费 `domain/` 结论，不反向向 `domain/` 注入状态 |
 | `src/views/`、`src/app/` | 桌面壳、路由、导航、工作台页面与结果抽屉 | 只呈现结论，不重新评分或签发信任 |
 | `src/infrastructure/` | Tauri IPC、剪贴板、诊断与文件桥接适配器 | 仅做平台适配，不承载业务规则 |
@@ -45,13 +45,14 @@ Views (src/views/, src/app/)
 ### 应用生命周期与交互边界
 
 - **应用级会话**：选型 Worker、当前工作台内存会话与计算器会话草稿由应用级服务持有，普通页面导航不销毁在途任务；工作区选型草稿只在内存中，重启不恢复，而设置、本地 Catalog、诊断与用户显式导出各自独立持久化。
+- **候选与证据**：应用持有行与运行句柄的绑定，`EnginePoolStore` 持有结果和容量账本。同代次详情租约供解释使用，确认选型时读取当前库并复核上下文和偏好。
 - **独立宿主**：正式桌面与隔离验证宿主（`--validation`）使用各自独立的入口、应用标识与数据目录，避免开发测试污染用户本地库。
 - **计算器与选型联动**：两者通过一次性内存上下文完成双向联动（计算器向无源规格匹配带入目标规格；选型将已选料号的实测/结构化电性参数局部回填计算器，缺失项保持原值提示人工核对，手动修改参数立即解除绑定），不污染 URL 或持久化历史。
 
 ### 前端导入与纯模块入口
 
 - 跨顶层 `src/` 模块使用 `@/`，模块内部使用相对路径（不引入 `#/`）；局部按需 `import()` / `require()` 必须使用静态字符串字面量。
-- `src/shared/<module>/index.ts` 与 `src/domain/<module>/index.ts` 声明纯模块公开入口；`node tools/architecture/check-boundaries.cjs` 检查层间依赖方向与运行时循环。触及存在散落子路径例外或反转依赖的模块时，应逐步向清晰公开入口收敛。
+- `src/shared/<module>/index.ts` 与 `src/domain/<module>/index.ts` 声明纯模块公开入口；`node tools/architecture/check-boundaries.cjs` 检查层间依赖方向与运行时循环。料号的类型、品类规格、能力与轻量规则说明从 `@/domain/part-number` 导入。执行规则的 Worker 使用独立入口 `@/domain/part-number/rule-core`。CCTC 矩阵按封装首次使用时解码。
 
 <a id="input-contract"></a>
 <a id="approved-input-pipeline"></a>
@@ -68,6 +69,8 @@ Views (src/views/, src/app/)
 <a id="resistor-input-boundaries"></a>
 
 ### 关键数值边界
+
+规则与 Catalog 在投影时提供结构化数值。比较、排序和计算器联动优先使用这些字段，缺值时保留未知。仅缺少整套数值投影的旧条目允许从文本读取。
 
 - **电阻**：明确的 `0` / `0R` / `0Ω` 均为有效零阻值；`R`/`K`/`M` 合法写法数值等价。封装最大工作电压（MWV）仅为封装参考，不等于器件实际额定耐压。
 - **电感**：`effective` / `rated` / `saturation` / `rms` 四类电流维度保持独立，互不替代；DCR 上限按 Ω 比较，保留明确的 `0`，仓记录优先读取结构化 `specs.dcrOhm`。

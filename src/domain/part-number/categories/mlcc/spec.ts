@@ -15,7 +15,7 @@ import {
   parseCapacitance,
   parseCapacitanceValue,
   parseVoltage
-} from '@/shared/units/component-units'
+} from '@/shared/units'
 
 /** MLCC 结构化规格（SI 统一：capacitance=F、voltage=V） */
 export interface MlccSpec {

@@ -16,11 +16,7 @@ import type {
   SpecFieldRelation,
   VoltageReference
 } from './types'
-import {
-  normalizeSize,
-  normalizeToleranceKey,
-  tolerancePercentOf
-} from '@/shared/units/component-units'
+import { normalizeSize, normalizeToleranceKey, tolerancePercentOf } from '@/shared/units'
 import {
   candidateCurrents,
   candidateTcr,
@@ -365,15 +361,15 @@ export function computeCandidateFacts(
 /** 精度比较结论：数值允差按 ≤；不可比较保持 unknown（不放宽为满足） */
 export function toleranceStatus(
   requiredTolerance: string,
-  actualTolerance: string | undefined
+  actualTolerance: string | undefined,
+  actualPercent = tolerancePercentOf(actualTolerance ?? '')
 ): 'met' | 'unmet' | 'unknown' {
   const actual = (actualTolerance ?? '').trim()
-  if (!actual) return 'unknown'
   const requiredPercent = tolerancePercentOf(requiredTolerance)
-  const actualPercent = tolerancePercentOf(actual)
   if (requiredPercent !== null && actualPercent !== null) {
     return actualPercent <= requiredPercent ? 'met' : 'unmet'
   }
+  if (!actual) return 'unknown'
   if (normalizeToleranceKey(actual) === normalizeToleranceKey(requiredTolerance)) return 'met'
   return 'unknown'
 }
@@ -431,4 +427,18 @@ export function currentReasons(
     if (reason) reasons.push(reason)
   }
   return reasons
+}
+
+export interface BusinessFact {
+  readonly parameterSupport: 'supported' | 'opaque'
+  readonly identity: string
+  readonly source:
+    | 'catalog-local'
+    | 'bundled-unverified'
+    | 'rule-generated'
+    | 'rule-parsed'
+    | 'manual-unverified'
+    | 'history-only'
+  readonly entry: PartDatabaseEntry
+  readonly evidence: Readonly<Record<string, unknown>>
 }

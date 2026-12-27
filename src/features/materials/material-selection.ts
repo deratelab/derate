@@ -2,10 +2,10 @@ import {
   hasVerifiedLocalCatalogFact,
   mayAuthorizeLocalCatalog
 } from '@/features/catalog-records/local-catalog-projection'
-import { hydrateLocalCatalogFact } from '@/infrastructure/catalog/read'
+import { hydrateLocalCatalogFact } from '@/features/catalog/read'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import type { ManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
-import type { CandidateRequest } from '@/domain/part-number/request'
+import type { ManufacturerPolicySnapshot } from '@/domain/part-number'
+import type { CandidateRequest } from '@/domain/part-number'
 import { automaticAssessment } from './part-number/candidate-ranking'
 import type { BusinessRow, BusinessSelection, WorkbenchSession } from './workbench-session'
 import type { BusinessInput, BusinessRunView } from './engine'

@@ -22,7 +22,7 @@ import {
   normalizeToleranceExpression,
   parsePower,
   parseVoltage
-} from '@/shared/units/component-units'
+} from '@/shared/units'
 
 /** 电阻结构化规格（SI：resistance=Ω、power=W） */
 export interface ResistorSpec {

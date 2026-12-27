@@ -1,12 +1,14 @@
-import { canonicalPackageCode } from '@/shared/units/component-units'
-import type { ParsedPart, PartDatabaseEntry } from '@/domain/part-number/types'
-import { normalizeDielectricKey } from '@/features/materials/part-number/categories/mlcc/spec'
-import { getPackageConfig } from '@/domain/part-number/package-config'
+import { canonicalPackageCode } from '@/shared/units'
 import {
+  getPackageConfig,
   isGiantohmAgParsedPart,
-  resolveGiantohmResistorSeries
-} from '@/domain/part-number/rule-core/capabilities'
-import { parseOhm, shiftDecimal } from '@/domain/part-number/rule-core/semantics'
+  normalizeDielectricKey,
+  parseOhm,
+  resolveGiantohmResistorSeries,
+  shiftDecimal,
+  type ParsedPart,
+  type PartDatabaseEntry
+} from '@/domain/part-number'
 
 /**
  * 阻值展示文本归一（**纯文本**，不改变数值，不回写 parsed.params）。

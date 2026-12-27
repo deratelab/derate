@@ -8,7 +8,7 @@
 | --- | --- | --- |
 | 导航、窗口壳与全局快捷键 | [registry.ts](../src/app/router/registry.ts)、[router](../src/app/router/index.ts)、[shell](../src/app/shell/) | [tests/components/app](../tests/components/app/)、`pnpm verify e2e --suite workbench` |
 | 电路计算器（公式与页面） | 纯公式 [domain/electrical](../src/domain/electrical/)；页面 [features/calculator](../src/features/calculator/) | `pnpm test:unit`、[tests/components/calculator](../tests/components/) |
-| 料号规则与厂家编码 | [domain/part-number](../src/domain/part-number/)；输入与品类语义 [features/materials/part-number](../src/features/materials/part-number/) | `tests/domain/part-number/`、`tests/part-number/` |
+| 料号规则与厂家编码 | 规则与品类语义 [domain/part-number](../src/domain/part-number/)；输入编排与投影 [features/materials/part-number](../src/features/materials/part-number/) | `tests/domain/part-number/`、`tests/part-number/` |
 | 选型工作台、Worker 与 BOM | [PartSelectionTool.vue](../src/views/tools/part-number/PartSelectionTool.vue)、[application-service.ts](../src/features/materials/application-service.ts)、[engine.ts](../src/features/materials/engine.ts)、[files/](../src/features/materials/files/) | `tests/features/materials/`、`pnpm verify e2e --suite routing,workbench` |
 | 设置、偏好与工作台外观 | [features/settings](../src/features/settings/)、[styles/workbench.scss](../src/styles/workbench.scss) | `tests/components/settings/`、`pnpm lint:style` |
 | Catalog 1.0 格式与本地库 | 无头格式 [catalog_format](../src-tauri/src/catalog_format/)；桌面存储与 IPC [desktop/catalog](../src-tauri/src/desktop/catalog/)；前端 [catalog/](../src/features/catalog/)、[catalog-records/](../src/features/catalog-records/) | `cargo test --locked --manifest-path src-tauri/Cargo.toml`、`tests/features/catalog/`、`pnpm verify e2e --suite catalog` |

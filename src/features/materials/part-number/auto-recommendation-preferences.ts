@@ -1,6 +1,9 @@
-import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
-import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
-import { normalizeDielectricKey } from './categories/mlcc/spec'
+import {
+  normalizeDielectricKey,
+  resolveManufacturerId,
+  type PartCategory,
+  type PartDatabaseEntry
+} from '@/domain/part-number'
 
 export type AutoRecommendationMode = 'all' | 'selected'
 export interface AutoRecommendationManufacturerConfig {

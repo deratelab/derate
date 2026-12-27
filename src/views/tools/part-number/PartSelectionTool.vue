@@ -52,9 +52,8 @@ import {
 import { getMaterialService } from '@/features/materials'
 import { getCatalogApplication, type CatalogApplicationState } from '@/features/catalog'
 import { formatCatalogUserError, isCatalogErrorMessage } from '@/features/catalog-records/read'
-import { formatSpreadsheetError } from '@/features/materials/files/format'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import { formatSpreadsheetError } from '@/shared/spreadsheet'
+import { PART_CATEGORY_LABELS, canonicalManufacturerName } from '@/domain/part-number'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 

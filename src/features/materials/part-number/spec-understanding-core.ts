@@ -18,13 +18,13 @@
  *   `candidate-evaluator`；`CandidateRequest` 仍是唯一匹配请求；
  * - 不经过显示格式化或精度截断再匹配；数值比较沿用 normalized equality。
  */
-import type { PartCategory } from '@/domain/part-number/types'
+import type { PartCategory } from '@/domain/part-number'
 import { buildSeriesRegistry, normalizeQueryTokens } from './search-query'
 import { requestFromQuery } from './field-semantics'
-import type { CandidateRequest } from '@/domain/part-number/request'
+import type { CandidateRequest } from '@/domain/part-number'
 import type { BomFieldRole } from './bom-field-roles'
-import { normalizeQueryTokenSpans } from '@/domain/part-number/query-tokens'
-import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import { normalizeQueryTokenSpans } from '@/domain/part-number'
+import { resolveManufacturerId } from '@/domain/part-number'
 import {
   type SpecDiagnostic,
   type UnverifiedSourcePn,

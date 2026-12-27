@@ -1,10 +1,13 @@
-import type { PartCategory, ParsedPart } from '@/domain/part-number/types'
+import type {
+  CandidateRequest,
+  ManufacturerId,
+  ParsedPart,
+  PartCategory,
+  RequestError
+} from '@/domain/part-number'
 import type { CatalogContext } from './catalog-context'
 import type { SearchQuery } from './search-query'
-import type { CandidateRequest } from '@/domain/part-number/request'
-import type { RequestError } from '@/domain/part-number/capability-model'
 import type { BomFieldRole } from './bom-field-roles'
-import type { ManufacturerId } from '@/domain/part-number/manufacturer-policy'
 
 /** 统一理解意图（冻结 §2） */
 export type SmartIntent = 'PN_ONLY' | 'DESCRIPTION_SPEC' | 'KEYWORD_SEARCH'

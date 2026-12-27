@@ -1,20 +1,9 @@
+import { normalizeLabelKey } from '@/shared/labels'
 import type { PartCategory } from './types'
 
 // ═══════════════════════════════════════════
 // 类别同义词表（唯一权威表）
 // ═══════════════════════════════════════════
-
-/**
- * 词形归一化（去括号注释、小写、去空白与分隔标点）。
- *
- * 类别同义词与 BOM 列名别名复用同一归一化，避免两处口径漂移。
- */
-export function normalizeCategoryLookupKey(text: string): string {
-  return text
-    .replace(/[（(][^）)]*[）)]/g, '')
-    .toLowerCase()
-    .replace(/[\s_\-./:：、,，]/g, '')
-}
 
 /** 类别同义词（Field Classification Matrix 列举的「可识别类别名称」，不使用单字母缩写） */
 export const CATEGORY_SYNONYMS: ReadonlyMap<string, PartCategory> = new Map([
@@ -47,7 +36,7 @@ export const CATEGORY_SYNONYMS: ReadonlyMap<string, PartCategory> = new Map([
  * 只做整串归一化精确匹配，不做子串猜测，因此 `cap` 等词只在整字段/整单词时命中。
  */
 export function matchCategoryName(text: string): PartCategory | null {
-  return CATEGORY_SYNONYMS.get(normalizeCategoryLookupKey(text)) ?? null
+  return CATEGORY_SYNONYMS.get(normalizeLabelKey(text)) ?? null
 }
 export const PART_CATEGORY_LABELS = {
   mcu: 'MCU',

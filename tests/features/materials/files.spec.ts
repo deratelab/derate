@@ -4,7 +4,7 @@ import ExcelJS from 'virtual:derate-workbook'
 import { readFileSync } from 'node:fs'
 import { workbookFromXml, readWorkbookXml } from '../../fixtures/materials/workbook-fixture'
 import { parseImport, exportTable, FILE_LIMITS } from '@/features/materials/files/parser'
-import { encodeFileFrame, decodeFileFrame } from '@/features/materials/files/frame'
+import { encodeFileFrame, decodeFileFrame } from '@/infrastructure/material-files/frame'
 import { FileService } from '@/features/materials/files/client'
 
 describe('real bounded file codecs', () => {

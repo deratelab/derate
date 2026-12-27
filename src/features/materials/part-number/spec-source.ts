@@ -1,5 +1,6 @@
-import type { PartCategory, ParsedPart, PartDatabaseEntry } from '@/domain/part-number/types'
-import { CATEGORY_SYNONYMS, normalizeCategoryLookupKey } from '@/domain/part-number/category-labels'
+import type { PartCategory, ParsedPart, PartDatabaseEntry } from '@/domain/part-number'
+import { CATEGORY_SYNONYMS } from '@/domain/part-number'
+import { normalizeLabelKey } from '@/shared/labels'
 import {
   allPnLikeAtoms,
   classifyToken,
@@ -7,7 +8,7 @@ import {
   isPotentialSourcePnAtom,
   normalizeQueryTokens
 } from './search-query'
-import { isTcrLabel } from '@/domain/part-number/capability-model'
+import { isTcrLabel } from '@/domain/part-number'
 import {
   type SpecDiagnostic,
   type UnverifiedSourcePn,
@@ -166,7 +167,7 @@ export function extractSourceNotes(
     if (labeled && isTcrLabel(labeled[1])) resistorTcrReplacements.set(start, ` ${inner} `)
     if (
       labeled &&
-      SOURCE_NOTE_LABELS.has(normalizeCategoryLookupKey(labeled[1])) &&
+      SOURCE_NOTE_LABELS.has(normalizeLabelKey(labeled[1])) &&
       isPnLikeAtom(labeled[2].trim())
     ) {
       const value = labeled[2].trim()
@@ -200,7 +201,7 @@ export function extractSourceNotes(
       )
       const unknownPnTokens = pnTokens.filter((value) => !confirmedPnTokens.includes(value))
       const explicitSourceLabel =
-        labeled !== null && SOURCE_NOTE_LABELS.has(normalizeCategoryLookupKey(labeled[1]))
+        labeled !== null && SOURCE_NOTE_LABELS.has(normalizeLabelKey(labeled[1]))
       segments.push({
         start,
         end,

@@ -1,6 +1,5 @@
-import type { PartCategory } from '@/domain/part-number/types'
+import { PART_CATEGORY_LABELS, type PartCategory } from '@/domain/part-number'
 export type SelectionSource = 'parse' | 'match' | 'bom'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 /** 选型结果来源 → 中文标签（对齐 10 列契约） */
 const SOURCE_LABELS: Record<SelectionSource, string> = {
   parse: '解析',

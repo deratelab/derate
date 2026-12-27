@@ -7,7 +7,7 @@ import {
   isVirtualReferenceOrigin,
   normalizeCatalogLifecycleStatus
 } from '@/features/catalog-records/record-facts'
-import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
+import { lifecycleAllowsAutoRecommendation } from '@/features/catalog-records/record-facts'
 import { catalogRecordView } from '../../../tools/mcp-server/catalog-tools'
 import { bomTool } from '../../../tools/mcp-server/bom-tool'
 import type { CatalogRecord } from '../../../tools/mcp-server/catalog-bridge'

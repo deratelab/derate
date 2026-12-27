@@ -1,9 +1,6 @@
 import type { LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
 import type { BusinessFact } from './part-number/candidate-evaluation'
-import type {
-  ManufacturerId,
-  ManufacturerPolicySnapshot
-} from '@/domain/part-number/manufacturer-policy'
+import type { ManufacturerId, ManufacturerPolicySnapshot } from '@/domain/part-number'
 import type {
   AutoRecommendationNamespace,
   AutoRecommendationSnapshot

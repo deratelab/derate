@@ -2,8 +2,7 @@ import { clearStoredRecentInputs, recordRecentInput } from './recentInputs'
 import { computed } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { SpecFormState } from './panels/spec-form-state'
-import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
+import { PART_CATEGORY_LABELS, type RuleCategory as PartCategory } from '@/domain/part-number'
 import type { MaterialWorkspaceTarget } from './materialWorkspaceNavigation'
 import {
   emptySpecForm,

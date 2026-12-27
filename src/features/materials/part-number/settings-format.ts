@@ -1,11 +1,11 @@
-import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
 import {
-  canonicalizeConfig,
   PART_CATEGORIES,
+  canonicalizeConfig,
   manufacturersForCategory,
   type ManufacturerConfig,
-  type ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
+  type ManufacturerId,
+  type RuleCategory as PartCategory
+} from '@/domain/part-number'
 /** 冻结存储 key */
 export const DESKTOP_SETTINGS_STORAGE_KEY = 'tool-desktop-settings:v1'
 

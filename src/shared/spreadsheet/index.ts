@@ -32,3 +32,15 @@ export function formatSpreadsheetError(message: string): string {
   }
   return message
 }
+
+export interface NativeImportArtifact {
+  readonly name: string
+  readonly format: SpreadsheetFileFormat
+  readonly sha256: string
+  readonly bytes: Uint8Array
+}
+/** An artifact is obtained only through the native grant port, never a frontend path. */
+export interface ImportPort {
+  choose(allowTsv?: boolean): Promise<string | null>
+  consume(token: string, signal?: AbortSignal): Promise<NativeImportArtifact>
+}

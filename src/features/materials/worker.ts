@@ -1,5 +1,5 @@
 import { BusinessEngine, type BusinessRun } from './engine'
-import { materialRules } from '@/domain/part-number/rule-core/defaults'
+import { materialRules } from '@/domain/part-number/rule-core'
 const engine = new BusinessEngine(materialRules)
 const contexts = new Map<
   string,

@@ -6,15 +6,18 @@
  * 等价性：与迁移前 `module.ts` 内联分支逐条一致（`> 0` / truthy 判据不变，介质复用既有
  * 品类 spec 的 normalizeDielectricKey 编码 helper，不新增归一逻辑）。
  */
-import { parseCapacitance, parseVoltage } from '@/shared/units/component-units'
+import { parseCapacitance, parseVoltage } from '@/shared/units'
 import type { CategoryRequestFields } from '@/features/materials/part-number/category-contract'
 import {
   applyRequestContext,
   firstNamedParams
 } from '@/features/materials/part-number/field-semantics'
-import type { RequestContext } from '@/domain/part-number/request'
-import type { ParsedParam } from '@/domain/part-number/types'
-import { normalizeDielectricKey, type MlccSpec } from './spec'
+import {
+  normalizeDielectricKey,
+  type MlccSpec,
+  type ParsedParam,
+  type RequestContext
+} from '@/domain/part-number'
 
 /** MLCC typed 投影结果（缺省字段不写回请求，避免把「未输入」变成约束） */
 export interface MlccTypedProjection {

@@ -10,7 +10,7 @@ import type {
   CatalogSchemaKey,
   LocalCatalogRecord
 } from '@/features/catalog-records/local-catalog'
-import { canonicalPackageCode } from '@/shared/units/component-units'
+import { canonicalPackageCode } from '@/shared/units'
 
 export function isIcSchemaKey(key: string): boolean {
   return key === 'mcu' || key === 'dcdc' || key === 'ldo' || key === 'charger'

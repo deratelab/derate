@@ -10,18 +10,18 @@
  * - capability 仅投影 `tolerance`（truthy）与**显式输入**的 `power`（`> 0` 且 `powerSpecified !== false`）；
  * - `spec.raw` 不进入任何约束或文本 token。
  */
-import { parsePower } from '@/shared/units/component-units'
+import { parsePower } from '@/shared/units'
 import type { CategoryRequestFields } from '@/features/materials/part-number/category-contract'
 import {
   applyRequestContext,
   firstNamedParams
 } from '@/features/materials/part-number/field-semantics'
-import type { RequestContext } from '@/domain/part-number/request'
-import type { ParsedParam } from '@/domain/part-number/types'
 import {
   extractResistorSpec,
+  type ParsedParam,
+  type RequestContext,
   type ResistorSpec
-} from '@/domain/part-number/categories/resistor/spec'
+} from '@/domain/part-number'
 
 /** 电阻 typed 投影结果 */
 export interface ResistorTypedProjection {

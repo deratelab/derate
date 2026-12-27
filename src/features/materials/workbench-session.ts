@@ -1,15 +1,15 @@
 import { hasVerifiedLocalCatalogFact } from '@/features/catalog-records/local-catalog-projection'
-import type { CandidateRequest } from '@/domain/part-number/request'
-import type { PartCategory } from '@/domain/part-number/types'
+import type { CandidateRequest } from '@/domain/part-number'
+import type { PartCategory } from '@/domain/part-number'
 import type { BusinessFact } from './part-number/candidate-evaluation'
-import type { CandidateFacts } from '@/domain/part-number/candidate-facts'
+import type { CandidateFacts } from '@/domain/part-number'
 import {
   defaultManufacturerConfig,
   canonicalizeConfig,
   MANUFACTURER_IDS,
   type ManufacturerConfig,
   type ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
+} from '@/domain/part-number'
 import {
   SELECTION_COLUMN_DEFS,
   defaultColumnSelection,

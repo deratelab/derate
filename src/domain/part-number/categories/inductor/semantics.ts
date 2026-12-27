@@ -10,13 +10,14 @@ import {
   toleranceStatus,
   unsupportedTcrErrors
 } from '@/domain/part-number/candidate-facts'
-import { readInductorDcr } from './projection'
-import { parseInductance } from '@/shared/units/component-units'
+import { readInductorDcr } from './dcr'
+import { parseInductance } from '@/shared/units'
 import { normalizeSeriesToken } from '@/domain/part-number/query-tokens'
 
 export const inductorSemantics: CategoryEvaluation = {
   category: 'inductor',
   entryCoreValue(entry) {
+    if (entry.numeric) return entry.numeric.inductanceH ?? NaN
     return parseInductance(entry.specs.inductance || '')
   },
   seriesMatches(request, entry) {
@@ -68,7 +69,11 @@ export const inductorSemantics: CategoryEvaluation = {
       case 'tolerance': {
         const actual = specs.tolerance ?? ''
         return {
-          status: toleranceStatus(cap.tolerance ?? '', actual),
+          status: toleranceStatus(
+            cap.tolerance ?? '',
+            actual,
+            entry.numeric ? (entry.numeric.tolerancePercent ?? null) : undefined
+          ),
           required: cap.tolerance ?? '',
           actual: actual || 'unknown'
         }

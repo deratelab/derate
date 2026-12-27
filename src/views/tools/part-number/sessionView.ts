@@ -2,7 +2,7 @@ import { readRecentInputs } from './recentInputs'
 /** Display-only data follows the real memory session; components and DOM resources are never cached. */
 import { reactive, ref, shallowRef } from 'vue'
 import type { WorkbenchSession } from '@/features/materials/workbench-session'
-import type { PartCategory } from '@/domain/part-number/types'
+import type { PartCategory } from '@/domain/part-number'
 import type { SpecFormState } from './panels/spec-form-state'
 import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import type { CategoryRunKind, UiRun } from './panels/ui-run'

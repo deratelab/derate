@@ -1,7 +1,11 @@
 import { invoke } from '@tauri-apps/api/core'
-import type { ImportPort, NativeImportArtifact } from '@/features/materials/files/client'
-import { decodeFileFrame, encodeFileFrame } from '@/features/materials/files/frame'
-import { isSpreadsheetFileFormat, rejectLegacyXls } from '@/features/materials/files/format'
+import {
+  isSpreadsheetFileFormat,
+  rejectLegacyXls,
+  type ImportPort,
+  type NativeImportArtifact
+} from '@/shared/spreadsheet'
+import { decodeFileFrame, encodeFileFrame } from '@/infrastructure/material-files/frame'
 export const businessImportPort: ImportPort = {
   choose: (allowTsv) => invoke<string | null>('material_file_choose', { allowTsv }),
   async consume(token, signal) {

@@ -6,14 +6,11 @@ import {
   type BusinessFact,
   type BusinessDecision
 } from './part-number/candidate-evaluation'
-import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
-import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
-import type { PartCategory } from '@/domain/part-number/types'
-import type { CandidateRequest } from '@/domain/part-number/request'
-import type {
-  ManufacturerPolicySnapshot,
-  ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
+import type { BusinessParseResult } from '@/domain/part-number/rule-core'
+import type { RuleRegistry } from '@/domain/part-number'
+import type { PartCategory } from '@/domain/part-number'
+import type { CandidateRequest } from '@/domain/part-number'
+import type { ManufacturerPolicySnapshot, ManufacturerId } from '@/domain/part-number'
 import {
   assessCandidatePool,
   type PreferenceCapture,
@@ -23,7 +20,7 @@ import {
   ruleCatalogKey,
   type LocalCatalogRules
 } from '@/features/catalog-records/local-catalog-projection'
-import type { CatalogDetailPage } from '@/features/catalog-records/association'
+import type { CatalogDetailPage } from '@/features/materials/catalog-association'
 import { BUSINESS_POOL_BUDGET, EnginePoolStore } from './engine-pool-store'
 import {
   filterDecodeByCategory,

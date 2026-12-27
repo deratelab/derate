@@ -1,4 +1,4 @@
-import { normalizeCategoryLookupKey } from '@/domain/part-number/category-labels'
+import { normalizeLabelKey } from '@/shared/labels'
 
 /** BOM 字段角色（列名 → 语义；未登记列名为 `unknown`） */
 export type BomFieldRole =
@@ -134,11 +134,11 @@ const FIELD_ROLE_ALIASES: ReadonlyArray<[BomFieldRole, readonly string[]]> = [
 
 const FIELD_ROLE_BY_ALIAS: ReadonlyMap<string, BomFieldRole> = new Map(
   FIELD_ROLE_ALIASES.flatMap(([role, aliases]) =>
-    aliases.map((alias) => [normalizeCategoryLookupKey(alias), role] as const)
+    aliases.map((alias) => [normalizeLabelKey(alias), role] as const)
   )
 )
 
 /** 列名 → 字段角色（未登记为 `unknown`）；列名词形归一化复用类别查找同一实现 */
 export function resolveBomFieldRole(name: string): BomFieldRole {
-  return FIELD_ROLE_BY_ALIAS.get(normalizeCategoryLookupKey(name)) ?? 'unknown'
+  return FIELD_ROLE_BY_ALIAS.get(normalizeLabelKey(name)) ?? 'unknown'
 }

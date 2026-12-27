@@ -14,9 +14,9 @@
  *   非法字段值报告字段错误且不回退到其它语义；
  * - TCR / 温度 / 耐压进入 capability 模型，compatible/reference 由品类定义和公共 evaluator 判定。
  */
-import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
+import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number'
 import type { CatalogContext } from './catalog-context'
-import { parseVoltage } from '@/shared/units/component-units'
+import { parseVoltage } from '@/shared/units'
 import { resolveBomFieldRole, type BomFieldRole } from './bom-field-roles'
 import {
   LEGAL_PACKAGES,
@@ -26,7 +26,7 @@ import {
   type PartInputContext
 } from './input-classification'
 import { applyStructuredField } from './structured-bom-fields'
-import { matchCategoryName } from '@/domain/part-number/category-labels'
+import { matchCategoryName } from '@/domain/part-number'
 import {
   applyCurrentRequest,
   applyTcrRequest,
@@ -46,7 +46,7 @@ import {
   parseTcrRequest,
   parseTemperatureRequest,
   type CurrentDimension
-} from '@/domain/part-number/capability-model'
+} from '@/domain/part-number'
 
 export { resolveBomFieldRole, type BomFieldRole } from './bom-field-roles'
 export {
@@ -59,7 +59,7 @@ export {
   type ConflictRecord,
   type InputClassification
 } from './input-classification'
-export { matchCategoryName } from '@/domain/part-number/category-labels'
+export { matchCategoryName } from '@/domain/part-number'
 
 export interface CategoryResolution {
   category: PartCategory | null

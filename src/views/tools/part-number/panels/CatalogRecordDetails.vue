@@ -2,13 +2,12 @@
 import { tr, t } from '@/composables/useLocale'
 import { materialViewLabel } from '../materialViewLabel'
 import { ref } from 'vue'
-import type { CatalogDetail } from '@/features/catalog-records/association'
+import type { CatalogDetail } from '@/features/materials/catalog-association'
 import type {
   LocalCatalogDetail,
   LocalCatalogRecord
 } from '@/features/catalog-records/local-catalog'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import { PART_CATEGORY_LABELS, canonicalManufacturerName } from '@/domain/part-number'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import {

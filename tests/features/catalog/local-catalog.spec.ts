@@ -3,7 +3,7 @@ import type { invoke } from '@tauri-apps/api/core'
 import {
   holdLocalCatalogDetails, hydrateLocalCatalogFact, readLocalCatalogDetail,
   readLocalCatalogSnapshot, readRetainedLocalCatalogDetail
-} from '@/infrastructure/catalog/read'
+} from '@/features/catalog/read'
 import {
   hasLocalCatalogEvidence,
   localCatalogPartKey,

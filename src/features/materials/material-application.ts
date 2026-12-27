@@ -1,6 +1,6 @@
 import { prepareEdaBomRow, type EdaBomPreset } from './files/eda-bom'
 import { validateBomOverrides, type BomColumnOverrides } from './files/bom-columns'
-import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
+import { readRetainedLocalCatalogDetail } from '@/features/catalog/read'
 import type { LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
 /** Business entries share one application-lifetime memory session and computation port. */
 import {
@@ -16,7 +16,7 @@ import type {
   BusinessDecision
 } from '@/features/materials/part-number/candidate-evaluation'
 import type { ImportedSheet } from './files/parser'
-import type { PartCategory } from '@/domain/part-number/types'
+import type { PartCategory } from '@/domain/part-number'
 import { readSelectionImport, type SelectionImportReport } from './selection-import'
 import type {
   PreferenceCapture,
@@ -27,7 +27,7 @@ import { snapshot, type BusinessContext } from './application-context'
 import { CandidatePoolOwnership } from './candidate-pool-ownership'
 import { MaterialSelection } from './material-selection'
 import { executeMaterialBatch, type BatchResult, type BomBatchResult } from './material-batch'
-import type { CatalogDetailPage } from '@/features/catalog-records/association'
+import type { CatalogDetailPage } from '@/features/materials/catalog-association'
 export type { BusinessContext } from './application-context'
 export { SELECTION_HISTORY_LIMIT } from './application-context'
 export type CatalogApplicationDetails = CatalogDetailPage & {

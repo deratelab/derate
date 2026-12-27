@@ -2,7 +2,11 @@
 import { tr, t } from '@/composables/useLocale'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
+import {
+  PART_CATEGORY_LABELS,
+  materialRuleCapabilities,
+  type PartDatabaseEntry
+} from '@/domain/part-number'
 import {
   canonicalizeAutoRecommendationConfig,
   defaultAutoRecommendationConfig,
@@ -11,9 +15,7 @@ import {
   type AutoRecommendationManufacturerConfig,
   type AutoRecommendationMode
 } from '@/features/materials/part-number/auto-recommendation-preferences'
-import { materialRuleCapabilities } from '@/domain/part-number/rule-core/capabilities'
 import { getCatalogApplication } from '@/features/catalog'
-import type { PartDatabaseEntry } from '@/domain/part-number/types'
 import type { AutoRecommendationNamespace } from '@/features/materials/part-number/auto-recommendation-preferences'
 import { useDesktopSettingsStoreWithOut } from './desktopSettings'
 import {
@@ -80,7 +82,7 @@ const dirty = computed(
 defineExpose({ hasUnsavedChanges: () => dirty.value })
 
 function touchedKey(
-  category: import('@/domain/part-number/types').PartCategory,
+  category: import('@/domain/part-number').PartCategory,
   manufacturerKey: string
 ): string {
   return JSON.stringify([category, manufacturerKey])

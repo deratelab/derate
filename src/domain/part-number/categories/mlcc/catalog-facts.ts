@@ -1,3 +1,4 @@
+import { shiftDecimal } from '../../rule-core/semantics'
 /**
  * MLCC 品类事实层：提供权威 Decimal 十进制比较与 typed facts 契约。
  *
@@ -45,25 +46,8 @@ export function compareDecimal(a: string, b: string): -1 | 0 | 1 {
 /** number → 十进制字符串（展开指数；用于把请求数值与权威 Decimal 对齐） */
 export function decimalFromNumber(value: number): string | null {
   if (!Number.isFinite(value)) return null
-  const text = String(value)
-  const match = text.match(/^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i)
-  if (!match) return null
-  const sign = match[1]
-  const int = match[2]
-  const frac = match[3] ?? ''
-  const exp = Number(match[4] ?? 0)
-  let digits = int + frac
-  let point = int.length + exp
-  if (point <= 0) {
-    digits = '0'.repeat(1 - point) + digits
-    point = 1
-  } else if (point > digits.length) {
-    digits = digits + '0'.repeat(point - digits.length)
-  }
-  const nextInt = digits.slice(0, point).replace(/^0+(?=\d)/, '')
-  const nextFrac = digits.slice(point).replace(/0+$/, '')
-  const out = nextFrac ? nextInt + '.' + nextFrac : nextInt
-  return (sign && !/^0*(\.0*)?$/.test(out) ? '-' : '') + out
+  const [raw, exponent = '0'] = String(value).split('e')
+  return shiftDecimal(raw, Number(exponent))
 }
 
 export interface MlccTemperatureFact {

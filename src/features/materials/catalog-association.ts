@@ -3,12 +3,11 @@ import type {
   BusinessFact,
   BusinessDecision
 } from '@/features/materials/part-number/candidate-evaluation'
-import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
-import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business-parser'
+import { resolveManufacturerId, type RuleCandidate } from '@/domain/part-number'
+import type { BusinessParseMatch } from '@/domain/part-number/rule-core'
 import { parsedBusinessCandidate } from '@/features/materials/part-number/candidate-sources'
-import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
-import type { FieldComparison } from './verification'
-import type { LocalCatalogDetail, LocalCatalogItem } from './local-catalog'
+import type { FieldComparison } from '@/features/catalog-records/verification'
+import type { LocalCatalogDetail, LocalCatalogItem } from '@/features/catalog-records/local-catalog'
 
 export interface CatalogDetail {
   readonly runId: string

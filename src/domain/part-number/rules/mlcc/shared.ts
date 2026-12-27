@@ -3,7 +3,7 @@
  *
  * 编码映射表：厂商 MLCC 料号编码段 → 展示值（耐压码 / 介质码 / 尺寸码）。
  */
-import { formatCapacitance } from '@/shared/units/component-units'
+import { formatCapacitance } from '@/shared/units'
 
 /** 耐压编码 → 展示值（EIA 电压码，Murata/TDK 通用） */
 export const MLCC_VOLT: Record<string, string> = {

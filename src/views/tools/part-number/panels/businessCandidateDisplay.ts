@@ -1,6 +1,9 @@
 import { t, tr } from '@/composables/useLocale'
 import { materialViewLabel } from '../materialViewLabel'
-import { lifecycleAllowsAutoRecommendation } from '@/features/materials/part-number/catalog-authority'
+import {
+  isDiscontinuedLifecycleStatus,
+  lifecycleAllowsAutoRecommendation
+} from '@/features/catalog-records/record-facts'
 import {
   explicitRequirementCounts,
   isExplicitRequirement
@@ -19,13 +22,14 @@ import type { BusinessRunView } from '@/features/materials/engine'
 import type { BusinessRecommendation } from '@/features/materials/material-application'
 import type { BusinessSelection } from '@/features/materials/workbench-session'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business-parser'
-import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
-import type { SpecScoreItem } from '@/domain/part-number/types'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
+import type { BusinessParseMatch } from '@/domain/part-number/rule-core'
+import {
+  PART_CATEGORY_LABELS,
+  canonicalManufacturerName,
+  inductorDcrWarning,
+  type SpecScoreItem
+} from '@/domain/part-number'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
-import { isDiscontinuedLifecycleStatus } from '@/features/catalog-records/record-facts'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
 import {
   buildEntrySummary,
   buildResistorParseDescription,

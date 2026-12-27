@@ -1,13 +1,13 @@
 import type { BusinessRun, BusinessRunView } from './engine'
 import type { BusinessDecision, BusinessFact } from './part-number/candidate-evaluation'
-import type { PartCategory } from '@/domain/part-number/types'
+import type { PartCategory } from '@/domain/part-number'
 import type {
   AutomaticChoice,
   CandidateDisplayPage,
   CandidateGroupOffsets,
   PreferenceCapture
 } from './candidate-display'
-import type { CatalogDetailPage } from '@/features/catalog-records/association'
+import type { CatalogDetailPage } from '@/features/materials/catalog-association'
 export interface BusinessComputationPort {
   run(request: BusinessRun): Promise<BusinessRunView>
   page(id: string, offset: number, limit: number): Promise<readonly BusinessDecision[]>

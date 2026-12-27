@@ -45,7 +45,7 @@ module.exports = async function verifyFiles(page, receipt) {
 
   // Native protocol bridge injects faults/results; choose/consume, frame decode and file Worker remain real.
   await page.evaluate(async () => {
-    const { encodeFileFrame } = await import('/src/features/materials/files/frame.ts')
+    const { encodeFileFrame } = await import('/src/infrastructure/material-files/frame.ts')
     const probe = window.__filesProbe = { choices: [], saves: [], clips: [], artifacts: {}, pending: null }
     const native = window.__TAURI_INTERNALS__.invoke
     probe.importWorkers = 0
@@ -203,7 +203,7 @@ module.exports = async function verifyFiles(page, receipt) {
   await save('xlsx', 'ok')
   await page.getByText(/已导出 xlsx/).waitFor()
   const persisted = await page.evaluate(async () => {
-    const { decodeFileFrame } = await import('/src/features/materials/files/frame.ts')
+    const { decodeFileFrame } = await import('/src/infrastructure/material-files/frame.ts')
     const records = []
     for (const [i, format] of ['csv', 'xlsx'].entries()) {
       const { metadata, bytes } = decodeFileFrame(Uint8Array.from(window.__wbSaved[i].frame).buffer)
@@ -238,7 +238,7 @@ module.exports = async function verifyFiles(page, receipt) {
     await save(format, 'ok')
     await drawer.getByTestId('selection-output-notice').filter({ hasText: new RegExp('已导出 ' + format) }).waitFor()
     await page.evaluate(async (format) => {
-      const { decodeFileFrame } = await import('/src/features/materials/files/frame.ts')
+      const { decodeFileFrame } = await import('/src/infrastructure/material-files/frame.ts')
       const { metadata, bytes } = decodeFileFrame(Uint8Array.from(window.__wbSaved.at(-1).frame).buffer)
       await window.__filesProbe.addBytes('history-roundtrip-' + format, bytes, metadata.name, format)
     }, format)
@@ -302,7 +302,7 @@ module.exports = async function verifyFiles(page, receipt) {
   await bom().getByRole('button', { name: '导出审核表', exact: true }).click()
   await bom().getByText('已导出 BOM 审核表', { exact: true }).waitFor()
   await page.evaluate(async () => {
-    const { decodeFileFrame } = await import('/src/features/materials/files/frame.ts')
+    const { decodeFileFrame } = await import('/src/infrastructure/material-files/frame.ts')
     const { metadata, bytes } = decodeFileFrame(Uint8Array.from(window.__wbSaved.at(-1).frame).buffer)
     await window.__filesProbe.addBytes('reviewed-board', bytes, metadata.name, 'csv')
   })

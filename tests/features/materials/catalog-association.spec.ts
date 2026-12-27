@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
-import { catalogAssociationKey } from '@/features/catalog-records/association'
+import { catalogAssociationKey } from '@/features/materials/catalog-association'
 import {
   syntheticCatalogPair,
   syntheticCatalogSnapshot,

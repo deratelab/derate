@@ -15,7 +15,7 @@
 import type { PartDatabaseEntry } from './types'
 import type { ReferenceReason } from './types'
 import { normalizeQueryTokens } from './query-tokens'
-import { parseCurrent } from '@/shared/units/component-units'
+import { parseCurrent } from '@/shared/units'
 
 /** current 请求维度（四维固定，不得互相替代） */
 export type CurrentDimension = 'effective' | 'rated' | 'saturation' | 'rms'
@@ -355,6 +355,12 @@ export interface CandidateCurrents {
 
 /** 读取候选 label/current 字段（不派生 effective） */
 export function candidateCurrents(entry: PartDatabaseEntry): CandidateCurrents {
+  if (entry.numeric)
+    return {
+      rated: entry.numeric.ratedCurrentA,
+      saturation: entry.numeric.saturationCurrentA,
+      rms: entry.numeric.rmsCurrentA
+    }
   const specs = entry.specs ?? {}
   const read = (keys: readonly string[]): number | undefined => {
     for (const key of keys) {

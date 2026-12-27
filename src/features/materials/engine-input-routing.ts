@@ -10,18 +10,22 @@ import {
 } from './part-number/input-understanding'
 import { parsedBusinessCandidate, parsedBusinessFact } from './part-number/candidate-sources'
 import type { BusinessFact } from './part-number/candidate-evaluation'
-import type {
-  BusinessParseMatch,
-  BusinessParseResult
-} from '@/domain/part-number/rule-core/business-parser'
-import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
-import type { PartCategory, SpecScoreField } from '@/domain/part-number/types'
-import type { CandidateRequest } from '@/domain/part-number/request'
+import {
+  sameInterpretation,
+  type BusinessParseMatch,
+  type BusinessParseResult
+} from '@/domain/part-number/rule-core'
+import {
+  resolveManufacturerId,
+  type CandidateRequest,
+  type PartCategory,
+  type RuleRegistry,
+  type SpecScoreField
+} from '@/domain/part-number'
 import { projectResistorParams } from './part-number/categories/resistor/projection'
 import { projectMlccParams } from './part-number/categories/mlcc/projection'
 import { projectInductorParams } from './part-number/categories/inductor/projection'
 import { buildCandidateRequest } from './part-number/field-semantics'
-import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import type { SpecUnderstanding } from './part-number/spec-understanding-core'
 import type { BusinessRun } from './engine'
 import type { CatalogFactIndex } from './engine-pool-store'
@@ -77,21 +81,14 @@ export function filterDecodeByCategory(
   if (!category) return result
   const matches = result.matches.filter((match) => match.category === category)
   if (matches.length === result.matches.length) return result
-  const interpretations = new Set(
-    matches.map((match) =>
-      JSON.stringify([
-        match.ruleId,
-        match.category,
-        match.parameters
-          .map((parameter) => [parameter.name, parameter.value])
-          .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
-      ])
-    )
-  )
   return {
     ...result,
     matches,
-    status: interpretations.size > 1 ? 'ambiguous' : matches.length ? 'matched' : 'rejected',
+    status: matches.some((match) => !sameInterpretation(matches[0], match))
+      ? 'ambiguous'
+      : matches.length
+        ? 'matched'
+        : 'rejected',
     conflictingCategories: [
       ...new Set(
         result.matches.filter((match) => match.category !== category).map((match) => match.category)

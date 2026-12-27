@@ -5,7 +5,7 @@
  * 例：GRM188R71H104KA01 → 0603, 100nF, ±10%, 50V, X7R
  */
 import type { ManufacturerRule, ParsedParam } from '../../types'
-import { fmtMlccSize } from '@/shared/units/component-units'
+import { fmtMlccSize } from '@/shared/units'
 import { MLCC_VOLT, MLCC_DIEL, MLCC_TOL, parseCapacitanceCode } from './shared'
 
 /**

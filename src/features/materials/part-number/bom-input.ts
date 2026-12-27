@@ -1,4 +1,4 @@
-import { dcrFieldAtom } from './categories/inductor/projection'
+import { dcrFieldAtom } from '@/domain/part-number'
 import { resolveBomFieldRole } from './bom-field-roles'
 import type { StructuredBomField } from './input-context-core'
 import type { BomSpecFieldSpan } from './spec-understanding-core'

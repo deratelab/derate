@@ -1,19 +1,34 @@
+import {
+  LOCAL_CATALOG_PROTOCOL,
+  STATUS,
+  type LocalCatalogStatus,
+  type LocalCatalogUsage,
+  type LocalCatalogOrigin,
+  type LocalCatalogCounts,
+  type LocalCatalogMount,
+  type LocalCatalogSummary
+} from '@/shared/catalog'
+export {
+  LOCAL_CATALOG_PROTOCOL,
+  type LocalCatalogStatus,
+  type LocalCatalogUsage,
+  type LocalCatalogOrigin,
+  type LocalCatalogCounts,
+  type LocalCatalogMount,
+  type LocalCatalogHistory,
+  type LocalCatalogSummary
+} from '@/shared/catalog'
+import { equal } from '@/shared/immutable'
 /** Transport-independent Catalog 1.0 wire validation and evidence identity. */
 
-export const LOCAL_CATALOG_PROTOCOL = 'derate.catalog/1.0' as const
 export const LOCAL_CATALOG_PART_LIMIT = 20_000
 const MAX_PROJECTION_BYTES = 16 * 1024 * 1024
 const PAGE_SIZE = 200
 const HASH = /^[a-f0-9]{64}$/
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,63}$/
-const STATUS = ['verified', 'draft', 'tombstone'] as const
 const SCHEMAS = ['resistor', 'mlcc', 'inductor', 'mcu', 'dcdc', 'ldo', 'charger'] as const
-export type LocalCatalogStatus = (typeof STATUS)[number]
 export type CatalogSchemaKey = (typeof SCHEMAS)[number]
-export type LocalCatalogUsage = 'reference' | 'selection'
-export type LocalCatalogOrigin = 'external' | 'embedded'
 type JsonObject = Readonly<Record<string, unknown>>
-export type LocalCatalogCounts = Readonly<Record<LocalCatalogStatus, number>>
 
 export interface CatalogCustomParameter {
   readonly key: string
@@ -99,35 +114,6 @@ export interface CatalogSpecsBySchema {
   }
 }
 
-export interface LocalCatalogMount {
-  readonly packageId: string
-  readonly version: string
-  readonly archiveSha256: string
-  readonly sourceId: string
-  readonly usage: LocalCatalogUsage
-  readonly enabled: boolean
-  readonly priority: number
-  readonly generatedAt: string
-  readonly partCount: number
-  readonly origin: LocalCatalogOrigin
-  readonly counts?: LocalCatalogCounts
-  readonly shadowedCount?: number
-}
-export interface LocalCatalogHistory {
-  readonly packageId: string
-  readonly sourceId: string
-  readonly generatedAt: string
-  readonly versions: number
-}
-export interface LocalCatalogSummary {
-  readonly protocolVersion: typeof LOCAL_CATALOG_PROTOCOL
-  readonly generation: number
-  readonly mounts: readonly LocalCatalogMount[]
-  readonly history: readonly LocalCatalogHistory[]
-  readonly counts: LocalCatalogCounts
-  readonly snapshotKey: string
-  readonly legacyDetected?: boolean
-}
 export interface LocalCatalogRecord extends JsonObject {
   readonly mfr: string
   readonly mpn: string
@@ -441,30 +427,6 @@ export function sameLocalCatalogProjection(
   slim: LocalCatalogItem,
   detail: LocalCatalogDetail
 ): boolean {
-  const equal = (a: unknown, b: unknown): boolean => {
-    if (Object.is(a, b)) return true
-    if (Array.isArray(a) && Array.isArray(b)) {
-      return (
-        a.length === b.length && a.every((value: unknown, index: number) => equal(value, b[index]))
-      )
-    }
-    if (
-      a === null ||
-      b === null ||
-      typeof a !== 'object' ||
-      typeof b !== 'object' ||
-      Array.isArray(a) ||
-      Array.isArray(b)
-    )
-      return false
-    const x = a as JsonObject,
-      y = b as JsonObject
-    const keys = Object.keys(x)
-    return (
-      keys.length === Object.keys(y).length &&
-      keys.every((k) => Object.prototype.hasOwnProperty.call(y, k) && equal(x[k], y[k]))
-    )
-  }
   if (
     slim.partKey !== detail.partKey ||
     slim.packageId !== detail.packageId ||

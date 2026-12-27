@@ -9,7 +9,7 @@
 
 import type { ManufacturerRule, ParsedParam } from '../../types'
 import { getPower } from '../../package-config'
-import { ohmDisplayDecimals } from '@/shared/units/component-units'
+import { ohmDisplayDecimals } from '@/shared/units'
 import { GR_TOLERANCE_RUNTIME_CLASS, grToleranceText } from './gr-tolerance'
 
 // ═══════════════════════════════════════════

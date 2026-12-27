@@ -7,11 +7,7 @@ import type { ReferenceReason, VoltageReference } from '../../types'
 import type { CandidateRequest } from '../../request'
 import type { CategoryEvaluation, FieldStatusResult } from '../../candidate-facts'
 import { temperatureReason, toleranceReason, toleranceStatus } from '../../candidate-facts'
-import {
-  formatFractionalPower,
-  parsePower,
-  tolerancePercentOf
-} from '@/shared/units/component-units'
+import { formatFractionalPower, parsePower, tolerancePercentOf } from '@/shared/units'
 import { compareDecimal, decimalFromNumber } from '../mlcc/catalog-facts'
 import { extractResistorSpec } from './spec'
 import { GR_MWV_SOURCE, resolveEntryVoltageScope } from './voltage-reference'
@@ -35,6 +31,7 @@ export function resistorSpecFromRequest(request: CandidateRequest, raw: string):
 export const resistorSemantics: CategoryEvaluation = {
   category: 'resistor',
   entryCoreValue(entry) {
+    if (entry.numeric) return entry.numeric.resistanceOhm ?? NaN
     // 权威条目只读 typed facts（Decimal 原值），不用 PN 猜阻值。
     if (entry.catalogResistorFacts) {
       const raw = entry.catalogResistorFacts.resistanceOhm
@@ -142,7 +139,11 @@ export const resistorSemantics: CategoryEvaluation = {
           ? '±' + facts.tolerancePercent + '%'
           : (specs.tolerance ?? '')
         return {
-          status: toleranceStatus(request.capability.tolerance ?? '', actual),
+          status: toleranceStatus(
+            request.capability.tolerance ?? '',
+            actual,
+            entry.numeric ? (entry.numeric.tolerancePercent ?? null) : undefined
+          ),
           required: request.capability.tolerance ?? '',
           actual: actual || 'unknown'
         }
@@ -162,7 +163,9 @@ export const resistorSemantics: CategoryEvaluation = {
             actual: facts.ratedPowerW === null ? 'unknown' : facts.ratedPowerW + 'W'
           }
         }
-        const rated = parsePower(specs.power ?? '')
+        const rated = entry.numeric
+          ? (entry.numeric.ratedPowerW ?? 0)
+          : parsePower(specs.power ?? '')
         return {
           status:
             rated <= 0 ? 'unknown' : rated >= (request.capability.power ?? 0) ? 'met' : 'unmet',

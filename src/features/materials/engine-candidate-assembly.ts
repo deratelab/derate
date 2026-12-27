@@ -5,13 +5,16 @@ import {
   type BusinessFact
 } from './part-number/candidate-evaluation'
 import { generatedBusinessFact, parsedBusinessCandidate } from './part-number/candidate-sources'
-import type {
-  BusinessParseMatch,
-  BusinessParseResult
-} from '@/domain/part-number/rule-core/business-parser'
-import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
-import type { CandidateRequest } from '@/domain/part-number/request'
-import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import {
+  sameInterpretation,
+  type BusinessParseMatch,
+  type BusinessParseResult
+} from '@/domain/part-number/rule-core'
+import {
+  resolveManufacturerId,
+  type CandidateRequest,
+  type RuleRegistry
+} from '@/domain/part-number'
 import { localCatalogPartKey, trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import {
   localCatalogRuleConflict,
@@ -25,7 +28,7 @@ import {
   catalogAssociationKey,
   associationRuleCandidate,
   type CatalogDetailPage
-} from '@/features/catalog-records/association'
+} from '@/features/materials/catalog-association'
 import type { BusinessRun } from './engine'
 import type {
   CatalogFactIndex,
@@ -339,26 +342,24 @@ function equivalentTargetFacts(
   matches: readonly BusinessParseMatch[],
   toParsedFact: (match: BusinessParseMatch) => BusinessFact
 ): readonly BusinessFact[] {
-  const groups = new Map<string, BusinessParseMatch[]>()
+  const groups: BusinessParseMatch[][] = []
   for (const match of matches) {
-    const key = JSON.stringify([
-      match.ruleId,
-      match.ruleVersion,
-      match.contentHash,
-      match.sourceModule,
-      match.category,
-      match.manufacturer,
-      match.series,
-      match.partNumber,
-      match.provenance,
-      match.skuVerified,
-      match.parameters.map((parameter) => JSON.stringify([parameter.name, parameter.value])).sort()
-    ])
-    const group = groups.get(key)
+    const group = groups.find(
+      ([first]) =>
+        sameInterpretation(first, match) &&
+        first.ruleVersion === match.ruleVersion &&
+        first.contentHash === match.contentHash &&
+        first.sourceModule === match.sourceModule &&
+        first.manufacturer === match.manufacturer &&
+        first.series === match.series &&
+        first.partNumber === match.partNumber &&
+        first.provenance === match.provenance &&
+        first.skuVerified === match.skuVerified
+    )
     if (group) group.push(match)
-    else groups.set(key, [match])
+    else groups.push([match])
   }
-  return [...groups.values()].map((evidence) => {
+  return groups.map((evidence) => {
     const fact = toParsedFact(evidence[0])
     return evidence.length === 1
       ? fact

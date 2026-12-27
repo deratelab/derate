@@ -1,3 +1,4 @@
+import { shiftDecimal } from '@/domain/part-number'
 /** Catalog rule comparison types and decimal normalization. */
 export interface FieldComparison {
   readonly field: string
@@ -13,12 +14,5 @@ export function decimalKey(value: unknown): string | null {
   if (!match) return null
   const exponent = Number(match[4] ?? 0) - (match[3]?.length ?? 0)
   if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 1000) return null
-  let digits = (match[2] + (match[3] ?? '')).replace(/^0+/, '')
-  if (!digits) return '0'
-  let power = exponent
-  while (digits.endsWith('0')) {
-    digits = digits.slice(0, -1)
-    power += 1
-  }
-  return `${match[1]}${digits}e${power}`
+  return shiftDecimal(match[1] + match[2] + (match[3] ?? ''), exponent)
 }

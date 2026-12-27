@@ -1,5 +1,5 @@
 import type { LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
-import { holdLocalCatalogDetails } from '@/infrastructure/catalog/read'
+import { holdLocalCatalogDetails } from '@/features/catalog/read'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import type { BusinessComputationPort } from './worker-client'
 import type { BusinessRunView } from './engine'

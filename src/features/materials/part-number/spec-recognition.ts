@@ -1,26 +1,24 @@
-import type { PartCategory } from '@/domain/part-number/types'
-import { matchCategoryName, normalizeCategoryLookupKey } from '@/domain/part-number/category-labels'
+import type { PartCategory } from '@/domain/part-number'
+import { matchCategoryName } from '@/domain/part-number'
+import { normalizeLabelKey } from '@/shared/labels'
 import {
   mapSpecWidthCharacters,
   normalizeSpecAtomWidth,
   parseBareDcrValue,
   parseDcrValue,
   formatOhm
-} from '@/shared/units/component-units'
+} from '@/shared/units'
 import {
   extractResistorSpec,
   hasAmbiguousResistorSpecColumn,
   isMalformedResistorCoreExpression,
   readInvalidResistorSpecColumnCore
-} from '@/domain/part-number/categories/resistor/spec'
+} from '@/domain/part-number'
 import { classifyToken, categoryDelimitedValue, isWholeResistanceValueToken } from './search-query'
-import { isTcrLabel } from '@/domain/part-number/capability-model'
+import { isTcrLabel } from '@/domain/part-number'
 import { resolveBomFieldRole } from './bom-field-roles'
-import { malformedUnderscoreSpecParts } from '@/domain/part-number/query-tokens'
-import {
-  MANUFACTURER_IDENTITIES,
-  type ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
+import { malformedUnderscoreSpecParts } from '@/domain/part-number'
+import { MANUFACTURER_IDENTITIES, type ManufacturerId } from '@/domain/part-number'
 import {
   type UnsupportedDeviceKind,
   type SpecFieldName,
@@ -65,7 +63,7 @@ function buildSourceManufacturerWords(): ReadonlyMap<string, ManufacturerId> {
   for (const identity of MANUFACTURER_IDENTITIES) {
     for (const alias of identity.aliases) {
       for (const part of aliasParts(alias)) {
-        const key = normalizeCategoryLookupKey(part)
+        const key = normalizeLabelKey(part)
         if (!key) continue
         const ids = byWord.get(key) ?? []
         if (!ids.includes(identity.id)) ids.push(identity.id)
@@ -82,11 +80,11 @@ function buildSourceManufacturerWords(): ReadonlyMap<string, ManufacturerId> {
 
 /** 是否身份表别名中的已知来源词（含未唯一授权词也按来源词保留，但不给 ID） */
 export function isKnownSourceWord(token: string): boolean {
-  const key = normalizeCategoryLookupKey(token)
+  const key = normalizeLabelKey(token)
   if (!key) return false
   for (const identity of MANUFACTURER_IDENTITIES) {
     for (const alias of identity.aliases) {
-      if (aliasParts(alias).some((part) => normalizeCategoryLookupKey(part) === key)) return true
+      if (aliasParts(alias).some((part) => normalizeLabelKey(part) === key)) return true
     }
   }
   return false
@@ -94,14 +92,14 @@ export function isKnownSourceWord(token: string): boolean {
 
 /** 来源厂家词识别（整 token 归一化精确匹配；未授权歧义词返回 null） */
 export function sourceManufacturerWord(token: string): ManufacturerId | null {
-  return SOURCE_MANUFACTURER_WORDS.get(normalizeCategoryLookupKey(token)) ?? null
+  return SOURCE_MANUFACTURER_WORDS.get(normalizeLabelKey(token)) ?? null
 }
 
 /** 有界属性识别 */
 export function recognizeAttribute(token: string): RecognizedAttribute['key'] | null {
-  const key = normalizeCategoryLookupKey(token)
+  const key = normalizeLabelKey(token)
   for (const [attribute, words] of ATTRIBUTE_WORDS) {
-    if (words.some((word) => normalizeCategoryLookupKey(word) === key)) return attribute
+    if (words.some((word) => normalizeLabelKey(word) === key)) return attribute
   }
   return null
 }
@@ -169,7 +167,7 @@ export function detectUnsupportedDevice(
       pendingTcrValue = true
       continue
     }
-    const key = normalizeCategoryLookupKey(labeled ? labeled[2] : text)
+    const key = normalizeLabelKey(labeled ? labeled[2] : text)
     if (pendingTcrValue) {
       pendingTcrValue = false
       // TCR的NTC/PTC值不是类型证据；明确的中文器件名称不因此被吞掉。
@@ -286,7 +284,7 @@ export function malformedUnderscoreFieldOfToken(token: string): SpecFieldName | 
  */
 function hasInductorContext(tokens: readonly string[]): boolean {
   for (const token of tokens) {
-    if (DCR_LABELS.has(normalizeCategoryLookupKey(token))) return true
+    if (DCR_LABELS.has(normalizeLabelKey(token))) return true
     if (matchCategoryName(token) === 'inductor') return true
     const inductorScratch = emptyQuery()
     if (
@@ -316,7 +314,7 @@ export function collectCategoryEvidence(
       pendingDcr = false
       continue
     }
-    if (DCR_LABELS.has(normalizeCategoryLookupKey(token))) {
+    if (DCR_LABELS.has(normalizeLabelKey(token))) {
       pendingDcr = true
       continue
     }

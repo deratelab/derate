@@ -7,8 +7,8 @@
  *
  * 说明：本模块只服务模糊搜索路径，不改变解析、规格匹配与 BOM 的既有语义。
  */
-import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
-import { normalizeDielectricKey } from './categories/mlcc/spec'
+import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number'
+import { normalizeDielectricKey } from '@/domain/part-number'
 import {
   RE_RESISTOR_FORM_CORE,
   extractResistorSpec,
@@ -17,8 +17,8 @@ import {
   isResistorSpecColumnShape,
   readResistorSpecColumn,
   resistorPackageAliasOf
-} from '@/domain/part-number/categories/resistor/spec'
-import { CATEGORY_SYNONYMS, matchCategoryName } from '@/domain/part-number/category-labels'
+} from '@/domain/part-number'
+import { CATEGORY_SYNONYMS, matchCategoryName } from '@/domain/part-number'
 import {
   parseCapacitance,
   parseCurrent,
@@ -28,7 +28,7 @@ import {
   parseVoltage,
   normalizeSpecAtomWidth,
   normalizeToleranceExpression
-} from '@/shared/units/component-units'
+} from '@/shared/units'
 import {
   isTcrLabel,
   consumeCurrentLabel,
@@ -42,10 +42,10 @@ import {
   type RequestError,
   type TemperatureRequest,
   type TcrValue
-} from '@/domain/part-number/capability-model'
+} from '@/domain/part-number'
 
-import { normalizeQueryTokens, normalizeSeriesToken } from '@/domain/part-number/query-tokens'
-export { normalizeQueryTokens } from '@/domain/part-number/query-tokens'
+import { normalizeQueryTokens, normalizeSeriesToken } from '@/domain/part-number'
+export { normalizeQueryTokens } from '@/domain/part-number'
 
 /** EIA 封装码（含 GR 编码使用的 0100/0105） */
 const EIA_SIZE = /^(?:01005|0100|0105|0201|0402|0603|0805|1206|1210|1812|2010|2512)$/

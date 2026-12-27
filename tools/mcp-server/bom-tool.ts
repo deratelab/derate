@@ -8,7 +8,7 @@ import { createAllEnabledPolicySnapshot, resolveManufacturerId } from '@/domain/
 import type { PartCategory } from '@/domain/part-number/types'
 import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
 import { ruleCatalogKey, verifyLocalCatalogFact } from '@/features/catalog-records/local-catalog-projection'
-import { associationRuleCandidate } from '@/features/catalog-records/association'
+import { associationRuleCandidate } from '@/features/materials/catalog-association'
 import { localCatalogPartKey, type LocalCatalogItem, type LocalCatalogStatus } from '@/features/catalog-records/local-catalog'
 import { classifyCatalogRecordFacts } from '@/features/catalog-records/record-facts'
 import { catalogBridgeErrorCode, type CatalogBatchRequest, type CatalogBatchResult, type CatalogRecord } from './catalog-bridge'

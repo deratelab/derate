@@ -420,8 +420,8 @@ describe('domain 依赖方向（TS AST 取证）', () => {
   it('tolerance normalizer 归 units 叶层，结果类型直接来自 canonical 类型层', () => {
     // P3：评分/能力比较事实移到 candidate-facts，normalizer 仍只来自 units 叶层
     const facts = edgesOf('src/domain/part-number/candidate-facts.ts')
-    const unitsEdges = facts.filter((e) => e.to === '@/shared/units/component-units')
-    expect(unitsEdges, 'normalizer 只能来自 utils 叶层').toHaveLength(1)
+    const unitsEdges = facts.filter((e) => e.to === '@/shared/units')
+    expect(unitsEdges, 'normalizer 只能来自 units 公共入口').toHaveLength(1)
     expect(unitsEdges[0].kind).toBe('value')
     expect(unitsEdges[0].names).toContain('normalizeToleranceKey')
     for (const file of ['src/domain/part-number/candidate-facts.ts', 'src/features/materials/part-number/field-semantics.ts']) {

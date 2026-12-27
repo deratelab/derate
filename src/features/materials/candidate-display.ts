@@ -1,10 +1,8 @@
-import type { CandidateRequest } from '@/domain/part-number/request'
-import type { ManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import type { CandidateRequest, ManufacturerId, PartCategory } from '@/domain/part-number'
 import { judgePermitted, type PoolJudgment } from './part-number/candidate-ranking'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
-import { lifecycleAllowsAutoRecommendation } from './part-number/catalog-authority'
+import { lifecycleAllowsAutoRecommendation } from '@/features/catalog-records/record-facts'
 import type { BusinessDecision } from './part-number/candidate-evaluation'
-import type { PartCategory } from '@/domain/part-number/types'
 import {
   autoRecommendationIdentityForEntry,
   decideAutoRecommendation,

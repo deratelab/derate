@@ -1,31 +1,32 @@
 /** Target candidate evaluation: one comparison per fact, explicit sources, full pool before paging. */
 import { localCatalogPartKey, trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
-import type { PartDatabaseEntry, PartCategory, SpecScoreField } from '@/domain/part-number/types'
-import type { CandidateRequest } from '@/domain/part-number/request'
-import {
-  computeCandidateFacts,
-  isComparisonCompatible,
-  prepareCandidateValues,
-  type PreparedCandidateValues,
-  hasCategoryCore,
-  matchesCoreValue,
-  type CandidateFacts,
-  type CategoryEvaluation
-} from '@/domain/part-number/candidate-facts'
-import { resistorSemantics } from '@/domain/part-number/categories/resistor/semantics'
-import { mlccSemantics } from './categories/mlcc/semantics'
-import { inductorSemantics } from './categories/inductor/semantics'
 import {
   candidatePartKey,
+  computeCandidateFacts,
+  hasCategoryCore,
+  inductorSemantics,
+  isComparisonCompatible,
   isManufacturerEnabled,
+  matchesCoreValue,
+  mlccSemantics,
+  prepareCandidateValues,
   resolveEntryManufacturerId,
+  resolveGiantohmResistorSeries,
   resolveManufacturerId,
+  type BusinessFact,
+  type CandidateFacts,
+  type CandidateRequest,
+  type CategoryEvaluation,
+  type ManufacturerId,
   type ManufacturerPolicySnapshot,
-  type ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
-import { normalizeSize } from '@/shared/units/component-units'
-import { resolveGiantohmResistorSeries } from '@/domain/part-number/rule-core/capabilities'
+  type PartCategory,
+  type PartDatabaseEntry,
+  type PreparedCandidateValues,
+  type SpecScoreField
+} from '@/domain/part-number'
+import { resistorSemantics } from '@/domain/part-number/rule-core'
+import { normalizeSize } from '@/shared/units'
 
 import {
   markGroupLeaders,
@@ -39,19 +40,7 @@ const semantics: Readonly<Partial<Record<PartCategory, CategoryEvaluation>>> = O
   mlcc: mlccSemantics,
   inductor: inductorSemantics
 })
-export interface BusinessFact {
-  readonly parameterSupport: 'supported' | 'opaque'
-  readonly identity: string
-  readonly source:
-    | 'catalog-local'
-    | 'bundled-unverified'
-    | 'rule-generated'
-    | 'rule-parsed'
-    | 'manual-unverified'
-    | 'history-only'
-  readonly entry: PartDatabaseEntry
-  readonly evidence: Readonly<Record<string, unknown>>
-}
+export type { BusinessFact } from '@/domain/part-number'
 export interface BusinessDecision {
   readonly fact: BusinessFact
   readonly comparison: CandidateFacts

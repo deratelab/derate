@@ -14,13 +14,13 @@ import { computed, reactive, ref, watch } from 'vue'
 import { locale, setLocale, tr, t } from '@/composables/useLocale'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import {
   PART_CATEGORIES,
+  PART_CATEGORY_LABELS,
   defaultManufacturerConfig,
   manufacturersForCategory,
   type ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
+} from '@/domain/part-number'
 import { useDesktopSettingsStoreWithOut } from './desktopSettings'
 import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '@/app/router/settings-navigation'
 import ManufacturerPreferences from './ManufacturerPreferences.vue'

@@ -85,9 +85,9 @@ const implementation = Object.fromEntries([
   'src/features/materials/part-number/candidate-sources.ts',
   'src/features/materials/part-number/candidate-evaluation.ts',
   'src/features/materials/part-number/input-understanding.ts',
-  'src/features/materials/part-number/categories/inductor/spec.ts',
+  'src/domain/part-number/categories/inductor/spec.ts',
   'src/features/materials/part-number/categories/inductor/projection.ts',
-  'src/features/materials/part-number/categories/inductor/semantics.ts',
+  'src/domain/part-number/categories/inductor/semantics.ts',
   'tests/fixtures/part-number/synthetic-catalog/parts.json',
   'src/domain/part-number/manufacturer-policy.ts',
   'src/domain/part-number/rules/inductor/tdk.definitions.ts'

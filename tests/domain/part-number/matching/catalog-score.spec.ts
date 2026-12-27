@@ -338,6 +338,8 @@ it('preserves decoded DCR below the decimal display range without granting rule 
   })
   expect(candidate.entry.catalogInductorFacts).toBeUndefined()
   expect(candidate.entry.specs.dcr).toBe('0.00000001Ω')
+  candidate.entry.specs.dcr = '20Ω'
+  candidate.entry.specs.inductance = '20H'
   const [row] = pool(coilRequest, [candidate], ['value', 'dcr']).page(0, 1)
   expect(row.comparison.specMatch?.score).toBe(1)
   expect(row.eligibleForVerifiedSelection).toBe(false)
@@ -406,4 +408,24 @@ it('separates catalogInductorFacts from rule and text sources and preserves lega
   expect(ownedRow.comparison.specMatch?.score).toBe(60 / 70)
   expect(ownedRow.comparison.capabilityReasons).toMatchObject([{ field: 'dcr', actual: 'unknown' }])
   expect(ownedRow.eligibleForVerifiedSelection).toBe(false)
+})
+
+
+it('uses projected Catalog current and inductance even when display labels disagree', () => {
+  const candidate = structuredClone(coil)
+  candidate.entry.specs.inductance = '20H'
+  candidate.entry.specs.ratedCurrent = '0.1A'
+  const request = { ...coilRequest, capability: { current: { rated: 1.5 } } }
+  const [row] = pool(request, [candidate], ['value', 'current']).page(0, 1)
+  expect(row.comparison.specMatch?.score).toBe(1)
+})
+
+it.each([undefined, -1, 0])('does not invent a rated current from display text for %s', (ratedCurrentA) => {
+  const candidate = catalogFactFixture('inductor', 0, {
+    overrides: { specs: { inductanceH: 1e-6, ...(ratedCurrentA === undefined ? {} : { ratedCurrentA }) } }
+  }).fact
+  candidate.entry.specs.ratedCurrent = '10A'
+  const request = { ...coilRequest, capability: { current: { rated: 1.5 } } }
+  const [row] = pool(request, [candidate], ['value', 'current']).page(0, 1)
+  expect(row.comparison.capabilityReasons).toMatchObject([{ actual: 'unknown' }])
 })

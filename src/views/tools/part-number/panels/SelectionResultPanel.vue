@@ -15,9 +15,8 @@ import { ArrowDown, CopyDocument } from '@element-plus/icons-vue'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
 import { dcrWarningText, selectionTone } from './businessCandidateDisplay'
-import { comparisonMatchState } from '@/domain/part-number/candidate-facts'
+import { comparisonMatchState, inductorDcrWarning } from '@/domain/part-number'
 import type { WorkbenchSnapshot } from '@/features/materials/workbench-session'
-import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
 import { businessSelectionOutput } from '@/features/materials/selection-output'
 import {
   columnAvailable,

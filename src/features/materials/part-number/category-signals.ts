@@ -1,4 +1,4 @@
-import type { PartCategory, ParsedPart } from '@/domain/part-number/types'
+import type { PartCategory, ParsedPart } from '@/domain/part-number'
 export type CategorySignalSource = 'pn-rule' | 'unit' | 'keyword' | 'category-name'
 export interface CategorySignal {
   category: PartCategory

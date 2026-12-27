@@ -1,5 +1,7 @@
+import { equal } from '@/shared/immutable'
 import { invoke } from '@tauri-apps/api/core'
 import {
+  sameLocalCatalogProjection,
   beginLocalCatalogSnapshot,
   decodeLocalCatalogDetail,
   localCatalogSummary,
@@ -15,7 +17,7 @@ import {
   projectLocalCatalog,
   type LocalCatalogRules
 } from '@/features/catalog-records/local-catalog-projection'
-import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
+import type { BusinessFact } from '@/domain/part-number'
 
 /** The only read/lease mapping for generation-fenced Catalog snapshots. */
 export async function readLocalCatalogSummary(
@@ -55,12 +57,29 @@ export async function readLocalCatalogDetail(
   return decodeLocalCatalogDetail(raw, key)
 }
 
+/** Resolve the exact live projection, never a retained explanatory lease. */
+export async function hydrateCurrentCatalogFact(
+  candidate: BusinessFact,
+  facts: readonly BusinessFact[],
+  purpose: 'selection' | 'linkage'
+): Promise<BusinessFact> {
+  const current = facts.find((fact) => fact.identity === candidate.identity)
+  if (!current || !equal(current, candidate))
+    throw new Error(
+      purpose === 'selection'
+        ? 'catalog-local-projection-invalid'
+        : 'catalog-local-refresh-required'
+    )
+  return hydrateLocalCatalogFact(current, invoke, purpose)
+}
 export async function hydrateLocalCatalogFact(
   fact: BusinessFact,
-  call: typeof invoke = invoke
+  call: typeof invoke = invoke,
+  purpose: 'selection' | 'linkage' = 'selection'
 ): Promise<BusinessFact> {
   if (fact.source !== 'catalog-local') return fact
-  if (!mayAuthorizeLocalCatalog(fact)) throw new Error('catalog-local-authorization-invalid')
+  if (purpose === 'selection' && !mayAuthorizeLocalCatalog(fact))
+    throw new Error('catalog-local-authorization-invalid')
   const item = fact.evidence.localCatalogItem as LocalCatalogItem
   const { partKey, packageId, version, archiveSha256 } = item
   const catalogDetail = await readLocalCatalogDetail(
@@ -74,7 +93,11 @@ export async function hydrateLocalCatalogFact(
     call
   )
   const hydrated = { ...fact, evidence: { ...fact.evidence, catalogDetail } }
-  if (!hasVerifiedLocalCatalogFact(hydrated)) throw new Error('catalog-local-evidence-invalid')
+  if (purpose === 'linkage') {
+    if (!sameLocalCatalogProjection(item, catalogDetail))
+      throw new Error('catalog-local-refresh-required')
+  } else if (!hasVerifiedLocalCatalogFact(hydrated))
+    throw new Error('catalog-local-evidence-invalid')
   return hydrated
 }
 

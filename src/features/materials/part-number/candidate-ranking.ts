@@ -1,23 +1,18 @@
-import { resolveGiantohmResistorSeries } from '@/domain/part-number/rule-core/capabilities'
-import type { CandidateRequest } from '@/domain/part-number/request'
-import type { PartDatabaseEntry, SpecScoreItem } from '@/domain/part-number/types'
 import {
   candidateCurrents,
-  resolveEffectiveCurrentLimit
-} from '@/domain/part-number/capability-model'
-import {
+  inductorDcrWarning,
+  readInductorDcr,
+  resolveEffectiveCurrentLimit,
+  resolveGiantohmResistorSeries,
   resolveManufacturerId,
-  type ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
-import {
-  normalizeSize,
-  parsePower,
-  parseVoltage,
-  tolerancePercentOf
-} from '@/shared/units/component-units'
+  type CandidateRequest,
+  type ManufacturerId,
+  type PartDatabaseEntry,
+  type SpecScoreItem
+} from '@/domain/part-number'
+import { normalizeSize, parsePower, parseVoltage, tolerancePercentOf } from '@/shared/units'
 import type { BusinessDecision } from './candidate-evaluation'
-import { lifecycleAllowsAutoRecommendation } from './catalog-authority'
-import { inductorDcrWarning, readInductorDcr } from './categories/inductor/projection'
+import { lifecycleAllowsAutoRecommendation } from '@/features/catalog-records/record-facts'
 
 const resistorPreset = { sizes: ['0402', '0201', '0603'], tolerance: [5, 1] }
 const capacitorPreset = { dielectric: ['X5R'], voltage: [6.3, 10, 16, 25, 50] }
@@ -28,12 +23,21 @@ function position<T>(values: T[], value: T | null) {
   return index < 0 ? values.length : index
 }
 
+function ratedVoltage(entry: PartDatabaseEntry) {
+  if (entry.numeric) return entry.numeric.ratedVoltageV ?? 0
+  return entry.catalogFacts
+    ? Number(entry.catalogFacts.ratedVoltageV)
+    : parseVoltage(entry.specs.voltage ?? '')
+}
+
 export function ratedPower(entry: PartDatabaseEntry) {
+  if (entry.numeric) return entry.numeric.ratedPowerW ?? null
   const facts = entry.catalogResistorFacts
   return facts ? Number(facts.ratedPowerW) || null : parsePower(entry.specs.power ?? '') || null
 }
 
 export function tolerance(entry: PartDatabaseEntry) {
+  if (entry.numeric) return entry.numeric.tolerancePercent ?? null
   const facts = entry.catalogResistorFacts ?? entry.catalogFacts
   if (facts) return facts.tolerancePercent === null ? null : Number(facts.tolerancePercent)
   return tolerancePercentOf(entry.specs.tolerance ?? '')
@@ -172,9 +176,7 @@ export function specificationKey(
     entry.specs.dielectric ??
     ''
   ).toUpperCase()
-  const volts = entry.catalogFacts
-    ? Number(entry.catalogFacts.ratedVoltageV)
-    : parseVoltage(entry.specs.voltage ?? '')
+  const volts = ratedVoltage(entry)
   const minimum = request.category === 'mlcc' ? request.capability.voltage : undefined
   const preset =
     request.category === 'resistor'
@@ -332,9 +334,7 @@ function fixedSpecifications(entry: PartDatabaseEntry, request: CandidateRequest
   if (entry.category === 'mlcc')
     values.push(
       (entry.catalogFacts?.dielectric?.code ?? entry.specs.dielectric ?? '').toUpperCase(),
-      entry.catalogFacts
-        ? Number(entry.catalogFacts.ratedVoltageV) || null
-        : parseVoltage(entry.specs.voltage ?? '') || null
+      ratedVoltage(entry) || null
     )
   if (entry.category === 'inductor') {
     if (cap.dcrLimit) values.push(readInductorDcr(entry))

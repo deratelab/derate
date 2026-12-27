@@ -1,7 +1,6 @@
 import { tr, t } from '@/composables/useLocale'
 import { materialViewLabel } from './materialViewLabel'
-import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
+import { PART_CATEGORY_LABELS, type RuleCategory as PartCategory } from '@/domain/part-number'
 import { type SelectionActions } from './selectionActions'
 import type { Ref } from 'vue'
 import type { BusinessInput } from '@/features/materials/engine'

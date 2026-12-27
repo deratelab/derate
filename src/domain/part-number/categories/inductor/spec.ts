@@ -14,7 +14,7 @@ import {
   parseDcr,
   parseDcrValue,
   parseInductance
-} from '@/shared/units/component-units'
+} from '@/shared/units'
 import {
   parseCurrentField,
   type CurrentRequest,

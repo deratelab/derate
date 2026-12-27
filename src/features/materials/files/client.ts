@@ -1,16 +1,10 @@
-import { isSpreadsheetFileFormat, rejectLegacyXls, type SpreadsheetFileFormat } from './format'
+import {
+  isSpreadsheetFileFormat,
+  rejectLegacyXls,
+  type NativeImportArtifact,
+  type ImportPort
+} from '@/shared/spreadsheet'
 import type { FileFormat, ImportedSheet, ImportLayout } from './parser'
-export interface NativeImportArtifact {
-  readonly name: string
-  readonly format: SpreadsheetFileFormat
-  readonly sha256: string
-  readonly bytes: Uint8Array
-}
-/** An artifact is obtained only through the native grant port, never a frontend path. */
-export interface ImportPort {
-  choose(allowTsv?: boolean): Promise<string | null>
-  consume(token: string, signal?: AbortSignal): Promise<NativeImportArtifact>
-}
 export class FileService {
   private active: AbortController | null = null
   constructor(private readonly native: ImportPort) {}

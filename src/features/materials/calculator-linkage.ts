@@ -10,20 +10,25 @@
 import { shallowRef, type ShallowRef } from 'vue'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
-import { readLocalCatalogDetail } from '@/infrastructure/catalog/read'
+import { hydrateCurrentCatalogFact } from '@/features/catalog/read'
 import {
   hasVerifiedLocalCatalogFact,
   ruleCatalogKey
 } from '@/features/catalog-records/local-catalog-projection'
 import {
-  sameLocalCatalogProjection,
   type CatalogCustomParameter,
   type LocalCatalogDetail,
   type LocalCatalogItem
 } from '@/features/catalog-records/local-catalog'
-import { supportsPassiveLinkage } from '@/domain/part-number'
-import { CURRENT_VALUE, parseCurrentAmps } from '@/domain/part-number/capability-model'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import {
+  CURRENT_VALUE,
+  canonicalManufacturerName,
+  extractResistorSpec,
+  inductorDcrWarning,
+  parseCurrentAmps,
+  readInductorDcr,
+  supportsPassiveLinkage
+} from '@/domain/part-number'
 import {
   parseCapacitance,
   parseCurrent,
@@ -32,9 +37,7 @@ import {
   parseInductance,
   parsePower,
   parseVoltage
-} from '@/shared/units/component-units'
-import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
-import { inductorDcrWarning, readInductorDcr } from './part-number/categories/inductor/projection'
+} from '@/shared/units'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import type { CalculatorLinkageFormFields } from './calculator-linkage-contract'
 
@@ -400,9 +403,10 @@ export function extractReversePassiveData(
   }
 
   const specs = fact.entry.specs ?? {}
+  const numeric = fact.entry.numeric
   const detail = fact.evidence?.catalogDetail as LocalCatalogDetail | undefined
   const localItem = fact.evidence?.localCatalogItem as LocalCatalogItem | undefined
-  const rawSpecs = (detail?.record.specs ?? localItem?.record.specs ?? {}) as Record<
+  const rawSpecs = (detail?.record.specs ?? localItem?.record.specs ?? numeric ?? {}) as Record<
     string,
     unknown
   >
@@ -422,7 +426,7 @@ export function extractReversePassiveData(
     ) {
       const v = Number(fact.entry.catalogResistorFacts.resistanceOhm)
       if (Number.isFinite(v) && v >= 0) patch.resistanceOhm = v
-    } else if (specs.resistance) {
+    } else if (!numeric && specs.resistance) {
       const parsed = extractResistorSpec(specs.resistance)
       if (parsed && (parsed.resistance > 0 || parsed.resistanceSpecified)) {
         patch.resistanceOhm = parsed.resistance
@@ -448,7 +452,7 @@ export function extractReversePassiveData(
     } else if (fact.entry.catalogResistorFacts?.ratedPowerW) {
       const p = Number(fact.entry.catalogResistorFacts.ratedPowerW)
       if (Number.isFinite(p) && p > 0) patch.ratedPowerW = p
-    } else if (specs.power) {
+    } else if (!numeric && specs.power) {
       const p = parsePower(specs.power)
       if (Number.isFinite(p) && p > 0) patch.ratedPowerW = p
     }
@@ -462,7 +466,7 @@ export function extractReversePassiveData(
     } else if (fact.entry.catalogFacts?.capacitanceF) {
       const c = Number(fact.entry.catalogFacts.capacitanceF)
       if (Number.isFinite(c) && c > 0) patch.capacitanceF = c
-    } else if (specs.capacitance) {
+    } else if (!numeric && specs.capacitance) {
       const c = parseCapacitance(specs.capacitance)
       if (Number.isFinite(c) && c > 0) patch.capacitanceF = c
     }
@@ -490,7 +494,7 @@ export function extractReversePassiveData(
     } else if (fact.entry.catalogFacts?.ratedVoltageV) {
       const v = Number(fact.entry.catalogFacts.ratedVoltageV)
       if (Number.isFinite(v) && v > 0) patch.ratedVoltageV = v
-    } else if (specs.voltage) {
+    } else if (!numeric && specs.voltage) {
       const v = parseVoltage(specs.voltage)
       if (Number.isFinite(v) && v > 0) patch.ratedVoltageV = v
     }
@@ -508,7 +512,7 @@ export function extractReversePassiveData(
       rawSpecs.inductanceH > 0
     ) {
       patch.inductanceH = rawSpecs.inductanceH
-    } else if (specs.inductance) {
+    } else if (!numeric && specs.inductance) {
       const l = parseInductance(specs.inductance)
       if (Number.isFinite(l) && l > 0) patch.inductanceH = l
     }
@@ -534,7 +538,7 @@ export function extractReversePassiveData(
       rawSpecs.saturationCurrentA > 0
     ) {
       patch.saturationCurrentA = rawSpecs.saturationCurrentA
-    } else if (specs.saturationCurrent) {
+    } else if (!numeric && specs.saturationCurrent) {
       const isat = parseCurrent(specs.saturationCurrent)
       if (Number.isFinite(isat) && isat > 0) patch.saturationCurrentA = isat
     } else {
@@ -548,7 +552,9 @@ export function extractReversePassiveData(
       rawSpecs.rmsCurrentA > 0
     ) {
       patch.rmsCurrentA = rawSpecs.rmsCurrentA
-    } else if (specs.rmsCurrent) {
+    } else if (numeric?.rmsCurrentA !== undefined) {
+      patch.rmsCurrentA = numeric.rmsCurrentA
+    } else if (!numeric && specs.rmsCurrent) {
       const irms = parseCurrent(specs.rmsCurrent)
       if (Number.isFinite(irms) && irms > 0) patch.rmsCurrentA = irms
     } else {
@@ -562,7 +568,7 @@ export function extractReversePassiveData(
       rawSpecs.ratedCurrentA > 0
     ) {
       patch.ratedCurrentA = rawSpecs.ratedCurrentA
-    } else if (specs.ratedCurrent) {
+    } else if (!numeric && specs.ratedCurrent) {
       const irated = parseCurrent(specs.ratedCurrent)
       if (Number.isFinite(irated) && irated > 0) patch.ratedCurrentA = irated
     }
@@ -669,28 +675,10 @@ export async function commitCandidateBackToCalculator(
     const local = catalog.localProjectionForRun()!
     const fact = decision.fact
     if (fact.source === 'catalog-local') {
-      const current = local.facts.find((entry) => entry.identity === fact.identity)
-      if (!current || JSON.stringify(current) !== JSON.stringify(fact))
+      const hydrated = await hydrateCurrentCatalogFact(fact, local.facts, 'linkage')
+      if (catalog.localProjectionForRun() !== local || activeSessionRef.value !== session)
         throw new Error('catalog-local-refresh-required')
-      const item = current.evidence.localCatalogItem as LocalCatalogItem
-      const { partKey, packageId, version, archiveSha256 } = item
-      const detail = await readLocalCatalogDetail({
-        generation: local.snapshot.summary.generation,
-        partKey,
-        packageId,
-        version,
-        archiveSha256
-      })
-      if (
-        catalog.localProjectionForRun() !== local ||
-        activeSessionRef.value !== session ||
-        !sameLocalCatalogProjection(item, detail)
-      )
-        throw new Error('catalog-local-refresh-required')
-      effectiveDecision = {
-        ...decision,
-        fact: { ...fact, evidence: { ...fact.evidence, catalogDetail: detail } }
-      }
+      effectiveDecision = { ...decision, fact: hydrated }
     } else {
       const key = ruleCatalogKey(fact)
       if (key && local.rules.ownedKeys.includes(key))

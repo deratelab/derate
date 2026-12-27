@@ -1,19 +1,14 @@
-import { parseDcrField } from './categories/inductor/projection'
-import {
-  parseCapacitance,
-  parseInductance,
-  parsePower,
-  parseVoltage
-} from '@/shared/units/component-units'
+import { parseDcrField } from '@/domain/part-number'
+import { parseCapacitance, parseInductance, parsePower, parseVoltage } from '@/shared/units'
 import type { BomFieldRole } from './bom-field-roles'
 import {
   parseCurrentAmps,
   parseTemperatureRequest,
   type CurrentDimension
-} from '@/domain/part-number/capability-model'
-import { normalizeDielectricKey } from './categories/mlcc/spec'
-import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
-import { matchCategoryName } from '@/domain/part-number/category-labels'
+} from '@/domain/part-number'
+import { normalizeDielectricKey } from '@/domain/part-number'
+import { extractResistorSpec } from '@/domain/part-number'
+import { matchCategoryName } from '@/domain/part-number'
 import { LEGAL_PACKAGES, recordItem, type Draft } from './input-classification'
 import {
   applyCurrentRequest,

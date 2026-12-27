@@ -1,3 +1,4 @@
+import { freeze } from '@/shared/immutable'
 /** Application-lifetime owner of the native Catalog 1.0 projection. */
 import { catalogErrorCode, type CatalogSourceSummary } from '@/features/catalog-records/read'
 import type { LocalCatalogSummary } from '@/features/catalog-records/local-catalog'
@@ -7,7 +8,7 @@ import {
   LOCAL_CATALOG_CHANGE_EVENT,
   LOCAL_CATALOG_CHANGING_EVENT
 } from '@/features/catalog-records/events'
-import { loadLocalCatalogProjection, readLocalCatalogSummary } from '@/infrastructure/catalog/read'
+import { loadLocalCatalogProjection, readLocalCatalogSummary } from '@/features/catalog/read'
 export const hasNativeCatalog = () =>
   typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 
@@ -25,13 +26,6 @@ export interface CatalogApplicationState {
   readonly native: LocalCatalogSummary | null
   readonly factsState: 'not-loaded' | 'loading' | 'ready' | 'failed'
   readonly error: string
-}
-export function freeze<T>(value: T): T {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    for (const child of Object.values(value)) freeze(child)
-    Object.freeze(value)
-  }
-  return value
 }
 export class CatalogApplication {
   private value: CatalogApplicationState = freeze({

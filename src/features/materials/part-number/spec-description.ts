@@ -1,16 +1,14 @@
-import type { PartCategory } from '@/domain/part-number/types'
-import { matchCategoryName, normalizeCategoryLookupKey } from '@/domain/part-number/category-labels'
+import type { PartCategory } from '@/domain/part-number'
+import { matchCategoryName } from '@/domain/part-number'
+import { normalizeLabelKey } from '@/shared/labels'
 import {
   normalizeSize,
   normalizeSpecAtomWidth,
   parsePower,
   parseCapacitance,
   parseInductance
-} from '@/shared/units/component-units'
-import {
-  RE_RESISTOR_FORM_CORE,
-  extractResistorSpec
-} from '@/domain/part-number/categories/resistor/spec'
+} from '@/shared/units'
+import { RE_RESISTOR_FORM_CORE, extractResistorSpec } from '@/domain/part-number'
 import {
   applyCurrentRequest,
   applyTcrRequest,
@@ -21,7 +19,7 @@ import {
   type SeriesRegistry,
   type TokenClassification
 } from './search-query'
-import { normalizeDielectricKey } from './categories/mlcc/spec'
+import { normalizeDielectricKey } from '@/domain/part-number'
 import {
   currentDimensionLabel,
   isTcrLabel,
@@ -30,10 +28,10 @@ import {
   parseTemperatureRequest,
   parseTcrRequest,
   type CurrentDimension
-} from '@/domain/part-number/capability-model'
+} from '@/domain/part-number'
 import { resolveBomFieldRole, type BomFieldRole } from './bom-field-roles'
-import { normalizeSeriesToken } from '@/domain/part-number/query-tokens'
-import type { ManufacturerId } from '@/domain/part-number/manufacturer-policy'
+import { normalizeSeriesToken } from '@/domain/part-number'
+import type { ManufacturerId } from '@/domain/part-number'
 import {
   type SpecFieldName,
   type FieldOrigin,
@@ -466,7 +464,7 @@ export function walkDescription(
         continue
       }
       const labeled = token.match(/^([^:=]+)[:=](.*)$/)
-      if (labeled && DCR_LABELS.has(normalizeCategoryLookupKey(labeled[1]))) {
+      if (labeled && DCR_LABELS.has(normalizeLabelKey(labeled[1]))) {
         invalidField('dcr', token)
         continue
       }
@@ -475,7 +473,7 @@ export function walkDescription(
         continue
       }
     }
-    if (DCR_LABELS.has(normalizeCategoryLookupKey(token))) {
+    if (DCR_LABELS.has(normalizeLabelKey(token))) {
       pendingDcr = true
       continue
     }

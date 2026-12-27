@@ -34,7 +34,7 @@
  */
 
 import type { ManufacturerRule, ParsedParam } from '../../types'
-import { fmtMlccSize } from '@/shared/units/component-units'
+import { fmtMlccSize } from '@/shared/units'
 import { parseCapacitanceCode } from './shared'
 import {
   CCTC_TCC_PART_NUMBER_PATTERN,

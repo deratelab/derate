@@ -2,7 +2,7 @@
 import { t } from '@/composables/useLocale'
 import { materialViewLabel } from '../materialViewLabel'
 import { computed, reactive, shallowRef, watch } from 'vue'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import { canonicalManufacturerName } from '@/domain/part-number'
 import {
   evaluatePowerFilter,
   parsePowerFilter,

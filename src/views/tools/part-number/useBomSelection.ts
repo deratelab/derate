@@ -6,8 +6,12 @@ import { computed, ref, shallowRef, watch } from 'vue'
 import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
-import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
+import {
+  PART_CATEGORY_LABELS,
+  canonicalManufacturerName,
+  inductorDcrWarning,
+  type RuleCategory as PartCategory
+} from '@/domain/part-number'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import {
   dcrWarningText,
@@ -16,8 +20,6 @@ import {
   type BusinessCandidateRow
 } from './panels/businessCandidateDisplay'
 import type { BomCandidateOption, BomRowView } from './panels/ui-run'
-import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import { type SelectionActions } from './selectionActions'
 
 import type { BomRowReason } from '@/features/materials/material-application'

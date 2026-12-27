@@ -10,30 +10,9 @@ const explicitTypeOnly = (node) => Boolean(node &&
   (node.isTypeOnly || (ts.isNamedExports(node) && node.elements.length &&
     node.elements.every((element) => element.isTypeOnly))))
 const publicFile = (scope) => scope + '/index.ts'
-// Named rule-domain gateways retain small, independent offline bundles. Every other leaf stays private.
-const publicSubpaths = new Set([
-  'src/domain/part-number/candidate-facts.ts',
-  'src/domain/part-number/capability-model.ts',
-  'src/domain/part-number/categories/mlcc/catalog-facts.ts',
-  'src/domain/part-number/categories/resistor/encoding.ts',
-  'src/domain/part-number/categories/resistor/gr-voltage-table.ts',
-  'src/domain/part-number/categories/resistor/semantics.ts',
-  'src/domain/part-number/categories/resistor/spec.ts',
-  'src/domain/part-number/categories/resistor/voltage-reference.ts',
-  'src/domain/part-number/category-labels.ts',
-  'src/domain/part-number/manufacturer-policy.ts',
-  'src/domain/part-number/package-config.ts',
-  'src/domain/part-number/query-tokens.ts',
-  'src/domain/part-number/request.ts',
-  'src/domain/part-number/rule-core/business-parser.ts',
-  'src/domain/part-number/rule-core/semantics.ts',
-  'src/domain/part-number/rule-core/types.ts',
-  'src/domain/part-number/rule-core/defaults.ts',
-  'src/domain/part-number/rule-core/capabilities.ts',
-  'src/domain/part-number/types.ts',
-  'src/shared/units/component-units.ts',
-])
-const isPublic = (file, scope) => file === publicFile(scope) || publicSubpaths.has(file)
+// The executable registry has a separate entry so lightweight clients never load rule assets.
+const isPublic = (file, scope) => file === publicFile(scope) ||
+  (scope === 'src/domain/part-number' && file === publicFile(scope + '/rule-core'))
 
 function scopeOf(file) {
   const match = file.match(/^src\/(shared|domain)\/([^/]+)(?:\/|$)/)
@@ -196,6 +175,12 @@ function checkBoundaries(root, sources = readSources(root), options = compilerOp
       if (resolved && /^(?:tests|tools|build)\//.test(resolved)) {
         report(line, from, 'runtime-to-tooling', resolved)
         return
+      }
+      if (from.startsWith('src/infrastructure/') && resolved?.startsWith('src/features/')) {
+        report(line, from, 'infrastructure-to-feature', resolved)
+      }
+      if (from.startsWith('src/features/catalog-records/') && resolved?.startsWith('src/features/materials/')) {
+        report(line, from, 'catalog-record-to-materials', resolved)
       }
       const target = resolved && scopeOf(resolved)
       if (source && !target) {

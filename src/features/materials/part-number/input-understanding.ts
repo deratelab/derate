@@ -8,15 +8,12 @@ import {
 } from './spec-understanding-core'
 import { trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import { createCatalogContext } from './catalog-context'
-import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
-import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
+import type { RuleRegistry } from '@/domain/part-number'
+import type { BusinessParseResult } from '@/domain/part-number/rule-core'
 import type { BusinessFact } from './candidate-evaluation'
-import {
-  specFromResistorFormFields,
-  type ResistorFormFields
-} from '@/domain/part-number/categories/resistor/spec'
-import { specFromInductorFormFields, type InductorFormFields } from './categories/inductor/spec'
-import { specFromMlccFormFields, type MlccFormFields } from './categories/mlcc/spec'
+import { specFromResistorFormFields, type ResistorFormFields } from '@/domain/part-number'
+import { specFromInductorFormFields, type InductorFormFields } from '@/domain/part-number'
+import { specFromMlccFormFields, type MlccFormFields } from '@/domain/part-number'
 import { projectResistorParams, projectResistorRequest } from './categories/resistor/projection'
 import { projectInductorParams, projectInductorRequest } from './categories/inductor/projection'
 import { projectMlccParams, projectMlccRequest } from './categories/mlcc/projection'
@@ -29,10 +26,10 @@ import {
 import { collectCategorySignalsWithParser } from './category-signals'
 import { createBomInputAssembler } from './bom-input'
 import { categoryDelimitedValue, isPotentialSourcePnAtom } from './search-query'
-import { normalizeQueryTokenSpans } from '@/domain/part-number/query-tokens'
-import { CATEGORY_SYNONYMS } from '@/domain/part-number/category-labels'
-import type { CandidateRequest } from '@/domain/part-number/request'
-import type { PartCategory, SpecScoreField } from '@/domain/part-number/types'
+import { normalizeQueryTokenSpans } from '@/domain/part-number'
+import { CATEGORY_SYNONYMS } from '@/domain/part-number'
+import type { CandidateRequest } from '@/domain/part-number'
+import type { PartCategory, SpecScoreField } from '@/domain/part-number'
 const SCORE_FIELDS: readonly SpecScoreField[] = [
   'value',
   'package',

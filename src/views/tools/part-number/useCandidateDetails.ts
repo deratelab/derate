@@ -8,7 +8,7 @@ import {
   sameLocalCatalogProjection,
   type LocalCatalogItem
 } from '@/features/catalog-records/local-catalog'
-import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
+import { readRetainedLocalCatalogDetail } from '@/features/catalog/read'
 import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import type {
   CatalogApplicationDetails,

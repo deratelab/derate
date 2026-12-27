@@ -1,12 +1,12 @@
-import type { PartCategory } from '@/domain/part-number/types'
+import type { PartCategory } from '@/domain/part-number'
 import type { SearchQuery, SeriesRegistry } from './search-query'
 import type {
   CurrentRequest,
   RequestError,
   TemperatureRequest,
   TcrValue
-} from '@/domain/part-number/capability-model'
-import { PACKAGE_SIZES } from '@/domain/part-number/package-config'
+} from '@/domain/part-number'
+import { PACKAGE_SIZES } from '@/domain/part-number'
 
 /** 三个输入上下文（与语料 schema `tests/part-number/corpus/case-schema.ts` 的保留枚举逐字一致） */
 export const PART_INPUT_CONTEXTS = [
