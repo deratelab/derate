@@ -657,7 +657,7 @@
     "catalog-evidence-status": "Catalog records are shown as-is. Rules only check consistency; package SHA-256 indicates integrity, not signature authentication. Document contents have not been downloaded or verified."
   },
   "calculator": {
-    "numeric-result-not-representable": "The calculated value cannot be represented. Adjust the parameters and try again.",
+    "numeric-result-not-representable": "The calculation requires finite values within the valid range. The result cannot be represented. Adjust the parameters and try again.",
     "adopt-standard-value": "Use {series} standard value ({value})",
     "full-scale-sense-with-error": "Full-scale drop {value} mV (deviation {error})",
     "solve-target": "Solve",

@@ -346,6 +346,14 @@ const live = computed(() => {
     const result = calculateLc(readInput())
     const groups = formatLcResult(result)
     const resistance = loaded.value ? si('loadResistance') : null
+    // Present invalid user load input specifically; the numerical response still
+    // enforces its own finite/positive domain boundary for every caller.
+    if (resistance !== null && (!Number.isFinite(resistance) || resistance <= 0)) {
+      return {
+        data: null,
+        error: t('calculator.resistive-load') + t('calculator.must-be-finite-and-positive')
+      }
+    }
     const response = resistance === null ? null : calculateLcResponse(result, resistance)
     const characteristic = formatLcResponseFrequency(result.fc)
     const halfPower = response ? formatLcResponseFrequency(response.cutoffFrequency) : '—'

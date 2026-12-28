@@ -657,7 +657,7 @@
     "catalog-evidence-status": "库内记录按原文展示，规则仅校验一致性；数据包 SHA-256 表示完整性，不代表签名认证；文档内容未下载或验证。"
   },
   "calculator": {
-    "numeric-result-not-representable": "计算数值不可表示，请调整参数后重试。",
+    "numeric-result-not-representable": "计算需要有限且符合有效范围的数值，当前结果不可表示，请调整参数后重试。",
     "adopt-standard-value": "采用 {series} 标准值 ({value})",
     "full-scale-sense-with-error": "满量程压降 {value} mV（偏差 {error}）",
     "solve-target": "求解",

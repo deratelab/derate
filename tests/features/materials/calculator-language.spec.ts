@@ -51,10 +51,10 @@ describe('calculator display language', () => {
     expect((caught as Error).message).toContain('等效设计负载')
     setLocale('en-US')
     expect(calculatorError(caught)).toBe(
-      'The calculated value cannot be represented. Adjust the parameters and try again.'
+      'The calculation requires finite values within the valid range. The result cannot be represented. Adjust the parameters and try again.'
     )
     setLocale('zh-CN')
-    expect(calculatorError(caught)).toBe('计算数值不可表示，请调整参数后重试。')
+    expect(calculatorError(caught)).toBe('计算需要有限且符合有效范围的数值，当前结果不可表示，请调整参数后重试。')
     expect((caught as Error).message).toContain('等效设计负载')
   })
   it('keeps numerical result and zero ESR acceptance across mounted locales', () => {
