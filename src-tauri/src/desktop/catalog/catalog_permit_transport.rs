@@ -31,8 +31,6 @@ const WAIT_TIMEOUT: u32 = 258;
 extern "system" {
     fn GetNamedPipeClientProcessId(pipe: Handle, id: *mut u32) -> i32;
     fn GetNamedPipeServerProcessId(pipe: Handle, id: *mut u32) -> i32;
-    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
-    fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
 }
 fn denied() -> CatalogError {
     CatalogError::new("catalog-permit-denied", "Local Catalog permit unavailable")
@@ -97,8 +95,7 @@ pub(super) struct PeerProof {
 }
 impl PeerProof {
     pub(super) fn is_alive(&self) -> bool {
-        // SAFETY: held process handle obtained with SYNCHRONIZE.
-        (unsafe { WaitForSingleObject(self.process.0, 0) }) == WAIT_TIMEOUT
+        matches!(win32::process_signaled(&self.process), Ok(false))
             && win32::process_creation(self.process.0).is_ok_and(|value| value == self.created)
     }
     pub(super) fn process_identity(&self) -> (u32, u64) {
@@ -122,9 +119,7 @@ fn peer(pipe: Handle, expect: &VerifiedImage, server_side: bool) -> Result<PeerP
     {
         return Err(denied());
     }
-    // SAFETY: query limited process information + SYNCHRONIZE, no termination/write access.
-    let process =
-        OwnedHandle::new(unsafe { OpenProcess(0x0010_1000, 0, pid) }).map_err(|_| denied())?;
+    let process = win32::open_query_process(pid).map_err(|_| denied())?;
     let actual_image = win32::process_image(process.0).map_err(|_| denied())?;
     if win32::process_sid(process.0).map_err(|_| denied())?
         != win32::current_sid().map_err(|_| denied())?

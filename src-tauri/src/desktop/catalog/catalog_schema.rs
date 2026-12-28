@@ -271,24 +271,12 @@ pub(super) fn publish_no_overwrite(staging: &Path, target: &Path) -> io::Result<
     // MoveFileW (Windows) and hard_link (Unix) refuse to replace an existing target.
     #[cfg(windows)]
     {
-        use std::os::windows::ffi::OsStrExt;
         #[link(name = "kernel32")]
         extern "system" {
             fn MoveFileW(from: *const u16, to: *const u16) -> i32;
         }
-        fn wide(path: &Path) -> io::Result<Vec<u16>> {
-            let mut result = path.as_os_str().encode_wide().collect::<Vec<_>>();
-            if result.contains(&0) {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "path contains NUL",
-                ));
-            }
-            result.push(0);
-            Ok(result)
-        }
-        let from = wide(staging)?;
-        let to = wide(target)?;
+        let from = crate::desktop::win32::wide_checked(staging.as_os_str())?;
+        let to = crate::desktop::win32::wide_checked(target.as_os_str())?;
         if unsafe { MoveFileW(from.as_ptr(), to.as_ptr()) } == 0 {
             return Err(io::Error::last_os_error());
         }

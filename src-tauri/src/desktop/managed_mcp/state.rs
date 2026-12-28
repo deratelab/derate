@@ -66,8 +66,6 @@ struct Guid {
 #[link(name = "kernel32")]
 extern "system" {
     fn CreateJobObjectW(security: *const c_void, name: *const u16) -> *mut c_void;
-    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
-    fn WaitForSingleObject(handle: *mut c_void, millis: u32) -> u32;
     fn OpenJobObjectW(access: u32, inherit: i32, name: *const u16) -> *mut c_void;
     fn SetLastError(code: u32);
     fn CreateDirectoryW(path: *const u16, security: *const SecurityAttributes) -> i32;
@@ -1305,16 +1303,16 @@ impl StateStore {
                 }
                 // Observe only the exact recorded launcher identity (PID and
                 // kernel creation time); never terminate or modify another process.
-                let process = unsafe { OpenProcess(0x00101000, 0, record.pid) };
-                if process.is_null() {
-                    if std::io::Error::last_os_error().raw_os_error() != Some(87) {
-                        pending = true;
-                        continue;
+                match win32::open_query_process(record.pid) {
+                    Ok(process) => {
+                        let same = process_creation(process.0)? == record.creation;
+                        if same && !matches!(win32::process_signaled(&process), Ok(true)) {
+                            pending = true;
+                            continue;
+                        }
                     }
-                } else {
-                    let process = Handle(process);
-                    let same = process_creation(process.0)? == record.creation;
-                    if same && unsafe { WaitForSingleObject(process.0, 0) } != 0 {
+                    Err(error) if error.raw_os_error() == Some(87) => {}
+                    Err(_) => {
                         pending = true;
                         continue;
                     }

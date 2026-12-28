@@ -11,6 +11,18 @@ pub(crate) fn wide(value: &OsStr) -> Vec<u16> {
     value.encode_wide().chain(std::iter::once(0)).collect()
 }
 
+/// NUL-terminated Windows path without embedded NUL (which would truncate it).
+pub(crate) fn wide_checked(value: &OsStr) -> io::Result<Vec<u16>> {
+    let result = wide(value);
+    if result[..result.len() - 1].contains(&0) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "path contains NUL",
+        ));
+    }
+    Ok(result)
+}
+
 const REPARSE_POINT: u32 = 0x400;
 const DIRECTORY: u32 = 0x10;
 #[repr(C)]
@@ -215,6 +227,8 @@ mod objects {
         fn CloseHandle(handle: Handle) -> i32;
         fn LocalFree(memory: Handle) -> Handle;
         fn GetCurrentProcess() -> Handle;
+        fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
+        fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
         fn GetProcessTimes(
             process: Handle,
             created: *mut FileTime,
@@ -290,6 +304,26 @@ mod objects {
     fn invalid() -> io::Error {
         io::Error::new(io::ErrorKind::InvalidData, "invalid Windows identity")
     }
+    /// Read-only process identity and synchronization, never termination access.
+    pub(crate) fn open_query_process(pid: u32) -> io::Result<OwnedHandle> {
+        const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
+        const SYNCHRONIZE: u32 = 0x0010_0000;
+        // SAFETY: the returned non-inheritable handle is uniquely owned.
+        OwnedHandle::new(unsafe {
+            OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, 0, pid)
+        })
+    }
+
+    /// True only when the held process has exited; wait errors are not exit proof.
+    pub(crate) fn process_signaled(process: &OwnedHandle) -> io::Result<bool> {
+        // SAFETY: the owner keeps a process handle with SYNCHRONIZE alive.
+        match unsafe { WaitForSingleObject(process.0, 0) } {
+            0 => Ok(true),
+            258 => Ok(false),
+            _ => Err(io::Error::last_os_error()),
+        }
+    }
+
     pub(crate) fn current_process() -> Handle {
         // SAFETY: pseudo-handle must never be closed.
         unsafe { GetCurrentProcess() }
@@ -461,8 +495,8 @@ mod objects {
 pub(crate) use objects::{current_process, job_active_processes, sid_string, LocalMemory};
 #[cfg(any(test, not(feature = "workbench-validation")))]
 pub(crate) use objects::{
-    current_sid, process_creation, process_image, process_session, process_sid,
-    security_descriptor, OwnedHandle, SecurityAttributes,
+    current_sid, open_query_process, process_creation, process_image, process_session, process_sid,
+    process_signaled, security_descriptor, OwnedHandle, SecurityAttributes,
 };
 
 #[cfg(any(test, not(feature = "workbench-validation")))]
@@ -542,5 +576,31 @@ pub(crate) mod pipe {
             available: *mut u32,
             left: *mut u32,
         ) -> i32;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn checked_wide_path_rejects_nul_without_losing_unicode() {
+        let path = OsStr::new("目录\\文件");
+        assert_eq!(wide_checked(path).unwrap(), wide(path));
+        for path in ["before\0after", "trailing\0"] {
+            let error = wide_checked(OsStr::new(path)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
+            assert_eq!(error.to_string(), "path contains NUL");
+        }
+    }
+
+    #[test]
+    fn query_process_preserves_live_and_invalid_pid_results() {
+        let process = open_query_process(std::process::id()).unwrap();
+        assert!(!process_signaled(&process).unwrap());
+        assert_eq!(
+            open_query_process(0).err().unwrap().raw_os_error(),
+            Some(87)
+        );
     }
 }

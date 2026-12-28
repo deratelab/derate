@@ -125,7 +125,6 @@ extern "system" {
     ) -> i32;
     fn SetInformationJobObject(job: Raw, class: u32, info: Raw, size: u32) -> i32;
     fn TerminateJobObject(job: Raw, code: u32) -> i32;
-    fn WaitForSingleObject(handle: Raw, millis: u32) -> u32;
     fn GetExitCodeProcess(process: Raw, code: *mut u32) -> i32;
 }
 fn pipe(parent_reads: bool) -> Result<(Handle, Handle)> {
@@ -345,8 +344,8 @@ impl NativeChild {
         Ok(())
     }
     pub(super) fn try_wait(&self) -> Result<Option<u32>> {
-        match unsafe { WaitForSingleObject(self.process.0, 0) } {
-            0 => {
+        match win32::process_signaled(&self.process) {
+            Ok(true) => {
                 let mut code = 0;
                 if unsafe { GetExitCodeProcess(self.process.0, &mut code) } == 0 {
                     return Err(state::error("managed-child-stop-incomplete"));
@@ -357,8 +356,8 @@ impl NativeChild {
                     Ok(None)
                 }
             }
-            258 => Ok(None),
-            _ => Err(state::error("managed-child-stop-incomplete")),
+            Ok(false) => Ok(None),
+            Err(_) => Err(state::error("managed-child-stop-incomplete")),
         }
     }
     pub(super) fn finish(&mut self) -> Result<()> {
