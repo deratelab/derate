@@ -10,7 +10,7 @@ import type {
   CatalogSchemaKey,
   LocalCatalogRecord
 } from '@/features/catalog-records/local-catalog'
-import { canonicalPackageCode } from '@/shared/units/component-units'
+import { canonicalPackageCode } from '@/shared/units'
 
 export function isIcSchemaKey(key: string): boolean {
   return key === 'mcu' || key === 'dcdc' || key === 'ldo' || key === 'charger'
@@ -91,18 +91,8 @@ const DEFAULT_DISPLAY_FIELDS: Record<CatalogSchemaKey, readonly string[]> = {
     'specs.tolerancePercent',
     'specs.ratedPowerW'
   ],
-  mlcc: [
-    'part.packageCode',
-    'specs.capacitanceF',
-    'specs.ratedVoltageV',
-    'specs.dielectric'
-  ],
-  inductor: [
-    'part.packageCode',
-    'specs.inductanceH',
-    'specs.ratedCurrentA',
-    'specs.dcrOhm'
-  ],
+  mlcc: ['part.packageCode', 'specs.capacitanceF', 'specs.ratedVoltageV', 'specs.dielectric'],
+  inductor: ['part.packageCode', 'specs.inductanceH', 'specs.ratedCurrentA', 'specs.dcrOhm'],
   mcu: [
     'part.packageCode',
     'specs.coreArchitecture',
@@ -253,7 +243,11 @@ export function catalogQualificationLabel(grade: unknown): string {
   return QUALIFICATION_LABELS[grade] ?? grade
 }
 
-function formatScaled(value: number, scales: readonly (readonly [string, number])[], precision = 4): string {
+function formatScaled(
+  value: number,
+  scales: readonly (readonly [string, number])[],
+  precision = 4
+): string {
   if (value === 0) return `0${scales[scales.length - 1][0]}`
   const match = scales.find(([, factor]) => Math.abs(value) >= factor) ?? scales[scales.length - 1]
   const [unit, factor] = match
@@ -274,11 +268,27 @@ function formatNumericField(path: string, value: number): string {
   switch (path) {
     case 'specs.resistanceOhm':
     case 'specs.dcrOhm':
-      return formatScaled(value, [['MΩ', 1e6], ['kΩ', 1e3], ['Ω', 1], ['mΩ', 1e-3]])
+      return formatScaled(value, [
+        ['MΩ', 1e6],
+        ['kΩ', 1e3],
+        ['Ω', 1],
+        ['mΩ', 1e-3]
+      ])
     case 'specs.capacitanceF':
-      return formatScaled(value, [['F', 1], ['mF', 1e-3], ['µF', 1e-6], ['nF', 1e-9], ['pF', 1e-12]])
+      return formatScaled(value, [
+        ['F', 1],
+        ['mF', 1e-3],
+        ['µF', 1e-6],
+        ['nF', 1e-9],
+        ['pF', 1e-12]
+      ])
     case 'specs.inductanceH':
-      return formatScaled(value, [['H', 1], ['mH', 1e-3], ['µH', 1e-6], ['nH', 1e-9]])
+      return formatScaled(value, [
+        ['H', 1],
+        ['mH', 1e-3],
+        ['µH', 1e-6],
+        ['nH', 1e-9]
+      ])
     case 'specs.tolerancePercent':
       return `±${Number(value.toFixed(3))}%`
     case 'specs.ratedPowerW': {
@@ -299,16 +309,40 @@ function formatNumericField(path: string, value: number): string {
     case 'specs.sramBytes':
       return formatBytes(value)
     case 'specs.maxFrequencyHz':
-      return formatScaled(value, [['GHz', 1e9], ['MHz', 1e6], ['kHz', 1e3], ['Hz', 1]], 3)
+      return formatScaled(
+        value,
+        [
+          ['GHz', 1e9],
+          ['MHz', 1e6],
+          ['kHz', 1e3],
+          ['Hz', 1]
+        ],
+        3
+      )
     case 'specs.ratedCurrentA':
     case 'specs.saturationCurrentA':
     case 'specs.outputCurrentMaxA':
     case 'specs.outputCurrentTypA':
     case 'specs.chargeCurrentMaxA':
     case 'specs.dropoutTestCurrentA':
-      return formatScaled(value, [['A', 1], ['mA', 1e-3], ['µA', 1e-6]], 3)
+      return formatScaled(
+        value,
+        [
+          ['A', 1],
+          ['mA', 1e-3],
+          ['µA', 1e-6]
+        ],
+        3
+      )
     case 'specs.dropoutTypV':
-      return formatScaled(value, [['V', 1], ['mV', 1e-3]], 3)
+      return formatScaled(
+        value,
+        [
+          ['V', 1],
+          ['mV', 1e-3]
+        ],
+        3
+      )
     case 'specs.ratedVoltageV':
     case 'specs.supplyVoltageV':
     case 'specs.supplyVoltageMinV':

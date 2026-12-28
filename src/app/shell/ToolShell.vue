@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import breakpoints from '@/styles/breakpoints.module.scss'
 /**
  * 工具台外壳组件（Workspace Shell）
  *
@@ -26,7 +27,6 @@ import { useRoute, useRouter } from 'vue-router'
 import { toolRegistry } from '@/app/router/registry'
 import { DEFAULT_TOOL_ROUTE } from '@/app/router/paths'
 import { SETTINGS_ENTRY } from '@/app/router/settings-navigation'
-import { useFilteredTools } from './usePermissionGuard'
 import { openToolSearchKey, toolSearchVisibleKey } from './useGlobalShortcuts'
 import {
   buildCalculatorNavGroups,
@@ -45,23 +45,19 @@ const route = useRoute()
 const router = useRouter()
 const openSearch = inject(openToolSearchKey, undefined)
 
-const availableTools = useFilteredTools(toolRegistry)
-const workspaces = computed(() => buildWorkspaces(availableTools.value))
-const calculatorNavGroups = computed(() => buildCalculatorNavGroups(availableTools.value))
+const workspaces = computed(() => buildWorkspaces(toolRegistry))
+const calculatorNavGroups = computed(() => buildCalculatorNavGroups(toolRegistry))
 const activeNav = computed(() =>
-  resolveActiveNav(
-    availableTools.value,
-    route.matched.find((record) => record.meta.toolId)?.path ?? ''
-  )
+  resolveActiveNav(toolRegistry, route.matched.find((record) => record.meta.toolId)?.path ?? '')
 )
-const isCircuitCalcWorkspace = computed(() => activeNav.value.workspaceId === 'buck-calculator')
+const isCircuitCalcWorkspace = computed(() => activeNav.value.workspaceId === 'circuit-calc')
 /** 运行期最近使用的计算器路由（感知 Buck/Boost 快速纹波子模式，仅本会话内存记忆，重启恢复默认 Buck） */
 const DEFAULT_CIRCUIT_CALC_ROUTE = '/tools/circuit-calc/buck'
 const lastCircuitCalcRoute = ref(DEFAULT_CIRCUIT_CALC_ROUTE)
 watch(
   () => [activeNav.value.workspaceId, route.path, route.query.mode] as const,
   ([workspaceId, currentPath, rawMode]) => {
-    if (workspaceId === 'buck-calculator' && currentPath) {
+    if (workspaceId === 'circuit-calc' && currentPath) {
       const supportsRippleSubmode =
         currentPath === '/tools/circuit-calc/buck' || currentPath === '/tools/circuit-calc/boost'
       const submode = supportsRippleSubmode ? resolveConverterSubmode(rawMode) : 'design'
@@ -140,11 +136,11 @@ function syncCalcCompact(matches: boolean) {
 
 onMounted(() => {
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    mediaQuery = window.matchMedia('(max-width: 1280px)')
+    mediaQuery = window.matchMedia(`(max-width: ${breakpoints.narrow})`)
     syncNarrow(mediaQuery.matches)
     mediaQuery.addEventListener?.('change', onMediaChange)
 
-    calcCompactQuery = window.matchMedia('(max-width: 1080px)')
+    calcCompactQuery = window.matchMedia(`(max-width: ${breakpoints.calcNav})`)
     syncCalcCompact(calcCompactQuery.matches)
     calcCompactQuery.addEventListener?.('change', onCalcCompactChange)
   }
@@ -170,18 +166,20 @@ function onCalcCompactChange(event: MediaQueryListEvent) {
 /** Rail 呈现：窄窗恒 Rail；宽窗取决于手动折叠 */
 const rail = computed(() => isNarrow.value || sidebarCollapsed.value)
 const overlayVisible = computed(() => isNarrow.value && overlayOpen.value)
-const calcNavSidebarVisible = computed(
-  () => isCircuitCalcWorkspace.value && !isCalcCompact.value
-)
+const calcNavSidebarVisible = computed(() => isCircuitCalcWorkspace.value && !isCalcCompact.value)
 const calcNavDrawerVisible = computed(
   () => isCircuitCalcWorkspace.value && isCalcCompact.value && calcDrawerOpen.value
 )
 
 const searchVisible = inject(toolSearchVisibleKey, undefined)
 if (searchVisible) {
-  watch(searchVisible, (visible) => {
-    if (visible && calcDrawerOpen.value) closeCalcDrawer(true)
-  }, { flush: 'sync' })
+  watch(
+    searchVisible,
+    (visible) => {
+      if (visible && calcDrawerOpen.value) closeCalcDrawer(true)
+    },
+    { flush: 'sync' }
+  )
 }
 
 function toggleSidebar() {
@@ -258,7 +256,7 @@ function onKeydown(event: KeyboardEvent) {
 function workspaceIdForPath(targetPath: string): string | null {
   const resolved = router.resolve(targetPath)
   const matchedPath = resolved.matched.find((record) => record.meta.toolId)?.path ?? resolved.path
-  return resolveActiveNav(availableTools.value, matchedPath).workspaceId
+  return resolveActiveNav(toolRegistry, matchedPath).workspaceId
 }
 
 function navigateTo(path: string) {
@@ -276,10 +274,10 @@ function navigateTo(path: string) {
     }
   }
   // 优先级 2：切回电路计算工作区时，优先恢复本轮会话最近使用的计算器（含子模式）。
-  if (targetWorkspaceId === 'buck-calculator') {
+  if (targetWorkspaceId === 'circuit-calc') {
     const remembered = lastCircuitCalcRoute.value
     const rememberedPath = router.resolve(remembered).path
-    const hasRemembered = availableTools.value.some((tool) => tool.route === rememberedPath)
+    const hasRemembered = toolRegistry.some((tool) => tool.route === rememberedPath)
     router.push(hasRemembered ? remembered : path)
     if (overlayVisible.value) closeOverlay()
     return
@@ -427,7 +425,9 @@ function selectCalculator(routePath: string) {
 
 .calc-drawer-slide-enter-active,
 .calc-drawer-slide-leave-active {
-  transition: transform 0.18s ease, opacity 0.18s ease;
+  transition:
+    transform 0.18s ease,
+    opacity 0.18s ease;
 }
 
 .calc-drawer-slide-enter-from,
@@ -448,6 +448,5 @@ function selectCalculator(routePath: string) {
 .ws-rail-spacer {
   width: 64px;
   flex: 0 0 64px;
-
 }
 </style>

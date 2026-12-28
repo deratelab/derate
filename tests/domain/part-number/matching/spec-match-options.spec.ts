@@ -15,9 +15,9 @@ import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
 import { parsePower } from '@/shared/units/component-units'
 import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { GR_TOL_CODE_BY_TEXT, toleranceDisplayLabel } from '@/domain/part-number/categories/resistor/encoding'
-import { extractInductorSpec } from '@/features/materials/part-number/categories/inductor/spec'
-import { extractMlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
-import { specFromMlccFormFields } from '@/features/materials/part-number/categories/mlcc/spec'
+import { extractInductorSpec } from '@/domain/part-number/categories/inductor/spec'
+import { extractMlccSpec } from '@/domain/part-number/categories/mlcc/spec'
+import { specFromMlccFormFields } from '@/domain/part-number/categories/mlcc/spec'
 
 // 与 SpecMatchPanel.vue 保持一致（选项集契约见 docs/architecture.md#resistor-input-boundaries）
 // 注意：数组元素为「纯文本 value」（如 '±1%'），下拉显示标签由 toleranceDisplayLabel

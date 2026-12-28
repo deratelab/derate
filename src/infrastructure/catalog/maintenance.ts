@@ -1,36 +1,12 @@
 import { invoke } from '@tauri-apps/api/core'
 
-export interface Mount {
-  packageId: string
-  version: string
-  archiveSha256: string
-  sourceId: string
-  usage: 'reference' | 'selection'
-  enabled: boolean
-  priority: number
-  generatedAt: string
-  partCount: number
-  origin: 'external' | 'embedded'
-  shadowedCount: number
-}
-
-interface History {
-  packageId: string
-  sourceId: string
-  generatedAt: string
-  versions: number
-  versionIds: string[]
-}
-
-export interface Summary {
-  protocolVersion: 'derate.catalog/1.0'
-  generation: number
-  mounts: Mount[]
-  history: History[]
-  counts: Record<'draft' | 'verified' | 'tombstone', number>
-  snapshotKey: string
-  legacyDetected?: boolean
-}
+import type {
+  LocalCatalogMount as Mount,
+  LocalCatalogHistory as History,
+  LocalCatalogSummary as Summary,
+  LocalCatalogStatus
+} from '@/shared/catalog'
+export type { Mount, Summary }
 
 interface VersionPoint {
   version: string
@@ -67,7 +43,7 @@ export interface Lookup {
   packageId: string
   version: string
   record: {
-    status: 'draft' | 'verified' | 'tombstone'
+    status: LocalCatalogStatus
     series?: string | null
     seriesName?: string | null
   }
@@ -83,11 +59,22 @@ export type Change =
 export const catalogMaintenanceIpc = {
   summary: () => invoke<Summary>('catalog_local_summary'),
   discard: (input: { token: string }) => invoke<void>('catalog_local_discard', input),
-  preview: (input: { expectedGeneration: number }) => invoke<ImportPreview | null>('catalog_local_preview', input),
-  confirm: (input: { token: string; replaceSource: boolean; useOlderVersion?: boolean; reauthorizeSelection?: boolean }) => invoke<number>('catalog_local_confirm', input),
-  change: (input: { expectedGeneration: number; change: Change }) => invoke<number>('catalog_local_change', input),
-  restoreSeed: (input: { expectedGeneration: number }) => invoke<number>('catalog_local_seed_restore', input),
-  previewHistory: (input: { expectedGeneration: number; packageId: string }) => invoke<RecoveryPreview>('catalog_local_history_preview', input),
-  confirmHistory: (input: { token: string }) => invoke<number>('catalog_local_history_confirm', input),
-  lookup: (input: { expectedGeneration: number; partKey: string }) => invoke<Lookup | null>('catalog_local_lookup', input)
+  preview: (input: { expectedGeneration: number }) =>
+    invoke<ImportPreview | null>('catalog_local_preview', input),
+  confirm: (input: {
+    token: string
+    replaceSource: boolean
+    useOlderVersion?: boolean
+    reauthorizeSelection?: boolean
+  }) => invoke<number>('catalog_local_confirm', input),
+  change: (input: { expectedGeneration: number; change: Change }) =>
+    invoke<number>('catalog_local_change', input),
+  restoreSeed: (input: { expectedGeneration: number }) =>
+    invoke<number>('catalog_local_seed_restore', input),
+  previewHistory: (input: { expectedGeneration: number; packageId: string }) =>
+    invoke<RecoveryPreview>('catalog_local_history_preview', input),
+  confirmHistory: (input: { token: string }) =>
+    invoke<number>('catalog_local_history_confirm', input),
+  lookup: (input: { expectedGeneration: number; partKey: string }) =>
+    invoke<Lookup | null>('catalog_local_lookup', input)
 }

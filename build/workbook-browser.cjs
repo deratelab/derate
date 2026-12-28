@@ -56,8 +56,13 @@ async function buildWorkbookBrowser() {
   return result
 }
 
-function workbookBrowserPlugin() {
+// One lazy build per Vite config, shared by the main graph, workers and notices.
+function workbookBuild() {
   let compiled
+  return () => (compiled ??= buildWorkbookBrowser())
+}
+
+function workbookBrowserPlugin(compile = workbookBuild()) {
   return {
     name: 'derate-workbook-source',
     resolveId(id) {
@@ -65,14 +70,13 @@ function workbookBrowserPlugin() {
     },
     async load(id) {
       if (id === '\0' + moduleId) {
-        compiled ??= buildWorkbookBrowser()
-        return (await compiled).outputFiles[0].text
+        return (await compile()).outputFiles[0].text
       }
     }
   }
 }
 
-module.exports = { buildWorkbookBrowser, workbookBrowserPlugin }
+module.exports = { buildWorkbookBrowser, workbookBuild, workbookBrowserPlugin }
 
 if (require.main === module) {
   buildWorkbookBrowser()

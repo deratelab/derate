@@ -14,6 +14,8 @@ pnpm series-import workflow --input <recipe.json> --base <stable-commit> --scope
 
 recipe 引用 manifest 或 `scientic-all-series` batch、系列配置 / registry、独立 oracle，以及可选 supplements。公开的最小系列配置样例见 [config-registry](../../../tests/fixtures/part-number/series-import/config-registry/)，真实来源与 workflow 回放夹具统一镜像在外部受控目录 `DERATE_EVIDENCE_DIR` 下，输入类型以 [types.ts](../types.ts) 和 [recipe.ts](recipe.ts) 为准。
 
+`runtimeBinding.adapterPath` 和 `parserBinding.adapterPath` 使用当前仓库根目录的相对路径，例如 `src/domain/part-number/rules/mlcc/cctc-tcc.definitions.ts`。回放旧配置时先校验归档原件，再在临时工作副本中指定当前实现路径，保留原件不变。
+
 普通 PN 增量修改 manifest 与独立 oracle；既有字段语义内的新系列增加 `.series-config.json`。新增 reader、单位语义或公共契约属于实现变更，不能只靠配置声明获得支持。
 
 来源快照需有可复核路径、hash、版本与定位；逐字段保留原文、单位、提取方式和来源。PDF 文本、页级确认及未核对 OCR 必须区分。命名规则证明如何解读字段，完整 PN 实例证明有限 SKU 集合，两者独立核对：不以 parser / generator 输出回填 expected，不通过码表笛卡尔组合或展开模板创造 confirmed PN。

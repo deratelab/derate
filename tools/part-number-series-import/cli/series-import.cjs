@@ -5,31 +5,13 @@ const fs = require('node:fs')
 const path = require('node:path')
 
 const frontendRoot = path.resolve(__dirname, '..', '..', '..')
-const tsPath = path.join(frontendRoot, 'node_modules', 'typescript')
-if (!fs.existsSync(tsPath)) {
-  process.stderr.write('series-import CLI requires this project\'s node_modules/typescript\n')
+const esbuildPath = path.join(frontendRoot, 'node_modules', 'esbuild')
+if (!fs.existsSync(esbuildPath)) {
+  process.stderr.write('series-import CLI requires this project\'s node_modules/esbuild\n')
   process.exit(3)
 }
-
-const ts = require(tsPath)
-require.extensions['.ts'] = (mod, filename) => {
-  const source = fs.readFileSync(filename, 'utf8')
-  const output = ts.transpileModule(source, {
-    fileName: filename,
-    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true }
-  })
-  mod._compile(output.outputText, filename)
-}
-
-// `src/**` 使用 `@/` 别名；workflow 需要加载既有 evaluator，这里补上别名解析。
-const Module = require('node:module')
-const originalResolveFilename = Module._resolveFilename
-Module._resolveFilename = function (request, ...rest) {
-  if (typeof request === 'string' && request.startsWith('@/')) {
-    return originalResolveFilename.call(this, path.join(frontendRoot, 'src', request.slice(2)), ...rest)
-  }
-  return originalResolveFilename.call(this, request, ...rest)
-}
+const { loadToolModule } = require('../../shared/cli-bundle.cjs')
+const loadRuntime = () => loadToolModule(frontendRoot, path.resolve(__dirname, 'runtime.ts'))
 
 /**
  * Git 边界（fail-closed）：
@@ -66,7 +48,7 @@ function resolveScope(scope) {
     throw new Error(`--scope 目录不存在：${scope}`)
   }
   const relative = path.relative(frontendRoot, requested).replace(/\\/g, '/')
-  if (relative.startsWith('..')) throw new Error(`--scope 必须位于 frontend-tauri 内：${scope}`)
+  if (relative.startsWith('..')) throw new Error(`--scope 必须位于仓库内：${scope}`)
   return relative
 }
 
@@ -75,33 +57,18 @@ function resolveScope(scope) {
  * 注意：这里只做「范围收敛」；被 recipe 实际消费的依赖由 run.ts 恒并集补回，
  * 因此用户声明不能抹去必需变更。
  */
-/**
- * Git 从仓库根返回路径（可能带 `frontend-tauri/` 前缀），而消费依赖是 frontend-tauri 相对路径。
- * 统一口径后再比较，避免同一文件因前缀不同而被判为未变。
- */
-function canonicalRepoPath(file) {
-  const normalized = file.replace(/\\/g, '/')
-  return normalized.startsWith('frontend-tauri/') ? normalized.slice('frontend-tauri/'.length) : normalized
-}
-
 function changedFilesSince(base, scopePrefix) {
   const tracked = gitRun(['diff', '--name-only', base]).split('\n')
   const untracked = gitRun(['ls-files', '--others', '--exclude-standard']).split('\n')
-  const all = [...tracked, ...untracked]
+  const fullChangedFiles = [...tracked, ...untracked]
     .map((line) => line.trim())
     .filter((line) => line.length > 0)
-    .map(canonicalRepoPath)
 
-
-  if (!scopePrefix) return all
-  return all.filter((file) => {
-    const normalized = file.replace(/\\/g, '/')
-    return (
-      normalized === scopePrefix ||
-      normalized.startsWith(scopePrefix + '/') ||
-      normalized.includes('/' + scopePrefix + '/')
-    )
-  })
+  // Both classifications must see the same tracked and untracked changes.
+  const changedFiles = scopePrefix
+    ? fullChangedFiles.filter(file => file === scopePrefix || file.startsWith(scopePrefix + '/'))
+    : fullChangedFiles
+  return { changedFiles, fullChangedFiles }
 }
 
 function currentHead() {
@@ -159,32 +126,26 @@ if (parsed.error) {
 }
 
 try {
+  // 单一模块图：验证器、proposal 与 workflow 共享唯一运行时模块实例。
+  const runtime = loadRuntime()
   // 统一维护入口：编排已有能力并产出一次维护账单（不写 catalog）。
   if (parsed.command === 'workflow') {
-    const workflow = require('../workflow/run.ts')
     const recipePath = path.resolve(process.cwd(), parsed.options['--input'])
     const outputDirectory = path.resolve(process.cwd(), parsed.options['--out'])
-    const report = workflow.runWorkflow({
+    const base = parsed.options['--base'] ? String(parsed.options['--base']) : null
+    const changes = base
+      ? changedFilesSince(
+          resolveBase(base),
+          resolveScope(parsed.options['--scope'] || path.dirname(path.relative(frontendRoot, recipePath)))
+        )
+      : { changedFiles: [], fullChangedFiles: [] }
+    const report = runtime.runWorkflow({
       frontendRoot,
       recipePath,
       outputDirectory,
       catalogEntries: readCatalogEntries(parsed.options['--catalog']),
-      base: parsed.options['--base'] ? String(parsed.options['--base']) : null,
-      changedFiles: parsed.options['--base']
-        ? changedFilesSince(
-            resolveBase(String(parsed.options['--base'])),
-            resolveScope(
-              parsed.options['--scope']
-                ? String(parsed.options['--scope'])
-                : path.dirname(path.relative(frontendRoot, recipePath))
-            )
-          )
-        : [],
-      // 未收敛的完整 diff：只用于判定「被消费依赖是否真的变了」（风险升级），
-      // 不影响用户声明范围本身。
-      fullChangedFiles: parsed.options['--base']
-        ? changedFilesSince(resolveBase(String(parsed.options['--base'])), null)
-        : [],
+      base,
+      ...changes,
       head: currentHead()
     })
     process.stdout.write(
@@ -205,18 +166,16 @@ try {
   // SC-3：SC-2 source batch 的 confirmed 子集 → 确定性 catalog proposal（applied:false）。
   // 与 source-batch 分开：source-batch 仍只交付来源侧产物，不得生成 catalog proposal。
   if (parsed.command === 'catalog-batch') {
-    const scienticProposal = require('../scientic-catalog-proposal.ts')
     const catalogEntries = readCatalogEntries(parsed.options['--catalog'])
-    if (parsed.options['--profile'] !== scienticProposal.SCIENTIC_PROFILE_ID) {
+    if (parsed.options['--profile'] !== runtime.SCIENTIC_PROFILE_ID) {
       throw new Error(`unsupported catalog-batch profile: ${parsed.options['--profile']}`)
     }
     // 补充来源是**显式输入**：不传 `--supplements` 时完全不启用（输出与基线逐字节一致）。
     const supplements = []
     if (parsed.options['--supplements']) {
-      const fieldDefaultsOverride = require('../field-defaults-override.ts')
-      supplements.push(fieldDefaultsOverride.loadSupplement(frontendRoot, parsed.options['--supplements']))
+      supplements.push(runtime.loadSupplement(frontendRoot, parsed.options['--supplements']))
     }
-    const proposal = scienticProposal.buildScienticCatalogProposal(frontendRoot, catalogEntries, { supplements })
+    const proposal = runtime.buildScienticCatalogProposal(frontendRoot, catalogEntries, { supplements })
     const outputDirectory = path.resolve(process.cwd(), parsed.options['--out'])
     fs.mkdirSync(outputDirectory, { recursive: true })
     fs.writeFileSync(path.join(outputDirectory, 'catalog-proposal.json'), `${JSON.stringify(proposal, null, 2)}\n`, 'utf8')
@@ -234,8 +193,7 @@ try {
   }
 
   if (parsed.command === 'source-batch') {
-    const sourceBatch = require('../source-batch.ts')
-    const adapter = sourceBatch.sourceBatchAdapterByProfile(parsed.options['--profile'])
+    const adapter = runtime.sourceBatchAdapterByProfile(parsed.options['--profile'])
     if (!adapter) throw new Error(`unsupported source-batch profile: ${parsed.options['--profile']}`)
     const output = adapter.prepare(frontendRoot)
     const outputDirectory = path.resolve(process.cwd(), parsed.options['--out'])
@@ -247,23 +205,20 @@ try {
     process.exit(output.status === 'BLOCKED' ? 1 : 0)
   }
 
-  const tooling = require('../prepare.ts')
   const manifestPath = path.resolve(process.cwd(), parsed.options['--manifest'])
   const outputDirectory = path.resolve(process.cwd(), parsed.options['--out'])
-  const input = tooling.readManifestFile(manifestPath)
-  const prepared = tooling.prepareSeriesImport(input, frontendRoot)
+  const input = runtime.readManifestFile(manifestPath)
+  const prepared = runtime.prepareSeriesImport(input, frontendRoot)
   fs.mkdirSync(outputDirectory, { recursive: true })
   fs.writeFileSync(path.join(outputDirectory, 'normalized-manifest.json'), `${JSON.stringify(prepared.normalizedManifest, null, 2)}\n`, 'utf8')
   fs.writeFileSync(path.join(outputDirectory, 'import-report.json'), `${JSON.stringify(prepared.report, null, 2)}\n`, 'utf8')
 
   // SI-3：confirmed set → catalog 差分。只读 catalog（不写源码），按 seriesKey 取对应 adapter。
-  const adapters = require('../adapters/index.ts')
-  const catalogProposal = require('../catalog-proposal.ts')
   const catalogEntries = readCatalogEntries(parsed.options['--catalog'])
-  const adapter = adapters.adapterBySeriesKey(prepared.normalizedManifest.seriesKey)
+  const adapter = runtime.adapterBySeriesKey(prepared.normalizedManifest.seriesKey)
   let proposalCounts = null
   if (adapter) {
-    const proposal = catalogProposal.buildCatalogProposal([
+    const proposal = runtime.buildCatalogProposal([
       { adapter, report: prepared.report, existingEntries: catalogEntries }
     ])
     fs.writeFileSync(path.join(outputDirectory, 'catalog-proposal.json'), `${JSON.stringify(proposal, null, 2)}\n`, 'utf8')

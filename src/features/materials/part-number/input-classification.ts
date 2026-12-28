@@ -1,14 +1,28 @@
-import type { PartCategory } from '@/domain/part-number/types'
-import type { SearchQuery, SeriesRegistry } from './search-query'
-import type { CurrentRequest, RequestError, TemperatureRequest, TcrValue } from '@/domain/part-number/capability-model'
-import { PACKAGE_SIZES } from '@/domain/part-number/package-config'
+import {
+  PACKAGE_SIZES,
+  type CurrentRequest,
+  type PartCategory,
+  type RequestError,
+  type TcrValue,
+  type TemperatureRequest
+} from '@/domain/part-number'
+import type { SearchQuery, SeriesRegistry, RowTokens } from './search-query'
 
 /** 三个输入上下文（与语料 schema `tests/part-number/corpus/case-schema.ts` 的保留枚举逐字一致） */
-export const PART_INPUT_CONTEXTS = ['FREE_TEXT_SEARCH', 'FULL_BOM_ROW', 'STRUCTURED_BOM_FIELDS'] as const
+export const PART_INPUT_CONTEXTS = [
+  'FREE_TEXT_SEARCH',
+  'FULL_BOM_ROW',
+  'STRUCTURED_BOM_FIELDS'
+] as const
 export type PartInputContext = (typeof PART_INPUT_CONTEXTS)[number]
 
 /** 字段归类（Field Classification Matrix 的五个归属） */
-export type ClassificationKind = 'STRUCTURAL' | 'CAPABILITY' | 'METADATA' | 'TEXT_RELEVANCE' | 'IGNORE'
+export type ClassificationKind =
+  | 'STRUCTURAL'
+  | 'CAPABILITY'
+  | 'METADATA'
+  | 'TEXT_RELEVANCE'
+  | 'IGNORE'
 
 /** 分类审计项 */
 export interface ClassifiedItem {
@@ -105,6 +119,7 @@ export interface Draft {
   c: InputClassification
   query: SearchQuery
   registry: SeriesRegistry | null
+  row: RowTokens
   manufacturerIndex: ReadonlySet<string>
   /** 仅记录、不参与候选匹配的能力字段 */
   capabilityExtra: { tcr?: string; temperature?: string; voltage?: number }
@@ -127,7 +142,12 @@ const SPEC_TEXT_FIELDS: ReadonlySet<string> = new Set([
 ])
 
 /** 记录审计项；可确认片段同时进入 specText（metadata / ignore / 未接入 capability 不进入） */
-export function recordItem(draft: Draft, kind: ClassificationKind, field: string, raw: string): void {
+export function recordItem(
+  draft: Draft,
+  kind: ClassificationKind,
+  field: string,
+  raw: string
+): void {
   draft.c.items.push({ kind, field, raw })
   if ((kind === 'STRUCTURAL' || kind === 'CAPABILITY') && SPEC_TEXT_FIELDS.has(field)) {
     draft.specParts.push(raw)

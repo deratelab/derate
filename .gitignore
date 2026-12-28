@@ -1,9 +1,6 @@
 node_modules
 .agents/
 .agent/
-# Tests create short-lived copies next to source manifests to preserve relative paths.
-**/.tmp-case-*/
-**/*.drift-probe.json
 # Local deployment inputs; only the neutral example can enter Git.
 /.env
 /.env.*

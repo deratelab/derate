@@ -29,7 +29,11 @@ export const useCache = (): { wsCache: WsCache } => {
       }
     },
     delete(key: string): void {
-      try { localStorage.removeItem(key) } catch { /* 仅本次会话生效 */ }
+      try {
+        localStorage.removeItem(key)
+      } catch {
+        /* 仅本次会话生效 */
+      }
     }
   }
 

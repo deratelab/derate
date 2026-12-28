@@ -1,6 +1,5 @@
-import type {PartCategory} from '@/domain/part-number/types'
+import { PART_CATEGORY_LABELS, type PartCategory } from '@/domain/part-number'
 export type SelectionSource = 'parse' | 'match' | 'bom'
-import {PART_CATEGORY_LABELS} from '@/domain/part-number/category-labels'
 /** 选型结果来源 → 中文标签（对齐 10 列契约） */
 const SOURCE_LABELS: Record<SelectionSource, string> = {
   parse: '解析',
@@ -43,16 +42,15 @@ export function partToRow(input: {
         : input.specMatchScore.toFixed(2)
 
   return {
-    '类别': input.category ? PART_CATEGORY_LABELS[input.category] : '',
-    '料号': input.partNumber ?? '',
-    '厂商': input.manufacturer ?? '',
-    '规格': (input.spec ?? []).map((p) => `${p.name}=${p.value}`).join(';'),
-    '匹配度': specMatchCell,
-    '推荐': recommended ? '是' : '否',
-    '数量': input.qty != null ? String(input.qty) : '',
-    '来源': SOURCE_LABELS[input.source],
-    '原始描述': input.raw ?? '',
-    '备注': input.remark ?? ''
+    类别: input.category ? PART_CATEGORY_LABELS[input.category] : '',
+    料号: input.partNumber ?? '',
+    厂商: input.manufacturer ?? '',
+    规格: (input.spec ?? []).map((p) => `${p.name}=${p.value}`).join(';'),
+    匹配度: specMatchCell,
+    推荐: recommended ? '是' : '否',
+    数量: input.qty != null ? String(input.qty) : '',
+    来源: SOURCE_LABELS[input.source],
+    原始描述: input.raw ?? '',
+    备注: input.remark ?? ''
   }
 }
-

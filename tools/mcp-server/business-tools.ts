@@ -1,3 +1,4 @@
+import { assertActive as guard, hasOnlyKeys as only, MCP_MATCH_MAX_PARTS } from '../shared/tool-contract'
 import { businessErrorCode, dispatchBusiness } from '../business-cli/dispatcher'
 import { boundedToolError, frameFits, type ToolContext } from './protocol'
 import type { BusinessParseMatch } from '@/domain/part-number/rule-core/business-parser'
@@ -12,13 +13,6 @@ const trust = {
 } as const
 const disclaimer = 'Read-only rule results; the local catalog was not checked. These results grant no verification, purchasing authority or automatic selection.'
 
-function guard(context: ToolContext): void {
-  if (context.signal.aborted) throw Error('cancelled')
-  if (performance.now() >= context.deadline) throw Error('timeout')
-}
-function only(args: Dict, keys: readonly string[]): boolean {
-  return Object.keys(args).every(key => keys.includes(key))
-}
 function content(tool: string, value: Dict, text: string): Dict {
   return {
     content: [{ type: 'text', text }],
@@ -96,7 +90,7 @@ export async function businessTool(name: string, args: Dict, context: ToolContex
       return boundedToolError(name, 'invalid-input')
     }
     const inputCount = isSingle ? 1 : (args.partNumbers as unknown[]).length
-    const result = await dispatchBusiness({ command: isSingle ? 'parse' : 'match', ...args }, { ...context, maxParts: 200 })
+    const result = await dispatchBusiness({ command: isSingle ? 'parse' : 'match', ...args }, { ...context, maxParts: MCP_MATCH_MAX_PARTS })
     let matches: Dict[]
     let excluded: Dict[]
     let total: number | null

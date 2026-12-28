@@ -1,5 +1,11 @@
-import type { PartCategory, ParsedPart, PartDatabaseEntry } from '@/domain/part-number/types'
-import { CATEGORY_SYNONYMS, normalizeCategoryLookupKey } from '@/domain/part-number/category-labels'
+import { normalizeLabelKey } from '@/shared/labels'
+import {
+  CATEGORY_SYNONYMS,
+  isTcrLabel,
+  type ParsedPart,
+  type PartCategory,
+  type PartDatabaseEntry
+} from '@/domain/part-number'
 import {
   allPnLikeAtoms,
   classifyToken,
@@ -7,14 +13,12 @@ import {
   isPotentialSourcePnAtom,
   normalizeQueryTokens
 } from './search-query'
-import { isTcrLabel } from '@/domain/part-number/capability-model'
 import {
   type SpecDiagnostic,
   type UnverifiedSourcePn,
   type SourceIdentity,
   type SpecUnderstandingOptions,
-  type InputParsePort,
-  emptyQuery
+  type InputParsePort
 } from './spec-understanding-model'
 import { malformedUnderscoreFieldOfToken } from './spec-recognition'
 import { walkDescription } from './spec-description'
@@ -39,8 +43,13 @@ interface SourceNoteSegment {
   replacement: string | null
 }
 
-function findEntry(entries: readonly PartDatabaseEntry[], partNumber: string): PartDatabaseEntry | null {
-  return entries.find((entry) => entry.partNumber.toLowerCase() === partNumber.toLowerCase()) ?? null
+function findEntry(
+  entries: readonly PartDatabaseEntry[],
+  partNumber: string
+): PartDatabaseEntry | null {
+  return (
+    entries.find((entry) => entry.partNumber.toLowerCase() === partNumber.toLowerCase()) ?? null
+  )
 }
 
 // ═══════════════════════════════════════════
@@ -91,13 +100,17 @@ export function extractSourceNotes(
     const tokens = normalizeQueryTokens(labeled?.[2] ?? fragment)
     for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
       const classified = tokens
-        .map((token) => classifyToken(category, token, emptyQuery(), null, { allowBareUnitlessValue: false }))
+        .map((token) => classifyToken(category, token, null, { allowBareUnitlessValue: false }))
         .find((item) => item !== null && item.field !== 'category')
       const invalid = walkDescription(category, tokens, null).invalidFields[0]
-      const field = classified && classified.field !== 'category' ? classified.field : invalid?.field
+      const field =
+        classified && classified.field !== 'category' ? classified.field : invalid?.field
       if (field) {
-        invalidNestedFields.push({kind: 'INVALID_FIELD', field,
-          detail: `嵌套或不完整注记中的规格尚不支持，请将规格移到外层后查询：${note}`})
+        invalidNestedFields.push({
+          kind: 'INVALID_FIELD',
+          field,
+          detail: `嵌套或不完整注记中的规格尚不支持，请将规格移到外层后查询：${note}`
+        })
         return
       }
     }
@@ -112,21 +125,31 @@ export function extractSourceNotes(
     const char = raw[index]
     if (/\s/.test(char)) tokenStart = index + 1
     if (char === '(' || char === '（') {
-      if (brackets.length === 0) { regionStart = index; unsupportedRegion = false }
-      else unsupportedRegion = true
+      if (brackets.length === 0) {
+        regionStart = index
+        unsupportedRegion = false
+      } else unsupportedRegion = true
       brackets.push(char)
     } else if (char === ')' || char === '）') {
-      if (brackets.length === 0) rejectUnsupportedSpec(raw.slice(tokenStart, index), raw.slice(tokenStart, index + 1))
+      if (brackets.length === 0)
+        rejectUnsupportedSpec(raw.slice(tokenStart, index), raw.slice(tokenStart, index + 1))
       else {
         if (brackets.pop() !== (char === ')' ? '(' : '（')) unsupportedRegion = true
         if (brackets.length === 0 && unsupportedRegion) {
-          rejectUnsupportedSpec(raw.slice(regionStart + 1, index).replace(/[()（）]/g, ' '), raw.slice(regionStart, index + 1))
+          rejectUnsupportedSpec(
+            raw.slice(regionStart + 1, index).replace(/[()（）]/g, ' '),
+            raw.slice(regionStart, index + 1)
+          )
         }
       }
       tokenStart = index + 1
     }
   }
-  if (brackets.length > 0) rejectUnsupportedSpec(raw.slice(regionStart + 1).replace(/[()（）]/g, ' '), raw.slice(regionStart))
+  if (brackets.length > 0)
+    rejectUnsupportedSpec(
+      raw.slice(regionStart + 1).replace(/[()（）]/g, ' '),
+      raw.slice(regionStart)
+    )
   let match: RegExpExecArray | null
   const completeBracket = /\(([^()]*)\)|（([^（）]*)）/g
   while ((match = completeBracket.exec(raw)) !== null) {
@@ -145,11 +168,13 @@ export function extractSourceNotes(
     if (labeled && isTcrLabel(labeled[1])) resistorTcrReplacements.set(start, ` ${inner} `)
     if (
       labeled &&
-      SOURCE_NOTE_LABELS.has(normalizeCategoryLookupKey(labeled[1])) &&
+      SOURCE_NOTE_LABELS.has(normalizeLabelKey(labeled[1])) &&
       isPnLikeAtom(labeled[2].trim())
     ) {
       const value = labeled[2].trim()
-      const confirmed = parsePartNumber !== null && (parsePartNumber(value) !== null || findEntry(entries, value) !== null)
+      const confirmed =
+        parsePartNumber !== null &&
+        (parsePartNumber(value) !== null || findEntry(entries, value) !== null)
       segments.push({
         start,
         end,
@@ -171,9 +196,13 @@ export function extractSourceNotes(
     const pnTokens = fragmentTokens.filter((token) => isPnLikeAtom(token))
     const modelableTokens = fragmentTokens.filter((token) => !isPnLikeAtom(token))
     if (pnTokens.length > 0 && modelableTokens.length > 0) {
-      const confirmedPnTokens = pnTokens.filter((value) => parsePartNumber && (parsePartNumber(value) !== null || findEntry(entries, value) !== null))
+      const confirmedPnTokens = pnTokens.filter(
+        (value) =>
+          parsePartNumber && (parsePartNumber(value) !== null || findEntry(entries, value) !== null)
+      )
       const unknownPnTokens = pnTokens.filter((value) => !confirmedPnTokens.includes(value))
-      const explicitSourceLabel = labeled !== null && SOURCE_NOTE_LABELS.has(normalizeCategoryLookupKey(labeled[1]))
+      const explicitSourceLabel =
+        labeled !== null && SOURCE_NOTE_LABELS.has(normalizeLabelKey(labeled[1]))
       segments.push({
         start,
         end,
@@ -191,8 +220,7 @@ export function extractSourceNotes(
       start,
       end,
       notes: [],
-      replacement:
-        fragment !== '' && !allPnLikeAtoms(fragment) ? ` ${fragment} ` : null
+      replacement: fragment !== '' && !allPnLikeAtoms(fragment) ? ` ${fragment} ` : null
     })
   }
   let text = raw
@@ -201,13 +229,20 @@ export function extractSourceNotes(
     const segment = segments[index]
     const resistorReplacement = resistorTcrReplacements.get(segment.start) ?? segment.replacement
     if (resistorReplacement !== null) {
-      resistorText = resistorText.slice(0, segment.start) + resistorReplacement + resistorText.slice(segment.end)
+      resistorText =
+        resistorText.slice(0, segment.start) + resistorReplacement + resistorText.slice(segment.end)
     }
     if (segment.replacement === null) continue // 保留原括号（不可建模片段）
     text = text.slice(0, segment.start) + segment.replacement + text.slice(segment.end)
   }
-  return { text, resistorText, notes: segments.flatMap((segment) => segment.notes), invalidNestedFields,
-    segments, resistorTcrReplacements }
+  return {
+    text,
+    resistorText,
+    notes: segments.flatMap((segment) => segment.notes),
+    invalidNestedFields,
+    segments,
+    resistorTcrReplacements
+  }
 }
 
 /** token 是否为完整 PN：正式 parser 确认或库内 exact（与整串判定同源） */
@@ -272,10 +307,14 @@ export function collectSourcePns(
   const entries = options.catalog.entries
   //    MPN 角色列的**全部**值作为来源 PN 证据——已确认进入 sourcePns，
   //    未确认只记诊断；重复同身份归一，多个不同身份保留（不取第一颗）。
-  const bomSourcePns = [...new Set((options.bomContext?.sourcePns ?? []).map((v) => v.trim()).filter(Boolean))]
+  const bomSourcePns = [
+    ...new Set((options.bomContext?.sourcePns ?? []).map((v) => v.trim()).filter(Boolean))
+  ]
   const bomSourcePnField = options.bomContext?.sourcePnField?.trim() || '厂商料号'
   const unverifiedSourcePns: UnverifiedSourcePn[] = [...notes]
-  const confirmedBomPns = bomSourcePns.filter((value) => isSourcePnToken(value, entries, parsePartNumber))
+  const confirmedBomPns = bomSourcePns.filter((value) =>
+    isSourcePnToken(value, entries, parsePartNumber)
+  )
   for (const value of bomSourcePns) {
     if (parsePartNumber && isSourcePnToken(value, entries, parsePartNumber)) continue
     if (unverifiedSourcePns.some((note) => note.value === value)) continue
@@ -287,8 +326,8 @@ export function collectSourcePns(
       field: bomSourcePnField
     })
   }
-  const categoryLedDescription = tokens.some((token) =>
-    /[\u3400-\u9fff]/.test(token) && CATEGORY_SYNONYMS.get(token) !== undefined
+  const categoryLedDescription = tokens.some(
+    (token) => /[\u3400-\u9fff]/.test(token) && CATEGORY_SYNONYMS.get(token) !== undefined
   )
   function identify(partNumber: string): SourcePnInfo {
     return {

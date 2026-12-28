@@ -9,3 +9,5 @@ Run `node tools/business-cli/cli.cjs` with one UTF-8 JSON object on stdin, then 
 Matching is intentionally restricted to supplied rule-parsable passive PNs and SI core values; it does not read a database, enumerate a catalog, grant trust, or auto-apply results. Ambiguous/non-matching parses are excluded. CSV/XLSX and native file paths are not accepted; the existing workbook adapter boundary remains unchanged.
 
 Maximum input 256 KiB; maximum 500 candidate PNs, each 512 characters. Input timeout and evaluation deadline 5 seconds. Cancellation exit 130, resource limit/timeout exit 3, invalid input and unsupported command exit 2. Domain validation errors report a stable invalid-input code, never raw exception paths or stack text. Successful execution exits 0; a successful parse may still be unknown or ambiguous. No automatic recommendations are authorized.
+
+CLI and MCP share Catalog parameter names and domain validation; each retains its own bounded public request protocol. The developer entry uses an ordinary esbuild bundle, not a TypeScript require hook.

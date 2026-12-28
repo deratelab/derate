@@ -11,7 +11,6 @@ export interface PartNumberEvidence {
   readonly kind: 'manufacturer-confirmed-pn' | 'specification-derived'
   readonly document: string
   /** 仓库内证据原件相对路径 */
-  readonly documentPath: string
   readonly sha256: string
   readonly pages: readonly number[]
   readonly statement: string
@@ -86,7 +85,20 @@ export interface PartDatabaseEntry {
   description: string
   /** 关键参数 (可搜索) */
   keywords: string[]
-  /** 规格参数 */
+  /** SI 数值一经投影，缺项即未知。仅旧快照与随包文本条目允许从 specs 恢复。 */
+  numeric?: {
+    resistanceOhm?: number
+    capacitanceF?: number
+    inductanceH?: number
+    ratedPowerW?: number
+    ratedVoltageV?: number
+    tolerancePercent?: number
+    dcrOhm?: number
+    ratedCurrentA?: number
+    saturationCurrentA?: number
+    rmsCurrentA?: number
+  }
+  /** 规格展示与关键词搜索 */
   specs: Record<string, string>
   /** Catalog 1.0 identity is independent of display names and legacy numeric IDs. */
   localCatalog?: {

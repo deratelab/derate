@@ -1,11 +1,7 @@
-import { comparisonMatchState } from '@/domain/part-number/candidate-facts'
-import { inductorDcrWarning } from './part-number/categories/inductor/projection'
+import { comparisonMatchState, inductorDcrWarning } from '@/domain/part-number'
 import { partToRow } from './part-number/selection-row'
 import { resolveBomFieldRole } from './part-number/bom-field-roles'
-import {
-  SELECTION_COLUMN_DEFS,
-  resolveEffectiveColumnKeys
-} from './part-number/selection-columns'
+import { SELECTION_COLUMN_DEFS, resolveEffectiveColumnKeys } from './part-number/selection-columns'
 import type { BusinessSelection, BusinessEntry, WorkbenchSnapshot } from './workbench-session'
 import type { SourceCell } from './files/parser'
 export function businessSelectionOutput(document: WorkbenchSnapshot) {
@@ -101,8 +97,14 @@ export function businessSelectionOutput(document: WorkbenchSnapshot) {
         projected.spec = original['结构规格'] ?? original['规格']
     }
     const warning = inductorDcrWarning(entry, selection.fact.evidence.invalidDcr === true)
-    const warningText = warning === 'zero-dcr' ? '器件库记录的直流电阻为 0 Ω，请核对原厂资料及测量条件。' : warning === 'invalid-dcr' ? '器件库直流电阻数据无效，请核对原厂资料。' : ''
-    if (warningText && !projected.remark.includes(warningText)) projected.remark = [projected.remark, warningText].filter(Boolean).join('；')
+    const warningText =
+      warning === 'zero-dcr'
+        ? '器件库记录的直流电阻为 0 Ω，请核对原厂资料及测量条件。'
+        : warning === 'invalid-dcr'
+          ? '器件库直流电阻数据无效，请核对原厂资料。'
+          : ''
+    if (warningText && !projected.remark.includes(warningText))
+      projected.remark = [projected.remark, warningText].filter(Boolean).join('；')
     return keys.map((key) => projected[key] ?? '')
   })
   return { headers, rows }

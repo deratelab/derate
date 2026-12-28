@@ -1,18 +1,14 @@
 //! Windows-only packaged MCP executable/material and explicitly selected Node boundary.
 //! A verified digest grants no service or Catalog permission; launcher owns admission.
+use crate::desktop::win32;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
-    ffi::c_void,
     fs::{File, OpenOptions},
     io::Read,
-    os::windows::{
-        ffi::OsStrExt,
-        fs::{MetadataExt, OpenOptionsExt},
-        io::AsRawHandle,
-    },
+    os::windows::fs::{MetadataExt, OpenOptionsExt},
     path::{Component, Path, PathBuf, Prefix},
 };
 
@@ -47,12 +43,7 @@ fn local_root(path: &Path) -> RuntimeResult<&Path> {
 }
 
 fn local_drive(root: &Path) -> bool {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetDriveTypeW(root: *const u16) -> u32;
-    }
-    // SAFETY: only a lexical drive root with a trailing NUL.
-    matches!(unsafe { GetDriveTypeW(wide(root).as_ptr()) }, 2 | 3 | 6)
+    win32::local_drive(root)
 }
 
 fn local_ancestors(path: &Path) -> RuntimeResult<Vec<File>> {
@@ -81,81 +72,25 @@ fn local_ancestors(path: &Path) -> RuntimeResult<Vec<File>> {
     }
     Ok(guards)
 }
-fn wide(path: &Path) -> Vec<u16> {
-    path.as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect()
-}
 
-#[repr(C)]
-#[derive(Default)]
-struct FileInfo {
-    attributes: u32,
-    times: [u32; 6],
-    volume: u32,
-    size: [u32; 2],
-    links: u32,
-    index: [u32; 2],
-}
 fn identity_of(file: &File, directory: bool) -> RuntimeResult<((u32, u64), u32)> {
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetFileInformationByHandle(handle: *mut c_void, info: *mut c_void) -> i32;
-    }
-    let mut info = FileInfo::default();
-    // SAFETY: retained owned Win32 handle and correctly sized output.
-    if unsafe {
-        GetFileInformationByHandle(file.as_raw_handle(), (&mut info as *mut FileInfo).cast())
-    } == 0
-        || info.attributes & 0x400 != 0
-        || (info.attributes & 0x10 != 0) != directory
-    {
+    let info = win32::file_info(file).map_err(|_| "runtime-path-invalid")?;
+    if info.reparse || info.directory != directory {
         return Err("runtime-path-invalid");
     }
-    let index = (u64::from(info.index[0]) << 32) | u64::from(info.index[1]);
-    Ok(((info.volume, index), info.links))
+    Ok((info.legacy_id, info.links))
 }
 
-fn file_identity(file: &File, path: &Path) -> RuntimeResult<(u32, u64)> {
-    let (identity, links) = identity_of(file, false)?;
-    if links == 1 {
-        return Ok(identity);
-    }
-    // Cargo links the two built executables to fixed outputs under deps.
-    // Account for that exact second name, including on every recheck.
-    let root = path.parent().ok_or("runtime-path-invalid")?;
-    if links != 2
-        || !matches!(
-            root.file_name().and_then(|n| n.to_str()),
-            Some("debug" | "release")
-        )
-    {
-        return Err("runtime-path-invalid");
-    }
-    let peer = root
-        .join("deps")
-        .join(match path.file_name().and_then(|n| n.to_str()) {
-            Some("derate.exe") => "derate.exe",
-            Some("derate-catalog.exe") => "derate_catalog.exe",
-            _ => return Err("runtime-path-invalid"),
-        });
-    let _guards = local_ancestors(&peer)?;
-    let other = OpenOptions::new()
-        .read(true)
-        .share_mode(1)
-        .custom_flags(0x0020_0000)
-        .open(peer)
-        .map_err(|_| "runtime-path-invalid")?;
-    if identity_of(&other, false)? != (identity, links) {
-        return Err("runtime-path-invalid");
-    }
-    Ok(identity)
+fn file_identity(file: &File) -> RuntimeResult<(u32, u64)> {
+    // An additional name does not change a file's identity. Keep the actual
+    // handle pinned against writes and deletion; do not special-case Cargo.
+    identity_of(file, false).map(|(identity, _)| identity)
 }
 struct PinnedFile {
     path: PathBuf,
     file: File,
     identity: (u32, u64),
+    full_identity: win32::FileIdentity,
     _ancestors: Vec<File>,
 }
 impl PinnedFile {
@@ -168,16 +103,21 @@ impl PinnedFile {
             .custom_flags(0x0020_0000)
             .open(path)
             .map_err(|_| "runtime-file-unavailable")?;
-        let identity = file_identity(&file, path)?;
+        let identity = file_identity(&file)?;
+        let full_identity = win32::file_identity(&file).map_err(|_| "runtime-path-invalid")?;
         Ok(Self {
             path: path.to_owned(),
             file,
             identity,
+            full_identity,
             _ancestors: ancestors,
         })
     }
     fn verify(&self) -> RuntimeResult<()> {
-        if file_identity(&self.file, &self.path)? != self.identity {
+        if file_identity(&self.file)? != self.identity
+            || win32::file_identity(&self.file).map_err(|_| "runtime-path-invalid")?
+                != self.full_identity
+        {
             return Err("runtime-path-invalid");
         }
         let check = OpenOptions::new()
@@ -186,7 +126,10 @@ impl PinnedFile {
             .custom_flags(0x0020_0000)
             .open(&self.path)
             .map_err(|_| "runtime-file-unavailable")?;
-        if file_identity(&check, &self.path)? != self.identity {
+        if file_identity(&check)? != self.identity
+            || win32::file_identity(&check).map_err(|_| "runtime-path-invalid")?
+                != self.full_identity
+        {
             return Err("runtime-path-invalid");
         }
         Ok(())
@@ -275,7 +218,9 @@ fn parse_probe_version(value: &Value) -> RuntimeResult<String> {
     if value.as_object().is_none_or(|v| v.len() != 3) {
         return Err("runtime-version-invalid");
     }
-    if value["platform"].as_str() != Some("win32") || value["arch"].as_str() != Some("x64") {
+    if value["platform"].as_str() != Some("win32")
+        || !matches!(value["arch"].as_str(), Some("x64" | "arm64"))
+    {
         return Err("runtime-architecture-invalid");
     }
     let raw = value["version"].as_str().ok_or("runtime-version-invalid")?;
@@ -285,7 +230,7 @@ fn parse_probe_version(value: &Value) -> RuntimeResult<String> {
     }
     Ok(format!("{major}.{minor}.{patch}"))
 }
-fn verify_node(file: &PinnedFile) -> RuntimeResult<()> {
+fn node_architecture(file: &PinnedFile) -> RuntimeResult<&'static str> {
     use std::io::{Seek, SeekFrom};
     let length = file.length()?;
     if !(64..=MAX_NODE_BYTES).contains(&length) {
@@ -295,7 +240,7 @@ fn verify_node(file: &PinnedFile) -> RuntimeResult<()> {
         .file
         .try_clone()
         .map_err(|_| "runtime-file-unavailable")?;
-    // Independently check the PE32+ AMD64 machine type from the pinned file.
+    // Independently check a supported PE32+ machine type from the pinned file.
     reader
         .seek(SeekFrom::Start(0))
         .map_err(|_| "runtime-file-unavailable")?;
@@ -314,10 +259,24 @@ fn verify_node(file: &PinnedFile) -> RuntimeResult<()> {
     reader
         .read_exact(&mut pe)
         .map_err(|_| "runtime-architecture-invalid")?;
-    if &pe[..6] != b"PE\0\0\x64\x86" || pe[24..26] != [0x0b, 0x02] {
+    if &pe[..4] != b"PE\0\0"
+        || !matches!(u16::from_le_bytes([pe[4], pe[5]]), 0x8664 | 0xaa64)
+        || pe[24..26] != [0x0b, 0x02]
+    {
         return Err("runtime-architecture-invalid");
     }
-    file.verify()
+    file.verify()?;
+    Ok(if u16::from_le_bytes([pe[4], pe[5]]) == 0xaa64 {
+        "arm64"
+    } else {
+        "x64"
+    })
+}
+fn verify_node(file: &PinnedFile) -> RuntimeResult<()> {
+    node_architecture(file).map(|_| ())
+}
+pub(super) fn selected_architecture(path: &Path) -> RuntimeResult<&'static str> {
+    node_architecture(&PinnedFile::open(path)?)
 }
 #[derive(Debug, Clone)]
 pub(in crate::desktop) struct DetectedNode {
@@ -412,13 +371,12 @@ fn scan(
         if Instant::now() >= end {
             return Err("runtime-self-check-timeout");
         }
-        let code = PinnedFile::open(&path)
-            .and_then(|pin| verify_node(&pin))
-            .err();
+        let architecture = PinnedFile::open(&path).and_then(|pin| node_architecture(&pin));
+        let code = architecture.as_ref().err().copied();
         results.push(DetectedNode {
             path,
             version: None,
-            architecture: None,
+            architecture: architecture.ok(),
             eligible: code.is_none(),
             code,
         });
@@ -747,12 +705,20 @@ impl VerifiedRuntime {
         let result = check_child(&mut probe, deadline, |channel, _| {
             let value = channel.next(deadline)?;
             verified_version = parse_probe_version(&value)?;
+            if value["arch"].as_str() != Some(node_architecture(&self.node)?) {
+                return Err("runtime-architecture-invalid");
+            }
             Ok(())
         });
         result?;
         if Instant::now() >= deadline {
             return Err("runtime-self-check-timeout");
         }
+        self.check_managed_protocol(deadline)?;
+        Ok(verified_version)
+    }
+    fn check_managed_protocol(&self, deadline: Instant) -> RuntimeResult<()> {
+        use super::native_child::{NativeChild, ProbeMode};
         let mut child = NativeChild::spawn_probe(self, ProbeMode::Managed)
             .map_err(|_| "runtime-start-failed")?;
         check_child(&mut child, deadline, |channel, input| {
@@ -858,15 +824,7 @@ impl VerifiedRuntime {
                 .map(|v| v["name"].as_str().ok_or("runtime-self-check-failed"))
                 .collect::<RuntimeResult<Vec<_>>>()?;
             names.sort_unstable();
-            if names
-                != [
-                    "bom_precheck",
-                    "calculate_circuit",
-                    "catalog_overview",
-                    "catalog_query",
-                    "parse_part_number",
-                ]
-            {
+            if names != super::TOOL_NAMES {
                 return Err("runtime-self-check-failed");
             }
             request(
@@ -914,7 +872,7 @@ impl VerifiedRuntime {
             }
             Ok(())
         })?;
-        Ok(verified_version)
+        Ok(())
     }
 }
 

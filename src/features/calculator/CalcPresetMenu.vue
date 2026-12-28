@@ -124,7 +124,13 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div ref="rootRef" class="calc-preset-menu" data-testid="calc-preset-menu-root" @keydown="navigateMenu" @focusout="onFocusOut">
+  <div
+    ref="rootRef"
+    class="calc-preset-menu"
+    data-testid="calc-preset-menu-root"
+    @keydown="navigateMenu"
+    @focusout="onFocusOut"
+  >
     <button
       ref="triggerRef"
       type="button"
@@ -135,11 +141,18 @@ onBeforeUnmount(() => {
       data-testid="calc-preset-menu-trigger"
       @click="toggleMenu"
     >
-      <span v-if="hasPreset" class="preset-dot" data-testid="calc-preset-dot" aria-hidden="true"></span>
+      <span
+        v-if="hasPreset"
+        class="preset-dot"
+        data-testid="calc-preset-dot"
+        aria-hidden="true"
+      ></span>
       <span>{{ t('calculator.preset') }}</span>
       <span class="preset-caret" aria-hidden="true">▾</span>
     </button>
-    <span v-if="!open" class="sr-only" role="status" data-testid="calc-preset-status">{{ status }}</span>
+    <span v-if="!open" class="sr-only" role="status" data-testid="calc-preset-status">{{
+      status
+    }}</span>
 
     <div
       v-if="open"
@@ -148,7 +161,9 @@ onBeforeUnmount(() => {
       :aria-label="t('calculator.parameter-preset-actions')"
       data-testid="calc-preset-menu"
     >
-      <div class="preset-menu-status" role="status" data-testid="calc-preset-status">{{ status }}</div>
+      <div class="preset-menu-status" role="status" data-testid="calc-preset-status">{{
+        status
+      }}</div>
       <button
         type="button"
         role="menuitem"
@@ -205,8 +220,11 @@ onBeforeUnmount(() => {
   cursor: pointer;
   background: var(--tool-wb-surface);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 6px;
-  transition: background-color 0.14s, border-color 0.14s, color 0.14s;
+  border-radius: var(--tool-radius-control);
+  transition:
+    background-color 0.14s,
+    border-color 0.14s,
+    color 0.14s;
   appearance: none;
   align-items: center;
   gap: 6px;
@@ -256,7 +274,7 @@ onBeforeUnmount(() => {
   padding: 6px;
   background: var(--tool-wb-raised);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 8px;
+  border-radius: var(--tool-radius-card);
   box-shadow: var(--tool-wb-shadow-overlay);
   flex-direction: column;
   gap: 2px;
@@ -283,8 +301,10 @@ onBeforeUnmount(() => {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 6px;
-  transition: background-color 0.12s, color 0.12s;
+  border-radius: var(--tool-radius-control);
+  transition:
+    background-color 0.12s,
+    color 0.12s;
   appearance: none;
 }
 

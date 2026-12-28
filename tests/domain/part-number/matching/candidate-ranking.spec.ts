@@ -9,7 +9,7 @@ import type { SpecScoreField } from '@/domain/part-number/types'
 import { evaluateBusinessPool, type BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 import { automaticAssessment, compareSpecificationKeys, explicitFit, specificationKey } from '@/features/materials/part-number/candidate-ranking'
 import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
-import { inductorDcrWarning } from '@/features/materials/part-number/categories/inductor/projection'
+import { inductorDcrWarning } from '@/domain/part-number'
 import { catalogFactFixture } from '../../../features/catalog/record-fixture'
 
 // Independent business order expectations (never derived from production constants or comparators):

@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { t } from '@/composables/useLocale'
-import { calculatorText } from './calculator-language'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 /**
  * 计算器外围元件槽位的已带回器件来源与字段审计徽章。
  *
  * 诚实展示当前引用的料号、规范厂商、三态信任状态、已带入字段与缺失字段（保留原值需手工核对）。
  */
-import type { BoundCalculatorPart } from '@/features/materials/calculator-linkage'
+import type {
+  BoundCalculatorPart,
+  BoundCalculatorSourceKind,
+  ReverseSlotFieldKey
+} from '@/features/materials/calculator-linkage'
 
 defineOptions({ name: 'BoundPartBadge' })
 
@@ -14,9 +17,42 @@ defineProps<{
   slotKey: string
   slotLabel?: string
   binding: BoundCalculatorPart | null | undefined
-  decoupledNote?: string
+  decoupledNote?: PlainLocaleMessageKey
 }>()
 
+const bindingSourceKeys: Readonly<Record<BoundCalculatorSourceKind, PlainLocaleMessageKey>> = {
+  verified: 'calculator.binding-verified',
+  history: 'calculator.binding-history',
+  'catalog-embedded': 'calculator.binding-catalog-embedded',
+  'catalog-local': 'calculator.binding-catalog-local',
+  'rule-generated': 'calculator.binding-rule-generated',
+  'rule-parsed': 'calculator.binding-rule-parsed',
+  'bundled-unverified': 'calculator.binding-bundled',
+  'manual-unverified': 'calculator.binding-manual',
+  unknown: 'calculator.binding-unknown'
+}
+function bindingSource(binding: BoundCalculatorPart): string {
+  return binding.sourceKind ? t(bindingSourceKeys[binding.sourceKind]) : binding.sourceLabel
+}
+const fieldKeys: Record<ReverseSlotFieldKey, PlainLocaleMessageKey | null> = {
+  resistance: 'calculator.audit-resistance',
+  tolerance: 'materials.tolerance',
+  power: 'materials.rated-power',
+  capacitance: 'calculator.audit-capacitance',
+  esr: null,
+  voltage: 'calculator.audit-rated-voltage',
+  dielectric: 'materials.dielectric',
+  inductance: 'calculator.audit-inductance',
+  dcr: null,
+  isat: 'calculator.saturation-current-isat',
+  irms: 'calculator.thermal-rms-current-irms'
+}
+function fieldText(keys: ReverseSlotFieldKey[] | undefined, raw: string[]): string {
+  if (!keys) return raw.join(t('calculator.text'))
+  return keys
+    .map((key, index) => (fieldKeys[key] ? t(fieldKeys[key]!) : raw[index]))
+    .join(t('calculator.text'))
+}
 const emit = defineEmits<{
   (e: 'clear'): void
 }>()
@@ -40,7 +76,7 @@ const emit = defineEmits<{
         :data-testid="`bound-part-trust-${slotKey}`"
         :data-trust="binding.trust"
       >
-        {{ binding.sourceLabel }}
+        {{ bindingSource(binding) }}
       </span>
       <button
         type="button"
@@ -53,22 +89,35 @@ const emit = defineEmits<{
     </div>
     <div class="bound-part-fields">
       <span v-if="binding.appliedFields.length" class="bound-applied">
-        {{ t('calculator.applied') }}{{ binding.appliedFields.map(calculatorText).join(t('calculator.text')) }}
+        {{ t('calculator.applied')
+        }}{{ fieldText(binding.appliedFieldKeys, binding.appliedFields) }}
       </span>
       <span v-if="binding.referenceFields.length">
-        {{ t('calculator.reference-only-excluded-from-calculation') }}{{ binding.referenceFields.map(calculatorText).join(t('calculator.text')) }}
+        {{ t('calculator.reference-only-excluded-from-calculation')
+        }}{{ fieldText(binding.referenceFieldKeys, binding.referenceFields) }}
       </span>
       <span
         v-if="binding.missingFields.length"
         class="bound-missing"
         :data-testid="`bound-part-missing-${slotKey}`"
       >
-        {{ t('calculator.not-supplied-current-inputs-kept-verify-manually') }}{{ binding.missingFields.map(calculatorText).join(t('calculator.text')) }}
+        {{ t('calculator.not-supplied-current-inputs-kept-verify-manually')
+        }}{{ fieldText(binding.missingFieldKeys, binding.missingFields) }}
       </span>
     </div>
-    <p v-if="binding.dcrWarning" class="bound-dcr-warning" role="status" :data-testid="`bound-part-dcr-warning-${slotKey}`">
-      {{ binding.dcrWarning === 'zero-applied' ? t('calculator.zero-dcr-applied') :
-        binding.dcrWarning === 'zero-reference' ? t('calculator.zero-dcr-reference') : t('calculator.invalid-dcr-return') }}
+    <p
+      v-if="binding.dcrWarning"
+      class="bound-dcr-warning"
+      role="status"
+      :data-testid="`bound-part-dcr-warning-${slotKey}`"
+    >
+      {{
+        binding.dcrWarning === 'zero-applied'
+          ? t('calculator.zero-dcr-applied')
+          : binding.dcrWarning === 'zero-reference'
+            ? t('calculator.zero-dcr-reference')
+            : t('calculator.invalid-dcr-return')
+      }}
     </p>
   </div>
   <p
@@ -77,7 +126,7 @@ const emit = defineEmits<{
     role="status"
     :data-testid="`bound-part-decoupled-${slotKey}`"
   >
-    <span v-if="slotLabel" class="bound-part-slot">{{ slotLabel }}：</span>{{ decoupledNote }}
+    <span v-if="slotLabel" class="bound-part-slot">{{ slotLabel }}：</span>{{ t(decoupledNote) }}
   </p>
 </template>
 
@@ -90,7 +139,7 @@ const emit = defineEmits<{
   color: var(--el-text-color-primary);
   background: var(--el-fill-color-lighter);
   border: 1px solid var(--el-border-color);
-  border-radius: 7px;
+  border-radius: var(--tool-radius-control);
   gap: 4px;
 }
 
@@ -133,7 +182,7 @@ const emit = defineEmits<{
   font-size: 11px;
   font-weight: 600;
   border: 1px solid currentcolor;
-  border-radius: 999px;
+  border-radius: var(--tool-radius-pill);
   align-items: center;
 }
 
@@ -153,7 +202,7 @@ const emit = defineEmits<{
   cursor: pointer;
   background: var(--el-bg-color);
   border: 1px solid var(--el-border-color);
-  border-radius: 5px;
+  border-radius: var(--tool-radius-control);
 }
 
 .bound-part-clear:hover {

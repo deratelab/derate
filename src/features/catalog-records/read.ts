@@ -21,122 +21,41 @@ export function catalogErrorCode(reason: unknown): string {
 }
 
 const CATALOG_ERROR_CODE_MESSAGES: ReadonlyArray<readonly [string, PlainLocaleMessageKey]> = [
+  ['catalog-profile-in-use', 'catalog.error-catalog-profile-in-use'],
+  ['database-version-unsupported', 'catalog.error-database-version-unsupported'],
+  ['database-unavailable', 'catalog.error-database-unavailable'],
   [
-    "catalog-profile-in-use",
-    "catalog.error-catalog-profile-in-use"
+    'database-recovery-required',
+    'catalog.the-local-component-catalog-needs-recovery-before-it-can-be'
   ],
   [
-    "database-version-unsupported",
-    "catalog.error-database-version-unsupported"
+    'catalog-recovery-required',
+    'catalog.the-local-component-catalog-needs-recovery-before-it-can-be'
   ],
-  [
-    "database-unavailable",
-    "catalog.error-database-unavailable"
-  ],
-  [
-    "database-recovery-required",
-    "catalog.the-local-component-catalog-needs-recovery-before-it-can-be"
-  ],
-  [
-    "catalog-recovery-required",
-    "catalog.the-local-component-catalog-needs-recovery-before-it-can-be"
-  ],
-  [
-    "generation-conflict",
-    "catalog.error-generation-conflict"
-  ],
-  [
-    "file-unavailable",
-    "catalog.error-file-unavailable"
-  ],
-  [
-    "native-task-failed",
-    "catalog.error-native-task-failed"
-  ],
-  [
-    "window-denied",
-    "catalog.error-window-denied"
-  ],
-  [
-    "package-invalid",
-    "catalog.error-package-invalid"
-  ],
-  [
-    "package-limit",
-    "catalog.error-package-limit"
-  ],
-  [
-    "catalog-local-budget",
-    "catalog.error-catalog-local-budget"
-  ],
-  [
-    "catalog-evidence-document-conflict",
-    "catalog.error-catalog-evidence-document-conflict"
-  ],
-  [
-    "catalog-selection-ineligible",
-    "catalog.error-catalog-selection-ineligible"
-  ],
-  [
-    "catalog-conflict",
-    "catalog.error-catalog-conflict"
-  ],
-  [
-    "catalog-version-immutable",
-    "catalog.error-catalog-version-immutable"
-  ],
-  [
-    "catalog-generated-in-future",
-    "catalog.error-catalog-generated-in-future"
-  ],
-  [
-    "protocol-unsupported",
-    "catalog.error-protocol-unsupported"
-  ],
-  [
-    "json-invalid",
-    "catalog.error-json-invalid"
-  ],
-  [
-    "parts-integrity-invalid",
-    "catalog.error-parts-integrity-invalid"
-  ],
-  [
-    "catalog-version-rollback",
-    "catalog.error-catalog-version-rollback"
-  ],
-  [
-    "catalog-version-conflict",
-    "catalog.error-catalog-version-conflict"
-  ],
-  [
-    "rollback-rejected",
-    "catalog.error-rollback-rejected"
-  ],
-  [
-    "version-content-conflict",
-    "catalog.error-version-content-conflict"
-  ],
-  [
-    "preview-invalid",
-    "catalog.error-preview-invalid"
-  ],
-  [
-    "preview-expired",
-    "catalog.error-preview-expired"
-  ],
-  [
-    "preview-unavailable",
-    "catalog.error-preview-unavailable"
-  ],
-  [
-    "file-dialog-active",
-    "catalog.error-file-dialog-active"
-  ],
-  [
-    "query-invalid",
-    "catalog.error-query-invalid"
-  ]
+  ['generation-conflict', 'catalog.error-generation-conflict'],
+  ['file-unavailable', 'catalog.error-file-unavailable'],
+  ['native-task-failed', 'catalog.error-native-task-failed'],
+  ['window-denied', 'catalog.error-window-denied'],
+  ['package-invalid', 'catalog.error-package-invalid'],
+  ['package-limit', 'catalog.error-package-limit'],
+  ['catalog-local-budget', 'catalog.error-catalog-local-budget'],
+  ['catalog-evidence-document-conflict', 'catalog.error-catalog-evidence-document-conflict'],
+  ['catalog-selection-ineligible', 'catalog.error-catalog-selection-ineligible'],
+  ['catalog-conflict', 'catalog.error-catalog-conflict'],
+  ['catalog-version-immutable', 'catalog.error-catalog-version-immutable'],
+  ['catalog-generated-in-future', 'catalog.error-catalog-generated-in-future'],
+  ['protocol-unsupported', 'catalog.error-protocol-unsupported'],
+  ['json-invalid', 'catalog.error-json-invalid'],
+  ['parts-integrity-invalid', 'catalog.error-parts-integrity-invalid'],
+  ['catalog-version-rollback', 'catalog.error-catalog-version-rollback'],
+  ['catalog-version-conflict', 'catalog.error-catalog-version-conflict'],
+  ['rollback-rejected', 'catalog.error-rollback-rejected'],
+  ['version-content-conflict', 'catalog.error-version-content-conflict'],
+  ['preview-invalid', 'catalog.error-preview-invalid'],
+  ['preview-expired', 'catalog.error-preview-expired'],
+  ['preview-unavailable', 'catalog.error-preview-unavailable'],
+  ['file-dialog-active', 'catalog.error-file-dialog-active'],
+  ['query-invalid', 'catalog.error-query-invalid']
 ]
 
 /** 判断原始错误信息是否属于 Catalog 错误码（用于在展示边界映射中文并避免重复告警）。 */
@@ -148,21 +67,29 @@ export function isCatalogErrorMessage(raw: string): boolean {
 }
 
 function catalogErrorIdentity(reason: unknown): string {
-  if (!reason || typeof reason !== 'object' || !('packageId' in reason) || !('partKey' in reason)) return ''
+  if (!reason || typeof reason !== 'object' || !('packageId' in reason) || !('partKey' in reason))
+    return ''
   const { packageId, partKey } = reason
   if (
-    typeof packageId !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(packageId) ||
-    typeof partKey !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}:[a-z\d ._+#-]{1,255}$/i.test(partKey)
-  ) return ''
+    typeof packageId !== 'string' ||
+    !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(packageId) ||
+    typeof partKey !== 'string' ||
+    !/^[a-z0-9][a-z0-9._-]{0,63}:[a-z\d ._+#-]{1,255}$/i.test(partKey)
+  )
+    return ''
   return t('catalog.error-record-identity', { packageId, partKey })
 }
 
 function catalogErrorLocation(reason: unknown): string {
   if (!reason || typeof reason !== 'object' || !('member' in reason)) return ''
   const member = reason.member
-  if (member !== 'manifest.json' && member !== 'documents.jsonl' && member !== 'parts.jsonl') return ''
+  if (member !== 'manifest.json' && member !== 'documents.jsonl' && member !== 'parts.jsonl')
+    return ''
   const row = 'row' in reason ? reason.row : undefined
-  return typeof row === 'number' && Number.isSafeInteger(row) && row > 0 && member !== 'manifest.json'
+  return typeof row === 'number' &&
+    Number.isSafeInteger(row) &&
+    row > 0 &&
+    member !== 'manifest.json'
     ? t('catalog.error-member-line', { member, row })
     : t('catalog.error-member', { member })
 }
@@ -178,7 +105,8 @@ export function formatCatalogUserError(reason: unknown): string {
     .replace(/^Error:\s*/, '')
   if (!raw) return ''
   for (const [code, key] of CATALOG_ERROR_CODE_MESSAGES) {
-    if (raw === code || raw.startsWith(code + ':')) return t(key) + catalogErrorLocation(reason) + catalogErrorIdentity(reason)
+    if (raw === code || raw.startsWith(code + ':'))
+      return t(key) + catalogErrorLocation(reason) + catalogErrorIdentity(reason)
   }
   if (/(?:^|[\s:])database-[a-z0-9-]+/i.test(raw)) {
     return t('catalog.the-local-component-catalog-needs-recovery-before-it-can-be')

@@ -38,10 +38,10 @@ async function copyDescription(): Promise<void> {
   if (!text) return
   const outcome = await writeTextToClipboard(text)
   if (outcome.ok) {
-    ElMessage.success({ message: t('materials.copied-part-description'), customClass: 'wb-message' })
+    ElMessage.success(t('materials.copied-part-description'))
     return
   }
-  ElMessage.error({ message: t('materials.copy-failed-retry-or-copy-manually'), customClass: 'wb-message' })
+  ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
 }
 </script>
 
@@ -77,12 +77,14 @@ async function copyDescription(): Promise<void> {
       </el-button>
       <template v-if="actions === 'full'">
         <el-button size="small" @click="emit('copy-summary')">{{ t('materials.copy') }}</el-button>
-        <el-button size="small" @click="emit('clear-summary')">{{ t('materials.clear') }}</el-button>
+        <el-button size="small" @click="emit('clear-summary')">{{
+          t('materials.clear')
+        }}</el-button>
       </template>
     </div>
 
     <p v-if="identity.resistorDescription?.missing.length" data-testid="resistor-parse-missing">
-      {{ t('materials.not-provided-2') }}{{ identity.resistorDescription.missing.join('、') }}
+      {{ t('materials.not-provided-prefix') }}{{ identity.resistorDescription.missing.join('、') }}
     </p>
     <el-descriptions
       v-if="paramsOf(identity.params).length > 0"
@@ -106,7 +108,9 @@ async function copyDescription(): Promise<void> {
     <p v-else class="identity-empty">{{ t('materials.no-parameter-fields-for-this-identity') }}</p>
 
     <div v-if="actions === 'full'" class="actions">
-      <el-button type="primary" @click="emit('add')">{{ t('materials.add-to-selection-results') }}</el-button>
+      <el-button type="primary" @click="emit('add')">{{
+        t('materials.add-to-selection-results')
+      }}</el-button>
     </div>
   </div>
 </template>

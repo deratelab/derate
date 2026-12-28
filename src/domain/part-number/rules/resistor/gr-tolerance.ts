@@ -54,6 +54,7 @@ export function grToleranceText(code: string): string | undefined {
 }
 
 /** 文本 → 码的完整映射（生成集合内），供 UI 显示编码后缀与生成链路共用 */
-export const GR_TOLERANCE_GENERATION_TEXT_TO_CODE: Readonly<Record<string, string>> = Object.fromEntries(
-  GR_TOLERANCE_GENERATION_CODES.map((code) => [GR_TOLERANCE_RUNTIME[code], code])
-)
+export const GR_TOLERANCE_GENERATION_TEXT_TO_CODE: Readonly<Record<string, string>> =
+  Object.fromEntries(
+    GR_TOLERANCE_GENERATION_CODES.map((code) => [GR_TOLERANCE_RUNTIME[code], code])
+  )

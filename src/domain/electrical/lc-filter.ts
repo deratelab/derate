@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 /**
  * LC 滤波器计算器
  *
@@ -8,26 +9,25 @@
 
 import { assertNumbers, positive } from '@/shared/numbers'
 
-
 /** LC 计算模式 */
 export type LcMode = 'calc-fc' | 'calc-l' | 'calc-c'
 
 /** LC 滤波器输入参数 */
 export interface LcInput {
   mode: LcMode
-  fc: number        // 特征频率 (Hz)
-  l: number         // 电感 (H)
-  c: number         // 电容 (F)
-  z: number         // 保留旧输入结构的占位值；非负载，不参与计算
+  fc: number // 特征频率 (Hz)
+  l: number // 电感 (H)
+  c: number // 电容 (F)
+  z: number // 保留旧输入结构的占位值；非负载，不参与计算
 }
 
 /** LC 滤波器计算结果 */
 export interface LcResult {
-  fc: number        // 特征频率 (Hz)
-  l: number         // 电感 (H)
-  c: number         // 电容 (F)
-  z0: number        // 特性阻抗 (Ω) = sqrt(L/C)
-  fcLow: number     // 保留旧结果结构的占位值，不代表截止频率
+  fc: number // 特征频率 (Hz)
+  l: number // 电感 (H)
+  c: number // 电容 (F)
+  z0: number // 特性阻抗 (Ω) = sqrt(L/C)
+  fcLow: number // 保留旧结果结构的占位值，不代表截止频率
 }
 
 export const LC_READOUT_FREQUENCY = 20e3
@@ -35,14 +35,14 @@ export const LC_READOUT_FREQUENCY = 20e3
 export interface LcResponse {
   naturalFrequency: number
   cutoffFrequency: number
-  dampingTerm: number   // 1/Q = sqrt(L/C) / R_load
+  dampingTerm: number // 1/Q = sqrt(L/C) / R_load
   gainAt20kHz: number
 }
 
-
 /** LC 滤波器计算 */
 export function calculateLc(input: LcInput): LcResult {
-  if (!['calc-fc', 'calc-l', 'calc-c'].includes(input.mode)) throw new Error('未知 LC 计算模式')
+  if (!['calc-fc', 'calc-l', 'calc-c'].includes(input.mode))
+    throw new ElectricalCalculationError('unknown-lc-calculation-mode', '未知 LC 计算模式')
   if (input.mode !== 'calc-fc') positive(input.fc, '特征频率')
   if (input.mode !== 'calc-l') positive(input.l, '电感')
   if (input.mode !== 'calc-c') positive(input.c, '电容')
@@ -59,11 +59,11 @@ export function calculateLc(input: LcInput): LcResult {
       break
     case 'calc-l':
       // 已知 fc 和 C，计算 L
-      l = 1 / (positive(positive(4 * pi * pi * fc * fc, '频率平方') * c, 'LC 分母'))
+      l = 1 / positive(positive(4 * pi * pi * fc * fc, '频率平方') * c, 'LC 分母')
       break
     case 'calc-c':
       // 已知 fc 和 L，计算 C
-      c = 1 / (positive(positive(4 * pi * pi * fc * fc, '频率平方') * l, 'LC 分母'))
+      c = 1 / positive(positive(4 * pi * pi * fc * fc, '频率平方') * l, 'LC 分母')
       break
   }
 
@@ -103,20 +103,22 @@ export function lcGainDb(naturalFrequency: number, dampingTerm: number, frequenc
   positive(naturalFrequency, '特征频率')
   positive(dampingTerm, '阻尼项')
   const relativeDelta = (frequency - naturalFrequency) / naturalFrequency
-  const logX = Math.abs(relativeDelta) < 0.5
-    ? Math.log1p(relativeDelta)
-    : Math.log(frequency) - Math.log(naturalFrequency)
+  const logX =
+    Math.abs(relativeDelta) < 0.5
+      ? Math.log1p(relativeDelta)
+      : Math.log(frequency) - Math.log(naturalFrequency)
   const logImaginary = logX + Math.log(dampingTerm)
   if (logX < -Math.LN2 && logImaginary < 0) {
     // 接近单位增益时，直接用 log1p 处理 |H|⁻² 相对 1 的微小偏差。
     const xSquared = Math.exp(2 * logX)
-    const delta = dampingTerm < 2
-      ? xSquared * (xSquared + (dampingTerm - Math.SQRT2) * (dampingTerm + Math.SQRT2))
-      : Math.exp(2 * logImaginary) + xSquared * (xSquared - 2)
-    return -10 * Math.log1p(delta) / Math.LN10
+    const delta =
+      dampingTerm < 2
+        ? xSquared * (xSquared + (dampingTerm - Math.SQRT2) * (dampingTerm + Math.SQRT2))
+        : Math.exp(2 * logImaginary) + xSquared * (xSquared - 2)
+    return (-10 * Math.log1p(delta)) / Math.LN10
   }
   const logReal = logX > 350 ? 2 * logX : Math.log(Math.abs(Math.expm1(2 * logX)))
   const logScale = Math.max(logReal, logImaginary)
   const scaled = Math.hypot(Math.exp(logReal - logScale), Math.exp(logImaginary - logScale))
-  return -20 * (logScale + Math.log(scaled)) / Math.LN10
+  return (-20 * (logScale + Math.log(scaled))) / Math.LN10
 }

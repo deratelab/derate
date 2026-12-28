@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 /**
  * 正式候选结果表（恢复自 437062ba CandidateResults 的结构与样式）。
  *
@@ -8,7 +8,7 @@ import { tr, t } from '@/composables/useLocale'
  */
 import { computed, ref } from 'vue'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import { canonicalManufacturerName } from '@/domain/part-number'
 import { ElMessage } from 'element-plus'
 import { CopyDocument } from '@element-plus/icons-vue'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
@@ -92,10 +92,14 @@ async function copyPartNumber(row: BusinessCandidateRow): Promise<void> {
   const partNumber = row.decision.fact.entry.partNumber
   const result = await writeTextToClipboard(partNumber)
   if (result.ok) {
-    ElMessage.success(tr(`已复制料号 ${partNumber}`, `Copied part number ${partNumber}`))
+    ElMessage.success(t('materials.copied-part-number', { partNumber: String(partNumber) }))
     return
   }
-  ElMessage.error(tr(`复制失败，请重试或手动复制（${partNumber}）`, `Copy failed; retry or copy manually (${partNumber})`))
+  ElMessage.error(
+    t('materials.copy-failed-retry-or-copy-manually-candidate-results', {
+      partNumber: String(partNumber)
+    })
+  )
 }
 
 function summaryOf(row: BusinessCandidateRow): string {
@@ -138,7 +142,9 @@ function scoreTitle(row: BusinessCandidateRow): string {
         <template #default="{ row }">
           <el-checkbox
             :model-value="row.checked"
-            :aria-label="tr(`选择 ${row.decision.fact.entry.partNumber}`, `Select ${row.decision.fact.entry.partNumber}`)"
+            :aria-label="
+              t('materials.select', { partNumber: String(row.decision.fact.entry.partNumber) })
+            "
             @change="emit('toggle', row)"
           />
         </template>
@@ -147,7 +153,6 @@ function scoreTitle(row: BusinessCandidateRow): string {
         <template #default="{ row }">
           <span class="pn-copy">
             <el-tooltip
-              popper-class="wb-popper"
               :content="summaryOf(row) || row.decision.fact.entry.partNumber"
               placement="top"
               :show-after="200"
@@ -166,7 +171,11 @@ function scoreTitle(row: BusinessCandidateRow): string {
               size="small"
               class="pn-copy-btn"
               :data-testid="`pn-copy-${row.decision.fact.entry.partNumber}`"
-              :aria-label="tr(`复制料号 ${row.decision.fact.entry.partNumber}`, `Copy part number ${row.decision.fact.entry.partNumber}`)"
+              :aria-label="
+                t('materials.copy-part-number', {
+                  partNumber: String(row.decision.fact.entry.partNumber)
+                })
+              "
               :title="t('materials.copy-full-part-number')"
               @click.stop="copyPartNumber(row)"
             >
@@ -186,27 +195,38 @@ function scoreTitle(row: BusinessCandidateRow): string {
         <template #default="{ row }">
           <span class="summary-cell">{{ summaryOf(row) || t('materials.not-provided') }}</span>
           <span
-            v-for="relation in candidateRelationRows(row.decision)" :key="relation.field"
-            class="candidate-relation" :data-relation-tone="relation.tone">{{ relation.text }}</span>
+            v-for="relation in candidateRelationRows(row.decision)"
+            :key="relation.field"
+            class="candidate-relation"
+            :data-relation-tone="relation.tone"
+            >{{ relation.text }}</span
+          >
           <span
-            v-if="candidateDcrWarningText(row.decision)" class="candidate-relation" data-relation-tone="warning"
-            data-testid="candidate-dcr-warning">{{ candidateDcrWarningText(row.decision) }}</span>
+            v-if="candidateDcrWarningText(row.decision)"
+            class="candidate-relation"
+            data-relation-tone="warning"
+            data-testid="candidate-dcr-warning"
+            >{{ candidateDcrWarningText(row.decision) }}</span
+          >
         </template>
       </el-table-column>
-      <el-table-column :label="tr('明确要求满足数', 'Explicit requirements met')" width="145">
+      <el-table-column
+        :label="t('materials.explicit-requirements-met-candidate-results')"
+        width="145"
+      >
         <template #default="{ row }">
           <div class="spec-score-cell wb-tabular">
-            <el-tooltip
-              popper-class="wb-popper"
-              :content="scoreTitle(row)"
-              placement="top"
-              :visible="scoreTipRow === row"
-            >
+            <el-tooltip :content="scoreTitle(row)" placement="top" :visible="scoreTipRow === row">
               <span
                 class="spec-score-text"
                 tabindex="0"
                 role="note"
-                :aria-label="tr('明确要求满足 ', 'Explicit requirements met ') + explicitRequirementText(row.decision) + ' · ' + scoreTitle(row)"
+                :aria-label="
+                  t('materials.explicit-requirements-met-prefix') +
+                  explicitRequirementText(row.decision) +
+                  ' · ' +
+                  scoreTitle(row)
+                "
                 data-testid="candidate-spec-match-score"
                 @mouseenter="showScoreTip(row)"
                 @mouseleave="hideScoreTip()"
@@ -215,14 +235,21 @@ function scoreTitle(row: BusinessCandidateRow): string {
                 >{{ explicitRequirementText(row.decision) }}</span
               >
             </el-tooltip>
-            <el-tag v-if="candidateRecommendation(row) === 'recommended'" size="small" type="success"
+            <el-tag
+              v-if="candidateRecommendation(row) === 'recommended'"
+              size="small"
+              type="success"
               >{{ t('materials.recommended') }}</el-tag
             >
             <el-tag
               v-else-if="candidateRecommendation(row) === 'preference-excluded'"
               size="small"
               type="info"
-              :title="t('materials.matches-the-criteria-but-excluded-by-local-automatic-recommendation-preferences')"
+              :title="
+                t(
+                  'materials.matches-the-criteria-but-excluded-by-local-automatic-recommendation-preferences'
+                )
+              "
               >{{ t('materials.excluded-from-automatic-recommendation-local-preferences') }}</el-tag
             >
           </div>
@@ -230,11 +257,19 @@ function scoreTitle(row: BusinessCandidateRow): string {
       </el-table-column>
       <el-table-column :label="t('materials.source-status')" min-width="145">
         <template #default="{ row }">
-          <span class="status-cell wb-trust-badge" :data-trust-tone="candidateSourceTone(row.decision)" :title="candidateEvidenceOf(row.decision)?.summary">
+          <span
+            class="status-cell wb-trust-badge"
+            :data-trust-tone="candidateSourceTone(row.decision)"
+            :title="candidateEvidenceOf(row.decision)?.summary"
+          >
             {{ sourceLabelOf(row.decision)
-            }}<template v-if="!mayAuthorizeLocalCatalog(row.decision.fact)"> {{ t('materials.unverified') }}</template>
+            }}<template v-if="!mayAuthorizeLocalCatalog(row.decision.fact)">
+              {{ t('materials.unverified') }}</template
+            >
           </span>
-          <span v-if="statusLabelOf(row.decision)" class="status-cell reference-hint">{{ statusLabelOf(row.decision) }}</span>
+          <span v-if="statusLabelOf(row.decision)" class="status-cell reference-hint">{{
+            statusLabelOf(row.decision)
+          }}</span>
           <span
             v-if="referenceSummaryOf(row.decision)"
             class="status-cell reference-hint"
@@ -249,7 +284,11 @@ function scoreTitle(row: BusinessCandidateRow): string {
           >
         </template>
       </el-table-column>
-      <el-table-column :label="t('materials.actions')" :width="allowBringBack ? 248 : 148" fixed="right">
+      <el-table-column
+        :label="t('materials.actions')"
+        :width="allowBringBack ? 248 : 148"
+        fixed="right"
+      >
         <template #default="{ row }">
           <el-button
             v-if="allowBringBack"
@@ -260,8 +299,17 @@ function scoreTitle(row: BusinessCandidateRow): string {
             @click="emit('bring-back', row)"
             >{{ t('materials.return-to-calculator-to-verify') }}</el-button
           >
-          <el-button size="small" type="primary" link data-testid="candidate-detail" @click="emit('detail', row)">{{ t('materials.details-evidence') }}</el-button>
-          <el-button size="small" type="primary" link @click="emit('add', row)">{{ t('materials.add-to-results') }}</el-button>
+          <el-button
+            size="small"
+            type="primary"
+            link
+            data-testid="candidate-detail"
+            @click="emit('detail', row)"
+            >{{ t('materials.details-evidence') }}</el-button
+          >
+          <el-button size="small" type="primary" link @click="emit('add', row)">{{
+            t('materials.add-to-results')
+          }}</el-button>
         </template>
       </el-table-column>
     </el-table>
@@ -272,7 +320,14 @@ function scoreTitle(row: BusinessCandidateRow): string {
     >
       <span data-testid="candidate-page-range">
         {{ rows.length ? `${pageOffset + 1}–${pageEnd}` : '0' }} /
-        {{ totalCount === undefined ? tr(`已可用 ${availableCount}，总数未知`, `${availableCount} available; total unknown`) : totalCount }} {{ t('materials.items') }}
+        {{
+          totalCount === undefined
+            ? t('materials.available-total-unknown-candidate-results', {
+                availableCount: String(availableCount)
+              })
+            : totalCount
+        }}
+        {{ t('materials.items') }}
       </span>
       <div class="candidate-pagination-actions">
         <el-button
@@ -343,11 +398,11 @@ function scoreTitle(row: BusinessCandidateRow): string {
   overflow-wrap: anywhere;
 }
 
-.candidate-relation[data-relation-tone="warning"] {
+.candidate-relation[data-relation-tone='warning'] {
   color: var(--tool-wb-warning);
 }
 
-.candidate-relation[data-relation-tone="danger"] {
+.candidate-relation[data-relation-tone='danger'] {
   color: var(--tool-wb-danger);
 }
 

@@ -33,9 +33,35 @@ const FULL_RANGES: readonly GrResistanceRange[] = [
 
 /** 冻结的 GR 封装 MWV 表（唯一数值表；来源见文件头） */
 export const GR_MWV_TABLE: readonly GrMwvRow[] = [
-  { size: '0105', mwvV: 15, power: '1/32W', ranges: [{ code: 'F', minOhm: 10, maxOhm: 10 * M }, { code: 'J', minOhm: 1, maxOhm: 10 * M }] },
-  { size: '0201', mwvV: 25, power: '1/20W', ranges: [{ code: 'F', minOhm: 1, maxOhm: 10 * M }, { code: 'J', minOhm: 1, maxOhm: 10 * M }] },
-  { size: '0402', mwvV: 50, power: '1/16W', ranges: [{ code: 'B', minOhm: 10, maxOhm: 1 * M }, { code: 'D', minOhm: 1, maxOhm: 10 * M }, { code: 'F', minOhm: 1, maxOhm: 22 * M }, { code: 'J', minOhm: 1, maxOhm: 22 * M }] },
+  {
+    size: '0105',
+    mwvV: 15,
+    power: '1/32W',
+    ranges: [
+      { code: 'F', minOhm: 10, maxOhm: 10 * M },
+      { code: 'J', minOhm: 1, maxOhm: 10 * M }
+    ]
+  },
+  {
+    size: '0201',
+    mwvV: 25,
+    power: '1/20W',
+    ranges: [
+      { code: 'F', minOhm: 1, maxOhm: 10 * M },
+      { code: 'J', minOhm: 1, maxOhm: 10 * M }
+    ]
+  },
+  {
+    size: '0402',
+    mwvV: 50,
+    power: '1/16W',
+    ranges: [
+      { code: 'B', minOhm: 10, maxOhm: 1 * M },
+      { code: 'D', minOhm: 1, maxOhm: 10 * M },
+      { code: 'F', minOhm: 1, maxOhm: 22 * M },
+      { code: 'J', minOhm: 1, maxOhm: 22 * M }
+    ]
+  },
   { size: '0603', mwvV: 75, power: '1/10W', ranges: FULL_RANGES },
   { size: '0805', mwvV: 150, power: '1/8W', ranges: FULL_RANGES },
   { size: '1206', mwvV: 200, power: '1/4W', ranges: FULL_RANGES },
@@ -48,4 +74,3 @@ export const GR_MWV_TABLE: readonly GrMwvRow[] = [
 /** 来源定位（写入结果元数据，供详情展示与回溯） */
 export const GR_MWV_SOURCE =
   'GiantOhm QA-SP-001 GR Version N（印刷页 1 CHARACTERISTICS / 页 2 RATED VOLTAGE，SHA-256 e5e0b629…）'
-

@@ -2,14 +2,11 @@ import { readRecentInputs } from './recentInputs'
 /** Display-only data follows the real memory session; components and DOM resources are never cached. */
 import { reactive, ref, shallowRef } from 'vue'
 import type { WorkbenchSession } from '@/features/materials/workbench-session'
-import type { PartCategory } from '@/domain/part-number/types'
+import type { PartCategory } from '@/domain/part-number'
 import type { SpecFormState } from './panels/spec-form-state'
 import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import type { CategoryRunKind, UiRun } from './panels/ui-run'
-import type {
-  MaterialMainMode,
-  PassiveWorkspaceCategory
-} from './materialWorkspaceNavigation'
+import type { MaterialMainMode, PassiveWorkspaceCategory } from './materialWorkspaceNavigation'
 
 export type SmartQueryIntent = 'auto' | 'fuzzy' | 'parse'
 export type SmartParseScope = 'auto' | PassiveWorkspaceCategory
@@ -69,7 +66,8 @@ const emptyCategoryErrorMap = (): Record<CategoryRunKind, string> => ({
 })
 function createSessionView(session: WorkbenchSession) {
   const recent = readRecentInputs()
-  const queries = (list: string[] | undefined) => (list ?? []).map(text => ({ text, label: text }))
+  const queries = (list: string[] | undefined) =>
+    (list ?? []).map((text) => ({ text, label: text }))
   const document = shallowRef(session.current)
   const workspaceLoaded = ref(false)
   const error = ref('')
@@ -88,20 +86,28 @@ function createSessionView(session: WorkbenchSession) {
     fuzzyCategory: 'resistor',
     parseCategory: 'auto'
   })
-  const forms = reactive<Record<Exclude<PartCategory,"mcu"|"dcdc"|"ldo"|"charger">, SpecFormState>>({
+  const forms = reactive<
+    Record<Exclude<PartCategory, 'mcu' | 'dcdc' | 'ldo' | 'charger'>, SpecFormState>
+  >({
     resistor: emptySpecForm(),
     mlcc: emptySpecForm(),
     inductor: emptySpecForm()
   })
   const categoryRuns = reactive<
-    Record<Exclude<PartCategory,"mcu"|"dcdc"|"ldo"|"charger">, Partial<Record<CategoryRunKind, UiRun | null>>>
+    Record<
+      Exclude<PartCategory, 'mcu' | 'dcdc' | 'ldo' | 'charger'>,
+      Partial<Record<CategoryRunKind, UiRun | null>>
+    >
   >({
     resistor: {},
     mlcc: {},
     inductor: {}
   })
   const categorySubmitted = reactive<
-    Record<Exclude<PartCategory,"mcu"|"dcdc"|"ldo"|"charger">, Partial<Record<CategoryRunKind, string>>>
+    Record<
+      Exclude<PartCategory, 'mcu' | 'dcdc' | 'ldo' | 'charger'>,
+      Partial<Record<CategoryRunKind, string>>
+    >
   >({
     resistor: {},
     mlcc: {},
@@ -139,8 +145,8 @@ function createSessionView(session: WorkbenchSession) {
     inductor: categoryDraft()
   })
   for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
-    categoryDrafts[category].recentQueries = (['fuzzy', 'parse'] as const).flatMap(mode =>
-      queries(recent[`${mode}/${category}`]).map(entry => ({ ...entry, mode }))
+    categoryDrafts[category].recentQueries = (['fuzzy', 'parse'] as const).flatMap((mode) =>
+      queries(recent[`${mode}/${category}`]).map((entry) => ({ ...entry, mode }))
     )
   }
   const bomDraft = reactive<BomInputDraft>({
@@ -196,35 +202,54 @@ export function materialSessionView(session: WorkbenchSession) {
 }
 
 /** Discard only projections whose underlying row/run was cleared or replaced. */
-export function syncMaterialSessionView(view: ReturnType<typeof createSessionView>, session: WorkbenchSession): void {
+export function syncMaterialSessionView(
+  view: ReturnType<typeof createSessionView>,
+  session: WorkbenchSession
+): void {
   const snapshot = session.current
   view.document.value = snapshot
-  const runs = new Map(snapshot.rows.map(row => [row.id, row.lastRun?.id]))
+  const runs = new Map(snapshot.rows.map((row) => [row.id, row.lastRun?.id]))
   const current = (run: UiRun | null | undefined) => run && runs.get(run.rowId) === run.view.id
   if (!current(view.smartRun.value)) view.smartRun.value = null
   if (!current(view.smartParseRun.value)) view.smartParseRun.value = null
-  if (!current(view.bomCandidateRun.value)) { view.bomCandidateRun.value = null; view.bomCandidateRowId.value = '' }
+  if (!current(view.bomCandidateRun.value)) {
+    view.bomCandidateRun.value = null
+    view.bomCandidateRowId.value = ''
+  }
   for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
-    for (const kind of ['match', 'fuzzy', 'parse'] as const) if (!current(view.categoryRuns[category][kind])) view.categoryRuns[category][kind] = null
+    for (const kind of ['match', 'fuzzy', 'parse'] as const)
+      if (!current(view.categoryRuns[category][kind])) view.categoryRuns[category][kind] = null
   }
   // Keep the paged table stable while draft publication updates individual rows.
   const options = view.bomCandidateOptions.value
-  if (Object.keys(options).some(id => !runs.has(id)))
-    view.bomCandidateOptions.value = Object.fromEntries(Object.entries(options).filter(([id]) => runs.has(id)))
+  if (Object.keys(options).some((id) => !runs.has(id)))
+    view.bomCandidateOptions.value = Object.fromEntries(
+      Object.entries(options).filter(([id]) => runs.has(id))
+    )
   const selected = view.bomDraft.selected
-  if (selected.some(id => !runs.has(id)))
-    view.bomDraft.selected = selected.filter(id => runs.has(id))
+  if (selected.some((id) => !runs.has(id)))
+    view.bomDraft.selected = selected.filter((id) => runs.has(id))
   if (view.generation !== session.generationToken) {
     view.generation = session.generationToken
     view.feedbackRevision++
-    view.error.value = ''; view.notice.value = ''
-    view.bomError.value = ''; view.bomNotice.value = ''
-    view.smartDraft.value = ''; view.smartSubmitted.value = ''; view.smartError.value = ''
-    view.smartParseDraft.value = ''; view.smartParseSubmitted.value = ''; view.smartParseError.value = ''
-    view.bomDraft.text = ''; view.bomDraft.selected = []
+    view.error.value = ''
+    view.notice.value = ''
+    view.bomError.value = ''
+    view.bomNotice.value = ''
+    view.smartDraft.value = ''
+    view.smartSubmitted.value = ''
+    view.smartError.value = ''
+    view.smartParseDraft.value = ''
+    view.smartParseSubmitted.value = ''
+    view.smartParseError.value = ''
+    view.bomDraft.text = ''
+    view.bomDraft.selected = []
     for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
-      view.categoryDrafts[category].fuzzyInput = ''; view.categoryDrafts[category].parseInput = ''
-      view.categoryDrafts[category].recentQueries = view.categoryDrafts[category].recentQueries.filter(item => item.mode !== 'match')
+      view.categoryDrafts[category].fuzzyInput = ''
+      view.categoryDrafts[category].parseInput = ''
+      view.categoryDrafts[category].recentQueries = view.categoryDrafts[
+        category
+      ].recentQueries.filter((item) => item.mode !== 'match')
       view.categorySubmitted[category] = {}
       view.categoryErrors[category].match = ''
       view.categoryErrors[category].fuzzy = ''

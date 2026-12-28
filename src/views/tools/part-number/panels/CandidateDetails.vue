@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t, tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 /**
  * 候选只读详情（分层工程师视图 + 默认折叠高级校验区）。
  *
@@ -7,13 +7,23 @@ import { t, tr } from '@/composables/useLocale'
  * 不调用 evaluator、不重算公差/bounds/current、不覆盖结果、不引入编辑语义。
  */
 import { computed, shallowRef, watch } from 'vue'
-import { readRetainedLocalCatalogDetail } from '@/infrastructure/catalog/read'
-import { sameLocalCatalogProjection, type LocalCatalogDetail, type LocalCatalogItem } from '@/features/catalog-records/local-catalog'
+import { readRetainedLocalCatalogDetail } from '@/features/catalog/read'
+import {
+  sameLocalCatalogProjection,
+  type LocalCatalogDetail,
+  type LocalCatalogItem
+} from '@/features/catalog-records/local-catalog'
 import CatalogRecordDetails from './CatalogRecordDetails.vue'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import type { BusinessRecommendation } from '@/features/materials/material-application'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import { candidateDetailsView, candidateRelationRows, candidateDcrWarningText, explicitRequirementText, missingText } from './businessCandidateDisplay'
+import {
+  candidateDetailsView,
+  candidateRelationRows,
+  candidateDcrWarningText,
+  explicitRequirementText,
+  missingText
+} from './businessCandidateDisplay'
 
 defineOptions({ name: 'CandidateDetails' })
 
@@ -27,35 +37,51 @@ const props = defineProps<{
 
 const emit = defineEmits<{ catalogPage: [offset: number] }>()
 const view = computed(() => candidateDetailsView(props.decision, props.recommendation ?? null))
-const relations = computed(() => props.decision ? candidateRelationRows(props.decision) : [])
-const dcrWarning = computed(() => props.decision ? candidateDcrWarningText(props.decision) : '')
+const relations = computed(() => (props.decision ? candidateRelationRows(props.decision) : []))
+const dcrWarning = computed(() => (props.decision ? candidateDcrWarningText(props.decision) : ''))
 const local = shallowRef<LocalCatalogDetail | null>(null)
 const localError = shallowRef(false)
 const localLoading = shallowRef(false)
-watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
-  let active = true
-  cleanup(() => { active = false })
-  local.value = null
-  localError.value = false
-  localLoading.value = false
-  if (fact?.source !== 'catalog-local') return
-  const item = fact.evidence.localCatalogItem as LocalCatalogItem
-  const generation = fact.evidence.generation
-  if (!item || typeof generation !== 'number') { localError.value = true; return }
-  localLoading.value = true
-  void readRetainedLocalCatalogDetail({
-    generation, partKey: item.partKey, packageId: item.packageId,
-    version: item.version, archiveSha256: item.archiveSha256
-  }).then(detail => {
-    if (!active) return
-    if (!sameLocalCatalogProjection(item, detail)) throw new Error('catalog-local-projection-invalid')
-    local.value = detail
-  }).catch(() => {
-    if (active) localError.value = true
-  }).finally(() => {
-    if (active) localLoading.value = false
-  })
-}, { immediate: true })
+watch(
+  () => props.decision?.fact,
+  (fact, _previous, cleanup) => {
+    let active = true
+    cleanup(() => {
+      active = false
+    })
+    local.value = null
+    localError.value = false
+    localLoading.value = false
+    if (fact?.source !== 'catalog-local') return
+    const item = fact.evidence.localCatalogItem as LocalCatalogItem
+    const generation = fact.evidence.generation
+    if (!item || typeof generation !== 'number') {
+      localError.value = true
+      return
+    }
+    localLoading.value = true
+    void readRetainedLocalCatalogDetail({
+      generation,
+      partKey: item.partKey,
+      packageId: item.packageId,
+      version: item.version,
+      archiveSha256: item.archiveSha256
+    })
+      .then((detail) => {
+        if (!active) return
+        if (!sameLocalCatalogProjection(item, detail))
+          throw new Error('catalog-local-projection-invalid')
+        local.value = detail
+      })
+      .catch(() => {
+        if (active) localError.value = true
+      })
+      .finally(() => {
+        if (active) localLoading.value = false
+      })
+  },
+  { immediate: true }
+)
 </script>
 
 <template>
@@ -68,8 +94,12 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
           <el-descriptions-item :label="t('materials.part-number')">
             <span class="cd-mono">{{ view.partNumber }}</span>
           </el-descriptions-item>
-          <el-descriptions-item :label="t('materials.manufacturer')">{{ view.manufacturer }}</el-descriptions-item>
-          <el-descriptions-item :label="t('materials.category')">{{ view.category }}</el-descriptions-item>
+          <el-descriptions-item :label="t('materials.manufacturer')">{{
+            view.manufacturer
+          }}</el-descriptions-item>
+          <el-descriptions-item :label="t('materials.category')">{{
+            view.category
+          }}</el-descriptions-item>
           <el-descriptions-item v-if="view.series !== missingText()" :label="t('materials.series')">
             {{ view.series }}
           </el-descriptions-item>
@@ -86,17 +116,22 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
         <el-descriptions :column="1" size="small" border class="cd-desc" :label-width="76">
           <el-descriptions-item :label="t('materials.recommendation')">
             <span class="cd-inline-tags">
-              <el-tag v-if="view.isRecommended" type="success" size="small">{{ t('materials.recommended') }}</el-tag>
+              <el-tag v-if="view.isRecommended" type="success" size="small">{{
+                t('materials.recommended')
+              }}</el-tag>
               <el-tag v-else type="info" size="small">{{ t('materials.not-recommended') }}</el-tag>
               <el-tag size="small" :type="view.compatible ? 'success' : 'warning'">
                 {{ view.disposition }}
               </el-tag>
-              <span class="cd-score-chip wb-tabular">{{ t('materials.match-score') }} {{ view.specMatchScore }}</span>
+              <span class="cd-score-chip wb-tabular"
+                >{{ t('materials.match-score') }} {{ view.specMatchScore }}</span
+              >
             </span>
           </el-descriptions-item>
           <el-descriptions-item :label="t('materials.data-source')">
             <span class="wb-trust-badge" :data-trust-tone="view.sourceTone">
-              {{ view.source }}<template v-if="!view.sourceAuthorized"> {{ t('materials.unverified') }}</template>
+              {{ view.source
+              }}<template v-if="!view.sourceAuthorized"> {{ t('materials.unverified') }}</template>
             </span>
           </el-descriptions-item>
           <el-descriptions-item v-if="view.evidence" :label="t('materials.evidence-summary')">
@@ -107,16 +142,27 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
         </el-descriptions>
       </div>
 
-      <p v-if="dcrWarning" class="cd-relation-warning" data-testid="candidate-detail-dcr-warning">{{ dcrWarning }}</p>
+      <p v-if="dcrWarning" class="cd-relation-warning" data-testid="candidate-detail-dcr-warning">{{
+        dcrWarning
+      }}</p>
       <div v-if="relations.length" class="cd-section" data-testid="candidate-relation-details">
         <div class="cd-section-title" v-if="decision">
-          {{ tr('明确要求满足', 'Explicit requirements met') }} {{ explicitRequirementText(decision) }}
+          {{ t('materials.explicit-requirements-met') }}
+          {{ explicitRequirementText(decision) }}
         </div>
-        <div v-for="row in relations" :key="row.field" class="cd-summary-box" :data-relation-tone="row.tone">
+        <p v-if="view.evidence">{{ t('materials.evidence-summary') }}: {{ view.evidence.label }}</p>
+        <div
+          v-for="row in relations"
+          :key="row.field"
+          class="cd-summary-box"
+          :data-relation-tone="row.tone"
+        >
           <strong>{{ row.field }}</strong>
-          <div>{{ t('materials.required') }}: {{ row.required }} / {{ t('materials.actual') }}: {{ row.actual }}</div>
+          <div
+            >{{ t('materials.required') }}: {{ row.required }} / {{ t('materials.actual') }}:
+            {{ row.actual }}</div
+          >
           <div>{{ row.text }}</div>
-          <div v-if="view.evidence">{{ t('materials.evidence-summary') }}: {{ view.evidence.label }}</div>
         </div>
       </div>
       <div v-if="view.voltageReference.length" class="cd-section">
@@ -144,7 +190,8 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
         <ul class="cd-list">
           <li v-for="(reason, i) in view.referenceReasons" :key="i">
             <span class="cd-reason-field">{{ reason.field }}</span>
-            {{ t('materials.actual') }} {{ reason.actual }} / {{ t('materials.required') }} {{ reason.required }}
+            {{ t('materials.actual') }} {{ reason.actual }} / {{ t('materials.required') }}
+            {{ reason.required }}
             <span v-if="reason.text" class="cd-reason-text">（{{ reason.text }}）</span>
           </li>
         </ul>
@@ -158,14 +205,34 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
     />
 
     <!-- 原厂关联文档与库内资料（内部自带高级校验折叠区） -->
-    <section v-if="decision?.fact.source === 'catalog-local'" class="cd-section" data-testid="catalog-local-details">
-      <div class="cd-section-title">{{ t('materials.catalog-1-0-source-and-same-version-evidence') }}</div>
+    <section
+      v-if="decision?.fact.source === 'catalog-local'"
+      class="cd-section"
+      data-testid="catalog-local-details"
+    >
+      <div class="cd-section-title">{{
+        t('materials.catalog-1-0-source-and-same-version-evidence')
+      }}</div>
       <p v-if="localLoading">{{ t('materials.loading') }}</p>
-      <p v-else-if="localError">{{ t('materials.original-snapshot-evidence-unavailable-query-again-other-versions-will-not') }}</p>
+      <p v-else-if="localError">{{
+        t('materials.original-snapshot-evidence-unavailable-query-again-other-versions-will-not')
+      }}</p>
       <template v-else-if="local">
-        <p>{{ local.packageId }} / {{ local.version }} · {{ local.usage === 'selection' ? t('materials.selection-authorized') : t('materials.reference-only') }}</p>
-        <p>{{ t('materials.series') }}: {{ local.record.seriesName ?? local.record.series ?? t('materials.not-provided') }}</p>
-        <p v-if="local.origin === 'embedded'">{{ t('materials.built-in-virtual-reference-part-not-purchasable') }}</p>
+        <p
+          >{{ local.packageId }} / {{ local.version }} ·
+          {{
+            local.usage === 'selection'
+              ? t('materials.selection-authorized')
+              : t('materials.reference-only')
+          }}</p
+        >
+        <p
+          >{{ t('materials.series') }}:
+          {{ local.record.seriesName ?? local.record.series ?? t('materials.not-provided') }}</p
+        >
+        <p v-if="local.origin === 'embedded'">{{
+          t('materials.built-in-virtual-reference-part-not-purchasable')
+        }}</p>
         <ul v-if="local.documents.length">
           <li v-for="(doc, index) in local.documents" :key="index">{{ doc.title ?? doc.id }}</li>
         </ul>
@@ -182,12 +249,10 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
     />
 
     <!-- 默认折叠区：评分公式明细、命中项、结构化原值与原始描述 -->
-    <details
-      v-if="view"
-      class="cd-advanced"
-      data-testid="candidate-advanced-details"
-    >
-      <summary class="cd-advanced-summary">{{ t('materials.advanced-checks-and-scoring') }}</summary>
+    <details v-if="view" class="cd-advanced" data-testid="candidate-advanced-details">
+      <summary class="cd-advanced-summary">{{
+        t('materials.advanced-checks-and-scoring')
+      }}</summary>
       <div class="cd-advanced-body">
         <div class="cd-section" data-testid="spec-match-score">
           <div class="cd-section-title">{{ t('materials.scoring-formula') }}</div>
@@ -201,13 +266,18 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
             >
               {{ view.specMatchSubmittedScore }}
             </el-descriptions-item>
-            <el-descriptions-item v-if="view.specMatchCoverageRate" :label="t('materials.request-coverage-k')">
+            <el-descriptions-item
+              v-if="view.specMatchCoverageRate"
+              :label="t('materials.request-coverage-k')"
+            >
               {{ view.specMatchCoverageRate }}
             </el-descriptions-item>
             <el-descriptions-item :label="t('materials.coverage-and-status')">
               {{ view.specMatchCoverage }}
             </el-descriptions-item>
-            <el-descriptions-item :label="t('materials.scoring-basis')">{{ view.specMatchModel }}</el-descriptions-item>
+            <el-descriptions-item :label="t('materials.scoring-basis')">{{
+              view.specMatchModel
+            }}</el-descriptions-item>
           </el-descriptions>
 
           <div v-if="view.specMatchBreakdown.length" class="cd-table-scroll">
@@ -215,8 +285,18 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
               <el-table-column prop="field" :label="t('materials.field')" min-width="96" />
               <el-table-column prop="weight" :label="t('materials.weight')" width="64" />
               <el-table-column prop="status" :label="t('materials.status')" width="76" />
-              <el-table-column prop="required" :label="t('materials.required-2')" min-width="110" show-overflow-tooltip />
-              <el-table-column prop="actual" :label="t('materials.actual')" min-width="110" show-overflow-tooltip />
+              <el-table-column
+                prop="required"
+                :label="t('materials.required-heading')"
+                min-width="110"
+                show-overflow-tooltip
+              />
+              <el-table-column
+                prop="actual"
+                :label="t('materials.actual')"
+                min-width="110"
+                show-overflow-tooltip
+              />
             </el-table>
           </div>
         </div>
@@ -286,11 +366,11 @@ watch(() => props.decision?.fact, (fact, _previous, cleanup) => {
 }
 
 .cd-relation-warning,
-.cd-summary-box[data-relation-tone="warning"] {
+.cd-summary-box[data-relation-tone='warning'] {
   color: var(--tool-wb-warning);
 }
 
-.cd-summary-box[data-relation-tone="danger"] {
+.cd-summary-box[data-relation-tone='danger'] {
   color: var(--tool-wb-danger);
 }
 

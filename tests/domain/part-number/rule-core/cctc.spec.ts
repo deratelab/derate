@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { cctcRule, CCTC_RULE_ID } from '@/domain/part-number/rule-core/mlcc-cctc'
 import type { RuleChunk } from '@/domain/part-number/rule-core/types'
 import {
-  CCTC_TCC_MATRIX_BLOCKS,
+  cctcMatrixBlocks,
   cctcTccMatrixFactBatchesForRequest
 } from '@/domain/part-number/rules/mlcc/cctc-tcc-matrix'
 
@@ -83,7 +83,7 @@ describe('CCTC TCC rule core', () => {
   })
 
   it('yields a matrix batch before the full package scan is exhausted', () => {
-    const totalRows = CCTC_TCC_MATRIX_BLOCKS.filter((block) => block.packageEia === '0603').reduce(
+    const totalRows = cctcMatrixBlocks('0603').filter((block) => block.packageEia === '0603').reduce(
       (sum, block) => sum + block.rows.length,
       0
     )

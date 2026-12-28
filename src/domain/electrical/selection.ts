@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 import { assertNumbers, positive } from '@/shared/numbers'
 import type { BuckInput } from './buck'
 import type { BoostInput } from './boost'
@@ -41,7 +42,8 @@ function validateParts(p: SelectedParts) {
   assertNumbers({ l: p.l, cin: p.cin, cout: p.cout })
   for (const value of [p.esrIn, p.esrOut])
     if (value !== null) assertNumbers({ ESR: value }, ['ESR'])
-  if (!['effective', 'nominal'].includes(p.capacityBasis)) throw new Error('电容数值依据无效')
+  if (!['effective', 'nominal'].includes(p.capacityBasis))
+    throw new ElectricalCalculationError('invalid-capacitance-basis', '电容数值依据无效')
 }
 function ripple(
   capacitive: number | null,
@@ -71,9 +73,16 @@ export function evaluateBuckSelection(i: BuckInput, p: SelectedParts): Selection
   assertNumbers(i)
   validateParts(p)
   if (!(i.vout < i.vin && i.vref <= i.vout && i.deltaIl < 2))
-    throw new Error('Buck 电压、反馈或参考纹波比率超出有效域')
+    throw new ElectricalCalculationError(
+      'buck-voltage-feedback-or-reference-ripple-ratio-is-outside-its',
+      'Buck 电压、反馈或参考纹波比率超出有效域'
+    )
   const d = positive(i.vout / i.vin, '占空比')
-  if (!(d < 1)) throw new Error('计算结果不可表示：占空比')
+  if (!(d < 1))
+    throw new ElectricalCalculationError(
+      'duty-cycle-cannot-be-represented',
+      '计算结果不可表示：占空比'
+    )
   const deltaIL = positive(
     positive((i.vin - i.vout) * d, '电感伏秒') / positive(p.l * i.fsw, '电感分母'),
     '电感纹波'
@@ -126,10 +135,17 @@ export function evaluateBoostSelection(i: BoostInput, p: SelectedParts): Selecti
   assertNumbers(i)
   validateParts(p)
   if (!(i.vinMin <= i.vinMax && i.vinMax < i.vout && i.vref <= i.vout && i.deltaIl < 2))
-    throw new Error('Boost 电压、反馈或参考纹波比率超出有效域')
+    throw new ElectricalCalculationError(
+      'boost-voltage-feedback-or-reference-ripple-ratio-is-outside-its',
+      'Boost 电压、反馈或参考纹波比率超出有效域'
+    )
   const point = (vin: number) => {
     const duty = positive(1 - vin / i.vout, '占空比')
-    if (!(duty < 1)) throw new Error('计算结果不可表示：占空比')
+    if (!(duty < 1))
+      throw new ElectricalCalculationError(
+        'duty-cycle-cannot-be-represented',
+        '计算结果不可表示：占空比'
+      )
     const average = positive(
       positive(i.vout * i.iout, '输出功率') / positive(0.85 * vin, '平均电流分母'),
       '平均电流'

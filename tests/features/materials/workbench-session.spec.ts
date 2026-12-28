@@ -32,6 +32,20 @@ describe('WorkbenchSession Catalog 1.0 write guards and memory lifecycle', () =>
     expect(Object.isFrozen(session.current.rows[0].selection!.fact.evidence.catalogDetail)).toBe(true)
     expect(new WorkbenchSession().current.rows).toEqual([])
   })
+  it('reuses immutable rows and still checks replacement rows and duplicate ids', async () => {
+    const session = new WorkbenchSession()
+    await session.update((doc) => ({ ...doc, rows: [row, { ...row, id: 'other' }] }))
+    const first = session.row('row')!
+    await session.update((doc) => ({ ...doc, rows: [first, { ...doc.rows[1], selection: null }] }))
+    expect(session.row('row')).toBe(first)
+    await expect(
+      session.update((doc) => ({ ...doc, rows: [first, first] }))
+    ).rejects.toThrow('session-identity')
+    await expect(
+      session.update((doc) => ({ ...doc, rows: [{ ...first, ruleEvidence: null! }] }))
+    ).rejects.toThrow('session-row-invalid')
+    expect(session.row('row')).toBe(first)
+  })
   it('publishes a verified manual or automatic selection with stored provenance and no receipt', async () => {
     for (const automatic of [false, true]) {
       const session = new WorkbenchSession()

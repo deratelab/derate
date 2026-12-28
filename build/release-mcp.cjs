@@ -3,7 +3,7 @@
 const crypto = require('node:crypto')
 const fs = require('node:fs')
 const path = require('node:path')
-const { spawnSync } = require('node:child_process')
+const { buildMcpBundle } = require('../tools/mcp-server/cli.cjs')
 
 const root = path.resolve(__dirname, '..')
 const materialRoot = path.join(root, '.agent', 'release-mcp')
@@ -18,27 +18,15 @@ const allowedBuiltins = new Set([
 ])
 
 function buildManagedMcp() {
-  const { buildSync } = require('esbuild')
-  // Reuse the independently shipped entry, and verify that the auditable
-  // esbuild dependency graph corresponds to those exact emitted bytes.
-  const env = { ...process.env }
-  delete env.NODE_OPTIONS
-  delete env.NODE_PATH
-  const child = spawnSync(process.execPath, [path.join(root, 'tools/mcp-server/cli.cjs'), '--bundle'], {
-    cwd: root, env, maxBuffer: 4 * 1024 * 1024, windowsHide: true
-  })
-  if (child.error || child.status !== 0 || !child.stdout?.length || child.stderr?.length) {
-    throw Error('Unable to build the managed MCP script')
-  }
-  const bundle = buildSync({
-    entryPoints: [path.join(root, 'tools/mcp-server/main.ts')],
-    tsconfig: path.join(root, 'tsconfig.tools.json'),
-    absWorkingDir: root, bundle: true, write: false,
-    platform: 'node', target: 'node20', format: 'cjs', metafile: true, logLevel: 'silent'
-  })
+  // Audit the same in-memory result that supplies the staged bytes.
+  const bundle = buildMcpBundle()
   const inputs = Object.keys(bundle.metafile.inputs).map(name => name.replace(/\\/g, '/')).sort()
-  if (inputs.some(name => name.includes('node_modules/') ||
-      (!name.startsWith('src/') && !name.startsWith('tools/')))) {
+  // The managed MCP bundle shares the reviewed native parameter catalogue with
+  // the desktop release, not the rest of the native resource tree (which can
+  // contain unrelated release inputs).
+  const catalogParameters = 'src-tauri/catalog/parameters.json'
+  if (!inputs.includes(catalogParameters) || inputs.some(name => name.includes('node_modules/') ||
+      (!name.startsWith('src/') && !name.startsWith('tools/') && name !== catalogParameters))) {
     throw Error('Unreviewed managed MCP dependency')
   }
   const output = Object.values(bundle.metafile.outputs)
@@ -46,7 +34,6 @@ function buildManagedMcp() {
     throw Error('Unsupported managed MCP external dependency')
   }
   const script = Buffer.from(bundle.outputFiles[0].contents)
-  if (!script.equals(child.stdout)) throw Error('Managed MCP bundle dependency audit mismatch')
   const manifest = {
     schemaVersion: 'derate.mcp.materials/1.0',
     applicationVersion: JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')).version,

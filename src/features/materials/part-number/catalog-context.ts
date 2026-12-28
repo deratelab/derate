@@ -9,8 +9,11 @@
  *
  * 由生产装配边界构造并贯穿身份／检索／生成／BOM 校验；低层不再自行回退全局库。
  */
-import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
-import type { ManufacturerPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
+import type {
+  ManufacturerPolicySnapshot,
+  PartCategory,
+  PartDatabaseEntry
+} from '@/domain/part-number'
 import { trimCatalogMpn, type LocalCatalogDetail } from '@/features/catalog-records/local-catalog'
 
 /** 精确身份（类别 + 料号 + 厂家；历史 PN 大小写不敏感，可信条目按 pnKey 精确匹配；身份值原样返回） */

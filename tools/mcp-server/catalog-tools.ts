@@ -1,4 +1,5 @@
-import { performance } from 'node:perf_hooks'
+import parameters from '../../src-tauri/catalog/parameters.json'
+import { assertActive as guard, hasOnlyKeys as exact, isRecord as plain, isUint as uint, POWER_FILTER_KEYS as powerKeys } from '../shared/tool-contract'
 import { parsePowerFilter, evaluatePowerFilter, type PowerFilterFields } from '@/features/materials/part-number/power-filter'
 import type { LocalCatalogStatus } from '@/features/catalog-records/local-catalog'
 import { classifyCatalogRecordFacts } from '@/features/catalog-records/record-facts'
@@ -7,28 +8,15 @@ import { boundedToolError, frameFits, type ToolContext } from './protocol'
 
 type Dict = Record<string, unknown>
 type ReadCatalog = (request: CatalogBatchRequest) => Promise<CatalogBatchResult>
-const plain = (value: unknown): value is Dict => typeof value === 'object' && value !== null && !Array.isArray(value)
-const uint = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0
-const exact = (value: Dict, allowed: readonly string[]) => Object.keys(value).every(key => allowed.includes(key))
 const sha = /^[a-f0-9]{64}$/
-const schemaFields: Readonly<Record<string, readonly string[]>> = {
-  resistor: ['resistanceOhm','tolerancePercent','ratedPowerW','tcrPpmPerC'],
-  mlcc: ['capacitanceF','ratedVoltageV','tolerancePercent','dielectric'],
-  inductor: ['inductanceH','dcrOhm','ratedCurrentA','saturationCurrentA'],
-  mcu: ['coreArchitecture','flashBytes','sramBytes','maxFrequencyHz','supplyVoltageV','gpioCount','supplyVoltageMinV','supplyVoltageMaxV','adcCount','adcChannels','adcResolutionBits'],
-  dcdc: ['inputVoltageMinV','inputVoltageMaxV','outputVoltageV','outputVoltageMinV','outputVoltageMaxV','outputCurrentMaxA','outputCurrentTypA','outputMode','testInputVoltageV','testOutputVoltageV','testTemperatureC','topology'],
-  ldo: ['inputVoltageMinV','inputVoltageMaxV','outputVoltageV','outputVoltageMinV','outputVoltageMaxV','outputCurrentMaxA','outputCurrentTypA','outputMode','testInputVoltageV','testOutputVoltageV','testTemperatureC','dropoutTypV','dropoutTestCurrentA','dropoutTestOutputVoltageV','dropoutTestTemperatureC'],
-  charger: ['batteryChemistry','cellCount','chargeCurrentMaxA','terminationVoltageV','powerPath']
-}
-const fieldEnums: Readonly<Record<string, readonly string[]>> = {
-  dielectric: ['C0G','NP0','X5R','X7R','X7S','X8R','Y5V','Z5U'],
-  coreArchitecture: ['Cortex-M0','Cortex-M0+','Cortex-M3','Cortex-M4','Cortex-M4F','RISC-V','其他'],
-  outputMode: ['fixed','adjustable'],
-  topology: ['buck','boost','buck_boost'],
-  batteryChemistry: ['li_ion','li_polymer','lifepo4'],
-  powerPath: ['present','absent']
-}
-const powerKeys = ['inputMin','inputMax','outputVoltage','outputMode','outputCurrent','topology','maxDropout','dropoutTemperature']
+// Only specs.* is the existing public MCP projection. Physical dimensions,
+ // original evidence and other native fields remain excluded.
+const schemaFields = Object.fromEntries(Object.entries(parameters).map(([category, fields]) =>
+  [category, fields.filter(field => field.key.startsWith('specs.')).map(field => field.key.slice(6))]))
+const fieldEnums: Readonly<Record<string, readonly string[]>> = Object.fromEntries(
+  Object.values(parameters).flatMap(fields => fields.filter(field => field.key.startsWith('specs.') && field.options.length)
+    .map(field => [field.key.slice(6), field.options]))
+)
 
 function invalid(): never { throw new Error('query-invalid') }
 function keyValid(key: unknown): key is string {
@@ -81,10 +69,6 @@ function result(tool: string, payload: Dict, text: string): Dict {
 }
 function fits(out: Dict, context: ToolContext): boolean {
   return frameFits({ jsonrpc: '2.0', id: context.id, result: context.modern ? { ...out, resultType: 'complete' } : out })
-}
-function guard(context: ToolContext): void {
-  if (context.signal.aborted) throw new Error('cancelled')
-  if (performance.now() >= context.deadline) throw new Error('timeout')
 }
 function riskText(records: readonly Dict[]): string {
   const risks = new Map<string, { count: number; example: unknown }>()

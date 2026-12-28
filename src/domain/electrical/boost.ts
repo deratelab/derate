@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 /**
  * BOOST 升压转换器计算器
  *
@@ -6,7 +7,6 @@
  */
 
 import { assertNumbers, positive } from '@/shared/numbers'
-
 
 /** Boost 计算输入参数 */
 export interface BoostInput {
@@ -34,7 +34,6 @@ export interface BoostResult {
   powerDissipation: number // 估算功耗 (W)
 }
 
-
 /** Boost 计算 */
 export function calculateBoost(input: BoostInput, referenceRb = 10e3): BoostResult {
   const { vinMin, vinMax, vout, iout, fsw, deltaIl, deltaVout, vref } = input
@@ -50,9 +49,17 @@ export function calculateBoost(input: BoostInput, referenceRb = 10e3): BoostResu
     反馈参考电压: vref
   })
   if (!(vinMin <= vinMax && vinMax < vout))
-    throw new Error('输入电压必须满足 0 < VinMin ≤ VinMax < Vout')
-  if (!(vref <= vout)) throw new Error('反馈参考电压不得大于输出电压')
-  if (!(deltaIl < 2)) throw new Error('纹波比率必须小于 2')
+    throw new ElectricalCalculationError(
+      'input-voltages-must-satisfy-0-vinmin-vinmax-vout',
+      '输入电压必须满足 0 < VinMin ≤ VinMax < Vout'
+    )
+  if (!(vref <= vout))
+    throw new ElectricalCalculationError(
+      'feedback-reference-voltage-cannot-exceed-output-voltage',
+      '反馈参考电压不得大于输出电压'
+    )
+  if (!(deltaIl < 2))
+    throw new ElectricalCalculationError('ripple-ratio-must-be-less-than-2', '纹波比率必须小于 2')
 
   // 占空比 D = 1 - Vin/Vout
   const dutyCycleMax = 1 - vinMin / vout
@@ -79,7 +86,11 @@ export function calculateBoost(input: BoostInput, referenceRb = 10e3): BoostResu
       (vin * (1 - vin / vout)) / positive(inductance * fsw, '纹波分母'),
       '电感纹波'
     )
-    if (!(ripple / average < 2)) throw new Error('整个输入电压范围无法保持 CCM，请调整参数')
+    if (!(ripple / average < 2))
+      throw new ElectricalCalculationError(
+        'ccm-cannot-be-maintained-across-the-input-range-adjust-the',
+        '整个输入电压范围无法保持 CCM，请调整参数'
+      )
   }
 
   // 峰值电流
@@ -119,6 +130,10 @@ export function calculateBoost(input: BoostInput, referenceRb = 10e3): BoostResu
     powerDissipation
   }
   assertNumbers(result, vref === vout ? ['rfbt'] : [])
-  if (!(dutyCycleMax < 1 && dutyCycleMin < 1)) throw new Error('计算结果不可表示：占空比')
+  if (!(dutyCycleMax < 1 && dutyCycleMin < 1))
+    throw new ElectricalCalculationError(
+      'duty-cycle-cannot-be-represented',
+      '计算结果不可表示：占空比'
+    )
   return result
 }

@@ -1,28 +1,34 @@
-import type { PartCategory } from '@/domain/part-number/types'
-import { matchCategoryName, normalizeCategoryLookupKey } from '@/domain/part-number/category-labels'
+import { normalizeLabelKey } from '@/shared/labels'
+import {
+  MANUFACTURER_IDENTITIES,
+  extractResistorSpec,
+  hasAmbiguousResistorSpecColumn,
+  isMalformedResistorCoreExpression,
+  isTcrLabel,
+  malformedUnderscoreSpecParts,
+  matchCategoryName,
+  readInvalidResistorSpecColumnCore,
+  type ManufacturerId,
+  type PartCategory
+} from '@/domain/part-number'
 import {
   mapSpecWidthCharacters,
   normalizeSpecAtomWidth,
   parseBareDcrValue,
   parseDcrValue,
   formatOhm
-} from '@/shared/units/component-units'
+} from '@/shared/units'
 import {
-  extractResistorSpec,
-  hasAmbiguousResistorSpecColumn,
-  isMalformedResistorCoreExpression,
-  readInvalidResistorSpecColumnCore
-} from '@/domain/part-number/categories/resistor/spec'
-import { classifyToken, categoryDelimitedValue, isWholeResistanceValueToken } from './search-query'
-import { isTcrLabel } from '@/domain/part-number/capability-model'
+  type RowTokens,
+  classifyToken,
+  categoryDelimitedValue,
+  isWholeResistanceValueToken
+} from './search-query'
 import { resolveBomFieldRole } from './bom-field-roles'
-import { malformedUnderscoreSpecParts } from '@/domain/part-number/query-tokens'
-import { MANUFACTURER_IDENTITIES, type ManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import {
   type UnsupportedDeviceKind,
   type SpecFieldName,
-  type RecognizedAttribute,
-  emptyQuery
+  type RecognizedAttribute
 } from './spec-understanding-model'
 
 interface CategoryEvidence {
@@ -54,14 +60,15 @@ function aliasParts(alias: string): string[] {
  * 来源厂家词 → 稳定 ID（由冻结身份表别名**派生**的有界映射）。
  * 不扩展候选厂家身份表、不做模糊公司名授权；歧义词（多个 ID）不授权。
  */
-const SOURCE_MANUFACTURER_WORDS: ReadonlyMap<string, ManufacturerId> = buildSourceManufacturerWords()
+const SOURCE_MANUFACTURER_WORDS: ReadonlyMap<string, ManufacturerId> =
+  buildSourceManufacturerWords()
 
 function buildSourceManufacturerWords(): ReadonlyMap<string, ManufacturerId> {
   const byWord = new Map<string, ManufacturerId[]>()
   for (const identity of MANUFACTURER_IDENTITIES) {
     for (const alias of identity.aliases) {
       for (const part of aliasParts(alias)) {
-        const key = normalizeCategoryLookupKey(part)
+        const key = normalizeLabelKey(part)
         if (!key) continue
         const ids = byWord.get(key) ?? []
         if (!ids.includes(identity.id)) ids.push(identity.id)
@@ -78,11 +85,11 @@ function buildSourceManufacturerWords(): ReadonlyMap<string, ManufacturerId> {
 
 /** 是否身份表别名中的已知来源词（含未唯一授权词也按来源词保留，但不给 ID） */
 export function isKnownSourceWord(token: string): boolean {
-  const key = normalizeCategoryLookupKey(token)
+  const key = normalizeLabelKey(token)
   if (!key) return false
   for (const identity of MANUFACTURER_IDENTITIES) {
     for (const alias of identity.aliases) {
-      if (aliasParts(alias).some((part) => normalizeCategoryLookupKey(part) === key)) return true
+      if (aliasParts(alias).some((part) => normalizeLabelKey(part) === key)) return true
     }
   }
   return false
@@ -90,14 +97,14 @@ export function isKnownSourceWord(token: string): boolean {
 
 /** 来源厂家词识别（整 token 归一化精确匹配；未授权歧义词返回 null） */
 export function sourceManufacturerWord(token: string): ManufacturerId | null {
-  return SOURCE_MANUFACTURER_WORDS.get(normalizeCategoryLookupKey(token)) ?? null
+  return SOURCE_MANUFACTURER_WORDS.get(normalizeLabelKey(token)) ?? null
 }
 
 /** 有界属性识别 */
 export function recognizeAttribute(token: string): RecognizedAttribute['key'] | null {
-  const key = normalizeCategoryLookupKey(token)
+  const key = normalizeLabelKey(token)
   for (const [attribute, words] of ATTRIBUTE_WORDS) {
-    if (words.some((word) => normalizeCategoryLookupKey(word) === key)) return attribute
+    if (words.some((word) => normalizeLabelKey(word) === key)) return attribute
   }
   return null
 }
@@ -143,10 +150,19 @@ export function detectUnsupportedDevice(
     }
     if (labeled) {
       const role = resolveBomFieldRole(labeled[1])
-      if (isTcrLabel(labeled[1]) || [
-        'manufacturerPartNumber', 'manufacturer', 'compliance', 'quantity',
-        'lineNumber', 'referenceDesignator', 'itemNumber', 'unknown'
-      ].includes(role)) {
+      if (
+        isTcrLabel(labeled[1]) ||
+        [
+          'manufacturerPartNumber',
+          'manufacturer',
+          'compliance',
+          'quantity',
+          'lineNumber',
+          'referenceDesignator',
+          'itemNumber',
+          'unknown'
+        ].includes(role)
+      ) {
         pendingTcrValue = false
         pendingMetadataValue = !isTcrLabel(labeled[1]) && !labeled[2]
         continue
@@ -156,7 +172,7 @@ export function detectUnsupportedDevice(
       pendingTcrValue = true
       continue
     }
-    const key = normalizeCategoryLookupKey(labeled ? labeled[2] : text)
+    const key = normalizeLabelKey(labeled ? labeled[2] : text)
     if (pendingTcrValue) {
       pendingTcrValue = false
       // TCR的NTC/PTC值不是类型证据；明确的中文器件名称不因此被吞掉。
@@ -182,7 +198,8 @@ export function detectUnsupportedDevice(
  * 尺寸表达式（`5.2×5.0mm` / `2.5×2.0×1.0mm` / `5.2×5.0`）。
  * 尺寸不是任何类别的核心参数：不得按电阻阻值解释（冻结 §2.4 角色分离）。
  */
-export const SIZE_FORM = /^\d+(?:\.\d+)?\s*[×x*]\s*\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?)?\s*(?:mm)?$/i
+export const SIZE_FORM =
+  /^\d+(?:\.\d+)?\s*[×x*]\s*\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?)?\s*(?:mm)?$/i
 
 /**
  * 可显式声明的电阻系列码（与专业页可见系列下拉「GR 工业级／AG 车规级」一致）。
@@ -191,7 +208,10 @@ export const SIZE_FORM = /^\d+(?:\.\d+)?\s*[×x*]\s*\d+(?:\.\d+)?(?:\s*[×x*]\s*
 const EXPLICIT_RESISTOR_SERIES: readonly string[] = ['GR', 'AG']
 
 /** 检查所有显式系列，不以首个一致声明掩盖后续冲突（整 token 匹配，不扩 grammar）。 */
-export function conflictingResistorSeries(tokens: readonly string[], required: 'GR' | 'AG'): string | null {
+export function conflictingResistorSeries(
+  tokens: readonly string[],
+  required: 'GR' | 'AG'
+): string | null {
   for (const token of tokens) {
     const code = token.trim().toUpperCase()
     if (EXPLICIT_RESISTOR_SERIES.includes(code) && code !== required) return code
@@ -251,7 +271,9 @@ export function malformedUnderscoreFieldOfToken(token: string): SpecFieldName | 
   const parts = malformedUnderscoreSpecParts(token)
   if (!parts) return null
   for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
-    const classification = classifyToken(category, parts.right, emptyQuery(), null, { allowBareUnitlessValue: false })
+    const classification = classifyToken(category, parts.right, null, {
+      allowBareUnitlessValue: false
+    })
     if (classification && !['category', 'dielectric', 'series'].includes(classification.field))
       return classification.field as SpecFieldName
   }
@@ -265,15 +287,11 @@ export function malformedUnderscoreFieldOfToken(token: string): SpecFieldName | 
  * 预扫描全部 token，识别既有电感能力（`10μH` 等核心值）与既有类别名证据（`电感`）；
  * 不新增 parser，也不把裸 mΩ 本身当作电感证据。
  */
-function hasInductorContext(tokens: readonly string[]): boolean {
+function hasInductorContext(tokens: readonly string[], row: RowTokens): boolean {
   for (const token of tokens) {
-    if (DCR_LABELS.has(normalizeCategoryLookupKey(token))) return true
+    if (DCR_LABELS.has(normalizeLabelKey(token))) return true
     if (matchCategoryName(token) === 'inductor') return true
-    const inductorScratch = emptyQuery()
-    if (
-      classifyToken('inductor', token, inductorScratch, null, { allowBareUnitlessValue: false })
-        ?.field === 'value'
-    ) {
+    if (row.read('inductor', token, false)?.field === 'value') {
       return true
     }
   }
@@ -283,13 +301,14 @@ function hasInductorContext(tokens: readonly string[]): boolean {
 /** 角色感知的核心参数证据收集（消费既有标准规格能力，不新增第二套类别扫描） */
 export function collectCategoryEvidence(
   tokens: readonly string[],
+  row: RowTokens,
   options: { fixedCategory?: PartCategory | null } = {}
 ): CategoryEvidence {
   const core = new Set<PartCategory>()
   const secondary = new Set<PartCategory>()
   // 先在完整上下文里确定 DCR 角色，再逐 token 收集证据。
   // 固定电感上下文（调用方已声明类别）同样属于整行上下文，不能反过来制造跨类核心。
-  const dcrContext = options.fixedCategory === 'inductor' || hasInductorContext(tokens)
+  const dcrContext = options.fixedCategory === 'inductor' || hasInductorContext(tokens, row)
   let pendingDcr = false
   for (const token of tokens) {
     // DCR 标签后的下一个 token 就是 DCR 值；成功或失败都按角色消费，不贡献电阻核心。
@@ -297,7 +316,7 @@ export function collectCategoryEvidence(
       pendingDcr = false
       continue
     }
-    if (DCR_LABELS.has(normalizeCategoryLookupKey(token))) {
+    if (DCR_LABELS.has(normalizeLabelKey(token))) {
       pendingDcr = true
       continue
     }
@@ -308,31 +327,31 @@ export function collectCategoryEvidence(
     // 尺寸表达式不是核心参数（不得按电阻阻值解释）
     if (SIZE_FORM.test(token)) continue
     const delimitedCategory = categoryDelimitedValue(token)?.category
-    if (delimitedCategory) { core.add(delimitedCategory); continue }
+    if (delimitedCategory) {
+      core.add(delimitedCategory)
+      continue
+    }
     const named = matchCategoryName(token)
     if (named) {
       secondary.add(named)
       continue
     }
     // 介质代码 → MLCC 结构证据（X7R 不是电阻 R 码）
-    const mlccScratch = emptyQuery()
-    if (classifyToken('mlcc', token, mlccScratch, null, { allowBareUnitlessValue: false })?.field === 'dielectric') {
+    const mlcc = row.read('mlcc', token, false)
+    if (mlcc?.field === 'dielectric') {
       secondary.add('mlcc')
       continue
     }
     // 三类核心参数（仅单位/显式形式；裸数字不是类别证据）
-    const resistorScratch = emptyQuery()
-    if (classifyToken('resistor', token, resistorScratch, null, { allowBareUnitlessValue: false })?.field === 'value') {
+    if (row.read('resistor', token, false)?.field === 'value') {
       core.add('resistor')
       continue
     }
-    const capacitorScratch = emptyQuery()
-    if (classifyToken('mlcc', token, capacitorScratch, null, { allowBareUnitlessValue: false })?.field === 'value') {
+    if (mlcc?.field === 'value') {
       core.add('mlcc')
       continue
     }
-    const inductorScratch = emptyQuery()
-    if (classifyToken('inductor', token, inductorScratch, null, { allowBareUnitlessValue: false })?.field === 'value') {
+    if (row.read('inductor', token, false)?.field === 'value') {
       core.add('inductor')
     }
   }

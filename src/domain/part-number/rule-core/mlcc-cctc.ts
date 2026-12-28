@@ -5,13 +5,14 @@
 import type { CctcTccMatrixFact } from '../rules/mlcc/cctc-tcc-matrix'
 import {
   CCTC_TCC_EXACT_PN_EVIDENCE,
-  CCTC_TCC_MATRIX_BLOCKS,
   cctcTccEvidenceFor,
   cctcTccMatrixFactBatchesForRequest,
   encodeCctcTccPartNumber,
   parseCctcTccMatrixPartNumber
 } from '../rules/mlcc/cctc-tcc-matrix'
+import { cctcDielectrics } from './descriptions'
 import { ruleBudgetStopped } from './budget'
+import { semanticRuleFingerprint } from './business-identities'
 import type {
   RuleBudget,
   RuleCandidate,
@@ -25,7 +26,7 @@ import type {
 
 export const CCTC_RULE_ID = 'cctc.tcc.mlcc'
 export const CCTC_RULE_VERSION = '1'
-export const CCTC_CONTENT_HASH = '60b11e16a159e692164298b4b94abdbdca5684b8d5facdd1ab946d32ea948a43'
+export const CCTC_CONTENT_HASH = semanticRuleFingerprint(CCTC_RULE_ID, CCTC_RULE_VERSION)
 
 function evidenceFor(fact: CctcTccMatrixFact, partNumber: string): RuleEvidence {
   const exact = CCTC_TCC_EXACT_PN_EVIDENCE[partNumber]
@@ -66,9 +67,7 @@ const ASSUMPTIONS = [
 
 export const cctcRule: RuleModule = {
   decoderRuleId: 'cctc-mlcc',
-  preferenceDielectrics: Object.freeze([
-    ...new Set(CCTC_TCC_MATRIX_BLOCKS.map((block) => block.dielectric))
-  ]),
+  preferenceDielectrics: cctcDielectrics,
   identity: {
     ruleId: CCTC_RULE_ID,
     ruleVersion: CCTC_RULE_VERSION,

@@ -7,11 +7,17 @@
  * - 公共层只负责身份／准入、处置、文本相关度、来源、推荐、排序／去重／limit 与结果装配；
  * - 类型层不得运行时反向导入 registry / module / evaluator。
  */
-import type { CandidateRequest } from '@/domain/part-number/request'
-import type { CurrentRequest, RequestError } from '@/domain/part-number/capability-model'
-import type { ResistorSpec, ResistorFormFields } from '@/domain/part-number/categories/resistor/spec'
-import type { InductorSpec, InductorFormFields } from './categories/inductor/spec'
-import type { MlccSpec, MlccFormFields } from './categories/mlcc/spec'
+import type {
+  CandidateRequest,
+  CurrentRequest,
+  InductorFormFields,
+  InductorSpec,
+  MlccFormFields,
+  MlccSpec,
+  RequestError,
+  ResistorFormFields,
+  ResistorSpec
+} from '@/domain/part-number'
 
 export type PartSpec = ResistorSpec | InductorSpec | MlccSpec
 export type CategoryFormFields = ResistorFormFields | InductorFormFields | MlccFormFields

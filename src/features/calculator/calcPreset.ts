@@ -44,17 +44,23 @@ export function parseCalcPreset(raw: string | null): CalcPresetPayload | null {
   return parseStoredCalcPreset(raw)?.payload ?? null
 }
 
-function parseStoredCalcPreset(raw: string | null): { payload: CalcPresetPayload; savedAt: number | null } | null {
+function parseStoredCalcPreset(
+  raw: string | null
+): { payload: CalcPresetPayload; savedAt: number | null } | null {
   if (!raw) return null
   try {
     const obj: unknown = JSON.parse(raw)
     if (!isRecord(obj)) return null
     const record = obj as Record<string, unknown>
-    if ((record.version !== undefined && record.version !== 1) || !isRecord(record.values) || !isRecord(record.unitScales)) return null
+    if (
+      (record.version !== undefined && record.version !== 1) ||
+      !isRecord(record.values) ||
+      !isRecord(record.unitScales)
+    )
+      return null
     const timestamp = record.savedAt
-    const savedAt = typeof timestamp === 'number' && timestamp >= 0 && timestamp <= 8.64e15
-      ? timestamp
-      : null
+    const savedAt =
+      typeof timestamp === 'number' && timestamp >= 0 && timestamp <= 8.64e15 ? timestamp : null
     return {
       payload: {
         values: record.values as Record<string, number | string>,
@@ -79,30 +85,44 @@ export interface PresetField {
   options?: { value: string | number }[]
 }
 
-export function validatePresetCandidate(payload: CalcPresetPayload, fields: PresetField[]): boolean {
+export function validatePresetCandidate(
+  payload: CalcPresetPayload,
+  fields: PresetField[]
+): boolean {
   for (const field of fields) {
     const value = payload.values[field.key]
     if (field.type === 'select') {
-      if (!field.options?.some(option => option.value === value)) return false
+      if (!field.options?.some((option) => option.value === value)) return false
       continue
     }
     if (typeof value !== 'number' && typeof value !== 'string') return false
-    if (typeof value === 'string' && !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())) return false
+    if (
+      typeof value === 'string' &&
+      !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())
+    )
+      return false
     const numeric = Number(value)
     if (!Number.isFinite(numeric)) return false
-    if (numeric === 0 && typeof value === 'string' && /[1-9]/.test(value.trim().split(/[eE]/)[0])) return false
+    if (numeric === 0 && typeof value === 'string' && /[1-9]/.test(value.trim().split(/[eE]/)[0]))
+      return false
     const scale = payload.unitScales[field.key] ?? 1
-    if (field.unitOptions ? !field.unitOptions.some(option => option.scale === scale) : scale !== 1) return false
+    if (
+      field.unitOptions ? !field.unitOptions.some((option) => option.scale === scale) : scale !== 1
+    )
+      return false
     if (!Number.isFinite(numeric * scale) || (numeric !== 0 && numeric * scale === 0)) return false
   }
   for (const [key, value] of Object.entries(payload.values)) {
     if (typeof value !== 'number' && typeof value !== 'string') return false
     if (typeof value === 'number' && !Number.isFinite(value)) return false
-    if (!fields.some(field => field.key === key)) return false
+    if (!fields.some((field) => field.key === key)) return false
   }
   return Object.entries(payload.unitScales).every(([key, scale]) => {
-    const field = fields.find(item => item.key === key)
-    return !!field && (field.unitOptions ? field.unitOptions.some(option => option.scale === scale) : scale === 1)
+    const field = fields.find((item) => item.key === key)
+    return (
+      !!field &&
+      (field.unitOptions ? field.unitOptions.some((option) => option.scale === scale) : scale === 1)
+    )
   })
 }
 

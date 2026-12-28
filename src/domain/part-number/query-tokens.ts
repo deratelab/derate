@@ -1,4 +1,4 @@
-import { mapSpecWidthCharacters } from '@/shared/units/component-units'
+import { mapSpecWidthCharacters } from '@/shared/units'
 import { CATEGORY_SYNONYMS } from './category-labels'
 
 /** 分隔符集合：空白（含 tab/换行）、中英文逗号、分号、竖线、以及作为字段分隔符的 `/` */
@@ -9,26 +9,26 @@ const SEPARATOR = /[\s,，;；|/]+/
  * 顺序即优先级——分数功率先于通用带单位数值，尺寸先于 R 码。
  */
 const ATOM_SOURCES = [
-  // M1（Owner 追加）：电阻封装别名 token（`R0402`／`r0603`）。先于「带单位数值」，
-  // 否则 `\d+\s*[Rr]` 会把 `0603 R0603` 这类相邻写法粘成一个 token（M1 token 边界）。
+  // 电阻封装别名 token（`R0402`／`r0603`）。先于「带单位数值」，
+  // 否则 `\d+\s*[Rr]` 会把 `0603 R0603` 这类相邻写法粘成一个 token。
   '[Rr](?:01005|0100|0105|0201|0402|0603|0805|1206|1210|1812|2010|2512)(?![0-9A-Za-z])',
   '\\d+(?:\\.\\d+)?\\s*/\\s*\\d+(?:\\.\\d+)?\\s*(?:W|V|A)', // 1/2W、1/16W、1 / 16W
-  // M1 §5.1-2：无单位分数（`1/16`）整体保留为单 token，避免被 `/` 拆成裸数字后
+  // 无单位分数（`1/16`）整体保留为单 token，避免被 `/` 拆成裸数字后
   // 伪造单位less 阻值；缺单位形式不升格为功率或阻值。右侧不得再跟数字/字母/小数点，
   // 避免把 `15.5/5.2mm` 这类尺寸从中间截断。
   '\\d+(?:\\.\\d+)?\\s*/\\s*\\d+(?:\\.\\d+)?(?![0-9A-Za-z./Ωµμ℃%])',
-  // M1 §5.1-2：缺分子的分数功率（`/10W`）整体保留，避免前导 `/` 被当分隔符吞掉后
+  // 缺分子的分数功率（`/10W`）整体保留，避免前导 `/` 被当分隔符吞掉后
   // 剩下 `10W` 被误读为 10W。
   '/\\s*\\d+(?:\\.\\d+)?\\s*(?:W|V|A)(?![0-9A-Za-z])',
   // TCR 数值形式（docs/architecture.md#candidate-contract）：`-50~100 ppm/℃` 等非对称范围必须先于对称形式，
   // 否则会被对称 atom 从中间截断；两种写法都须整体保留（含 ppm/℃ 之间的斜杠）。
-  // M2 §6.4：`ppm` 之后不得再吞掉尾随空白——否则 `±100ppm LF`／`±100PPM 编带` 会与
+  // `ppm` 之后不得再吞掉尾随空白——否则 `±100ppm LF`／`±100PPM 编带` 会与
   // 后续 token 粘成一段，TCR 不参与匹配后这些真实字段/文本会被一起丢掉。
   '[±+]?\\d+(?:\\.\\d+)?\\s*(?:~|～|至)\\s*[±+]?\\d+(?:\\.\\d+)?\\s*ppm(?:\\s*\\/\\s*(?:℃|°C|K))?',
   '[±+]?\\d+(?:\\.\\d+)?\\s*ppm(?:\\s*\\/\\s*(?:℃|°C|K))?',
   // ±1%、0.1%：不得以空白开头（否则会把前一个 token 如 '0402 5%' 整段吞并）、
   // 数字与 % 之间也不允许空白；带空格写法单独列出（以符号开头，仍不会吞并前一个 token）。
-  // M1 §5.1-1：容差表达内全角数字与全角百分号等价（±５％），仍不做全局 NFKC。
+  // 容差表达内全角数字与全角百分号等价（±５％），仍不做全局 NFKC。
   '[±+]?[\\uFF10-\\uFF19\\d]+(?:\\.[\\uFF10-\\uFF19\\d]+)?[%\\uFF05]',
   '[±+]\\s+[\\uFF10-\\uFF19\\d]+(?:\\.[\\uFF10-\\uFF19\\d]+)?[%\\uFF05]',
   // 尺寸（4x4 / 4X4 / 4×4 / 2.5×2.0×1.0mm）。末尾边界断言 `(?![A-Za-z0-9])` 必需：
@@ -92,7 +92,7 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
     const replacement = `\u0001${atoms.length}\u0001`
     const maskedStart = start + delta
     if (withSpans) {
-      spans.push({ end: maskedStart + replacement.length, delta: (end - start) - replacement.length })
+      spans.push({ end: maskedStart + replacement.length, delta: end - start - replacement.length })
     }
     atoms.push(atom)
     masked += input.slice(maskCursor, start) + replacement
@@ -107,9 +107,7 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
   const firstUnderscore = masked.indexOf('_')
   const firstLabel = firstUnderscore >= 0 ? masked.slice(0, firstUnderscore).trim() : ''
   const categoryLedDescription =
-    firstUnderscore >= 0 &&
-    /[\u3400-\u9fff]/.test(firstLabel) &&
-    CATEGORY_SYNONYMS.has(firstLabel)
+    firstUnderscore >= 0 && /[\u3400-\u9fff]/.test(firstLabel) && CATEGORY_SYNONYMS.has(firstLabel)
   if (categoryLedDescription) {
     const protectedAtom = /^\u0001\d+\u0001$/
     const atomText = (segment: string): string =>
@@ -145,7 +143,8 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
       const right = segmentAt(index, 1)
       const leftText = atomText(left)
       const rightText = atomText(right)
-      const explicitField = (value: string): boolean => protectedAtom.test(right) &&
+      const explicitField = (value: string): boolean =>
+        protectedAtom.test(right) &&
         /[%％Ω]|ohm|(?:ppm)|(?:[mµμ]W|W|V|A)\b|[pnuµμmk]?[FfHh]\b/i.test(value)
 
       // A category-led ASCII identifier may contain protected value/package
@@ -170,7 +169,8 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
       // including signed prefixes and repeated underscore boundaries.
       const normalizedLeft = mapSpecWidthCharacters(leftText)
       const packageAtom = protectedAtom.test(left) && /^\d+$/.test(normalizedLeft)
-      const numericLeft = !packageAtom && /^[±+\-−–—－]?(?:\d+(?:\.\d+)?)?$/.test(normalizedLeft) && leftText !== ''
+      const numericLeft =
+        !packageAtom && /^[±+\-−–—－]?(?:\d+(?:\.\d+)?)?$/.test(normalizedLeft) && leftText !== ''
       if (numericLeft) {
         modelSegmentStart = index + 1
         continue
@@ -186,7 +186,13 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
   }
   const restore = (text: string): string =>
     text.replace(/\u0001(\d+)\u0001/g, (_m, i: string) => atoms[Number(i)])
-  if (!withSpans) return masked.split(SEPARATOR).map(t => t.trim()).filter(Boolean).map(restore).filter(Boolean)
+  if (!withSpans)
+    return masked
+      .split(SEPARATOR)
+      .map((t) => t.trim())
+      .filter(Boolean)
+      .map(restore)
+      .filter(Boolean)
   let spanCursor = 0
   let originalDelta = 0
   const originalOffset = (offset: number): number => {
@@ -215,7 +221,9 @@ export function normalizeQueryTokens(input: string): string[] {
 }
 
 /** Exposes the two raw sides only; callers classify the suffix with the existing field parser. */
-export function malformedUnderscoreSpecParts(token: string): { left: string; right: string } | null {
+export function malformedUnderscoreSpecParts(
+  token: string
+): { left: string; right: string } | null {
   const match = token.match(/^([±+−–—－-]?[０-９\d]+(?:\.[０-９\d]+)?|[±+−–—－-])_+([^_]+)$/)
   return match ? { left: match[1], right: match[2] } : null
 }

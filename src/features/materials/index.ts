@@ -1,1 +1,5 @@
-export { disposeMaterialService, getMaterialService, type MaterialService } from './application-service'
+export {
+  disposeMaterialService,
+  getMaterialService,
+  type MaterialService
+} from './application-service'

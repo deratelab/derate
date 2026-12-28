@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
-import { calculatorText } from './calculator-language'
 import { computed } from 'vue'
 import BuckSchematic from './BuckSchematic.vue'
 import BoostSchematic from './BoostSchematic.vue'
@@ -39,7 +38,11 @@ const parts = [
     <svg
       viewBox="0 0 660 268"
       role="group"
-      :aria-label="topology === 'buck' ? t('calculator.buck-circuit-and-component-values') : t('calculator.boost-circuit-and-component-values')"
+      :aria-label="
+        topology === 'buck'
+          ? t('calculator.buck-circuit-and-component-values')
+          : t('calculator.boost-circuit-and-component-values')
+      "
     >
       <component :is="topology === 'buck' ? BuckSchematic : BoostSchematic" />
       <path class="wire" d="M32 238H611m-579 0v10m-11 0h22m-19 5h16m-13 5h10" />
@@ -110,7 +113,7 @@ const parts = [
         class="part"
         role="button"
         tabindex="0"
-        :aria-label="t('calculator.edit') + calculatorText(converterParts[part.key].label)"
+        :aria-label="t('calculator.edit') + converterParts[part.key].label"
         :aria-expanded="activePart === part.key"
         :data-part="part.key"
         @click="activate(part.key, $event)"
@@ -144,7 +147,9 @@ const parts = [
       <text class="annotation" x="630" y="149" text-anchor="end">FB</text>
       <text class="annotation" x="466" y="207">FB</text>
       <rect class="controller" x="309" y="187" width="128" height="32" rx="5" />
-      <text class="annotation" x="373" y="207" text-anchor="middle">{{ t('calculator.ideal-controller') }}</text>
+      <text class="annotation" x="373" y="207" text-anchor="middle">
+        {{ t('calculator.ideal-controller') }}
+      </text>
       <text class="annotation" x="49" y="256">GND</text>
     </svg>
   </div>
@@ -235,8 +240,8 @@ text,
 
 .part-value {
   font-size: 12px;
-  font-weight: 650;
-  fill: var(--el-color-primary-dark-2, #1765a8);
+  font-weight: 600;
+  fill: var(--el-color-primary-dark-2);
 }
 
 .part-title {

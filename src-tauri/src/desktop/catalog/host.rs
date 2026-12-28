@@ -19,7 +19,7 @@ use tauri::{Emitter, Manager};
 
 struct ProfileLock {
     #[cfg(windows)]
-    lifecycle: Option<super::catalog_lifecycle::Lifecycle>,
+    _legacy_lifecycle: Option<super::catalog_lifecycle::Lifecycle>,
     _original: File,
     #[cfg(windows)]
     _path_guards: Option<Vec<File>>,
@@ -31,21 +31,23 @@ pub(crate) struct Host {
     active_bridge: Mutex<Option<super::catalog_active_bridge::ActiveBridge>>,
     #[cfg(all(windows, not(feature = "workbench-validation")))]
     sharing_op: Mutex<()>,
-    closing: AtomicBool,
+    #[cfg(all(windows, not(feature = "workbench-validation")))]
+    sharing_controller: Mutex<Option<super::super::managed_mcp::controller::Controller>>,
+    pub(in crate::desktop) closing: AtomicBool,
     closed: AtomicBool,
     draining: AtomicBool,
     local: Arc<LocalPipeline>,
-    files: Mutex<FileGrants>,
-    jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    pub(in crate::desktop) files: Mutex<FileGrants>,
+    pub(in crate::desktop) jobs: Mutex<HashMap<String, Arc<AtomicBool>>>,
     dialog: AtomicBool,
 }
-struct DialogGuard(Arc<Host>);
+pub(in crate::desktop) struct DialogGuard(Arc<Host>);
 impl Drop for DialogGuard {
     fn drop(&mut self) {
         self.0.dialog.store(false, Ordering::SeqCst);
     }
 }
-fn window_allowed(window: &tauri::WebviewWindow) -> Result<(), String> {
+pub(in crate::desktop) fn window_allowed(window: &tauri::WebviewWindow) -> Result<(), String> {
     allow_label(window.label()).map_err(|e| e.code)?;
     if window
         .try_state::<Arc<Host>>()
@@ -56,7 +58,7 @@ fn window_allowed(window: &tauri::WebviewWindow) -> Result<(), String> {
     Ok(())
 }
 fn allow_label(label: &str) -> CatalogResult<()> {
-    if label == "main" {
+    if crate::desktop::is_main_window(label) {
         Ok(())
     } else {
         Err(CatalogError::new(
@@ -112,28 +114,12 @@ impl Host {
         #[cfg(all(windows, not(feature = "workbench-validation")))]
         {
             let _op = drain_lock(&self.sharing_op, deadline)?;
-            let had_active = self.active_catalog_pipe().is_some();
-            if let Ok(controller) = super::super::managed_mcp::controller::Controller::production()
-            {
-                if had_active {
-                    let _ = controller.revoke_active_catalog(deadline);
-                } else {
-                    controller.reconcile_catalog_state(None);
-                }
-            }
-            self.stop_active_catalog_sharing(deadline)?;
+            self.stop_sharing_locked(deadline)?;
         }
         self.local.database.begin_close();
-        drain_lock(&self.files, deadline)?.revoke_window("main");
+        drain_lock(&self.files, deadline)?.revoke_window(crate::desktop::MAIN_WINDOW);
         for cancel in drain_lock(&self.jobs, deadline)?.values() {
             cancel.store(true, Ordering::Release);
-        }
-        #[cfg(windows)]
-        if let Some(lifecycle) = drain_lock(&self.profile_lock, deadline)?
-            .as_mut()
-            .and_then(|lock| lock.lifecycle.as_mut())
-        {
-            lifecycle.drain(deadline)?;
         }
         // Enqueued local commands own an Arc until their worker returns. Reject
         // new commands first, then wait for these owners; the weak maintenance
@@ -150,7 +136,7 @@ impl Host {
             }
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
-        drain_lock(&self.files, deadline)?.revoke_window("main");
+        drain_lock(&self.files, deadline)?.revoke_window(crate::desktop::MAIN_WINDOW);
         self.local.clear_for_close()?;
         self.local.database.close_until(deadline)?;
         let mut lock = drain_lock(&self.profile_lock, deadline)?;
@@ -163,10 +149,12 @@ impl Host {
 #[cfg(all(windows, not(feature = "workbench-validation")))]
 impl Host {
     pub(crate) fn active_catalog_pipe(&self) -> Option<String> {
-        self.active_bridge
-            .lock()
-            .ok()
-            .and_then(|guard| guard.as_ref().map(|bridge| bridge.pipe().to_owned()))
+        self.active_bridge.lock().ok().and_then(|guard| {
+            guard
+                .as_ref()
+                .filter(|bridge| bridge.is_open())
+                .map(|bridge| bridge.pipe().to_owned())
+        })
     }
 
     fn expected_peer_image(&self) -> CatalogResult<super::catalog_permit_transport::VerifiedImage> {
@@ -210,24 +198,36 @@ impl Host {
             && self.expected_peer_image().is_ok()
     }
 
+    pub(crate) fn sharing_pending(&self) -> bool {
+        self.active_bridge
+            .lock()
+            .map_or(true, |bridge| bridge.is_some())
+            || self
+                .sharing_controller
+                .lock()
+                .map_or(true, |grant| grant.is_some())
+    }
     pub(crate) fn stop_active_catalog_sharing(
         &self,
         deadline: std::time::Instant,
     ) -> CatalogResult<()> {
-        let bridge = drain_lock(&self.active_bridge, deadline)?.take();
-        if let Some(bridge) = bridge {
-            if let Some(lifecycle) = bridge.stop() {
-                if let Some(lock) = drain_lock(&self.profile_lock, deadline)?.as_mut() {
-                    lock.lifecycle = Some(lifecycle);
-                }
-            }
+        let _op = drain_lock(&self.sharing_op, deadline)?;
+        self.stop_sharing_locked(deadline)
+    }
+    fn stop_sharing_locked(&self, deadline: std::time::Instant) -> CatalogResult<()> {
+        let mut bridge = drain_lock(&self.active_bridge, deadline)?;
+        let mut grant = drain_lock(&self.sharing_controller, deadline)?;
+        if let Some(active) = bridge.as_mut() {
+            active.stop(deadline)?;
         }
-        if let Some(lifecycle) = drain_lock(&self.profile_lock, deadline)?
-            .as_mut()
-            .and_then(|lock| lock.lifecycle.as_mut())
-        {
-            lifecycle.drain(deadline)?;
+        // An attempted publication may have persisted before reporting an
+        // error. Retain the exact controller and stopped bridge until the
+        // epoch revocation actually succeeds; failure never releases host lock.
+        if let Some(controller) = grant.as_ref() {
+            controller.revoke_active_catalog(deadline)?;
+            grant.take();
         }
+        bridge.take();
         Ok(())
     }
 
@@ -252,14 +252,16 @@ impl Host {
                 "Enable Managed MCP before sharing local Catalog",
             ));
         }
-        if let Some(existing_pipe) = self.active_catalog_pipe() {
-            controller.grant_active_catalog(existing_pipe)?;
+        if self.active_catalog_pipe().is_some() && status.catalog_mode == "active" {
             return Ok(());
         }
+        self.stop_sharing_locked(deadline)?;
         let peer_image = self.expected_peer_image()?;
-        let mut lifecycle = {
-            let mut lock_guard = drain_lock(&self.profile_lock, deadline)?;
-            let Some(lock) = lock_guard.as_mut() else {
+        // The existing exclusive host lock remains held throughout sharing.
+        // Qualify WAL and the four-read admission owner before publishing a pipe.
+        {
+            let mut lock = drain_lock(&self.profile_lock, deadline)?;
+            let Some(lock) = lock.as_mut() else {
                 return Err(CatalogError::new(
                     "database-unavailable",
                     "Catalog profile is closed",
@@ -270,41 +272,17 @@ impl Host {
                     &self.root.join("catalog-host.lock"),
                 )?);
             }
-            match lock.lifecycle.take() {
-                Some(lifecycle) => lifecycle,
-                None => super::catalog_lifecycle::Lifecycle::initialize(&self.root)?,
-            }
-        };
-        let restore_lifecycle = |lifecycle: super::catalog_lifecycle::Lifecycle| {
-            if let Ok(mut guard) = self.profile_lock.lock() {
-                if let Some(lock) = guard.as_mut() {
-                    lock.lifecycle = Some(lifecycle);
-                }
-            }
-        };
-        if let Err(error) = self.local.database.enable_wal() {
-            restore_lifecycle(lifecycle);
-            return Err(error);
         }
-        if let Err(error) = lifecycle.publish() {
-            restore_lifecycle(lifecycle);
-            return Err(error);
-        }
-        let bridge = match super::catalog_active_bridge::ActiveBridge::start(lifecycle, peer_image)
-        {
-            Ok(bridge) => bridge,
-            Err(boxed) => {
-                let (error, mut lifecycle) = *boxed;
-                let _ = lifecycle.drain(deadline);
-                restore_lifecycle(lifecycle);
-                return Err(error);
-            }
-        };
+        let pool = Arc::new(super::catalog_active_pool::ActiveReadPool::open(
+            &self.local.database,
+        )?);
+        let bridge = super::catalog_active_bridge::ActiveBridge::start(pool, peer_image)?;
         let pipe = bridge.pipe().to_owned();
+        *drain_lock(&self.sharing_controller, deadline)? = Some(controller.clone());
         *drain_lock(&self.active_bridge, deadline)? = Some(bridge);
         if let Err(error) = controller.grant_active_catalog(pipe) {
-            let _ = self.stop_active_catalog_sharing(deadline);
-            return Err(error);
+            let _ = self.stop_sharing_locked(deadline);
+            return Err(error.into());
         }
         Ok(())
     }
@@ -317,9 +295,14 @@ impl Host {
             CatalogError::new("managed-unavailable", "Catalog sharing lock poisoned")
         })?;
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
-        let revoke = controller.revoke_active_catalog(deadline);
-        let stop = self.stop_active_catalog_sharing(deadline);
-        revoke.and(stop)
+        // Stop admission and signal the authenticated pipe before changing
+        // persisted authority; a saturated launcher can cancel its frame.
+        let had_grant = drain_lock(&self.sharing_controller, deadline)?.is_some();
+        self.stop_sharing_locked(deadline)?;
+        if !had_grant {
+            controller.revoke_active_catalog(deadline)?;
+        }
+        Ok(())
     }
 
     #[cfg(test)]
@@ -331,6 +314,8 @@ impl Host {
             profile_lock: Mutex::new(Some(profile_lock)),
             active_bridge: Mutex::new(None),
             sharing_op: Mutex::new(()),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_controller: Mutex::new(None),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             draining: AtomicBool::new(false),
@@ -380,7 +365,7 @@ pub(crate) fn request_exit(app: &tauri::AppHandle, code: i32) {
                 #[cfg(not(feature = "workbench-validation"))]
                 if let Some(serial) = app.try_state::<super::super::commands::serial::SerialState>()
                 {
-                    serial.on_window_destroyed("main");
+                    serial.on_window_destroyed(crate::desktop::MAIN_WINDOW);
                 }
                 app.exit(code);
             }
@@ -393,7 +378,7 @@ pub(crate) fn request_exit(app: &tauri::AppHandle, code: i32) {
 }
 
 impl Host {
-    fn dialog(self: &Arc<Self>) -> CatalogResult<DialogGuard> {
+    pub(in crate::desktop) fn dialog(self: &Arc<Self>) -> CatalogResult<DialogGuard> {
         if self.closing.load(Ordering::Acquire) {
             return Err(CatalogError::new(
                 "database-unavailable",
@@ -428,14 +413,6 @@ fn open_profile(
     app_root: &std::path::Path,
     now: std::time::Duration,
 ) -> Result<(PathBuf, ProfileLock, Arc<LocalPipeline>), String> {
-    open_profile_inner(app_root, now, false)
-}
-
-fn open_profile_inner(
-    app_root: &std::path::Path,
-    now: std::time::Duration,
-    initialize_coordination: bool,
-) -> Result<(PathBuf, ProfileLock, Arc<LocalPipeline>), String> {
     let root = app_root.join("catalog");
     for folder in [app_root, root.as_path()] {
         std::fs::create_dir_all(folder).map_err(|e| e.to_string())?;
@@ -446,8 +423,8 @@ fn open_profile_inner(
     }
     let lock_path = root.join("catalog-host.lock");
     #[cfg(windows)]
-    let path_guards = if initialize_coordination
-        || super::catalog_lifecycle::Lifecycle::has_assets(&root).map_err(|e| e.to_string())?
+    let path_guards = if super::catalog_lifecycle::Lifecycle::has_assets(&root)
+        .map_err(|e| e.to_string())?
     {
         Some(super::catalog_readonly::guard_windows_parent(&lock_path).map_err(|e| e.to_string())?)
     } else {
@@ -467,32 +444,16 @@ fn open_profile_inner(
         return Err("database-recovery-required: Catalog lock is not a plain file".into());
     }
     #[cfg(windows)]
-    super::catalog_schema::windows_file_id(&lock_path).map_err(|e| e.to_string())?;
+    super::catalog_schema::windows_handle_identity(&file).map_err(|e| e.to_string())?;
     file.try_lock_exclusive()
         .map_err(|_| "catalog-profile-in-use: Another process owns this Catalog profile")?;
     #[cfg(windows)]
-    let lifecycle = {
-        #[cfg(test)]
-        if initialize_coordination {
-            Some(
-                super::catalog_lifecycle::Lifecycle::initialize(&root)
-                    .map_err(|e| e.to_string())?,
-            )
-        } else {
-            super::catalog_lifecycle::Lifecycle::existing(&root).map_err(|e| e.to_string())?
-        }
-        #[cfg(not(test))]
-        {
-            let _ = initialize_coordination;
-            super::catalog_lifecycle::Lifecycle::existing(&root).map_err(|e| e.to_string())?
-        }
-    };
-    #[cfg(not(windows))]
-    let _ = initialize_coordination;
+    let legacy_lifecycle =
+        super::catalog_lifecycle::Lifecycle::existing(&root).map_err(|e| e.to_string())?;
     let profile_lock = ProfileLock {
         _original: file,
         #[cfg(windows)]
-        lifecycle,
+        _legacy_lifecycle: legacy_lifecycle,
         #[cfg(windows)]
         _path_guards: path_guards,
     };
@@ -551,6 +512,8 @@ pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
         active_bridge: Mutex::new(None),
         #[cfg(all(windows, not(feature = "workbench-validation")))]
         sharing_op: Mutex::new(()),
+        #[cfg(all(windows, not(feature = "workbench-validation")))]
+        sharing_controller: Mutex::new(None),
         closing: AtomicBool::new(false),
         closed: AtomicBool::new(false),
         draining: AtomicBool::new(false),
@@ -559,7 +522,7 @@ pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
         jobs: Mutex::new(HashMap::new()),
         dialog: AtomicBool::new(false),
     });
-    if let Some(window) = app.get_webview_window("main") {
+    if let Some(window) = app.get_webview_window(crate::desktop::MAIN_WINDOW) {
         let emitter = window.clone();
         let files_host = host.clone();
         let exit_app = app.clone();
@@ -590,7 +553,7 @@ pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
                             .files
                             .lock()
                             .map_err(|_| "file-lock-failed")?
-                            .grant(file, name, "main")
+                            .grant(file, name, crate::desktop::MAIN_WINDOW)
                     })();
                     let _ = emitter.emit(
                         "material-file-drop",
@@ -604,7 +567,7 @@ pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
             tauri::WindowEvent::Destroyed => {
                 files_host.local.cancel_all();
                 if let Ok(mut files) = files_host.files.lock() {
-                    files.revoke_window("main");
+                    files.revoke_window(crate::desktop::MAIN_WINDOW);
                 }
                 if let Ok(jobs) = files_host.jobs.lock() {
                     for cancel in jobs.values() {
@@ -692,6 +655,8 @@ mod tests {
             active_bridge: Mutex::new(None),
             #[cfg(all(windows, not(feature = "workbench-validation")))]
             sharing_op: Mutex::new(()),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_controller: Mutex::new(None),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             draining: AtomicBool::new(false),
@@ -724,6 +689,8 @@ mod tests {
             active_bridge: Mutex::new(None),
             #[cfg(all(windows, not(feature = "workbench-validation")))]
             sharing_op: Mutex::new(()),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_controller: Mutex::new(None),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             draining: AtomicBool::new(false),
@@ -750,6 +717,8 @@ mod tests {
             active_bridge: Mutex::new(None),
             #[cfg(all(windows, not(feature = "workbench-validation")))]
             sharing_op: Mutex::new(()),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_controller: Mutex::new(None),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             draining: AtomicBool::new(false),
@@ -807,6 +776,8 @@ mod tests {
             active_bridge: Mutex::new(None),
             #[cfg(all(windows, not(feature = "workbench-validation")))]
             sharing_op: Mutex::new(()),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_controller: Mutex::new(None),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             draining: AtomicBool::new(false),
@@ -872,6 +843,8 @@ mod tests {
             active_bridge: Mutex::new(None),
             #[cfg(all(windows, not(feature = "workbench-validation")))]
             sharing_op: Mutex::new(()),
+            #[cfg(all(windows, not(feature = "workbench-validation")))]
+            sharing_controller: Mutex::new(None),
             closing: AtomicBool::new(false),
             closed: AtomicBool::new(false),
             draining: AtomicBool::new(false),
@@ -984,163 +957,6 @@ mod tests {
             assert_eq!(allow_label(label).unwrap_err().code, "window-denied");
         }
     }
-}
-
-#[tauri::command]
-pub(crate) async fn material_file_choose(
-    window: tauri::WebviewWindow,
-    allow_tsv: Option<bool>,
-    host: tauri::State<'_, Arc<Host>>,
-) -> Result<Option<String>, String> {
-    window_allowed(&window)?;
-    let host = host.inner().clone();
-    let guard = host.dialog().map_err(|e| e.code)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = guard;
-        let Some(path) = rfd::FileDialog::new()
-            .set_directory(&host.root)
-            .add_filter(
-                "BOM",
-                if allow_tsv == Some(true) {
-                    &["xlsx", "csv", "tsv"][..]
-                } else {
-                    &["xlsx", "csv"][..]
-                },
-            )
-            .add_filter("旧版 XLS（需转存）", &["xls"])
-            .pick_file()
-        else {
-            return Ok(None);
-        };
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or("file-name-invalid")?
-            .to_string();
-        let file = File::open(path).map_err(|e| e.to_string())?;
-        host.files
-            .lock()
-            .map_err(|_| "file-lock-failed")?
-            .grant_import(file, name, "main", allow_tsv == Some(true))
-            .map(Some)
-    })
-    .await
-    .map_err(|e| e.to_string())?
-}
-#[tauri::command]
-pub(crate) async fn material_file_consume(
-    window: tauri::WebviewWindow,
-    host: tauri::State<'_, Arc<Host>>,
-    token: String,
-    job_id: String,
-) -> Result<tauri::ipc::Response, String> {
-    window_allowed(&window)?;
-    if job_id.is_empty() || job_id.len() > 128 {
-        return Err("job-id-invalid".into());
-    }
-    let host = host.inner().clone();
-    let cancel = Arc::new(AtomicBool::new(false));
-    {
-        let mut jobs = host.jobs.lock().map_err(|_| "job-lock-failed")?;
-        if host.closing.load(Ordering::Acquire) {
-            return Err("database-unavailable".into());
-        }
-        if jobs.len() >= 8 || jobs.contains_key(&job_id) {
-            return Err("job-limit".into());
-        }
-        jobs.insert(job_id.clone(), cancel.clone());
-    }
-    tauri::async_runtime::spawn_blocking(move||{
-        let granted=host.files.lock().map_err(|_|"file-lock-failed".to_string()).and_then(|mut files|files.take(&token,"main"));
-        let result=granted.and_then(|(file,name)|super::file_budget::read_import(file,name,&cancel));
-        let response=result.and_then(|artifact| super::file_frame::encode(&json!({"name":artifact.name,"format":artifact.format,"sha256":artifact.sha256,"preflight":artifact.preflight}),artifact.bytes).map(tauri::ipc::Response::new));
-        if let Ok(mut jobs)=host.jobs.lock(){jobs.remove(&job_id);}
-        response
-    }).await.map_err(|e|e.to_string())?
-}
-#[tauri::command]
-pub(crate) fn material_file_cancel(
-    window: tauri::WebviewWindow,
-    host: tauri::State<'_, Arc<Host>>,
-    job_id: String,
-) -> Result<(), String> {
-    window_allowed(&window)?;
-    if let Some(cancel) = host
-        .jobs
-        .lock()
-        .map_err(|_| "job-lock-failed")?
-        .get(&job_id)
-    {
-        cancel.store(true, Ordering::Relaxed);
-    }
-    Ok(())
-}
-#[tauri::command]
-pub(crate) async fn material_file_export(
-    window: tauri::WebviewWindow,
-    host: tauri::State<'_, Arc<Host>>,
-    request: tauri::ipc::Request<'_>,
-) -> Result<bool, String> {
-    window_allowed(&window)?;
-    let (metadata, bytes) = match request.body() {
-        tauri::ipc::InvokeBody::Raw(bytes) => super::file_frame::decode(bytes)?,
-        _ => return Err("file-binary-request-required".into()),
-    };
-    let name = metadata["name"]
-        .as_str()
-        .ok_or("file-name-invalid")?
-        .to_string();
-    let root = host.root.clone();
-    if std::path::Path::new(&name)
-        .file_name()
-        .and_then(|name| name.to_str())
-        != Some(name.as_str())
-    {
-        return Err("file-name-invalid".into());
-    }
-    let format = super::file_budget::extension(&name)?;
-    let dialog_host = host.inner().clone();
-    let guard = dialog_host.dialog().map_err(|e| e.code)?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let _guard = guard;
-        let Some(path) = rfd::FileDialog::new()
-            .set_directory(root)
-            .set_file_name(&name)
-            .add_filter("Spreadsheet", &[format.as_str()])
-            .save_file()
-        else {
-            return Ok(false);
-        };
-        let selected_name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or("file-name-invalid")?;
-        if super::file_budget::extension(selected_name)? != format {
-            return Err("file-format-unsupported".into());
-        }
-        // Stage and sync in the selected directory. Never delete an existing destination on failure.
-        let parent = path.parent().ok_or("file-parent-invalid")?;
-        let staging = parent.join(format!(".derate-{}.tmp", uuid::Uuid::new_v4()));
-        let result = (|| {
-            use std::io::Write;
-            let mut file = std::fs::OpenOptions::new()
-                .create_new(true)
-                .write(true)
-                .open(&staging)
-                .map_err(|e| e.to_string())?;
-            file.write_all(&bytes).map_err(|e| e.to_string())?;
-            file.sync_all().map_err(|e| e.to_string())?;
-            drop(file);
-            std::fs::rename(&staging, &path).map_err(|e| e.to_string())?;
-            Ok(true)
-        })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(&staging);
-        }
-        result
-    })
-    .await
-    .map_err(|e| e.to_string())?
 }
 
 #[cfg(all(windows, test))]

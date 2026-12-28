@@ -37,6 +37,7 @@
  * 未逐条取得单品规格书核对，故不纳入；需要时另行 pilot。
  */
 
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 
 /** 经原厂单品规格书核对的 Dimension 码 → 名义 L×W footprint（只登记已核实项，不外推） */
@@ -100,10 +101,7 @@ const SKFB_VERIFIED_TRIPLES: ReadonlySet<string> = new Set(
 )
 
 const scienticSkfb: ManufacturerRule = {
-  id: 'scientic-skfb',
-  manufacturer: 'Scientic',
-  category: 'inductor',
-  series: 'SKFB',
+  ...describeRule('scientic-skfb'),
   patterns: SKFB_VERIFIED_PNS.map((pn) => ({
     // 字面量整体锚定：`^` … `$` 之间是已证实 PN 的精确文本，无任何可选择分段。
     // 这是唯一的准入路径——不存在按分段枚举再组合的 pattern。
@@ -124,7 +122,11 @@ const scienticSkfb: ManufacturerRule = {
  * 这是「禁笛卡尔组合」的强制点：只有当 (dimension, process, inductance) 作为
  * **整体**在原厂规格书中被证实过才放行；任何由各分段表独立拼出的组合都会被拒绝。
  */
-function assertVerifiedTriple(dimensionCode: string, processCode: string, inductanceCode: string): void {
+function assertVerifiedTriple(
+  dimensionCode: string,
+  processCode: string,
+  inductanceCode: string
+): void {
   if (!SKFB_VERIFIED_TRIPLES.has(tripleKey(dimensionCode, processCode, inductanceCode))) {
     throw new Error(
       `SKFB rule: 拒绝未证实的三段组合 dimension=${dimensionCode} process=${processCode} ` +
@@ -134,20 +136,30 @@ function assertVerifiedTriple(dimensionCode: string, processCode: string, induct
 }
 
 /** 由已验证分段构造参数列表；调用点保证各分段均来自白名单正则 */
-function buildParams(dimensionCode: string, processCode: string, inductanceCode: string): ParsedParam[] {
+function buildParams(
+  dimensionCode: string,
+  processCode: string,
+  inductanceCode: string
+): ParsedParam[] {
   // 先过三元组门槛，再查展示值：确保「组合合法性」与「字段展示」两件事都锚定同一事实来源
   assertVerifiedTriple(dimensionCode, processCode, inductanceCode)
   const lxw = SKFB_VERIFIED_LXW[dimensionCode]
   const inductance = SKFB_VERIFIED_INDUCTANCE[inductanceCode]
   // 防御：正则已枚举白名单，这里仅在常量表与正则不同步时触发（宁可抛错也不臆测）
   if (!lxw || !inductance) {
-    throw new Error(`SKFB rule: 未登记的已验证分段 dimension=${dimensionCode} process=${processCode} inductance=${inductanceCode}`)
+    throw new Error(
+      `SKFB rule: 未登记的已验证分段 dimension=${dimensionCode} process=${processCode} inductance=${inductanceCode}`
+    )
   }
   return [
     { name: '系列', value: 'SKFB', description: 'Scientic 模压功率电感' },
     { name: '尺寸', value: lxw, description: 'L×W mm（原厂名义尺寸，不含高度）' },
     { name: '电感量', value: inductance, description: '标称值' },
-    { name: '精度', value: '±20%', description: processCode === '-' ? 'M（标准型）' : `M（工艺码 ${processCode}）` }
+    {
+      name: '精度',
+      value: '±20%',
+      description: processCode === '-' ? 'M（标准型）' : `M（工艺码 ${processCode}）`
+    }
   ]
 }
 

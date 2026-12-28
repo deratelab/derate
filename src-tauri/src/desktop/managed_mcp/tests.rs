@@ -15,6 +15,74 @@ const CHILD: &str = "DERATE_MANAGED_MCP_SESSION_TEST_UUID";
 const NODE: &str = "DERATE_MANAGED_MCP_TEST_NODE";
 const TEST: &str = "desktop::managed_mcp::tests::managed_session_child";
 const LABEL: &str = "DERATE_MANAGED_MCP_SESSION_TEST_LABEL";
+
+// Exited Windows test children can leave the copied executable temporarily
+// busy. Only retry that precise OS error during synthetic fixture removal.
+pub(super) fn retry_fixture_removal(
+    mut remove: impl FnMut() -> std::io::Result<()>,
+) -> std::io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        match remove() {
+            Err(error) if error.raw_os_error() == Some(32) => {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    return Err(error);
+                }
+                thread::sleep(remaining.min(Duration::from_millis(25)));
+                if Instant::now() >= deadline {
+                    return Err(error);
+                }
+            }
+            result => return result,
+        }
+    }
+}
+
+#[test]
+fn fixture_removal_retries_sharing_violation_only() {
+    use std::os::windows::fs::OpenOptionsExt;
+    let root = super::runtime::create_private_fixture_root("derate-managed-removal-test").unwrap();
+    let path = root.join("held.txt");
+    fs::write(&path, b"synthetic").unwrap();
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(0)
+        .open(&path)
+        .unwrap();
+    let (release, wait_release) = mpsc::channel();
+    let (released, wait_released) = mpsc::channel();
+    let holder = thread::spawn(move || {
+        wait_release.recv().unwrap();
+        drop(held);
+        released.send(()).unwrap();
+    });
+    let mut attempts = 0;
+    retry_fixture_removal(|| {
+        attempts += 1;
+        let result = fs::remove_file(&path);
+        if attempts == 1 {
+            assert_eq!(result.as_ref().unwrap_err().raw_os_error(), Some(32));
+            release.send(()).unwrap();
+            wait_released.recv_timeout(Duration::from_secs(1)).unwrap();
+        }
+        result
+    })
+    .unwrap();
+    holder.join().unwrap();
+    assert_eq!(attempts, 2);
+    assert!(!path.exists());
+    let mut denied_attempts = 0;
+    let denied = retry_fixture_removal(|| {
+        denied_attempts += 1;
+        Err(std::io::Error::from_raw_os_error(5))
+    })
+    .unwrap_err();
+    assert_eq!(denied.raw_os_error(), Some(5));
+    assert_eq!(denied_attempts, 1);
+    super::runtime::validate_private_fixture_root(&root).unwrap();
+    fs::remove_dir(&root).unwrap();
+}
 struct Fixture {
     root: PathBuf,
 }
@@ -92,7 +160,7 @@ fn protected_state_epochs_and_observations_never_substitute_for_drain() {
     assert!(store.disable(deadline()).unwrap());
 }
 #[test]
-fn malformed_state_and_unprotected_root_fail_closed() {
+fn malformed_state_and_incomplete_authority_root_fail_closed() {
     let f = Fixture::new();
     fs::create_dir(f.root.join("managed-mcp-state")).unwrap();
     assert!(StateStore::test_open(&f.root, "synthetic-install").is_err());

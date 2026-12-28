@@ -52,11 +52,13 @@ impl Drop for Scratch {
         ] {
             let file = self.root.join(name);
             if file.exists() {
-                fs::remove_file(file).unwrap();
+                super::super::tests::retry_fixture_removal(|| fs::remove_file(&file))
+                    .unwrap_or_else(|error| panic!("could not remove fixture {name}: {error}"));
             }
         }
-        fs::remove_dir(self.root.join("mcp")).unwrap();
-        fs::remove_dir(&self.root).unwrap();
+        super::super::tests::retry_fixture_removal(|| fs::remove_dir(self.root.join("mcp")))
+            .unwrap();
+        super::super::tests::retry_fixture_removal(|| fs::remove_dir(&self.root)).unwrap();
     }
 }
 fn error<T>(value: RuntimeResult<T>) -> &'static str {
@@ -96,6 +98,10 @@ fn version_floor_enforces_platform_and_architecture() {
     );
     assert_eq!(
         parse_probe_version(&json!({"version":"v20.19.4","platform":"win32","arch":"arm64"})),
+        Ok("20.19.4".to_owned())
+    );
+    assert_eq!(
+        parse_probe_version(&json!({"version":"v20.19.4","platform":"win32","arch":"ia32"})),
         Err("runtime-architecture-invalid")
     );
 }
@@ -158,52 +164,44 @@ fn installation_identity_binds_root_and_immutable_anchor() {
 }
 
 #[test]
-fn retained_regular_file_cannot_be_written_moved_or_hardlinked_before_open() {
+fn retained_regular_file_preserves_identity_and_denies_write_through_any_link() {
     let (fixture, _) = Scratch::new(b"test");
     let source = fixture.script();
-    let pin = PinnedFile::open(&source).unwrap();
-    assert!(fs::OpenOptions::new().write(true).open(&source).is_err());
-    assert!(fs::rename(&source, fixture.root.join("mcp/renamed.cjs")).is_err());
-    assert_eq!(pin.bytes(8).unwrap(), b"test");
-    drop(pin);
     let link = fixture.root.join("mcp/second-link.cjs");
     fs::hard_link(&source, &link).unwrap();
-    assert_eq!(error(PinnedFile::open(&source)), "runtime-path-invalid");
+    let pin = PinnedFile::open(&source).unwrap();
+    let alias = PinnedFile::open(&link).unwrap();
+    assert_eq!(pin.full_identity, alias.full_identity);
+    assert!(fs::OpenOptions::new().write(true).open(&source).is_err());
+    assert!(fs::OpenOptions::new().write(true).open(&link).is_err());
+    assert!(fs::rename(&source, fixture.root.join("mcp/renamed.cjs")).is_err());
+    assert_eq!(alias.bytes(8).unwrap(), b"test");
+    pin.verify().unwrap();
+    alias.verify().unwrap();
+    drop(alias);
+    drop(pin);
     fs::remove_file(link).unwrap();
 }
 
 #[test]
-fn only_the_matching_cargo_executable_pair_can_share_a_file() {
+fn ordinary_hardlinks_are_not_cargo_path_specific() {
     let (fixture, _) = Scratch::new(b"test");
-    let root = fixture.root.join("release");
-    let deps = root.join("deps");
-    fs::create_dir_all(&deps).unwrap();
-    for (name, target) in [
-        ("derate.exe", "derate.exe"),
-        ("derate-catalog.exe", "derate_catalog.exe"),
-        ("node.exe", "node.exe"),
-    ] {
-        let exe = root.join(name);
-        let peer = deps.join(target);
-        let other = root.join("other.exe");
-        fs::write(&exe, b"fixture").unwrap();
-        fs::hard_link(&exe, &other).unwrap();
-        fs::write(&peer, b"fixture").unwrap();
-        assert_eq!(error(PinnedFile::open(&exe)), "runtime-path-invalid");
-        fs::remove_file(&peer).unwrap();
-        fs::hard_link(&exe, &peer).unwrap();
-        assert_eq!(error(PinnedFile::open(&exe)), "runtime-path-invalid");
-        fs::remove_file(&other).unwrap();
-        if name == "node.exe" {
-            assert_eq!(error(PinnedFile::open(&exe)), "runtime-path-invalid");
-        } else {
-            PinnedFile::open(&exe).unwrap().verify().unwrap();
-        }
-        fs::remove_file(peer).unwrap();
-        fs::remove_file(exe).unwrap();
-    }
-    fs::remove_dir(deps).unwrap();
-    fs::remove_dir(root).unwrap();
+    let exe = fixture.root.join("node.exe");
+    let alias1 = fixture.root.join("managed-node.exe");
+    let alias2 = fixture.root.join("second-managed-node.exe");
+    fs::write(&exe, b"fixture").unwrap();
+    fs::hard_link(&exe, &alias1).unwrap();
+    fs::hard_link(&exe, &alias2).unwrap();
+    let pin = PinnedFile::open(&exe).unwrap();
+    let peer = PinnedFile::open(&alias2).unwrap();
+    assert_eq!(pin.full_identity, peer.full_identity);
+    pin.verify().unwrap();
+    peer.verify().unwrap();
+    drop(peer);
+    drop(pin);
+    fs::remove_file(alias2).unwrap();
+    fs::remove_file(alias1).unwrap();
+    fs::remove_file(exe).unwrap();
 }
 
 #[test]
@@ -261,21 +259,13 @@ fn exact_local_node_runs_bounded_real_protocol_without_grant() {
     );
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     let script = fs::read(repo.join(".agent/release-mcp/derate-mcp.cjs")).unwrap();
-    assert_eq!(script.len(), 1_029_629);
-    assert_eq!(
-        hash(&script),
-        "812add960cdeaeba1cd6ce66bf3db61376291f5dc90c1a263c097e13488411a0"
-    );
     let manifest = fs::read(repo.join(".agent/release-mcp/manifest.json")).unwrap();
-    assert_eq!(
-        hash(&manifest),
-        "88cc111806e5af2982bf4fc39c7ee77a5899051147c17ca0d8181c9ea180ba92"
-    );
-    #[cfg(derate_mcp_dev)]
+    // Scratch independently reconstructs the version, length and digest.
+    // Pin both staged files to the verified build before executing Node.
     assert_eq!(
         ANCHOR,
         manifest.as_slice(),
-        "development anchor must match staged resources"
+        "build anchor must match staged resources"
     );
     let (fixture, anchor) = Scratch::new(&script);
     assert_eq!(anchor, manifest);
@@ -310,6 +300,7 @@ fn exact_local_node_runs_bounded_real_protocol_without_grant() {
         .unwrap();
     assert!(major >= MIN_NODE_MAJOR, "{verified_version}");
     assert_eq!(fs::read(fixture.script()).unwrap(), script);
+    drop(runtime);
 }
 
 #[test]

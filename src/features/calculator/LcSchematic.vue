@@ -21,7 +21,7 @@ function reading(value: number, unit: string): string {
   return String(numericItem('', value, unit).value).replace(' u', ' μ')
 }
 function label(key: LcKey) {
-  const role = key === solved.value ? '求解' : '已知'
+  const role = key === solved.value ? t('calculator.solve-target') : t('calculator.known')
   const value = props.result?.[key]
   return role + ' · ' + (value === undefined ? '—' : reading(value, units[key]))
 }
@@ -130,9 +130,9 @@ function focus(key: LcKey | 'loadResistance') {
 .schematic {
   min-width: 0;
   margin: 0;
-  background: var(--el-bg-color, #fff);
-  border: 1px solid var(--el-border-color-light, #ddd);
-  border-radius: 10px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--tool-radius-card);
 }
 
 figcaption {
@@ -155,7 +155,7 @@ svg {
   max-width: 690px;
   min-width: 430px;
   margin: 0 auto;
-  color: var(--el-text-color-regular, #484b51);
+  color: var(--el-text-color-regular);
 }
 
 .wire,
@@ -168,7 +168,7 @@ svg {
 }
 
 .pin {
-  fill: var(--el-bg-color, #fff);
+  fill: var(--el-bg-color);
 }
 
 .node,
@@ -183,11 +183,11 @@ text {
 .terminal,
 .part-text {
   font-size: 12px;
-  font-weight: 650;
+  font-weight: 600;
 }
 
 .target {
-  fill: var(--el-color-primary-light-9, #ecf5ff);
+  fill: var(--el-color-primary-light-9);
   fill-opacity: 0.63;
 }
 
@@ -198,10 +198,10 @@ text {
 
 .part:hover .target,
 .part:focus-visible .target {
-  stroke: var(--el-color-primary, #409eff);
+  stroke: var(--el-color-primary);
 }
 
 .part-text {
-  fill: var(--el-color-primary-dark-2, #1765a8);
+  fill: var(--el-color-primary-dark-2);
 }
 </style>

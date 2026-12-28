@@ -1,36 +1,37 @@
-import type { PartCategory } from '@/domain/part-number/types'
-import { matchCategoryName, normalizeCategoryLookupKey } from '@/domain/part-number/category-labels'
+import { normalizeLabelKey } from '@/shared/labels'
+import {
+  RE_RESISTOR_FORM_CORE,
+  consumeCurrentLabel,
+  extractResistorSpec,
+  matchCategoryName,
+  normalizeDielectricKey,
+  normalizeSeriesToken,
+  parseCurrentValue,
+  parseTcrRequest,
+  parseTemperatureRequest,
+  type CurrentDimension,
+  type ManufacturerId,
+  type PartCategory
+} from '@/domain/part-number'
 import {
   normalizeSize,
   normalizeSpecAtomWidth,
   parsePower,
   parseCapacitance,
   parseInductance
-} from '@/shared/units/component-units'
-import { RE_RESISTOR_FORM_CORE, extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
+} from '@/shared/units'
 import {
   applyCurrentRequest,
   applyTcrRequest,
   classifyToken,
   categoryDelimitedValue,
-  isResistorSpecAfterTcr,
+  consumeTcrLabel,
+  applyToken,
+  type RowTokens,
   type SearchQuery,
-  type SeriesRegistry,
-  type TokenClassification
+  type SeriesRegistry
 } from './search-query'
-import { normalizeDielectricKey } from './categories/mlcc/spec'
-import {
-  currentDimensionLabel,
-  isTcrLabel,
-  matchCurrentLabelPhrase,
-  parseCurrentAmps,
-  parseTemperatureRequest,
-  parseTcrRequest,
-  type CurrentDimension
-} from '@/domain/part-number/capability-model'
 import { resolveBomFieldRole, type BomFieldRole } from './bom-field-roles'
-import { normalizeSeriesToken } from '@/domain/part-number/query-tokens'
-import type { ManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import {
   type SpecFieldName,
   type FieldOrigin,
@@ -56,7 +57,7 @@ import {
 interface FieldReader {
   display: string
   /** 候选 token 在 scratch 上的值是否与当前值同值 */
-  sameAs: (scratch: SearchQuery) => boolean
+  sameAs: (scratch: Partial<SearchQuery>) => boolean
 }
 
 export interface DescriptionWalk {
@@ -139,28 +140,32 @@ function readField(query: SearchQuery, field: SpecFieldName): FieldReader | null
       return query.package
         ? {
             display: query.package,
-            sameAs: (scratch) => !!scratch.package && normalizeSize(query.package!) === normalizeSize(scratch.package)
+            sameAs: (scratch) =>
+              !!scratch.package && normalizeSize(query.package!) === normalizeSize(scratch.package)
           }
         : null
     case 'tolerance':
       return query.tolerance
         ? {
             display: query.tolerance,
-            sameAs: (scratch) => !!scratch.tolerance && sameText(query.tolerance!, scratch.tolerance)
+            sameAs: (scratch) =>
+              !!scratch.tolerance && sameText(query.tolerance!, scratch.tolerance)
           }
         : null
     case 'power':
       return query.power !== undefined && query.power > 0
         ? {
             display: String(query.power),
-            sameAs: (scratch) => scratch.power !== undefined && sameNumber(query.power!, scratch.power)
+            sameAs: (scratch) =>
+              scratch.power !== undefined && sameNumber(query.power!, scratch.power)
           }
         : null
     case 'voltage':
       return query.voltage !== undefined && query.voltage > 0
         ? {
             display: `${query.voltage}V`,
-            sameAs: (scratch) => scratch.voltage !== undefined && sameNumber(query.voltage!, scratch.voltage)
+            sameAs: (scratch) =>
+              scratch.voltage !== undefined && sameNumber(query.voltage!, scratch.voltage)
           }
         : null
     case 'dielectric':
@@ -169,14 +174,16 @@ function readField(query: SearchQuery, field: SpecFieldName): FieldReader | null
             display: query.dielectric,
             sameAs: (scratch) =>
               !!scratch.dielectric &&
-              normalizeDielectricKey(query.dielectric!) === normalizeDielectricKey(scratch.dielectric)
+              normalizeDielectricKey(query.dielectric!) ===
+                normalizeDielectricKey(scratch.dielectric)
           }
         : null
     case 'dcr':
       return query.dcrLimit !== undefined && query.dcrLimit > 0
         ? {
             display: `${query.dcrLimit}Ω`,
-            sameAs: (scratch) => scratch.dcrLimit !== undefined && sameNumber(query.dcrLimit!, scratch.dcrLimit)
+            sameAs: (scratch) =>
+              scratch.dcrLimit !== undefined && sameNumber(query.dcrLimit!, scratch.dcrLimit)
           }
         : null
     case 'series':
@@ -184,7 +191,8 @@ function readField(query: SearchQuery, field: SpecFieldName): FieldReader | null
         ? {
             display: query.series,
             sameAs: (scratch) =>
-              !!scratch.series && normalizeSeriesToken(query.series!) === normalizeSeriesToken(scratch.series)
+              !!scratch.series &&
+              normalizeSeriesToken(query.series!) === normalizeSeriesToken(scratch.series)
           }
         : null
     case 'temperature':
@@ -197,8 +205,10 @@ function readField(query: SearchQuery, field: SpecFieldName): FieldReader | null
               if (!actual || !next || actual.kind !== next.kind) return false
               return actual.kind === 'point' && next.kind === 'point'
                 ? sameNumber(actual.value, next.value)
-                : actual.kind === 'range' && next.kind === 'range' &&
-                    sameNumber(actual.min, next.min) && sameNumber(actual.max, next.max)
+                : actual.kind === 'range' &&
+                    next.kind === 'range' &&
+                    sameNumber(actual.min, next.min) &&
+                    sameNumber(actual.max, next.max)
             }
           }
         : null
@@ -209,8 +219,13 @@ function readField(query: SearchQuery, field: SpecFieldName): FieldReader | null
             sameAs: (scratch) => {
               const actual = query.tcr
               const next = scratch.tcr
-              return !!actual && !!next && actual.kind === 'value' && next.kind === 'value' &&
+              return (
+                !!actual &&
+                !!next &&
+                actual.kind === 'value' &&
+                next.kind === 'value' &&
                 sameNumber(actual.upper, next.upper)
+              )
             }
           }
         : null
@@ -230,7 +245,8 @@ export function walkDescription(
   registry: SeriesRegistry | null,
   allowBomLabels: boolean = false,
   fieldEvidence?: ReadonlyMap<number, { role: BomFieldRole; value: string }>,
-  detectNegativeCore: boolean = false
+  detectNegativeCore: boolean = false,
+  row?: RowTokens
 ): DescriptionWalk {
   const query = emptyQuery()
   const walk: DescriptionWalk = {
@@ -246,8 +262,7 @@ export function walkDescription(
     invalidFields: [],
     tcrNotes: []
   }
-  let pendingCurrentDim: CurrentDimension | null = null
-  let pendingTcr = false
+  const state = { pendingTcr: false }
   let pendingDcr = false
   let negativeCoreSeen = false
   let invalidCoreExpressionSeen = false
@@ -266,7 +281,12 @@ export function walkDescription(
     walk.invalidFields.push({ kind: 'INVALID_FIELD', field, detail })
   }
 
-  const applyScalar = (field: SpecFieldName, display: string, scratch: SearchQuery, apply: () => void): void => {
+  const applyScalar = (
+    field: SpecFieldName,
+    display: string,
+    scratch: Partial<SearchQuery>,
+    apply: () => void
+  ): void => {
     const existing = readField(query, field)
     if (!existing) {
       apply()
@@ -277,7 +297,9 @@ export function walkDescription(
   }
 
   const applyDcr = (value: number, display: string): void => {
-    applyScalar('dcr', display, { ...emptyQuery(), dcrLimit: value }, () => { query.dcrLimit = value })
+    applyScalar('dcr', display, { dcrLimit: value }, () => {
+      query.dcrLimit = value
+    })
   }
 
   const applyTcr = (raw: string): void => {
@@ -295,7 +317,9 @@ export function walkDescription(
       invalidField('tcr', raw)
       return
     }
-    applyScalar('tcr', raw, scratch, () => { query.tcr = scratch.tcr })
+    applyScalar('tcr', raw, scratch, () => {
+      query.tcr = scratch.tcr
+    })
   }
 
   for (let i = 0; i < tokens.length; i++) {
@@ -310,24 +334,42 @@ export function walkDescription(
       if (field === 'value') invalidCoreExpressionSeen = true
       continue
     }
-    if (/(?:电阻|电阻器|电容|电感|resistor|capacitor|inductor|mlcc|cap|res|ind)[-−–—](?:$|[\s+\-−–—0-9])/i.test(token) && /[-−–—]/.test(token) && !categoryDelimitedValue(token)) {
+    if (
+      /(?:电阻|电阻器|电容|电感|resistor|capacitor|inductor|mlcc|cap|res|ind)[-−–—](?:$|[\s+\-−–—0-9])/i.test(
+        token
+      ) &&
+      /[-−–—]/.test(token) &&
+      !categoryDelimitedValue(token)
+    ) {
       invalidField('value', token, token + '：品类标签分隔语法无效，不能提取部分核心值')
       invalidCoreExpressionSeen = true
       continue
     }
-    if (category !== 'resistor' && /^[-−–—－]?0+(?:\.0+)?[pnuµμmk]?[FH]$/i.test(token) || category !== 'resistor' && /^[-−–—－]\d+(?:\.\d+)?[pnuµμmk]?[FH]$/i.test(token)) {
+    if (
+      (category !== 'resistor' && /^[-−–—－]?0+(?:\.0+)?[pnuµμmk]?[FH]$/i.test(token)) ||
+      (category !== 'resistor' && /^[-−–—－]\d+(?:\.\d+)?[pnuµμmk]?[FH]$/i.test(token))
+    ) {
       invalidField('value', token)
       invalidCoreExpressionSeen = true
       continue
     }
 
     const numericAtom = normalizeSpecAtomWidth(token) ?? token
-    const resistorCore = category === 'resistor' && RE_RESISTOR_FORM_CORE.test(numericAtom)
-      ? extractResistorSpec(numericAtom)
-      : null
+    const resistorCore =
+      category === 'resistor' && RE_RESISTOR_FORM_CORE.test(numericAtom)
+        ? extractResistorSpec(numericAtom)
+        : null
     const resistorOverflow = resistorCore !== null && !Number.isFinite(resistorCore.resistance)
-    const genericCore = numericAtom.match(/^(\d+(?:\.\d+)?|Infinity|NaN)\s*(?:[pnuµμmk]?[FH]|[kKmM]?(?:Ω|ohm|R))$/i)
-    if (resistorOverflow || genericCore && (!Number.isFinite(Number(genericCore[1])) || category === 'mlcc' && !Number.isFinite(parseCapacitance(numericAtom)) || category === 'inductor' && !Number.isFinite(parseInductance(numericAtom)))) {
+    const genericCore = numericAtom.match(
+      /^(\d+(?:\.\d+)?|Infinity|NaN)\s*(?:[pnuµμmk]?[FH]|[kKmM]?(?:Ω|ohm|R))$/i
+    )
+    if (
+      resistorOverflow ||
+      (genericCore &&
+        (!Number.isFinite(Number(genericCore[1])) ||
+          (category === 'mlcc' && !Number.isFinite(parseCapacitance(numericAtom))) ||
+          (category === 'inductor' && !Number.isFinite(parseInductance(numericAtom)))))
+    ) {
       invalidField('value', token, token + '：核心值必须是合法有限数值')
       invalidCoreExpressionSeen = true
       continue
@@ -335,7 +377,9 @@ export function walkDescription(
     // 已知 DCR 角色的 token（显式标签或电感上下文裸 mΩ）先按角色消费，
     // 不进入电阻负核心/非法 R 码分支；非法值由 DCR 分支保留原文并报 INVALID_FIELD(dcr)。
     const dcrRoleToken =
-      pendingDcr || hasDcrValueToken(token) || (category === 'inductor' && isBareMilliohmLike(token))
+      pendingDcr ||
+      hasDcrValueToken(token) ||
+      (category === 'inductor' && isBareMilliohmLike(token))
     // 明确的负核心值不进入任何正值读取；保留原文与标签证据，给出既有 INVALID_FIELD
     // 诊断（仅建议文案）。结构化 BOM 列遵循字段角色。
     if (detectNegativeCore && !dcrRoleToken) {
@@ -361,41 +405,21 @@ export function walkDescription(
 
     // current 四维（仅电感）：多词标签短语先于单词标签
     if (category === 'inductor') {
-      if (pendingCurrentDim) {
-        const dim = pendingCurrentDim
-        pendingCurrentDim = null
-        const amps = parseCurrentAmps(token)
-        if (amps > 0) {
+      const span = consumeCurrentLabel(
+        tokens,
+        i,
+        (dim, amps) => {
           applyCurrentRequest(query, dim, amps)
           recordStructured('current', token)
-          continue
+        },
+        (error) => {
+          query.requestErrors.push(error)
+          invalidField('current', error.raw)
         }
-        invalidField('current', `${dim} ${token}`)
-      }
-      const phrase = matchCurrentLabelPhrase(tokens, i)
-      if (phrase) {
-        pendingCurrentDim = phrase.dim
-        i += phrase.span - 1
+      )
+      if (span) {
+        i += span - 1
         continue
-      }
-      const label = currentDimensionLabel(token)
-      if (label) {
-        pendingCurrentDim = label
-        continue
-      }
-      const labeled = token.match(/^([A-Za-z\u4e00-\u9fa5]+)\s*[:=]\s*(.+)$/)
-      if (labeled) {
-        const dim = currentDimensionLabel(labeled[1])
-        if (dim) {
-          const amps = parseCurrentAmps(labeled[2])
-          if (amps > 0) {
-            applyCurrentRequest(query, dim, amps)
-            recordStructured('current', token)
-          } else {
-            invalidField('current', token)
-          }
-          continue
-        }
       }
     }
 
@@ -420,7 +444,7 @@ export function walkDescription(
         continue
       }
       const labeled = token.match(/^([^:=]+)[:=](.*)$/)
-      if (labeled && DCR_LABELS.has(normalizeCategoryLookupKey(labeled[1]))) {
+      if (labeled && DCR_LABELS.has(normalizeLabelKey(labeled[1]))) {
         invalidField('dcr', token)
         continue
       }
@@ -429,7 +453,7 @@ export function walkDescription(
         continue
       }
     }
-    if (DCR_LABELS.has(normalizeCategoryLookupKey(token))) {
+    if (DCR_LABELS.has(normalizeLabelKey(token))) {
       pendingDcr = true
       continue
     }
@@ -444,7 +468,7 @@ export function walkDescription(
       const labeledValue = evidence ? evidence.value : bomLabeled![2].trim()
       const dim = BOM_LABELED_CURRENT_DIM.get(role)
       if (dim) {
-        const amps = labeledValue === '' ? 0 : parseCurrentAmps(labeledValue)
+        const amps = labeledValue === '' ? 0 : parseCurrentValue(labeledValue)
         if (category === 'inductor' && amps > 0) {
           applyCurrentRequest(query, dim, amps)
           recordStructured('current', token)
@@ -465,7 +489,7 @@ export function walkDescription(
       if (role === 'power') {
         const power = labeledValue === '' ? 0 : parsePower(labeledValue)
         if (category === 'resistor' && power > 0) {
-          applyScalar('power', token, { ...emptyQuery(), power }, () => {
+          applyScalar('power', token, { power }, () => {
             query.power = power
           })
         } else if (category === 'resistor') {
@@ -493,29 +517,34 @@ export function walkDescription(
       if (allowBomLabels && role === 'temperature') {
         const temperature = parseTemperatureRequest(labeledValue)
         if (temperature) {
-          applyScalar('temperature', token, { ...emptyQuery(), temperature }, () => { query.temperature = temperature })
+          applyScalar('temperature', token, { temperature }, () => {
+            query.temperature = temperature
+          })
         } else invalidField('temperature', token)
         continue
       }
       const labeledSpecField = allowBomLabels ? BOM_LABELED_SPEC_FIELD.get(role) : undefined
       if (labeledSpecField) {
-        if (category === 'inductor' && labeledSpecField === 'package' && /\s*mm\s*$/i.test(labeledValue)) {
+        if (
+          category === 'inductor' &&
+          labeledSpecField === 'package' &&
+          /\s*mm\s*$/i.test(labeledValue)
+        ) {
           const footprint = labeledValue.trim().replace(/\s*mm\s*$/i, '')
           if ((footprint.match(/[×x*]/gi) ?? []).length !== 1) {
             invalidField('package', token)
             continue
           }
-          const packageScratch = emptyQuery()
-          const packageClass = classifyToken(category, footprint, packageScratch, registry, {
+          const packageClass = classifyToken(category, footprint, registry, {
             allowBareUnitlessValue: true
           })
-          if (packageClass?.field !== 'package' || !packageScratch.package) {
+          if (packageClass?.field !== 'package' || !packageClass.package) {
             invalidField('package', token)
             continue
           }
           const existingPackage = readField(query, 'package')
           if (!existingPackage) query.package = labeledValue.trim()
-          else if (!existingPackage.sameAs({ ...emptyQuery(), package: labeledValue.trim() })) {
+          else if (!existingPackage.sameAs({ package: labeledValue.trim() })) {
             walk.conflicts.push({
               field: 'package',
               description: token,
@@ -525,25 +554,18 @@ export function walkDescription(
           recordStructured('package', token)
           continue
         }
-        const labeledScratch = emptyQuery()
-        const labeledClass = classifyToken(
-          category,
-          labeledValue,
-          labeledScratch,
-          registry,
-          { allowBareUnitlessValue: true }
-        )
+        const labeledClass = classifyToken(category, labeledValue, registry, {
+          allowBareUnitlessValue: true
+        })
         if (!labeledClass || labeledClass.field !== labeledSpecField) {
           invalidField(labeledSpecField, token)
           continue
         }
         const labeledExisting = readField(query, labeledSpecField)
         if (!labeledExisting) {
-          classifyToken(category, labeledValue, query, registry, {
-            allowBareUnitlessValue: true
-          })
+          applyToken(query, labeledClass)
           recordStructured(labeledSpecField, token)
-        } else if (!labeledExisting.sameAs(labeledScratch)) {
+        } else if (!labeledExisting.sameAs(labeledClass)) {
           walk.conflicts.push({
             field: labeledSpecField,
             description: token,
@@ -561,29 +583,16 @@ export function walkDescription(
     }
 
     // 介质代码是 MLCC 结构证据：不得按其他类别的阻值/R 码解释
-    const dielectricScratch = emptyQuery()
     if (
       category !== 'mlcc' &&
-      classifyToken('mlcc', token, dielectricScratch, null, { allowBareUnitlessValue: false })?.field === 'dielectric'
+      (row ? row.read('mlcc', token, false) : classifyToken('mlcc', token))?.field === 'dielectric'
     ) {
       walk.crossCategoryLabels.push(token)
       continue
     }
 
     // TCR 标签 + 值
-    if (isTcrLabel(token)) {
-      pendingTcr = true
-      continue
-    }
-    if (pendingTcr) {
-      pendingTcr = false
-      if (category !== 'resistor' || !isResistorSpecAfterTcr(token)) {
-        applyTcr(token)
-        continue
-      }
-      // 标签缺值不阻断，但其后的真实功率/封装/温度及非法值不能丢失。
-      applyTcr('TCR')
-    }
+    if (consumeTcrLabel(category, token, state, applyTcr, () => applyTcr('TCR'))) continue
     // TCR 自描述形式（±N ppm/℃；含 ppm 但不可数值化由标签路径记 unsupported）
     if (parseTcrRequest(token)) {
       applyTcr(token)
@@ -592,7 +601,9 @@ export function walkDescription(
     // 温度（§4.2）：单值 = operating point；范围 = required operating range
     const temperature = parseTemperatureRequest(token)
     if (temperature) {
-      applyScalar('temperature', token, { ...emptyQuery(), temperature }, () => { query.temperature = temperature })
+      applyScalar('temperature', token, { temperature }, () => {
+        query.temperature = temperature
+      })
       continue
     }
 
@@ -616,25 +627,22 @@ export function walkDescription(
       continue
     }
 
-    // 规格 token：先在 scratch 上判定字段与值，再决定应用/重复/冲突
-    const scratch = emptyQuery()
-    const cls: TokenClassification | null = classifyToken(category, token, scratch, registry, {
-      allowBareUnitlessValue: true
-    })
+    const cls = row ? row.resolve(category, token) : classifyToken(category, token, registry)
     if (!cls) {
       // 仅识别已出现的既有字段单位，不把非法值当缺失后用 PN 补齐。
       // 容差单位含全角 `％`；Ω 符号是明确的阻值单位标记，
       // 携带它却无法解析记非法阻值；ASCII `ohm` 后缀也见于英文词/厂家写法
       // （如 `Uinohm`），仅在同时携带数字（数值形态）时才记非法，不误伤附加词。
       if (token.includes('%') || token.includes('％')) invalidField('tolerance', token)
-      else if (category === 'resistor' && /(?:Ω|\d.*ohms?)$/i.test(token)) invalidField('value', token)
+      else if (category === 'resistor' && /(?:Ω|\d.*ohms?)$/i.test(token))
+        invalidField('value', token)
       else if (category === 'resistor' && /\d.*W$/i.test(token)) invalidField('power', token)
       walk.textTokens.push(token)
       continue
     }
     if (cls.field === 'current') {
       // 四维电流：直接应用，同维度冲突由既有 mergeCurrentRequest 记录请求错误
-      classifyToken(category, token, query, registry, { allowBareUnitlessValue: true })
+      applyToken(query, cls)
       recordStructured('current', token)
       continue
     }
@@ -645,20 +653,19 @@ export function walkDescription(
     const field: SpecFieldName = cls.field
     const existing = readField(query, field)
     if (!existing) {
-      classifyToken(category, token, query, registry, { allowBareUnitlessValue: true })
+      applyToken(query, cls)
       recordStructured(field, token)
       continue
     }
-    if (existing.sameAs(scratch)) {
+    if (existing.sameAs(cls)) {
       // 相同值重复 = 重复证据，不冲突
       continue
     }
     walk.conflicts.push({ field, description: token, partNumber: existing.display })
   }
-  if (pendingCurrentDim) invalidField('current', pendingCurrentDim)
   if (pendingDcr && category === 'inductor') invalidField('dcr', 'DCR')
   // 电阻的 TCR 缺值只是“未参与”的依据，不构成阻断
-  if (pendingTcr) {
+  if (state.pendingTcr) {
     if (category === 'resistor') {
       if (!walk.tcrNotes.includes('TCR')) walk.tcrNotes.push('TCR')
     } else {

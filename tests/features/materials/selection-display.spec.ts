@@ -345,7 +345,8 @@ describe('selection identity and submitted comparison evidence', () => {
     const unknown = {
       ...local,
       identity: 'unknown-voltage',
-      entry: { ...local.entry, specs: { ...local.entry.specs, voltage: '' } }
+      // Stale display text must not supply missing structured evidence.
+      entry: { ...local.entry, numeric: { ...local.entry.numeric, ratedVoltageV: undefined } }
     }
     const unknownView = await engine.run(
       {
@@ -441,7 +442,7 @@ describe('selection identity and submitted comparison evidence', () => {
       entry: {
         ...original.entry,
         partNumber: `UNIQUE-PN-${String(i).padStart(2, '0')}`,
-        specs: { ...original.entry.specs, voltage: ['25V', '50V', '16V'][i % 3] }
+        numeric: { ...original.entry.numeric, ratedVoltageV: [25, 50, 16][i % 3] }
       }
     }))
     const engine = new BusinessEngine(createRuleRegistry([]))

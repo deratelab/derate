@@ -45,6 +45,33 @@ impl Drop for Scratch {
     }
 }
 
+#[test]
+fn seed_is_loaded_only_before_fresh_profile_creation() {
+    fn failed_seed(_: Duration) -> super::error::Result<StagedArchive> {
+        Err(super::error::CatalogError::new(
+            "seed-test",
+            "synthetic seed failure",
+        ))
+    }
+    let s = Scratch::new();
+    std::fs::create_dir(s.0.join("catalog")).unwrap();
+    let target = s.0.join("catalog").join("catalog.sqlite3");
+    assert_eq!(
+        CatalogDatabase::open_profile(&s.0, failed_seed, NOW)
+            .err()
+            .unwrap()
+            .code,
+        "seed-test"
+    );
+    assert!(!target.exists());
+
+    let original = CatalogDatabase::open(&target).unwrap();
+    let generation = original.generation().unwrap();
+    drop(original);
+    let reopened = CatalogDatabase::open_profile(&s.0, failed_seed, NOW).unwrap();
+    assert_eq!(reopened.generation().unwrap(), generation);
+}
+
 fn jsonl(records: &[Value]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for row in records {

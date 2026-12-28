@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 import { positive } from '@/shared/numbers'
 import { calculateLc, calculateLcResponse } from './lc-filter'
 
@@ -11,7 +12,10 @@ export type ClassDTopology = keyof typeof classDTopologies
 
 function topologyFields(topology: ClassDTopology) {
   if (!Object.prototype.hasOwnProperty.call(classDTopologies, topology))
-    throw new Error('未知 Class-D 滤波接法')
+    throw new ElectricalCalculationError(
+      'unknown-class-d-filter-connection',
+      '未知 Class-D 滤波接法'
+    )
   return classDTopologies[topology]
 }
 

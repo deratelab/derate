@@ -120,19 +120,32 @@ test('production source cannot depend on test or tool helpers; inert documentati
 })
 
 
-test('named rule and unit gateways do not expose private rule matrix shards', () => {
+test('only explicit entry points expose rules and units', () => {
   const own = {
     'src/domain/part-number/index.ts': 'export type Marker = true',
+    'src/domain/part-number/rule-core/index.ts': "export { parse } from './business-parser'",
     'src/domain/part-number/rule-core/business-parser.ts': "export const parse = 1",
     'src/domain/part-number/rules/mlcc/cctc-tcc-matrix/0603.ts': 'export const shard = 1',
     'src/shared/units/index.ts': 'export type Marker = true',
     'src/shared/units/component-units.ts': 'export const unit = 1'
   }
   assert.deepEqual(rules({ ...own, 'src/views/Use.ts':
+    "import { parse } from '@/domain/part-number/rule-core'\n" +
+    "import { unit } from '@/shared/units'"
+  }), [])
+  assert.deepEqual(rules({ ...own, 'src/views/Use.ts':
     "import { parse } from '@/domain/part-number/rule-core/business-parser'\n" +
     "import { unit } from '@/shared/units/component-units'"
-  }), [])
+  }), ['private-module-import', 'private-module-import'])
   assert.deepEqual(rules({ ...own, 'src/views/Use.ts':
     "import { shard } from '@/domain/part-number/rules/mlcc/cctc-tcc-matrix/0603'"
   }), ['private-module-import'])
+})
+
+test('platform adapters and Catalog records cannot import their consumers', () => {
+  assert.deepEqual(rules({
+    'src/features/materials/model.ts': 'export type Fact = unknown',
+    'src/features/catalog-records/read.ts': "import type { Fact } from '../materials/model'",
+    'src/infrastructure/catalog/read.ts': "import '@/features/catalog-records/read'"
+  }).sort(), ['catalog-record-to-materials', 'infrastructure-to-feature'])
 })

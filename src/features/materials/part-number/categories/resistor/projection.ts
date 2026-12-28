@@ -10,12 +10,18 @@
  * - capability 仅投影 `tolerance`（truthy）与**显式输入**的 `power`（`> 0` 且 `powerSpecified !== false`）；
  * - `spec.raw` 不进入任何约束或文本 token。
  */
-import { parsePower } from '@/shared/units/component-units'
+import { parsePower } from '@/shared/units'
 import type { CategoryRequestFields } from '@/features/materials/part-number/category-contract'
-import { applyRequestContext, firstNamedParams } from '@/features/materials/part-number/field-semantics'
-import type { RequestContext } from '@/domain/part-number/request'
-import type { ParsedParam } from '@/domain/part-number/types'
-import { extractResistorSpec, type ResistorSpec } from '@/domain/part-number/categories/resistor/spec'
+import {
+  applyRequestContext,
+  firstNamedParams
+} from '@/features/materials/part-number/field-semantics'
+import {
+  extractResistorSpec,
+  type ParsedParam,
+  type RequestContext,
+  type ResistorSpec
+} from '@/domain/part-number'
 
 /** 电阻 typed 投影结果 */
 export interface ResistorTypedProjection {
@@ -68,9 +74,7 @@ export type ResistorParamEntry =
   | { field: 'power'; display: string; value: number }
 
 /** 正式 parser 参数 → 有序字段条目（唯一读取实现；不猜字段、不扩语法） */
-export function readResistorParamSequence(
-  params: readonly ParsedParam[]
-): ResistorParamEntry[] {
+export function readResistorParamSequence(params: readonly ParsedParam[]): ResistorParamEntry[] {
   const entries: ResistorParamEntry[] = []
   for (const param of params) {
     const text = param.value?.trim() ?? ''

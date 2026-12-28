@@ -5,14 +5,10 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
-    "noImplicitAny": true,
-    "strictFunctionTypes": true,
-    "paths": {
-      "@/*": ["src/*"]
-    },
     "types": ["node"]
   },
   "include": [
+    "playwright.config.ts",
     "tools/**/*.ts",
     "tests/**/*.ts",
     "types/**/*.d.ts"

@@ -29,9 +29,9 @@ import { buildCandidateRequest } from '@/features/materials/part-number/field-se
 import { projectResistorTypedSpec } from '@/features/materials/part-number/categories/resistor/projection'
 import type { ResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { projectInductorTypedSpec } from '@/features/materials/part-number/categories/inductor/projection'
-import type { InductorSpec } from '@/features/materials/part-number/categories/inductor/spec'
+import type { InductorSpec } from '@/domain/part-number/categories/inductor/spec'
 import { projectMlccTypedSpec } from '@/features/materials/part-number/categories/mlcc/projection'
-import type { MlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
+import type { MlccSpec } from '@/domain/part-number/categories/mlcc/spec'
 
 export const materialGrRule = createGrAgRule('GR')
 export const materialAgRule = createGrAgRule('AG')

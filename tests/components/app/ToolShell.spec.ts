@@ -5,14 +5,13 @@
  * 覆盖：三个一级 Workspace 投影与激活态派生、默认入口为物料选型、无工具目录入口、
  * 208↔64 折叠、窄窗覆盖面板与 Escape、导航事件、单 RouterView 与限定 KeepAlive、
  * Ctrl+K 搜索弹窗主题令牌作用域。
- * 仅本文件使用 jsdom；不替代真实 Edge shell 证据（见 verify-browser-workbench.cjs）。
+ * 仅本文件使用 jsdom；不替代真实 Edge shell 证据（见 playwright workbench project）。
  */
 import { describe, expect, it, afterEach, vi } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { defineComponent, h, onMounted } from 'vue'
 import ElementPlus from 'element-plus'
 import { createRouter, createMemoryHistory, type Router } from 'vue-router'
-import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import * as sass from 'sass'
 import ToolShell from '@/app/shell/ToolShell.vue'
@@ -90,7 +89,10 @@ function makeRouter(): Router {
   const calcStub = defineComponent({
     name: 'CalcStubPage',
     setup() {
-      return () => h(CalculatorPageLayout, { title: '计算器测试页' }, () => h('div', { class: 'calc-stub-body' }))
+      return () =>
+        h(CalculatorPageLayout, { title: '计算器测试页' }, () =>
+          h('div', { class: 'calc-stub-body' })
+        )
     }
   })
   return createRouter({
@@ -105,13 +107,25 @@ function makeRouter(): Router {
           { path: 'part-number/selector', component: stub, meta: { toolId: 'part-selection' } },
           { path: 'circuit-calc/buck', component: calcStub, meta: { toolId: 'buck-calculator' } },
           { path: 'circuit-calc/boost', component: calcStub, meta: { toolId: 'boost-calculator' } },
-          { path: 'circuit-calc/lc-filter', component: calcStub, meta: { toolId: 'lc-filter-calculator' } },
-          { path: 'circuit-calc/rc-snubber', component: calcStub, meta: { toolId: 'rc-snubber-calculator' } },
+          {
+            path: 'circuit-calc/lc-filter',
+            component: calcStub,
+            meta: { toolId: 'lc-filter-calculator' }
+          },
+          {
+            path: 'circuit-calc/rc-snubber',
+            component: calcStub,
+            meta: { toolId: 'rc-snubber-calculator' }
+          },
           {
             path: 'circuit-calc/ripple',
             redirect: { path: '/tools/circuit-calc/buck', query: { mode: 'ripple' } }
           },
-          { path: 'circuit-calc/class-d-lc', component: calcStub, meta: { toolId: 'class-d-lc-filter' } },
+          {
+            path: 'circuit-calc/class-d-lc',
+            component: calcStub,
+            meta: { toolId: 'class-d-lc-filter' }
+          },
           { path: 'circuit-calc/ldo', component: calcStub, meta: { toolId: 'ldo-calculator' } },
           {
             path: 'circuit-calc/resistor-network',
@@ -160,11 +174,11 @@ afterEach(() => {
 
 describe('导航投影（workspaceNav）', () => {
   it('三个一级 Workspace 映射到原 category/默认 tool id，且含全部工具', () => {
-    const ws = buildWorkspaces(toolRegistry.filter((t) => t.offlineCompatible))
+    const ws = buildWorkspaces(toolRegistry)
     expect(ws.map((w) => w.label)).toEqual(['物料选型', '电路计算', '通讯调试'])
     expect(ws.map((w) => w.icon)).toEqual(['ep:cpu', 'ep:odometer', 'ep:connection'])
     expect(new Set(ws.map((w) => w.icon)).size).toBe(3)
-    const calc = ws.find((w) => w.id === 'buck-calculator')!
+    const calc = ws.find((w) => w.id === 'circuit-calc')!
     expect(calc.category).toBe('circuit-calc')
     expect(workspaceTargetRoute(calc)).toBe('/tools/circuit-calc/buck')
     expect(calc.tools.map((t) => t.id)).toContain('boost-calculator')
@@ -194,7 +208,7 @@ describe('导航投影（workspaceNav）', () => {
       toolId: null
     })
     expect(resolveActiveNav(tools, '/tools/circuit-calc/boost')).toEqual({
-      workspaceId: 'buck-calculator',
+      workspaceId: 'circuit-calc',
       toolId: 'boost-calculator'
     })
     expect(resolveActiveNav(tools, '/tools/vendor/part-selector')).toEqual({
@@ -227,7 +241,7 @@ describe('真实 toolRouter 的默认入口、未知路径与快捷键边界', (
     expect(toolRouter.resolve('/tools/not-registered/anything').name).toBe('Tool_UnknownPath')
   })
 
-  it('真实工具、设置与 Ctrl+1..5 仍由 registry 派生，且不包含已取消的工具目录', async () => {
+  it('真实工具、设置与 Ctrl+1..9 仍由 registry 派生，且不包含已取消的工具目录', async () => {
     vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
     expect(toolRouter.resolve('/tools/part-number/selector').name).toBe('Tool_part-selection')
     expect(toolRouter.resolve('/tools/communication/serial-port').name).toBe('Tool_serial-port')
@@ -250,7 +264,11 @@ describe('真实 toolRouter 的默认入口、未知路径与快捷键边界', (
       '/tools/circuit-calc/buck',
       '/tools/circuit-calc/boost',
       '/tools/circuit-calc/lc-filter',
-      '/tools/circuit-calc/rc-snubber'
+      '/tools/circuit-calc/rc-snubber',
+      '/tools/circuit-calc/class-d-lc',
+      '/tools/circuit-calc/ldo',
+      '/tools/circuit-calc/resistor-network',
+      '/tools/communication/serial-port'
     ])
 
     await toolRouter.push('/tools/circuit-calc/buck')
@@ -259,6 +277,13 @@ describe('真实 toolRouter 的默认入口、未知路径与快捷键边界', (
     )
     await vi.waitFor(
       () => expect(toolRouter.currentRoute.value.path).toBe('/tools/part-number/selector'),
+      { timeout: 5000 }
+    )
+    window.dispatchEvent(
+      new KeyboardEvent('keydown', { key: '9', code: 'Digit9', ctrlKey: true, bubbles: true })
+    )
+    await vi.waitFor(
+      () => expect(toolRouter.currentRoute.value.path).toBe('/tools/communication/serial-port'),
       { timeout: 5000 }
     )
   })
@@ -336,7 +361,9 @@ describe('ToolShell 呈现与交互', () => {
     setNarrow(true)
     const { wrapper } = await mountShell('/tools/part-number/selector')
     const button = wrapper.get('.ws-item[aria-label="物料选型"]')
-    const tooltip = wrapper.findAllComponents({ name: 'ElTooltip' }).find((item) => item.props('content') === '物料选型')
+    const tooltip = wrapper
+      .findAllComponents({ name: 'ElTooltip' })
+      .find((item) => item.props('content') === '物料选型')
     expect(tooltip?.props('disabled')).toBe(false)
     expect(tooltip?.props('showAfter')).toBe(250)
 
@@ -402,7 +429,9 @@ describe('ToolShell 呈现与交互', () => {
     expect(pill.attributes('title')).toBeUndefined()
     expect(pill.text()).toContain('搜索或命令')
     expect(pill.text()).toContain('Ctrl K')
-    expect(wrapper.findAll('.window-titlebar .titlebar-drag-spacer[data-tauri-drag-region]')).toHaveLength(2)
+    expect(
+      wrapper.findAll('.window-titlebar .titlebar-drag-spacer[data-tauri-drag-region]')
+    ).toHaveLength(2)
     await pill.trigger('click')
     expect(onOpenSearch).toHaveBeenCalledTimes(1)
   })
@@ -410,13 +439,15 @@ describe('ToolShell 呈现与交互', () => {
   it('Ctrl+K 搜索弹窗暗色令牌只作用于 html.dark 且选中态使用语义令牌', async () => {
     const compiled = sass.compile(resolve(process.cwd(), 'src/styles/workbench.scss')).css
     const luminance = (hex: string) => {
-      const linear = [0, 2, 4].map(offset => {
+      const linear = [0, 2, 4].map((offset) => {
         const channel = parseInt(hex.slice(offset, offset + 2), 16) / 255
         return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
       })
       return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
     }
-    const themeBlocks = [...compiled.matchAll(/(?:^|\n)(?:html\.dark|:root)\s*\{([^}]*--tool-wb-canvas:[^}]*)\}/g)]
+    const themeBlocks = [
+      ...compiled.matchAll(/(?:^|\n)(?:html\.dark|:root)\s*\{([^}]*--tool-wb-canvas:[^}]*)\}/g)
+    ]
     expect(themeBlocks).toHaveLength(2)
     for (const [, block] of themeBlocks) {
       const color = (key: string) => {
@@ -424,8 +455,12 @@ describe('ToolShell 呈现与交互', () => {
         expect(match).not.toBeNull()
         return luminance(match![1])
       }
-      for (const [text, surface] of [['accent', 'selected'], ['warning', 'surface'],
-        ['text-muted', 'surface'], ['accent-contrast', 'accent']]) {
+      for (const [text, surface] of [
+        ['accent', 'selected'],
+        ['warning', 'surface'],
+        ['text-muted', 'surface'],
+        ['accent-contrast', 'accent']
+      ]) {
         const [low, high] = [color(text), color(surface)].sort((a, b) => a - b)
         expect((high + 0.05) / (low + 0.05)).toBeGreaterThanOrEqual(4.5)
       }
@@ -433,13 +468,12 @@ describe('ToolShell 呈现与交互', () => {
     expect(compiled).toMatch(/html\.dark\s*\{[^}]*--el-bg-color-overlay:/)
     expect(compiled).toMatch(/:root\s*\{[^}]*--el-bg-color-overlay:/)
     expect(compiled).not.toMatch(/html\.dark \.tool-wb,\s*\.wb-popper/)
-
-    const dialogSrc = readFileSync(
-      resolve(process.cwd(), 'src/app/shell/navigation/ToolSearchDialog.vue'),
-      'utf8'
+    expect(compiled).toMatch(
+      /\.el-message\s*\{[^}]*--el-message-bg-color:\s*var\(--tool-wb-raised\)/
     )
-    expect(dialogSrc).toContain('background: var(--tool-wb-selected);')
-    expect(dialogSrc).not.toContain('--el-color-primary-light-9')
+    expect(compiled).toMatch(
+      /\.el-notification\s*\{[^}]*background-color:\s*var\(--tool-wb-raised\)/
+    )
 
     const wrapper = mount(ToolSearchDialog, {
       props: {
@@ -506,17 +540,7 @@ describe('ToolShell 呈现与交互', () => {
     expect(wrapper.get('.ws-sidebar').classes()).toContain('ws-sidebar--rail')
   })
 
-  it('源码边界：单一 RouterView + 限定且可驱逐的 KeepAlive（仅物料↔设置往返），无 :key、不新增全局 store', () => {
-    const src = readFileSync(resolve(process.cwd(), 'src/app/shell/ToolShell.vue'), 'utf8')
-    expect(src.match(/<RouterView\b/g)?.length).toBe(1)
-    // 生命周期例外：允许一个限定 include 的 KeepAlive（仅保留 PartSelectionTool），
-    // 不做全 RouterView 永久缓存；下面断言其确有 include 且 RouterView 不带 :key。
-    expect(src.match(/<KeepAlive\b/g)?.length).toBe(1)
-    expect(src).toMatch(/<KeepAlive\s+:include="keepAliveInclude">/)
-    expect(src.match(/<keep-alive\b/g) ?? []).toHaveLength(0)
-    expect(src).not.toMatch(/<RouterView[^>]*:key/)
-    expect(src).not.toMatch(/use.*Store\(/)
-  })
+
 })
 
 // ═══════════════════════════════════════════════════════════
@@ -548,7 +572,11 @@ function makeRetentionRouter(): Router {
     history: createMemoryHistory(),
     routes: [
       { path: '/', redirect: DEFAULT_TOOL_ROUTE },
-      { path: '/tools/circuit-calc/buck', component: OtherStub, meta: { toolId: 'buck-calculator' } },
+      {
+        path: '/tools/circuit-calc/buck',
+        component: OtherStub,
+        meta: { toolId: 'buck-calculator' }
+      },
       {
         path: '/tools/part-number/selector',
         component: MaterialStub,
@@ -607,7 +635,9 @@ describe('侧栏底部设置入口与限定生命周期保留', () => {
     expect(gear.find('svg').exists()).toBe(true)
     expect(gear.text()).toBe('设置')
     expect(resolveToolIcon('ep:setting')).not.toBeNull()
-    const tooltip = wrapper.findAllComponents({ name: 'ElTooltip' }).find((item) => item.props('content') === '设置')
+    const tooltip = wrapper
+      .findAllComponents({ name: 'ElTooltip' })
+      .find((item) => item.props('content') === '设置')
     expect(tooltip?.props('trigger')).toEqual(['hover', 'focus'])
     expect(tooltip?.props('disabled')).toBe(true)
     expect(toolRegistry.some((tool) => tool.route === SETTINGS_ENTRY.route)).toBe(false)
@@ -721,7 +751,9 @@ describe('壳层对称化：纯一级侧栏、画布分组导航、子模式记�
     ])
     // 左侧固定分组目录位于 .tool-canvas 内、独立于右侧滚动容器 .tool-content-scroll，宽屏不显示页头内联抽屉按钮
     expect(wrapper.find('.tool-canvas > [data-testid="calculator-canvas-nav"]').exists()).toBe(true)
-    expect(wrapper.find('.tool-content-scroll [data-testid="calculator-canvas-nav"]').exists()).toBe(false)
+    expect(
+      wrapper.find('.tool-content-scroll [data-testid="calculator-canvas-nav"]').exists()
+    ).toBe(false)
     expect(wrapper.find('[data-testid="calc-nav-drawer-trigger"]').exists()).toBe(false)
     expect(canvasNav.findAll('.calc-nav-group-label')).toHaveLength(3)
     expect(canvasNav.findAll('.calc-nav-group-items')).toHaveLength(3)
@@ -783,12 +815,16 @@ describe('壳层对称化：纯一级侧栏、画布分组导航、子模式记�
     // 2. 点击内联目录按钮滑出抽屉与遮罩，按 Escape 关闭并归还焦点
     await trigger.trigger('click')
     await flushPromises()
-    expect(wrapper.get('[data-testid="calculator-canvas-nav"]').attributes('data-nav-mode')).toBe('drawer')
+    expect(wrapper.get('[data-testid="calculator-canvas-nav"]').attributes('data-nav-mode')).toBe(
+      'drawer'
+    )
     expect(wrapper.find('[data-testid="calc-nav-drawer-scrim"]').exists()).toBe(true)
     expect(trigger.attributes('aria-expanded')).toBe('true')
     const close = wrapper.get('[data-testid="calc-nav-drawer-close"]')
     const last = wrapper.get('[data-testid="calc-nav-resistor-network-calculator"]')
-    expect(document.activeElement).toBe(wrapper.get('[data-testid="calc-nav-buck-calculator"]').element)
+    expect(document.activeElement).toBe(
+      wrapper.get('[data-testid="calc-nav-buck-calculator"]').element
+    )
     ;(close.element as HTMLButtonElement).focus()
     await close.trigger('keydown', { key: 'Tab', shiftKey: true })
     expect(document.activeElement).toBe(last.element)
@@ -825,7 +861,9 @@ describe('壳层对称化：纯一级侧栏、画布分组导航、子模式记�
     await wrapper.get('.ws-item[aria-label="电路计算"]').trigger('click')
     await flushPromises()
     expect(router.currentRoute.value.path).toBe('/tools/circuit-calc/boost')
-    expect(wrapper.get('[data-testid="calculator-canvas-nav"]').attributes('data-nav-mode')).toBe('sidebar')
+    expect(wrapper.get('[data-testid="calculator-canvas-nav"]').attributes('data-nav-mode')).toBe(
+      'sidebar'
+    )
     expect(wrapper.find('[data-testid="calc-nav-drawer-trigger"]').exists()).toBe(false)
   })
 

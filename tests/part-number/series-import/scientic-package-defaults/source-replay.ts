@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { describe, expect, it, type TaskContext } from 'vitest'
@@ -37,11 +37,9 @@ function numericEqual(left: string, right: string): boolean {
 export function sourceReplayCases(): void {
   const cliPath = path.resolve(frontendRoot, 'tools/part-number-series-import/cli/series-import.cjs')
 
-  function temporaryDirectory({ onTestFinished }: TaskContext, drift = false): string {
+  function temporaryDirectory({ onTestFinished }: TaskContext): string {
     // loadSupplement 仅接受仓内路径，变异副本放入忽略目录，与只读来源隔离。
-    const root = drift ? path.join(frontendRoot, '.agent') : tmpdir()
-    if (drift) mkdirSync(root, { recursive: true })
-    const directory = mkdtempSync(path.join(root, drift ? 'scientic-drift-' : 'scientic-package-defaults-'))
+    const directory = mkdtempSync(path.join(tmpdir(), 'scientic-package-defaults-'))
     onTestFinished(() => rmSync(directory, { recursive: true, force: true }))
     return directory
   }
@@ -187,12 +185,12 @@ export function sourceReplayCases(): void {
         ...rawSupplement,
         source: { ...(rawSupplement.source as JsonRecord), sha256: '0'.repeat(64) }
       }
-      const sandbox = temporaryDirectory(context, true)
+      const sandbox = temporaryDirectory(context)
       const driftProbePath = path.join(sandbox, 'swai252012h-defaults.drift-probe.json')
       writeFileSync(driftProbePath, `${JSON.stringify(drifted, null, 2)}\n`, 'utf8')
       try {
         expect(() =>
-          loadSupplement(frontendRoot, path.relative(frontendRoot, driftProbePath))
+          loadSupplement(sandbox, path.basename(driftProbePath))
         ).toThrow(/SHA-256 drift/)
       } finally {
         rmSync(driftProbePath, { force: true })

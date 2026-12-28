@@ -1,7 +1,6 @@
 /** Tauri 桌面应用入口：装配本地工具台。 */
 
 // 全局样式和插件（工具台自持，不依赖共享后台基础设施）
-import './plugins/unocss'
 import '@/styles/index.scss'
 import { createApp } from 'vue'
 import Logger from '@/infrastructure/desktop/Logger'
@@ -17,7 +16,13 @@ import { writeDiagnostic } from '@/infrastructure/desktop/diagnostics'
 const setupAll = async () => {
   const app = createApp(DesktopApp)
   app.config.errorHandler = () => {
-    void writeDiagnostic({ event: 'ui_error', module: 'app', stage: 'setup', outcome: 'failed', code: 'ipc' })
+    void writeDiagnostic({
+      event: 'ui_error',
+      module: 'app',
+      stage: 'setup',
+      outcome: 'failed',
+      code: 'ipc'
+    })
   }
 
   // Pinia 必须最先安装：后续 useXxxStore() 依赖 active Pinia
@@ -41,15 +46,38 @@ const setupAll = async () => {
 
 export function startDesktop(): void {
   window.addEventListener('error', () => {
-    void writeDiagnostic({ event: 'ui_error', module: 'app', stage: 'setup', outcome: 'failed', code: 'ipc' })
+    void writeDiagnostic({
+      event: 'ui_error',
+      module: 'app',
+      stage: 'setup',
+      outcome: 'failed',
+      code: 'ipc'
+    })
   })
   window.addEventListener('unhandledrejection', () => {
-    void writeDiagnostic({ event: 'ui_error', module: 'app', stage: 'setup', outcome: 'failed', code: 'ipc' })
+    void writeDiagnostic({
+      event: 'ui_error',
+      module: 'app',
+      stage: 'setup',
+      outcome: 'failed',
+      code: 'ipc'
+    })
   })
 
-  setupAll().then(() => {
-    Logger.prettyPrimary('欢迎使用 Tauri 桌面版', (import.meta.env.VITE_APP_TITLE?.trim() || 'Derate'))
-  }).catch(() => {
-    void writeDiagnostic({ event: 'ui_error', module: 'app', stage: 'setup', outcome: 'failed', code: 'ipc' })
-  })
+  setupAll()
+    .then(() => {
+      Logger.prettyPrimary(
+        '欢迎使用 Tauri 桌面版',
+        import.meta.env.VITE_APP_TITLE?.trim() || 'Derate'
+      )
+    })
+    .catch(() => {
+      void writeDiagnostic({
+        event: 'ui_error',
+        module: 'app',
+        stage: 'setup',
+        outcome: 'failed',
+        code: 'ipc'
+      })
+    })
 }

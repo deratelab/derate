@@ -4,13 +4,21 @@
  * 系列：CL（通用）
  * 例：CL10B104KB8NNNC → 0603, 100nF, ±10%, 50V, X7R
  */
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
-import { fmtMlccSize } from '@/shared/units/component-units'
+import { fmtMlccSize } from '@/shared/units'
 import { MLCC_TOL, parseCapacitanceCode } from './shared'
 
 /** Samsung 尺寸短码 → EIA */
 const SAMSUNG_SIZE: Record<string, string> = {
-  '03': '0201', '05': '0402', '10': '0603', '21': '0805', '31': '1206', '32': '1210', '43': '1812', '55': '2220'
+  '03': '0201',
+  '05': '0402',
+  '10': '0603',
+  '21': '0805',
+  '31': '1206',
+  '32': '1210',
+  '43': '1812',
+  '55': '2220'
 }
 
 /**
@@ -83,10 +91,7 @@ const SAMSUNG_VOLT: Record<string, string> = {
 }
 
 const samsungCl: ManufacturerRule = {
-  id: 'samsung-cl',
-  manufacturer: 'Samsung (三星)',
-  category: 'mlcc',
-  series: 'CL 通用MLCC',
+  ...describeRule('samsung-cl'),
   patterns: [
     {
       // CL10B104KB8NNNC

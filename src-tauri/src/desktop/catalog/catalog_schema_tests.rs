@@ -79,7 +79,7 @@ fn snapshot_tree(root: &Path) -> BTreeMap<PathBuf, FileSnapshot> {
                 out.insert(
                     rel,
                     FileSnapshot {
-                        identity: FileIdentity::from_meta(&path, &meta).unwrap(),
+                        identity: identity(&path).unwrap().unwrap(),
                         sha256: digest,
                     },
                 );

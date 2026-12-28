@@ -1,7 +1,7 @@
 use serde::{Deserialize, Serialize};
 use std::{
     fs,
-    io::Write,
+    io::{Read, Write},
     path::PathBuf,
     sync::{Mutex, OnceLock},
     time::{SystemTime, UNIX_EPOCH},
@@ -113,26 +113,24 @@ fn log_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
         .map_err(|_| "diagnostics_unavailable".to_string())
 }
 
-fn rotate(dir: &std::path::Path) -> Result<(), String> {
-    fs::create_dir_all(dir).map_err(|_| "diagnostics_unavailable".to_string())?;
+fn rotate(dir: &std::path::Path, incoming: u64) -> Result<(), String> {
     let current = dir.join("partbench-diagnostics.jsonl");
-    if fs::metadata(&current)
-        .map(|m| m.len() >= MAX_FILE)
-        .unwrap_or(false)
-    {
-        let oldest = dir.join(format!("partbench-diagnostics.{ARCHIVES}.jsonl"));
-        let _ = fs::remove_file(oldest);
-        for index in (1..ARCHIVES).rev() {
-            let from = dir.join(format!("partbench-diagnostics.{index}.jsonl"));
-            let to = dir.join(format!("partbench-diagnostics.{}.jsonl", index + 1));
-            if from.exists() {
-                fs::rename(from, to).map_err(|_| "diagnostics_unavailable".to_string())?;
-            }
+    let current_len = fs::metadata(&current).map(|m| m.len()).unwrap_or(0);
+    if current_len < MAX_FILE && current_len.saturating_add(incoming) <= MAX_FILE {
+        return Ok(());
+    }
+    let oldest = dir.join(format!("partbench-diagnostics.{ARCHIVES}.jsonl"));
+    let _ = fs::remove_file(oldest);
+    for index in (1..ARCHIVES).rev() {
+        let from = dir.join(format!("partbench-diagnostics.{index}.jsonl"));
+        let to = dir.join(format!("partbench-diagnostics.{}.jsonl", index + 1));
+        if from.exists() {
+            fs::rename(from, to).map_err(|_| "diagnostics_unavailable".to_string())?;
         }
-        if current.exists() {
-            fs::rename(current, dir.join("partbench-diagnostics.1.jsonl"))
-                .map_err(|_| "diagnostics_unavailable".to_string())?;
-        }
+    }
+    if current.exists() {
+        fs::rename(current, dir.join("partbench-diagnostics.1.jsonl"))
+            .map_err(|_| "diagnostics_unavailable".to_string())?;
     }
     Ok(())
 }
@@ -214,45 +212,31 @@ fn append(dir: &std::path::Path, event: &DiagnosticEvent) -> Result<(), String> 
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "diagnostics_unavailable".to_string())?;
-    let mut value =
-        serde_json::to_value(event).map_err(|_| "invalid_diagnostic_event".to_string())?;
-    if let Some(obj) = value.as_object_mut() {
-        let operation_id = obj
-            .get("operation_id")
-            .and_then(|value| value.as_str())
-            .filter(|value| valid_uuid_v4(value))
-            .map(|value| serde_json::Value::String(value.to_string()))
-            .unwrap_or_else(|| serde_json::Value::String(uuid::Uuid::new_v4().to_string()));
-        obj.insert("operation_id".into(), operation_id);
-        obj.insert(
-            "timestamp_ms".into(),
-            serde_json::Value::from(now.as_millis() as u64),
-        );
-        obj.insert(
-            "session_id".into(),
-            serde_json::Value::String(
-                SESSION_ID
-                    .get_or_init(|| uuid::Uuid::new_v4().to_string())
-                    .clone(),
-            ),
-        );
-        obj.insert(
-            "app_version".into(),
-            serde_json::Value::String(env!("CARGO_PKG_VERSION").into()),
-        );
-        obj.insert(
-            "build_version".into(),
-            serde_json::Value::String(build_version().into()),
-        );
-    }
-    let line = encode_json_line(&value)?;
+    let stored = StoredEvent {
+        operation_id: Some(
+            event
+                .operation_id
+                .clone()
+                .unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+        ),
+        event: event.event,
+        module: event.module,
+        stage: event.stage,
+        outcome: event.outcome,
+        duration_ms: event.duration_ms,
+        count: event.count,
+        code: event.code,
+        timestamp_ms: now.as_millis() as u64,
+        session_id: SESSION_ID
+            .get_or_init(|| uuid::Uuid::new_v4().to_string())
+            .clone(),
+        app_version: env!("CARGO_PKG_VERSION").into(),
+        build_version: build_version().into(),
+    };
+    let line = encode_json_line(&stored)?;
     log::info!(target: "partbench::diagnostics", "{}", String::from_utf8_lossy(&line).trim_end());
-    rotate(dir)?;
+    rotate(dir, line.len() as u64)?;
     let path = dir.join("partbench-diagnostics.jsonl");
-    let current_len = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
-    if current_len + line.len() as u64 > MAX_FILE {
-        rotate_force(dir)?;
-    }
     fs::OpenOptions::new()
         .create(true)
         .append(true)
@@ -262,41 +246,20 @@ fn append(dir: &std::path::Path, event: &DiagnosticEvent) -> Result<(), String> 
 }
 
 fn valid_uuid_v4(value: &str) -> bool {
-    let bytes = value.as_bytes();
-    bytes.len() == 36
-        && bytes.iter().enumerate().all(|(i, b)| match i {
-            8 | 13 | 18 | 23 => *b == b'-',
-            14 => *b == b'4',
-            19 => matches!(*b, b'8' | b'9' | b'a' | b'b'),
-            _ => b.is_ascii_digit() || (b'a'..=b'f').contains(b),
-        })
+    uuid::Uuid::parse_str(value).is_ok_and(|id| {
+        id.get_version_num() == 4
+            && id.get_variant() == uuid::Variant::RFC4122
+            && id.hyphenated().to_string() == value
+    })
 }
 
-fn encode_json_line(value: &serde_json::Value) -> Result<Vec<u8>, String> {
+fn encode_json_line(value: &impl Serialize) -> Result<Vec<u8>, String> {
     let mut line = serde_json::to_vec(value).map_err(|_| "invalid_diagnostic_event".to_string())?;
     line.push(b'\n');
     if line.len() > MAX_EVENT {
         return Err("invalid_diagnostic_event".into());
     }
     Ok(line)
-}
-
-fn rotate_force(dir: &std::path::Path) -> Result<(), String> {
-    let current = dir.join("partbench-diagnostics.jsonl");
-    let oldest = dir.join(format!("partbench-diagnostics.{ARCHIVES}.jsonl"));
-    let _ = fs::remove_file(oldest);
-    for index in (1..ARCHIVES).rev() {
-        let from = dir.join(format!("partbench-diagnostics.{index}.jsonl"));
-        let to = dir.join(format!("partbench-diagnostics.{}.jsonl", index + 1));
-        if from.exists() {
-            fs::rename(from, to).map_err(|_| "diagnostics_unavailable".to_string())?;
-        }
-    }
-    if current.exists() {
-        fs::rename(current, dir.join("partbench-diagnostics.1.jsonl"))
-            .map_err(|_| "diagnostics_unavailable".to_string())?;
-    }
-    Ok(())
 }
 
 async fn diagnostic_io<T: Send + 'static>(
@@ -377,7 +340,7 @@ pub async fn feedback_export(
 }
 
 fn ensure_main(label: &str) -> Result<(), String> {
-    if label == "main" {
+    if crate::desktop::is_main_window(label) {
         Ok(())
     } else {
         Err("diagnostics_unavailable".into())
@@ -390,6 +353,14 @@ fn export_bytes(dir: &std::path::Path) -> Result<Vec<u8>, String> {
         .lock()
         .map_err(|_| "diagnostics_unavailable".to_string())?;
     let mut package = serde_json::json!({"format":"partbench-diagnostics-v1", "included":["脱敏诊断日志"], "excluded":["凭据、物料库、用户数据、路径"]});
+    let logs = read_valid_logs(dir)?;
+    package["logs_utf8"] = serde_json::Value::String(
+        String::from_utf8(logs).map_err(|_| "diagnostics_unavailable".to_string())?,
+    );
+    serde_json::to_vec(&package).map_err(|_| "diagnostics_unavailable".to_string())
+}
+
+fn read_valid_logs(dir: &std::path::Path) -> Result<Vec<u8>, String> {
     let mut logs = Vec::new();
     for index in (1..=ARCHIVES).rev() {
         let path = dir.join(format!("partbench-diagnostics.{index}.jsonl"));
@@ -403,24 +374,27 @@ fn export_bytes(dir: &std::path::Path) -> Result<Vec<u8>, String> {
     if logs.len() > (MAX_FILE as usize * (ARCHIVES + 1)) {
         return Err("diagnostics_unavailable".into());
     }
-    package["logs_utf8"] = serde_json::Value::String(
-        String::from_utf8(logs).map_err(|_| "diagnostics_unavailable".to_string())?,
-    );
-    serde_json::to_vec(&package).map_err(|_| "diagnostics_unavailable".to_string())
+    Ok(logs)
 }
 
 fn read_bounded_log(path: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
-    let metadata = match fs::metadata(path) {
-        Ok(metadata) => metadata,
+    let file = match fs::File::open(path) {
+        Ok(file) => file,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(_) => return Err("diagnostics_unavailable".into()),
     };
+    let metadata = file.metadata().map_err(|_| "diagnostics_unavailable")?;
     if !metadata.is_file() || metadata.len() > MAX_FILE {
         return Err("diagnostics_unavailable".into());
     }
-    fs::read(path)
-        .map(Some)
-        .map_err(|_| "diagnostics_unavailable".into())
+    let mut bytes = Vec::new();
+    file.take(MAX_FILE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| "diagnostics_unavailable")?;
+    if bytes.len() as u64 > MAX_FILE {
+        return Err("diagnostics_unavailable".into());
+    }
+    Ok(Some(bytes))
 }
 
 fn append_valid_lines(output: &mut Vec<u8>, bytes: &[u8]) {
@@ -455,7 +429,7 @@ fn save_export(path: Option<PathBuf>, bytes: &[u8]) -> Result<Option<PathBuf>, S
     let Some(path) = path else {
         return Ok(None);
     };
-    fs::write(&path, bytes).map_err(|_| "diagnostics_unavailable".to_string())?;
+    super::atomic_write(&path, bytes).map_err(|_| "diagnostics_unavailable".to_string())?;
     Ok(Some(path))
 }
 
@@ -464,16 +438,7 @@ fn snapshot_text(dir: &std::path::Path, max_bytes: usize) -> Result<String, Stri
         .get_or_init(|| Mutex::new(()))
         .lock()
         .map_err(|_| "diagnostics_unavailable".to_string())?;
-    let mut logs = Vec::new();
-    for index in (1..=ARCHIVES).rev() {
-        let path = dir.join(format!("partbench-diagnostics.{index}.jsonl"));
-        if let Some(bytes) = read_bounded_log(&path)? {
-            append_valid_lines(&mut logs, &bytes);
-        }
-    }
-    if let Some(bytes) = read_bounded_log(&dir.join("partbench-diagnostics.jsonl"))? {
-        append_valid_lines(&mut logs, &bytes);
-    }
+    let logs = read_valid_logs(dir)?;
     let trimmed = take_tail_lines(&logs, max_bytes);
     String::from_utf8(trimmed).map_err(|_| "diagnostics_unavailable".to_string())
 }
@@ -540,6 +505,15 @@ fn validate_feedback_export_json(payload_json: &str) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn uuid_validation_retains_canonical_v4_rfc4122_shape() {
+        assert!(valid_uuid_v4("12345678-1234-4234-8234-123456789abc"));
+        assert!(!valid_uuid_v4("12345678-1234-4234-8234-123456789ABC"));
+        assert!(!valid_uuid_v4("12345678-1234-4234-7234-123456789abc"));
+        assert!(!valid_uuid_v4("12345678-1234-5234-8234-123456789abc"));
+        assert!(!valid_uuid_v4("12345678123442348234123456789abc"));
+    }
+
     #[test]
     fn event_is_fixed_schema_and_utf8_size_is_bounded() {
         let e = DiagnosticEvent {

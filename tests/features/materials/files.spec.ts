@@ -1,10 +1,10 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { previewBomColumns, validateBomOverrides } from '@/features/materials/files/bom-columns'
 import ExcelJS from 'virtual:derate-workbook'
 import { readFileSync } from 'node:fs'
 import { workbookFromXml, readWorkbookXml } from '../../fixtures/materials/workbook-fixture'
 import { parseImport, exportTable, FILE_LIMITS } from '@/features/materials/files/parser'
-import { encodeFileFrame, decodeFileFrame } from '@/features/materials/files/frame'
+import { encodeFileFrame, decodeFileFrame } from '@/infrastructure/material-files/frame'
 import { FileService } from '@/features/materials/files/client'
 
 describe('real bounded file codecs', () => {
@@ -28,6 +28,41 @@ describe('real bounded file codecs', () => {
     release('late-native-grant')
     await cancelled
     expect(consumed).toBe(false)
+  })
+  it('transfers only the borrowed payload and can retry after in-flight cancellation', async () => {
+    const frame = new Uint8Array([99, 65, 66, 98])
+    const payload = frame.subarray(1, 3)
+    const replies: Array<() => void> = []
+    const transferred: number[][] = []
+    class FileWorker {
+      onmessage!: (event: { data: unknown }) => void
+      terminate() {}
+      postMessage(request: { bytes: ArrayBuffer }, transfer: ArrayBuffer[]) {
+        const received = structuredClone(request, { transfer })
+        expect(request.bytes.byteLength).toBe(0)
+        transferred.push([...new Uint8Array(received.bytes)])
+        replies.push(() => this.onmessage({ data: { protocol: 1, ok: true, result: { rows: [] } } }))
+      }
+    }
+    vi.stubGlobal('Worker', FileWorker)
+    try {
+      const service = new FileService({
+        choose: async () => null,
+        consume: async () => ({ name: 'a.csv', format: 'csv', sha256: '', bytes: payload })
+      })
+      const first = expect(service.consume('a')).rejects.toThrow('cancelled')
+      await Promise.resolve()
+      service.cancel()
+      await first
+      const retried = service.consume('b')
+      await Promise.resolve()
+      for (const reply of replies) reply()
+      expect((await retried).sheet.rows).toEqual([])
+      expect(transferred).toEqual([[65,66],[65,66]])
+      expect([...frame]).toEqual([99,65,66,98])
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
   it('uses a bounded binary frame instead of a JSON number array', () => {
     const bytes = new Uint8Array([0, 255, 3, 5])
@@ -246,10 +281,48 @@ describe('portable import layout', () => {
     expect((await parseImport(utf16, 'csv')).rows[0].cells[0].rawValue).toBe('0')
     await expect(parseImport(utf16, 'csv', { encoding: 'gbk' })).rejects.toThrow('file-encoding-conflict')
   })
-  it('does not pick between two separators without explicit input', async () => {
-    const bytes = new TextEncoder().encode('MPN,Value;Notes\nX,0;example')
-    await expect(parseImport(bytes, 'csv')).rejects.toThrow('file-delimiter-ambiguous')
-    expect((await parseImport(bytes, 'csv', { separator: ';' })).header).toEqual(['MPN,Value', 'Notes'])
+  it('does not pick between two equally consistent separators without explicit input, but accepts semicolons inside comma-CSV descriptions', async () => {
+    const ambiguous = new TextEncoder().encode('MPN,Value;Notes\nX,0;example')
+    await expect(parseImport(ambiguous, 'csv')).rejects.toThrow('file-delimiter-ambiguous')
+    expect((await parseImport(ambiguous, 'csv', { separator: ';' })).header).toEqual(['MPN,Value', 'Notes'])
+
+    const realBom = new TextEncoder().encode(
+      'Reference,MPN,Description,Qty\nR1,RC0402FR-0710KL,10k; 1%; 0402,2\nR2,RC0402FR-07100KL,100k 1% 0402,1'
+    )
+    const parsedBom = await parseImport(realBom, 'csv')
+    expect(parsedBom.header).toEqual(['Reference', 'MPN', 'Description', 'Qty'])
+    expect(parsedBom.rows[0].cells[2].display).toBe('10k; 1%; 0402')
+
+    const quotedBom = new TextEncoder().encode(
+      'Reference,Description,Qty\nR1,"10k; 1%; 0402",2\nR2,"22k; 5%; 0603",1'
+    )
+    const parsedQuoted = await parseImport(quotedBom, 'csv')
+    expect(parsedQuoted.header).toEqual(['Reference', 'Description', 'Qty'])
+    expect(parsedQuoted.rows[0].cells[1].display).toBe('10k; 1%; 0402')
+  })
+  it('accepts whole-row styled XLSX dimensions (A1:XFD50) while rejecting actual far-out populated cells', async () => {
+    const styled = workbookFromXml(
+      'A1:XFD50',
+      `
+      <row r="1">
+        <c r="A1" t="inlineStr"><is><t>MPN</t></is></c>
+        <c r="B1" t="inlineStr"><is><t>Value</t></is></c>
+        <c r="XFD1" s="1"/>
+      </row>
+      <row r="2">
+        <c r="A2" t="inlineStr"><is><t>RC0402FR-0710KL</t></is></c>
+        <c r="B2" t="inlineStr"><is><t>10k</t></is></c>
+      </row>`
+    )
+    const parsed = await parseImport(styled, 'xlsx')
+    expect(parsed.header).toEqual(['MPN', 'Value'])
+    expect(parsed.rows[0].cells.map((c) => c.rawValue)).toEqual(['RC0402FR-0710KL', '10k'])
+
+    const sparseFar = workbookFromXml(
+      'A1:XFD2',
+      `<row r="1"><c r="A1" t="inlineStr"><is><t>MPN</t></is></c><c r="XFD1" t="inlineStr"><is><t>Far</t></is></c></row>`
+    )
+    await expect(parseImport(sparseFar, 'xlsx')).rejects.toThrow('file-shape-limit')
   })
   it('selects a second worksheet and a physical header after a title', async () => {
     const workbook = new ExcelJS.Workbook()

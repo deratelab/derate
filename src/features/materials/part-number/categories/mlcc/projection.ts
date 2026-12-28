@@ -6,12 +6,18 @@
  * 等价性：与迁移前 `module.ts` 内联分支逐条一致（`> 0` / truthy 判据不变，介质复用既有
  * 品类 spec 的 normalizeDielectricKey 编码 helper，不新增归一逻辑）。
  */
-import { parseCapacitance, parseVoltage } from '@/shared/units/component-units'
+import { parseCapacitance, parseVoltage } from '@/shared/units'
 import type { CategoryRequestFields } from '@/features/materials/part-number/category-contract'
-import { applyRequestContext, firstNamedParams } from '@/features/materials/part-number/field-semantics'
-import type { RequestContext } from '@/domain/part-number/request'
-import type { ParsedParam } from '@/domain/part-number/types'
-import { normalizeDielectricKey, type MlccSpec } from './spec'
+import {
+  applyRequestContext,
+  firstNamedParams
+} from '@/features/materials/part-number/field-semantics'
+import {
+  normalizeDielectricKey,
+  type MlccSpec,
+  type ParsedParam,
+  type RequestContext
+} from '@/domain/part-number'
 
 /** MLCC typed 投影结果（缺省字段不写回请求，避免把「未输入」变成约束） */
 export interface MlccTypedProjection {
@@ -88,7 +94,9 @@ export interface MlccParamFields {
 export function readMlccParams(params: readonly ParsedParam[]): MlccParamFields {
   const fields: MlccParamFields = {}
   // 封装代号仅为来源补缺读取，不扩展 Parse 身份请求的原白名单。
-  for (const entry of readMlccParamSequence(firstNamedParams(params).filter(param => param.name !== '封装代号'))) {
+  for (const entry of readMlccParamSequence(
+    firstNamedParams(params).filter((param) => param.name !== '封装代号')
+  )) {
     if (entry.field === 'value' && !fields.value) {
       fields.value = { value: entry.value, display: entry.display }
     } else if (entry.field === 'package' && !fields.package) fields.package = entry.value

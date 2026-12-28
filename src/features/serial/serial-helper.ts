@@ -15,7 +15,10 @@ export function countHexBytes(hex: string): number {
  * 校验循环发送参数。
  * 合法返回 null，非法返回稳定错误码。
  */
-export function validateLoopConfig(count: number, interval: number): 'loop-count-invalid' | 'loop-interval-invalid' | null {
+export function validateLoopConfig(
+  count: number,
+  interval: number
+): 'loop-count-invalid' | 'loop-interval-invalid' | null {
   if (!Number.isInteger(count) || count < 1 || count > 9999) {
     return 'loop-count-invalid'
   }

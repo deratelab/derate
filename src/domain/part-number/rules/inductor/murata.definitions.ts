@@ -4,6 +4,7 @@
  * 常见系列: LQH, LQW, LQM, LQP, DFE, DEM 等
  */
 
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
 
 // ═══════════════════════════════════════════════════════
@@ -12,15 +13,18 @@ import type { ManufacturerRule, ParsedParam } from '../../types'
 // ═══════════════════════════════════════════════════════
 
 const LQH_SIZE: Record<string, string> = {
-  '2': '0805', '3': '1210', '32': '1210', '43': '1812',
-  '5': '2020', '55': '2220', '6': '2525', '66': '3030'
+  '2': '0805',
+  '3': '1210',
+  '32': '1210',
+  '43': '1812',
+  '5': '2020',
+  '55': '2220',
+  '6': '2525',
+  '66': '3030'
 }
 
 const murataLqhRule: ManufacturerRule = {
-  id: 'murata-lqh',
-  manufacturer: 'Murata (村田)',
-  category: 'inductor',
-  series: 'LQH 绕线功率电感',
+  ...describeRule('murata-lqh'),
   patterns: [
     {
       // 电感量段支持两种编码：三位整数（100 → 10μH）与 R 记法（4R7 → 4.7μH）
@@ -46,19 +50,31 @@ const murataLqhRule: ManufacturerRule = {
 
 const LQW_SIZE: Record<string, string> = { '15': '0402', '18': '0603', '2': '0805' }
 
+function parseLqwInductance(code: string): number | null {
+  const upper = code.toUpperCase()
+  if (upper.includes('N')) {
+    const decimal = upper.endsWith('N') ? upper.slice(0, -1) : upper.replace('N', '.')
+    const value = Number(decimal)
+    return Number.isFinite(value) && value > 0 ? value * 1e-9 : null
+  }
+  if (upper.includes('R')) {
+    const decimal = upper.startsWith('R') ? `0.${upper.slice(1)}` : upper.replace('R', '.')
+    const value = Number(decimal)
+    return Number.isFinite(value) && value > 0 ? value * 1e-6 : null
+  }
+  return null
+}
+
 const murataLqwRule: ManufacturerRule = {
-  id: 'murata-lqw',
-  manufacturer: 'Murata (村田)',
-  category: 'inductor',
-  series: 'LQW 绕线高频电感',
+  ...describeRule('murata-lqw'),
   patterns: [
     {
-      regex: /^(LQW)(\d+)([A-Z]+)(\d+)([NMR])([A-Z0-9]*)$/i,
+      // 结构: LQW + 尺寸(15/18/2) + 系列(AN/DN等) + 感值(10N/4N7/R10/1R0) + 精度码(1位字母) + 规格与包装后缀(2~4位)
+      regex: /^(LQW)(\d{1,2})([A-Z]{2,3})(\d+N\d*|\d*R\d+)([A-Z])([A-Z0-9]{2,4})$/i,
       parse: (m) => {
         const sizeCode = LQW_SIZE[m[2]] || `${m[2]}xx`
-        const baseVal = parseInt(m[4])
-        const multiplier = m[5].toUpperCase() === 'N' ? 1e-9 : m[5].toUpperCase() === 'R' ? 1e-6 : 1e-6
-        const lVal = baseVal * multiplier
+        const lVal = parseLqwInductance(m[4])
+        if (lVal === null) return null
         const params: ParsedParam[] = [
           { name: '系列', value: `${m[1]}${m[2]}${m[3]}`, description: '绕线高频电感' },
           { name: '封装', value: sizeCode, description: 'EIA 封装尺寸' },
@@ -77,10 +93,7 @@ const murataLqwRule: ManufacturerRule = {
 // ═══════════════════════════════════════════════════════
 
 const murataGeneral: ManufacturerRule = {
-  id: 'murata-general-inductor',
-  manufacturer: 'Murata (村田)',
-  category: 'inductor',
-  series: '通用料号',
+  ...describeRule('murata-general-inductor'),
   patterns: [
     {
       // 中间段限定为字母（系列/结构码），避免惰性前缀吞掉 `4R7` 之类的
@@ -136,7 +149,12 @@ function formatInductance(h: number): string {
 
 function getTolerance(code: string): string {
   const t: Record<string, string> = {
-    J: '±5%', K: '±10%', M: '±20%', D: '±0.5%', F: '±1%', G: '±2%'
+    J: '±5%',
+    K: '±10%',
+    M: '±20%',
+    D: '±0.5%',
+    F: '±1%',
+    G: '±2%'
   }
   return t[code.toUpperCase()] || `码: ${code}`
 }
@@ -144,4 +162,8 @@ function getTolerance(code: string): string {
 // 注册
 
 /** Shared immutable rule assets; registration belongs to the calling engine. */
-export const ruleDefinitions: readonly ManufacturerRule[] = Object.freeze([murataLqhRule, murataLqwRule, murataGeneral])
+export const ruleDefinitions: readonly ManufacturerRule[] = Object.freeze([
+  murataLqhRule,
+  murataLqwRule,
+  murataGeneral
+])

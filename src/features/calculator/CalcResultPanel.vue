@@ -1,6 +1,5 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
-import { calculatorText } from './calculator-language'
 import { computed } from 'vue'
 import { copyCalcResult } from './copyCalcResult'
 import type { CalcResult, CalcResultGroup } from './presentation/common'
@@ -65,12 +64,16 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
     <!-- 结果 -->
     <template v-else>
       <div v-if="basis" class="result-basis" data-testid="calculation-basis">
-        <strong>{{ stale ? t('calculator.previous-result-inputs-changed-calculate-again') : t('calculator.calculation-basis') }}</strong>
+        <strong>{{
+          stale
+            ? t('calculator.previous-result-inputs-changed-calculate-again')
+            : t('calculator.calculation-basis')
+        }}</strong>
         <p>{{ basis }}</p>
       </div>
       <div v-for="(group, gi) in groups" :key="gi" class="result-group">
         <div class="result-group-head">
-          <h3 class="result-group-title">{{ calculatorText(group.title) }}</h3>
+          <h3 class="result-group-title">{{ group.title }}</h3>
           <slot v-if="gi === 0" name="header-actions"></slot>
         </div>
 
@@ -83,11 +86,12 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
             :title="t('calculator.copy') + item.value + (item.unit ? ' ' + item.unit : '')"
             @click="copyValue(item)"
           >
-            <div class="result-highlight-label">{{ calculatorText(item.label) }}</div>
+            <div class="result-highlight-label">{{ item.label }}</div>
             <div class="result-highlight-value wb-tabular">
-              {{ item.value }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
+              {{ item.value
+              }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
             </div>
-            <div v-if="item.description" class="result-item-desc">{{ calculatorText(item.description ?? '') }}</div>
+            <div v-if="item.description" class="result-item-desc">{{ item.description ?? '' }}</div>
           </div>
         </div>
 
@@ -102,21 +106,26 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
           <el-descriptions-item
             v-for="(item, ii) in normalItems(group)"
             :key="ii"
-            :label="calculatorText(item.label)"
+            :label="item.label"
           >
             <span
               class="result-value-copy"
               :title="t('calculator.copy') + item.value + (item.unit ? ' ' + item.unit : '')"
               @click="copyValue(item)"
             >
-              {{ item.value }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
+              {{ item.value
+              }}<span v-if="item.unit" class="result-unit">{{ ' ' + item.unit }}</span>
             </span>
-            <div v-if="item.description" class="result-item-desc">{{ calculatorText(item.description ?? '') }}</div>
+            <div v-if="item.description" class="result-item-desc">{{ item.description ?? '' }}</div>
           </el-descriptions-item>
         </el-descriptions>
       </div>
 
-      <el-empty v-if="!hasContent" :description="t('calculator.no-calculation-results')" :image-size="80" />
+      <el-empty
+        v-if="!hasContent"
+        :description="t('calculator.no-calculation-results')"
+        :image-size="80"
+      />
     </template>
   </div>
 </template>
@@ -124,8 +133,8 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
 <style scoped>
 .calc-result-panel {
   overflow: hidden;
-  background: var(--el-bg-color, #fff);
-  border: 1px solid var(--el-border-color-light, #e4e7ed);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
   border-radius: var(--tool-radius-card);
 }
 
@@ -135,7 +144,9 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
   overflow-wrap: anywhere;
 }
 
-.result-basis p { margin-bottom: 0; }
+.result-basis p {
+  margin-bottom: 0;
+}
 
 .result-loading {
   display: flex;
@@ -153,7 +164,7 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
 }
 
 .result-group + .result-group {
-  border-top: 1px solid var(--el-border-color-lighter, #ebeef5);
+  border-top: 1px solid var(--el-border-color-lighter);
 }
 
 .result-group-head {
@@ -186,7 +197,9 @@ const hasContent = computed(() => props.groups.some((g) => g.items.length > 0))
   background: var(--tool-wb-raised);
   border: 1px solid var(--el-color-primary-light-7);
   border-radius: var(--tool-radius-card);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition:
+    border-color 0.15s,
+    box-shadow 0.15s;
 }
 
 .result-highlight-card:hover {

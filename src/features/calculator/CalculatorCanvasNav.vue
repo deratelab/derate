@@ -58,7 +58,11 @@ function wrapDrawerFocus(event: KeyboardEvent) {
     :class="`calc-canvas-nav--${mode}`"
     :role="mode === 'drawer' ? 'dialog' : undefined"
     :aria-modal="mode === 'drawer' ? 'true' : undefined"
-    :aria-label="mode === 'drawer' ? t('calculator.circuit-calculator-directory') : t('calculator.circuit-calculator-navigation')"
+    :aria-label="
+      mode === 'drawer'
+        ? t('calculator.circuit-calculator-directory')
+        : t('calculator.circuit-calculator-navigation')
+    "
     :data-nav-mode="mode"
     data-testid="calculator-canvas-nav"
   >
@@ -157,8 +161,10 @@ function wrapDrawerFocus(event: KeyboardEvent) {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 6px;
-  transition: background-color 0.14s, color 0.14s;
+  border-radius: var(--tool-radius-control);
+  transition:
+    background-color 0.14s,
+    color 0.14s;
   appearance: none;
   align-items: center;
   justify-content: center;
@@ -233,8 +239,10 @@ function wrapDrawerFocus(event: KeyboardEvent) {
   cursor: pointer;
   background: transparent;
   border: 0;
-  border-radius: 7px;
-  transition: background-color 0.14s, color 0.14s;
+  border-radius: var(--tool-radius-control);
+  transition:
+    background-color 0.14s,
+    color 0.14s;
   appearance: none;
   align-items: center;
 }

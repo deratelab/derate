@@ -1,0 +1,7 @@
+@use './variables.scss' as vars;
+/* stylelint-disable selector-pseudo-class-no-unknown -- ICSS exports for matchMedia */
+:export {
+  narrow: vars.$bp-narrow;
+  calcNav: vars.$bp-calc-nav;
+}
+/* stylelint-enable selector-pseudo-class-no-unknown */

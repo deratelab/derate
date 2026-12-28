@@ -16,7 +16,7 @@
  * - categories/resistor.getPackageCode 生成的 GR 包装码段直接由本表 SPQ 派生（'T'+SPQ），
  *   本表为唯一权威来源（实测反馈问题 3：0402→TA、1812/2010/2512→T4）。
  */
-import { parsePower } from '@/shared/units/component-units'
+import { parsePower } from '@/shared/units'
 
 /** 封装配置（对外查询结果） */
 export interface PackageConfig {

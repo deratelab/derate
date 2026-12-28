@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed, ref, watch } from 'vue'
 import { getVersion } from '@tauri-apps/api/app'
 import { ElMessage } from 'element-plus'
 import {
+  DEFAULT_APP_VERSION,
   FEEDBACK_MAX_DESCRIPTION_BYTES,
   FEEDBACK_MAX_DIAGNOSTICS_BYTES,
   FEEDBACK_MAX_TOTAL_BYTES,
@@ -51,7 +52,7 @@ const previewExpanded = ref(false)
 const exporting = ref(false)
 const copying = ref(false)
 const actionNotice = ref<{ tone: 'info' | 'warning' | 'success'; text: string } | null>(null)
-const appVersion = ref('0.1.0')
+const appVersion = ref(DEFAULT_APP_VERSION)
 const descriptionBytes = computed(() => utf8ByteLength(description.value.trim()))
 const diagnosticsBytes = computed(() =>
   includeDiagnostics.value && diagnosticsText.value ? utf8ByteLength(diagnosticsText.value) : 0
@@ -76,13 +77,16 @@ const canCopyOrExport = computed(() => builtPreview.value.ok && !diagnosticsLoad
 
 const contextSummaryChips = computed(() => {
   const chips: string[] = []
-  if (props.context.workspace) chips.push(tr(`页面：${props.context.workspace}`, `Page: ${props.context.workspace}`))
-  if (props.context.category) chips.push(tr(`品类：${props.context.category}`, `Category: ${props.context.category}`))
-  if (props.context.mode) chips.push(tr(`模式：${props.context.mode}`, `Mode: ${props.context.mode}`))
+  if (props.context.workspace)
+    chips.push(t('settings.page', { workspace: String(props.context.workspace) }))
+  if (props.context.category)
+    chips.push(t('settings.category', { category: String(props.context.category) }))
+  if (props.context.mode) chips.push(t('settings.mode', { mode: String(props.context.mode) }))
   if (typeof props.context.candidate_count === 'number') {
-    chips.push(tr(`候选数：${props.context.candidate_count}`, `Candidates: ${props.context.candidate_count}`))
+    chips.push(t('settings.candidates', { candidatecount: String(props.context.candidate_count) }))
   }
-  if (props.context.catalog_state) chips.push(tr(`库状态：${props.context.catalog_state}`, `Catalog status: ${props.context.catalog_state}`))
+  if (props.context.catalog_state)
+    chips.push(t('settings.catalog-status', { catalogstate: String(props.context.catalog_state) }))
   return chips
 })
 
@@ -131,10 +135,16 @@ async function handleCopyJson(): Promise<void> {
   const outcome = await copyFeedbackJson(current.json)
   copying.value = false
   if (outcome.ok) {
-    actionNotice.value = { tone: 'success', text: t('settings.redacted-feedback-json-copied-to-clipboard') }
-    ElMessage.success({ message: t('settings.redacted-json-copied'), customClass: 'wb-message' })
+    actionNotice.value = {
+      tone: 'success',
+      text: t('settings.redacted-feedback-json-copied-to-clipboard')
+    }
+    ElMessage.success(t('settings.redacted-json-copied'))
   } else {
-    actionNotice.value = { tone: 'warning', text: tr(`复制失败：${outcome.reason ?? '请改用导出反馈文件'}`, 'Copy failed. Please export the feedback file instead.') }
+    actionNotice.value = {
+      tone: 'warning',
+      text: t('settings.copy-feedback-failed')
+    }
   }
 }
 
@@ -145,12 +155,18 @@ async function handleExportJson(): Promise<void> {
   const outcome = await exportFeedbackJsonFile(current.json)
   exporting.value = false
   if (outcome === 'exported') {
-    actionNotice.value = { tone: 'success', text: t('settings.feedback-exported-derate-feedback-json') }
-    ElMessage.success({ message: t('settings.feedback-exported'), customClass: 'wb-message' })
+    actionNotice.value = {
+      tone: 'success',
+      text: t('settings.feedback-exported-derate-feedback-json')
+    }
+    ElMessage.success(t('settings.feedback-exported'))
   } else if (outcome === 'cancelled') {
     actionNotice.value = { tone: 'info', text: t('settings.feedback-export-cancelled') }
   } else {
-    actionNotice.value = { tone: 'warning', text: t('settings.feedback-export-failed-try-copying-redacted-json') }
+    actionNotice.value = {
+      tone: 'warning',
+      text: t('settings.feedback-export-failed-try-copying-redacted-json')
+    }
   }
 }
 </script>
@@ -160,7 +176,7 @@ async function handleExportJson(): Promise<void> {
     v-model="visible"
     :title="title === '提交反馈' ? t('settings.give-feedback') : title"
     width="580px"
-    class="wb-overlay feedback-dialog"
+    class="feedback-dialog"
     :close-on-click-modal="false"
     destroy-on-close
   >
@@ -176,7 +192,9 @@ async function handleExportJson(): Promise<void> {
 
       <div class="fb-field">
         <div class="fb-field-head">
-          <label for="fb-description-input">{{ t('settings.feedback-description-editable') }}</label>
+          <label for="fb-description-input">{{
+            t('settings.feedback-description-editable')
+          }}</label>
           <span
             class="fb-counter"
             :class="{ 'is-over': descriptionBytes > FEEDBACK_MAX_DESCRIPTION_BYTES }"
@@ -190,7 +208,9 @@ async function handleExportJson(): Promise<void> {
           type="textarea"
           :rows="5"
           resize="vertical"
-          :placeholder="t('settings.describe-missing-specifications-expected-results-or-the-issue-remove-any')"
+          :placeholder="
+            t('settings.describe-missing-specifications-expected-results-or-the-issue-remove-any')
+          "
           data-testid="feedback-description"
         />
         <p v-if="validationMessage" class="fb-error" role="alert">{{ validationMessage }}</p>
@@ -198,17 +218,37 @@ async function handleExportJson(): Promise<void> {
 
       <div class="fb-diag-box">
         <el-checkbox v-model="includeDiagnostics" data-testid="feedback-include-diagnostics">
-          {{ tr(`附带脱敏运行诊断（默认不勾选，上限 ${FEEDBACK_MAX_DIAGNOSTICS_BYTES / 1024} KB）`, `Include redacted diagnostics (unchecked by default, limit ${FEEDBACK_MAX_DIAGNOSTICS_BYTES / 1024} KB)`) }}
+          {{
+            t('settings.include-redacted-diagnostics-unchecked-by-default-limit-kb', {
+              value: String(FEEDBACK_MAX_DIAGNOSTICS_BYTES / 1024)
+            })
+          }}
         </el-checkbox>
         <p class="fb-hint">
-          {{ t('settings.includes-only-allowlisted-structured-runtime-logs-never-search-text-complete') }}
+          {{
+            t(
+              'settings.includes-only-allowlisted-structured-runtime-logs-never-search-text-complete'
+            )
+          }}
         </p>
-        <p v-if="diagnosticsLoading" class="fb-status" role="status">{{ t('settings.reading-redacted-diagnostics') }}</p>
+        <p v-if="diagnosticsLoading" class="fb-status" role="status">{{
+          t('settings.reading-redacted-diagnostics')
+        }}</p>
         <p v-else-if="includeDiagnostics && diagnosticsUnavailable" class="fb-status" role="status">
-          {{ t('settings.no-local-diagnostic-logs-available') }} <code>diagnostics</code> {{ t('settings.remains') }} <code>null</code>.
+          {{ t('settings.no-local-diagnostic-logs-available') }} <code>diagnostics</code>
+          {{ t('settings.remains') }} <code>null</code>.
         </p>
-        <p v-else-if="includeDiagnostics && diagnosticsText !== null" class="fb-status" role="status">
-          {{ tr(`已准备脱敏诊断：${diagnosticsBytes} B（总载荷上限 ${FEEDBACK_MAX_TOTAL_BYTES / 1024} KB）。`, `Prepared redacted diagnostics: ${diagnosticsBytes} B (total payload limit ${FEEDBACK_MAX_TOTAL_BYTES / 1024} KB).`) }}
+        <p
+          v-else-if="includeDiagnostics && diagnosticsText !== null"
+          class="fb-status"
+          role="status"
+        >
+          {{
+            t('settings.prepared-redacted-diagnostics-b-total-payload-limit-kb', {
+              diagnosticsBytes: String(diagnosticsBytes),
+              value: String(FEEDBACK_MAX_TOTAL_BYTES / 1024)
+            })
+          }}
         </p>
       </div>
 
@@ -220,7 +260,11 @@ async function handleExportJson(): Promise<void> {
           data-testid="feedback-toggle-preview"
           @click="previewExpanded = !previewExpanded"
         >
-          {{ previewExpanded ? t('settings.hide-redacted-json-preview') : t('settings.preview-redacted-json-for-copy-or-export') }}
+          {{
+            previewExpanded
+              ? t('settings.hide-redacted-json-preview')
+              : t('settings.preview-redacted-json-for-copy-or-export')
+          }}
         </el-button>
         <pre v-if="previewExpanded" class="fb-preview-code" data-testid="feedback-json-preview">{{
           previewJson || t('settings.enter-a-feedback-description-to-generate-a-preview')
@@ -287,7 +331,7 @@ async function handleExportJson(): Promise<void> {
   padding: 1px 4px;
   font-size: 12px;
   background: var(--tool-wb-hover);
-  border-radius: 4px;
+  border-radius: var(--tool-radius-sm);
 }
 
 .fb-context {
@@ -302,7 +346,7 @@ async function handleExportJson(): Promise<void> {
   color: var(--tool-wb-text-secondary);
   background: var(--tool-wb-hover);
   border: 1px solid var(--tool-wb-border);
-  border-radius: 999px;
+  border-radius: var(--tool-radius-pill);
 }
 
 .fb-field {

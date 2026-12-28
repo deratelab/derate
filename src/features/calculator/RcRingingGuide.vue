@@ -11,7 +11,7 @@ function formatPeriod(frequency: number): string {
   const seconds = 1 / frequency
   return Number.isFinite(seconds)
     ? String(numericItem('', seconds, 's', 2).value).replace(' us', ' μs')
-    : '超出显示范围'
+    : t('calculator.outside-display-range')
 }
 
 const readouts = computed(() => {
@@ -54,21 +54,31 @@ const lowerEnvelope = points((t) => -amplitude * Math.hypot(1, slope) * Math.exp
     <figcaption>
       <strong>{{ t('calculator.read-ringing-parameters-from-the-oscilloscope') }}</strong>
       <span>{{
-        readouts ? (stale ? t('calculator.previous-calculation-awaiting-recalculation') : t('calculator.live-readings')) : t('calculator.illustration-enter-valid-parameters-to-view-readings')
+        readouts
+          ? stale
+            ? t('calculator.previous-calculation-awaiting-recalculation')
+            : t('calculator.live-readings')
+          : t('calculator.illustration-enter-valid-parameters-to-view-readings')
       }}</span>
     </figcaption>
-    <p
-      >{{ t('calculator.measure-v-a-v-b-a-is-the-switching-node') }}</p
-    >
+    <p>{{ t('calculator.measure-v-a-v-b-a-is-the-switching-node') }}</p>
     <div class="waveforms">
       <div class="plot">
-        <svg viewBox="0 0 520 178" role="img" :aria-label="t('calculator.switching-period-time-between-adjacent-equivalent-switching-edges')">
+        <svg
+          viewBox="0 0 520 178"
+          role="img"
+          :aria-label="
+            t('calculator.switching-period-time-between-adjacent-equivalent-switching-edges')
+          "
+        >
           <text x="20" y="18">{{ t('calculator.switching-time-scale') }}</text>
           <path class="axis" d="M36 40v109h456m-5-4 5 4-5 4" />
           <path class="signal" d="M36 136h55V75h115v61h138V75h115v61h28" />
           <path class="guide" d="M91 42v98m253-98v98" />
           <path class="dimension" d="M91 46h253m-249-4-4 4 4 4m245-8 4 4-4 4" />
-          <text x="217" y="38" text-anchor="middle">{{ t('calculator.tsw-equivalent-switching-edges') }}</text>
+          <text x="217" y="38" text-anchor="middle">
+            {{ t('calculator.tsw-equivalent-switching-edges') }}
+          </text>
           <rect class="zoom" x="82" y="64" width="30" height="78" rx="3" />
           <text x="120" y="101">{{ t('calculator.zoom-in-on-this-switching-edge') }}</text>
           <text x="312" y="170">t · fsw = 1/Tsw</text>
@@ -143,12 +153,10 @@ const lowerEnvelope = points((t) => -amplitude * Math.hypot(1, slope) * Math.exp
         </svg>
       </div>
     </div>
-    <p
-      >{{ t('calculator.the-plots-have-independent-time-scales-the-power-estimate-uses') }}</p
-    >
-    <p
-      >{{ t('calculator.cp-is-the-node-s-existing-equivalent-parasitic-capacitance-potentially') }}</p
-    >
+    <p>{{ t('calculator.the-plots-have-independent-time-scales-the-power-estimate-uses') }}</p>
+    <p>{{
+      t('calculator.cp-is-the-node-s-existing-equivalent-parasitic-capacitance-potentially')
+    }}</p>
   </figure>
 </template>
 
@@ -156,9 +164,9 @@ const lowerEnvelope = points((t) => -amplitude * Math.hypot(1, slope) * Math.exp
 .ringing-guide {
   padding: 12px 16px;
   margin: 0 0 16px;
-  color: var(--el-text-color-primary, #333);
-  background: var(--el-bg-color, #fff);
-  border: 1px solid var(--el-border-color-light, #ddd);
+  color: var(--el-text-color-primary);
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
   border-radius: var(--tool-radius-card, 8px);
 }
 
@@ -172,14 +180,14 @@ figcaption {
 
 figcaption span {
   font-size: 12px;
-  color: var(--el-text-color-secondary, #606266);
+  color: var(--el-text-color-secondary);
 }
 
 p {
   margin: 4px 0;
   font-size: 12px;
   line-height: 1.55;
-  color: var(--el-text-color-secondary, #606266);
+  color: var(--el-text-color-secondary);
 }
 
 .waveforms {
@@ -197,7 +205,7 @@ p {
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px 12px;
-  color: var(--el-text-color-primary, #333);
+  color: var(--el-text-color-primary);
 }
 
 svg {
@@ -228,7 +236,7 @@ text {
 .guide,
 .dimension,
 .envelope {
-  stroke: var(--el-text-color-secondary, #606266);
+  stroke: var(--el-text-color-secondary);
 }
 
 .guide,
@@ -241,12 +249,12 @@ text {
 .signal,
 .zoom,
 .peak {
-  stroke: var(--el-color-primary, #409eff);
+  stroke: var(--el-color-primary);
   stroke-width: 1.6;
 }
 
 .peak {
-  fill: var(--el-bg-color, #fff);
+  fill: var(--el-bg-color);
 }
 
 .connection {

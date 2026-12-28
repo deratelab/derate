@@ -98,7 +98,14 @@ describe('Catalog 1.0 maintenance through renderer IPC', () => {
   it('reports a safe member and physical row after a failed preview without attempting a write', async () => {
     stubIPC({
       catalog_local_summary: () => nativeSummary(),
-      catalog_local_preview: () => { throw { code: 'json-invalid', message: 'D:/test-data/synthetic-only.zip', member: 'parts.jsonl', row: 12 } }
+      catalog_local_preview: () => {
+        throw {
+          code: 'json-invalid',
+          message: 'D:/test-data/synthetic-only.zip',
+          member: 'parts.jsonl',
+          row: 12
+        }
+      }
     })
     const wrapper = track(local())
     await flushPromises()
@@ -106,8 +113,11 @@ describe('Catalog 1.0 maintenance through renderer IPC', () => {
     await flushPromises()
     expect(wrapper.text()).toContain('parts.jsonl 第 12 行')
     expect(wrapper.text()).not.toContain('synthetic-only.zip')
-    expect(api.invoke.mock.calls.map(([cmd]) => cmd)).toEqual(['catalog_local_summary', 'catalog_local_preview'])
-    expect(wrapper.get('[data-testid="catalog-local-counts"]').text()).toContain('代数 7')
+    expect(api.invoke.mock.calls.map(([cmd]) => cmd)).toEqual([
+      'catalog_local_summary',
+      'catalog_local_preview'
+    ])
+    expect(wrapper.get('[data-testid="catalog-local-generation"]').text()).toContain('代数 7')
   })
 
   it('keeps replacement and optional new-source selection as separate confirmed intents', async () => {
@@ -133,7 +143,9 @@ describe('Catalog 1.0 maintenance through renderer IPC', () => {
     await getButton(wrapper, '确认导入').trigger('click')
     await flushPromises()
     expect(api.invoke).toHaveBeenCalledWith('catalog_local_confirm', {
-      token: 'owned-import', replaceSource: true, reauthorizeSelection: true
+      token: 'owned-import',
+      replaceSource: true,
+      reauthorizeSelection: true
     })
   })
   it('orders mounts by effective precedence and sends a generation-fenced full reorder', async () => {
@@ -156,7 +168,7 @@ describe('Catalog 1.0 maintenance through renderer IPC', () => {
       expectedGeneration: 7,
       change: { kind: 'reorder', packageIds: ['second', 'first'] }
     })
-    expect(wrapper.get('[data-testid="catalog-local-counts"]').text()).toContain('代数 8')
+    expect(wrapper.get('[data-testid="catalog-local-generation"]').text()).toContain('代数 8')
   })
 
   it.each(['backward', 'forward'] as const)(
@@ -458,7 +470,11 @@ describe('native Catalog and browser informational view', () => {
     await vi.waitFor(() =>
       expect(wrapper.find('[data-testid="catalog-local-legacy-notice"]').exists()).toBe(true)
     )
-    expect(wrapper.get('[data-testid="catalog-local-legacy-notice"]').text()).toContain('未自动接入')
-    expect(wrapper.findAll('button').some((button) => button.text().includes('用于选型'))).toBe(false)
+    expect(wrapper.get('[data-testid="catalog-local-legacy-notice"]').text()).toContain(
+      '未自动接入'
+    )
+    expect(wrapper.findAll('button').some((button) => button.text().includes('用于选型'))).toBe(
+      false
+    )
   })
 })

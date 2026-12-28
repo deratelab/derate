@@ -1,4 +1,14 @@
-import { checkedGroups, formatCapacitance, formatCurrent, formatPercent, formatPower, formatResistance, formatVoltage, type CalcResultGroup } from './common'
+import { t } from '@/composables/useLocale'
+import {
+  checkedGroups,
+  formatCapacitance,
+  formatCurrent,
+  formatPercent,
+  formatPower,
+  formatResistance,
+  formatVoltage,
+  type CalcResultGroup
+} from './common'
 import {
   calculateLdo as calculateLdoWithPowerTiers,
   type LdoInput,
@@ -7,7 +17,15 @@ import {
 import { quantizeResistorPowerTier } from './e-series'
 import { formatFeedbackDeviation } from './selection-display'
 
-export { type LdoOutputMode, type LdoSystemConditions, type LdoChipParams, type LdoExternalParts, type LdoInput, type LdoThermalStatus, type LdoResult } from '@/domain/electrical'
+export {
+  type LdoOutputMode,
+  type LdoSystemConditions,
+  type LdoChipParams,
+  type LdoExternalParts,
+  type LdoInput,
+  type LdoThermalStatus,
+  type LdoResult
+} from '@/domain/electrical'
 
 /** 常见可调 LDO 反馈基准电压 Vfb 快捷档（V） */
 export const LDO_VFB_PRESETS_V: readonly number[] = [0.6, 0.8, 1.2, 1.25]
@@ -44,61 +62,97 @@ export function calculateLdo(input: LdoInput): LdoResult {
 }
 
 export function formatLdoResult(r: LdoResult, input: LdoInput): CalcResultGroup[] {
-  const zeroLabels = ['压差功耗', '静态功耗', '总功耗', '温升 ΔT', '估算效率']
   const groups: CalcResultGroup[] = [
     {
-      title: '压差与热耗散校核',
+      title: t('calculator.dropout-and-thermal-checks'),
       items: [
         {
-          label: '总功耗 Pd',
+          label: t('calculator.total-dissipation-pd'),
+          numericPolicy: 'nonnegative',
           value: formatPower(r.totalPowerW),
           unit: '',
-          description: `允许最大功耗 ${formatPower(r.maxAllowablePowerW)}（基于 RθJA=${input.chip.rThetaJa} °C/W）`
+          description: t('calculator.ldo-maximum-power', {
+            power: String(formatPower(r.maxAllowablePowerW)),
+            thermal: String(input.chip.rThetaJa)
+          })
         },
         {
-          label: '估算结温 Tj',
+          label: t('calculator.estimated-junction-temperature-tj'),
+          numericPolicy: 'display-only',
           value: `${r.tjEstimatedC.toFixed(1)} °C`,
           unit: '',
           description:
             r.thermalStatus === 'over-limit'
-              ? `超出 Tj(max) ${input.chip.tjMax} °C`
+              ? t('calculator.ldo-over-temperature', { limit: String(input.chip.tjMax) })
               : r.thermalStatus === 'warning'
-                ? `余量仅 ${r.tjMarginC.toFixed(1)} °C（建议 ≥ 20 °C）`
-                : `余量 ${r.tjMarginC.toFixed(1)} °C`
+                ? t('calculator.ldo-low-temperature-margin', {
+                    margin: String(r.tjMarginC.toFixed(1))
+                  })
+                : t('calculator.ldo-temperature-margin', { margin: String(r.tjMarginC.toFixed(1)) })
         },
-        { label: '压差功耗', value: formatPower(r.passPowerW), unit: '' },
-        { label: '静态功耗', value: formatPower(r.quiescentPowerW), unit: '' },
-        { label: '温升 ΔT', value: `${r.tempRiseC.toFixed(1)} °C`, unit: '' },
         {
-          label: '可用压差 Vin−Vout',
+          label: t('calculator.dropout-dissipation'),
+          numericPolicy: 'nonnegative',
+          value: formatPower(r.passPowerW),
+          unit: ''
+        },
+        {
+          label: t('calculator.quiescent-dissipation'),
+          numericPolicy: 'nonnegative',
+          value: formatPower(r.quiescentPowerW),
+          unit: ''
+        },
+        {
+          label: t('calculator.temperature-rise-t'),
+          numericPolicy: 'nonnegative',
+          value: `${r.tempRiseC.toFixed(1)} °C`,
+          unit: ''
+        },
+        {
+          label: t('calculator.available-headroom-vin-vout'),
           value: formatVoltage(r.headroomV),
           unit: '',
           description: r.dropoutOk
-            ? `高于 Vdropout 裕量 ${formatVoltage(Math.max(0, r.dropoutMarginV))}`
-            : `低于 Vdropout（缺口 ${formatVoltage(Math.abs(r.dropoutMarginV))}）`
+            ? t('calculator.ldo-headroom-margin', {
+                margin: String(formatVoltage(Math.max(0, r.dropoutMarginV)))
+              })
+            : t('calculator.ldo-headroom-deficit', {
+                deficit: String(formatVoltage(Math.abs(r.dropoutMarginV)))
+              })
         },
-        { label: '输入总电流', value: formatCurrent(r.inputCurrentA), unit: '' },
-        { label: '估算效率', value: formatPercent(r.efficiency), unit: '' }
+        {
+          label: t('calculator.total-input-current'),
+          value: formatCurrent(r.inputCurrentA),
+          unit: ''
+        },
+        {
+          label: t('calculator.estimated-efficiency'),
+          numericPolicy: 'nonnegative',
+          value: formatPercent(r.efficiency),
+          unit: ''
+        }
       ]
     },
     {
-      title: '外围去耦电容参考',
+      title: t('calculator.peripheral-decoupling-capacitor-reference'),
       items: [
         {
-          label: '输入电容 Cin',
+          label: t('calculator.input-capacitor-cin'),
           value: formatCapacitance(input.parts.cin),
           unit: '',
           description: r.cinRecommendedVoltageV
-            ? `建议额定耐压 ≥ ${r.cinRecommendedVoltageV}V（1.5× Vin 裕量参考）`
-            : '请按高压输入核对耐压'
+            ? t('calculator.ldo-cin-voltage-reference', { value: String(r.cinRecommendedVoltageV) })
+            : t('calculator.ldo-check-input-voltage')
         },
         {
-          label: '输出电容 Cout',
+          label: t('calculator.output-capacitor-cout'),
           value: formatCapacitance(input.parts.cout),
           unit: '',
           description: r.coutRecommendedVoltageV
-            ? `建议额定耐压 ≥ ${r.coutRecommendedVoltageV}V（1.5× Vout 裕量参考）`
-            : '请按高压输出核对耐压'
+            ? t('calculator.ldo-cout-voltage-reference', {
+                value: String(r.coutRecommendedVoltageV)
+              })
+            : t('calculator.ldo-check-output-voltage')
         }
       ]
     }
@@ -106,39 +160,45 @@ export function formatLdoResult(r: LdoResult, input: LdoInput): CalcResultGroup[
 
   if (r.feedback) {
     groups.push({
-      title: '可调输出反馈网络（E96 标称模型）',
+      title: t('calculator.adjustable-output-feedback-network-e96-nominal-model'),
       items: [
-        { label: '回算输出电压', value: formatVoltage(r.feedback.voltage), unit: '' },
-        { label: '相对目标偏差', value: formatFeedbackDeviation(r.feedback.deviation), unit: '' },
         {
-          label: '上端电阻 Rt',
+          label: t('calculator.recalculated-output-voltage'),
+          value: formatVoltage(r.feedback.voltage),
+          unit: ''
+        },
+        {
+          label: t('calculator.deviation-from-target'),
+          numericPolicy: 'display-only',
+          value: formatFeedbackDeviation(r.feedback.deviation),
+          unit: ''
+        },
+        {
+          label: t('calculator.upper-resistor-rt'),
+          numericPolicy: 'nonnegative',
           value: formatResistance(r.feedback.rt),
           unit: '',
           description: r.rtPowerTier
-            ? `功耗 ${formatPower(r.feedback.topPower)}，2× 降额建议 ${r.rtPowerTier.standardPower}`
-            : `功耗 ${formatPower(r.feedback.topPower)}`
+            ? t('calculator.feedback-power-derating', {
+                power: String(formatPower(r.feedback.topPower)),
+                tier: String(r.rtPowerTier.standardPower)
+              })
+            : t('calculator.feedback-power', { power: String(formatPower(r.feedback.topPower)) })
         },
         {
-          label: '下端电阻 Rb',
+          label: t('calculator.lower-resistor-rb'),
           value: formatResistance(r.feedback.rb),
           unit: '',
           description: r.rbPowerTier
-            ? `功耗 ${formatPower(r.feedback.bottomPower)}，2× 降额建议 ${r.rbPowerTier.standardPower}`
-            : `功耗 ${formatPower(r.feedback.bottomPower)}`
+            ? t('calculator.feedback-power-derating', {
+                power: String(formatPower(r.feedback.bottomPower)),
+                tier: String(r.rbPowerTier.standardPower)
+              })
+            : t('calculator.feedback-power', { power: String(formatPower(r.feedback.bottomPower)) })
         }
       ]
     })
   }
 
-  const checked = checkedGroups(
-    groups.map((group) => ({
-      ...group,
-      items: group.items.filter(
-        (item) => item.label !== '相对目标偏差' && item.label !== '估算结温 Tj'
-      )
-    })),
-    [...zeroLabels, '总功耗 Pd', '上端电阻 Rt']
-  )
-  void checked
-  return groups
+  return checkedGroups(groups)
 }

@@ -10,21 +10,32 @@ import {
 } from './part-number/input-understanding'
 import { parsedBusinessCandidate, parsedBusinessFact } from './part-number/candidate-sources'
 import type { BusinessFact } from './part-number/candidate-evaluation'
-import type { BusinessParseMatch, BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
-import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
-import type { PartCategory, SpecScoreField } from '@/domain/part-number/types'
-import type { CandidateRequest } from '@/domain/part-number/request'
+import {
+  sameInterpretation,
+  type BusinessParseMatch,
+  type BusinessParseResult
+} from '@/domain/part-number/rule-core'
+import {
+  resolveManufacturerId,
+  type CandidateRequest,
+  type PartCategory,
+  type RuleRegistry,
+  type SpecScoreField
+} from '@/domain/part-number'
 import { projectResistorParams } from './part-number/categories/resistor/projection'
 import { projectMlccParams } from './part-number/categories/mlcc/projection'
 import { projectInductorParams } from './part-number/categories/inductor/projection'
 import { buildCandidateRequest } from './part-number/field-semantics'
-import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import type { SpecUnderstanding } from './part-number/spec-understanding-core'
 import type { BusinessRun } from './engine'
 import type { CatalogFactIndex } from './engine-pool-store'
 import { findCatalogTombstonesForMpn } from './engine-candidate-assembly'
 import { localCatalogPartKey, trimCatalogMpn } from '@/features/catalog-records/local-catalog'
-import { localCatalogRuleConflict, mayAuthorizeLocalCatalog, type LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
+import {
+  localCatalogRuleConflict,
+  mayAuthorizeLocalCatalog,
+  type LocalCatalogRules
+} from '@/features/catalog-records/local-catalog-projection'
 
 export const understandingEvidence = (value: SpecUnderstanding) => ({
   intent: value.intent,
@@ -54,7 +65,10 @@ export function projectParsedParams(
   }
 }
 
-export function parsedFactWithSeries(registry: RuleRegistry, match: BusinessParseMatch): BusinessFact {
+export function parsedFactWithSeries(
+  registry: RuleRegistry,
+  match: BusinessParseMatch
+): BusinessFact {
   const fact = parsedBusinessFact(match)
   const capability = registry.capabilities.find((item) => item.ruleId === match.ruleId)
   return capability ? { ...fact, entry: { ...fact.entry, series: capability.seriesCode } } : fact
@@ -67,23 +81,18 @@ export function filterDecodeByCategory(
   if (!category) return result
   const matches = result.matches.filter((match) => match.category === category)
   if (matches.length === result.matches.length) return result
-  const interpretations = new Set(
-    matches.map((match) =>
-      JSON.stringify([
-        match.ruleId,
-        match.category,
-        match.parameters
-          .map((parameter) => [parameter.name, parameter.value])
-          .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
-      ])
-    )
-  )
   return {
     ...result,
     matches,
-    status: interpretations.size > 1 ? 'ambiguous' : matches.length ? 'matched' : 'rejected',
+    status: matches.some((match) => !sameInterpretation(matches[0], match))
+      ? 'ambiguous'
+      : matches.length
+        ? 'matched'
+        : 'rejected',
     conflictingCategories: [
-      ...new Set(result.matches.filter((match) => match.category !== category).map((match) => match.category))
+      ...new Set(
+        result.matches.filter((match) => match.category !== category).map((match) => match.category)
+      )
     ],
     diagnostics: ['category-conflict']
   }
@@ -118,7 +127,8 @@ function resolveIdentityLookup(
   request: CandidateRequest | null
   parsedFacts: BusinessFact[]
 } {
-  const partNumber = options.partNumber.length <= 512 ? trimCatalogMpn(options.partNumber) : options.partNumber
+  const partNumber =
+    options.partNumber.length <= 512 ? trimCatalogMpn(options.partNumber) : options.partNumber
   const parsed = registry.parse!({
     kind: 'parse',
     partNumber,
@@ -136,10 +146,7 @@ function resolveIdentityLookup(
     parsedFacts = parsed.matches.map((item) => parsedFactWithSeries(registry, item))
   } else if (parsed.status === 'unknown') {
     const signed = (factIndex.catalogParts.get(partNumber) ?? []).map(({ fact }) => fact)
-    const matchingTombstones = findCatalogTombstonesForMpn(
-      options.catalogRules,
-      partNumber
-    )
+    const matchingTombstones = findCatalogTombstonesForMpn(options.catalogRules, partNumber)
     const catalogManufacturers = new Set<string>()
     for (const fact of signed) {
       const slug = fact.entry.localCatalog?.manufacturerSlug
@@ -151,7 +158,9 @@ function resolveIdentityLookup(
     const hasCatalogManufacturerAmbiguity = catalogManufacturers.size > 1
     if (hasCatalogManufacturerAmbiguity) {
       diagnostics.push({
-        kind: 'CATALOG_MANUFACTURER_AMBIGUOUS', partNumber, manufacturers: [...catalogManufacturers].sort()
+        kind: 'CATALOG_MANUFACTURER_AMBIGUOUS',
+        partNumber,
+        manufacturers: [...catalogManufacturers].sort()
       })
     }
     if (
@@ -198,8 +207,13 @@ function resolveIdentityLookup(
   }
 }
 
-function resolveSource(index: CatalogFactIndex, rules: LocalCatalogRules | undefined,
-  explicit: SpecUnderstanding['sourceManufacturer'], pn: string, result: BusinessParseResult) {
+function resolveSource(
+  index: CatalogFactIndex,
+  rules: LocalCatalogRules | undefined,
+  explicit: SpecUnderstanding['sourceManufacturer'],
+  pn: string,
+  result: BusinessParseResult
+) {
   if (explicit && !explicit.id) return null
   if (result.status !== 'matched' && result.status !== 'unknown') return null
   const match = result.matches[0]
@@ -207,22 +221,47 @@ function resolveSource(index: CatalogFactIndex, rules: LocalCatalogRules | undef
   if (match && (!decoded || (explicit && decoded !== explicit.id))) return null
   const maker = explicit?.id ?? decoded
   const exact = trimCatalogMpn(pn)
-  const rows = (index.catalogParts.get(exact) ?? []).filter(({ fact }) =>
-    !maker || fact.entry.localCatalog?.manufacturerSlug === maker)
-  if (findCatalogTombstonesForMpn(rules, exact).some((item) => !maker || item.manufacturerSlug === maker)) return null
+  const rows = (index.catalogParts.get(exact) ?? []).filter(
+    ({ fact }) => !maker || fact.entry.localCatalog?.manufacturerSlug === maker
+  )
+  if (
+    findCatalogTombstonesForMpn(rules, exact).some(
+      (item) => !maker || item.manufacturerSlug === maker
+    )
+  )
+    return null
   if (!rows.length) {
-    if (!maker || !match || rules?.ownedKeys.includes(localCatalogPartKey(maker, exact))) return null
+    if (!maker || !match || rules?.ownedKeys.includes(localCatalogPartKey(maker, exact)))
+      return null
     return undefined
   }
   const { fact } = rows[0]
-  if (rows.length !== 1 || fact.parameterSupport !== 'supported' || !mayAuthorizeLocalCatalog(fact) ||
-      (match && (match.category !== fact.entry.category || localCatalogRuleConflict(fact, parsedBusinessCandidate(match))))) return null
+  if (
+    rows.length !== 1 ||
+    fact.parameterSupport !== 'supported' ||
+    !mayAuthorizeLocalCatalog(fact) ||
+    (match &&
+      (match.category !== fact.entry.category ||
+        localCatalogRuleConflict(fact, parsedBusinessCandidate(match))))
+  )
+    return null
   const { category, specs, localCatalog } = fact.entry
-  const positive = (key: string) => Number(specs[key]) > 0 && Number.isFinite(Number(specs[key])) ? Number(specs[key]) : undefined
+  const positive = (key: string) =>
+    Number(specs[key]) > 0 && Number.isFinite(Number(specs[key])) ? Number(specs[key]) : undefined
   const request: CandidateRequest = {
-    category, textTokens: [], package: specs.size,
-    coreValue: category === 'resistor' && specs.resistanceOhm === '0' ? 0 :
-      positive(category === 'resistor' ? 'resistanceOhm' : category === 'mlcc' ? 'capacitanceF' : 'inductanceH'),
+    category,
+    textTokens: [],
+    package: specs.size,
+    coreValue:
+      category === 'resistor' && specs.resistanceOhm === '0'
+        ? 0
+        : positive(
+            category === 'resistor'
+              ? 'resistanceOhm'
+              : category === 'mlcc'
+                ? 'capacitanceF'
+                : 'inductanceH'
+          ),
     dielectric: category === 'mlcc' ? specs.dielectric : undefined,
     capability: {
       tolerance: specs.tolerance,
@@ -252,8 +291,19 @@ export function routeBusinessInput(
   const input = run.input
   function supplement(initial: PreparedBusinessInput) {
     if (!hasBaseParser || !hasSupplementOpportunity(initial)) return initial
-    return supplementBusinessInput(initial, registry, (pn, result) =>
-      resolveSource(factIndex, run.catalogRules, initial.understanding.sourceManufacturer, pn, result), withinBudget)
+    return supplementBusinessInput(
+      initial,
+      registry,
+      (pn, result) =>
+        resolveSource(
+          factIndex,
+          run.catalogRules,
+          initial.understanding.sourceManufacturer,
+          pn,
+          result
+        ),
+      withinBudget
+    )
   }
   let inputEvidence: Readonly<Record<string, unknown>> = { kind: input.kind }
 
@@ -292,9 +342,7 @@ export function routeBusinessInput(
         evidence: { kind: 'manual-input', original: input, skuVerified: false }
       }
     ]
-    diagnostics = [
-      { kind: 'MANUAL_UNVERIFIED', message: '人工记录不证明规则、SKU 或当前可信资格' }
-    ]
+    diagnostics = [{ kind: 'MANUAL_UNVERIFIED', message: '人工记录不证明规则、SKU 或当前可信资格' }]
   } else if (input.kind === 'parse') {
     if (!hasBaseParser) throw new Error('parse-unsupported')
     mode = 'identity'
@@ -327,14 +375,20 @@ export function routeBusinessInput(
     // 仅含 MPN 的 BOM 走后续有界来源补充，手填目标由 verifyTarget 独立核对。
     const initial = prepareBusinessBom(input.input, { facts: run.facts })
     prepared = supplement(initial)
-    const supplementation = prepared === initial ? { stage: 'initial', requestVersion: 1 } : {
-      stage: 'supplemented',
-      trigger: initial.understanding.diagnostics.some((item) => item.kind === 'MISSING_CORE_PARAMETER')
-        ? 'missing-core' : 'missing-fields',
-      beforeRequest: initial.request,
-      changed: prepared.requestVersion === 2,
-      requestVersion: prepared.requestVersion
-    }
+    const supplementation =
+      prepared === initial
+        ? { stage: 'initial', requestVersion: 1 }
+        : {
+            stage: 'supplemented',
+            trigger: initial.understanding.diagnostics.some(
+              (item) => item.kind === 'MISSING_CORE_PARAMETER'
+            )
+              ? 'missing-core'
+              : 'missing-fields',
+            beforeRequest: initial.request,
+            changed: prepared.requestVersion === 2,
+            requestVersion: prepared.requestVersion
+          }
     request = prepared.request
     explicitlySubmittedFields = submittedSpecFields(prepared.understanding.fieldOrigins)
     blocked = prepared.blocked

@@ -56,4 +56,24 @@ describe('EDA BOM preset inputs retain provenance and fail closed', () => {
     expect(JSON.parse(reimported.rows[1].cells[13].display)).toEqual(imported.rows[1].cells)
   })
 
+  it('accepts standard EIA footprints (0402, R0603, C0805) while rejecting mismatched or unknown footprints', async () => {
+    for (const [preset, footprint, expected] of [
+      ['easyeda', '0402', '0402'],
+      ['altium', '0603', '0603'],
+      ['easyeda', 'R0402', '0402'],
+      ['kicad', 'Resistor_SMD:R_0805', '0805'],
+      ['altium', 'C0201', '0201'],
+      ['easyeda', '01005', '01005']
+    ] as const) {
+      const { adapted } = await prepare(`Designator,Value,Footprint,Qty\nR1,10k,${footprint},1`, preset)
+      expect(adapted, footprint).toMatchObject({ issues: [], allowAutomatic: true })
+      expect(adapted.fields, footprint).toContainEqual({ name: 'package', value: expected })
+    }
+    const metricOnly = await prepare('Designator,Value,Footprint,Qty\nR1,10k,1005Metric,1', 'kicad')
+    expect(metricOnly.adapted.issues).toContain('footprint-unresolved')
+    expect(metricOnly.adapted.allowAutomatic).toBe(false)
+    const unknown = await prepare('Designator,Value,Footprint,Qty\nU1,LDO,SOT-23-5,1', 'altium')
+    expect(unknown.adapted.issues).toContain('footprint-unresolved')
+  })
+
 })

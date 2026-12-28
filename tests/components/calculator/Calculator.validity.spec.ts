@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { nextTick } from 'vue'
+import { setLocale } from '@/composables/useLocale'
 import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import ElementPlus from 'element-plus'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -287,6 +288,21 @@ describe('模式与受限模型说明', () => {
     expect(chart().get('polyline').attributes('points')).not.toBe(curve)
     await load().setValue('0')
     expect(chart().exists()).toBe(false)
+    expect(wrapper.get('[data-testid="calculator-validity-error"]').text()).toContain('纯阻负载')
+    expect(result(wrapper).exists()).toBe(false)
+    try {
+      setLocale('en-US')
+      await nextTick()
+      expect(wrapper.get('[data-testid="calculator-validity-error"]').text()).toBe(
+        'Resistive load must be finite and positive'
+      )
+      expect(load().element.value).toBe('0')
+      expect(chart().exists()).toBe(false)
+      expect(result(wrapper).exists()).toBe(false)
+    } finally {
+      setLocale('zh-CN')
+      await nextTick()
+    }
     expect(wrapper.get('[data-testid="calculator-validity-error"]').text()).toContain('纯阻负载')
     field(wrapper, '输出端').findComponent({ name: 'ElSelect' }).vm.$emit('change', 'off')
     await flushPromises()

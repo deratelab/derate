@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 /**
  * 全局工具搜索弹窗
  *
@@ -9,7 +9,7 @@ import { tr, t } from '@/composables/useLocale'
 import { ref, watch } from 'vue'
 import type { ScrollbarInstance } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
-import { TOOL_CATEGORY_LABELS, type ToolModule } from '@/types/tool'
+import { type ToolModule } from '@/types/tool'
 import { quickToolShortcutLabel, type ToolSearchEntry } from '@/app/shell/useGlobalShortcuts'
 import ToolIcon from '@/components/ui/ToolIcon.vue'
 
@@ -47,10 +47,14 @@ function shortcutText(toolId: string): string {
   return quickToolShortcutLabel(slot)
 }
 
-watch([() => props.activeIndex, () => props.tools], () => {
-  const active = resultsScrollbar.value?.wrapRef?.querySelector('.search-item.is-active')
-  active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-}, { flush: 'post' })
+watch(
+  [() => props.activeIndex, () => props.tools],
+  () => {
+    const active = resultsScrollbar.value?.wrapRef?.querySelector('.search-item.is-active')
+    active?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  },
+  { flush: 'post' }
+)
 </script>
 
 <template>
@@ -58,7 +62,7 @@ watch([() => props.activeIndex, () => props.tools], () => {
     :model-value="modelValue"
     :title="t('app.tool-search')"
     width="560px"
-    class="tool-search-dialog wb-overlay"
+    class="tool-search-dialog"
     :close-on-click-modal="true"
     @update:model-value="emit('update:modelValue', $event)"
     @opened="onDialogOpened"
@@ -74,7 +78,11 @@ watch([() => props.activeIndex, () => props.tools], () => {
     </div>
 
     <el-scrollbar ref="resultsScrollbar" class="search-list" max-height="360px">
-      <el-empty v-if="tools.length === 0" :description="t('app.no-matching-tools-or-settings')" :image-size="72" />
+      <el-empty
+        v-if="tools.length === 0"
+        :description="t('app.no-matching-tools-or-settings')"
+        :image-size="72"
+      />
       <div
         v-for="(tool, index) in tools"
         v-else
@@ -93,9 +101,19 @@ watch([() => props.activeIndex, () => props.tools], () => {
         </span>
         <span class="search-item-meta">
           <el-tag size="small" type="info" effect="plain">
-            {{ tool.category ? tr(TOOL_CATEGORY_LABELS[tool.category], ({ 'part-number': 'Part selection', 'circuit-calc': 'Circuits', communication: 'Communication' })[tool.category]) : t('app.settings-2') }}
+            {{
+              tool.category
+                ? {
+                    'part-number': t('app.category-part-number'),
+                    'circuit-calc': t('app.category-circuits'),
+                    communication: t('app.category-communication')
+                  }[tool.category]
+                : t('app.workspace-settings')
+            }}
           </el-tag>
-          <kbd v-if="shortcutText(tool.id)" class="search-item-kbd">{{ shortcutText(tool.id) }}</kbd>
+          <kbd v-if="shortcutText(tool.id)" class="search-item-kbd">{{
+            shortcutText(tool.id)
+          }}</kbd>
         </span>
       </div>
     </el-scrollbar>

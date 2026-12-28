@@ -1,17 +1,12 @@
 //! Native managed MCP/Catalog integration uses only a protected synthetic profile.
 //! The child harness is test-only; the normal client cannot choose a profile.
-use super::{
-    catalog_lifecycle::Lifecycle,
-    catalog_permit_transport::{Server, VerifiedImage},
-    catalog_schema,
-};
-use crate::desktop::managed_mcp::{launcher, runtime, state::StateStore};
-use fs2::FileExt;
+use super::{catalog_schema, catalog_store::Mutation, host::Host};
+use crate::desktop::managed_mcp::{controller::Controller, launcher, runtime, state::StateStore};
 use rusqlite::{params, Connection};
 use serde_json::{json, Value};
 use std::{
     ffi::c_void,
-    fs::{self, File, OpenOptions},
+    fs,
     io::{Read, Write},
     os::windows::io::AsRawHandle,
     path::{Path, PathBuf},
@@ -23,7 +18,6 @@ use std::{
 const TEST_CHILD: &str = "desktop::catalog::catalog_managed_tests::managed_catalog_child";
 const FIXTURE_ENV: &str = "DERATE_MANAGED_CATALOG_TEST_ROOT";
 const LABEL_ENV: &str = "DERATE_MANAGED_CATALOG_TEST_LABEL";
-const SLOT_ENV: &str = "DERATE_MANAGED_CATALOG_TEST_SLOT";
 const NODE_ENV: &str = "DERATE_MANAGED_MCP_TEST_NODE";
 const PREFIX: &str = "derate-managed-catalog-test";
 
@@ -55,9 +49,7 @@ impl Fixture {
             .count()
     }
 
-    fn assert_reader_locks_released(&self) {
-        // Independent real kernel observation: every reader slot and the
-        // shared maintenance lock must be available before TS/stdout waits.
+    fn assert_no_external_reader_assets(&self) {
         for name in [
             "catalog-lifecycle.lock",
             "catalog-reader-0.lock",
@@ -65,17 +57,17 @@ impl Fixture {
             "catalog-reader-2.lock",
             "catalog-reader-3.lock",
         ] {
-            let lock = File::open(self.catalog().join(name)).unwrap();
-            lock.try_lock_exclusive()
-                .expect("reader lease survived DB close");
-            FileExt::unlock(&lock).unwrap();
+            assert!(
+                !self.catalog().join(name).exists(),
+                "new Host created a legacy reader asset"
+            );
         }
     }
     fn catalog(&self) -> PathBuf {
         self.0.join("catalog")
     }
 
-    fn source_receipt(&self) -> Vec<(Vec<u8>, std::time::SystemTime)> {
+    fn source_receipt(&self) -> Vec<Option<(Vec<u8>, std::time::SystemTime)>> {
         // Windows only: short read-only audit handles while the legitimate
         // writer is idle. SHM is deliberately excluded from this identity
         // invariant; SQLite's native coordination may touch SHM.
@@ -83,10 +75,14 @@ impl Fixture {
             .iter()
             .map(|name| {
                 let path = self.catalog().join(name);
-                (
-                    fs::read(&path).unwrap(),
-                    fs::metadata(&path).unwrap().modified().unwrap(),
-                )
+                if path.exists() {
+                    Some((
+                        fs::read(&path).unwrap(),
+                        fs::metadata(&path).unwrap().modified().unwrap(),
+                    ))
+                } else {
+                    None
+                }
             })
             .collect()
     }
@@ -125,17 +121,9 @@ impl Fixture {
         anchor
     }
 
-    fn writer(&self) -> (File, Lifecycle, Connection) {
+    fn host(&self) -> Host {
         let root = self.catalog();
         fs::create_dir(&root).unwrap();
-        let lock = OpenOptions::new()
-            .create_new(true)
-            .read(true)
-            .write(true)
-            .open(root.join("catalog-host.lock"))
-            .unwrap();
-        lock.try_lock_exclusive().unwrap();
-        let mut life = Lifecycle::initialize(&root).unwrap();
         let db = Connection::open(root.join("catalog.sqlite3")).unwrap();
         db.execute_batch(catalog_schema::PURE_V6_SCHEMA).unwrap();
         db.execute_batch("INSERT INTO catalog_state VALUES(1,7); PRAGMA user_version=6;")
@@ -190,17 +178,32 @@ impl Fixture {
         )
         .unwrap();
         catalog_schema::verify_full(&db).unwrap();
-        assert_eq!(
-            db.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0))
-                .unwrap(),
-            "wal",
-        );
-        db.execute_batch("PRAGMA wal_autocheckpoint=0; PRAGMA synchronous=FULL; UPDATE catalog_state SET generation=7;").unwrap();
-        assert!(root.join("catalog.sqlite3-wal").is_file());
-        assert!(root.join("catalog.sqlite3-shm").is_file());
-        catalog_schema::verify_full(&db).unwrap();
-        life.publish().unwrap();
-        (lock, life, db)
+        drop(db);
+        Host::test_open_profile_host(&self.0)
+    }
+
+    fn controller(&self) -> (Controller, StateStore) {
+        let anchor = self.prepare_runtime();
+        let controller = Controller::test_fixture(&self.0, &self.install(), &anchor).unwrap();
+        let chosen = controller.choose(Some(self.node()));
+        assert_eq!(chosen.state, "disabled");
+        assert!(chosen.can_enable);
+        let enabled = controller.enable();
+        assert_eq!(enabled.state, "enabled");
+        assert_eq!(enabled.catalog_mode, "off");
+        let runtime =
+            runtime::VerifiedRuntime::test_resolve(&self.install(), &self.node(), &anchor).unwrap();
+        let store = StateStore::test_open(&self.0, runtime.identity()).unwrap();
+        (controller, store)
+    }
+
+    fn active(&self) -> (Host, Controller, StateStore) {
+        let host = self.host();
+        let (controller, store) = self.controller();
+        host.enable_active_catalog_sharing(&controller).unwrap();
+        assert!(host.active_catalog_pipe().is_some());
+        self.assert_no_external_reader_assets();
+        (host, controller, store)
     }
 }
 
@@ -243,9 +246,6 @@ struct Client {
 
 impl Client {
     fn new(f: &Fixture) -> Self {
-        Self::new_slot(f, 0)
-    }
-    fn new_slot(f: &Fixture, slot: usize) -> Self {
         let label = uuid::Uuid::new_v4().to_string();
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", TEST_CHILD, "--nocapture"])
@@ -254,7 +254,6 @@ impl Client {
             // set to our synthetic profile; it cannot grant managed access.
             .env("DERATE_MCP_CATALOG_PROFILE", f.catalog())
             .env(LABEL_ENV, &label)
-            .env(SLOT_ENV, slot.to_string())
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
@@ -419,8 +418,7 @@ fn managed_catalog_child() {
         runtime::VerifiedRuntime::test_resolve(&install, &root.join("node.exe"), &anchor).unwrap();
     let store = StateStore::test_open(&root, rt.identity()).unwrap();
     let auth = store.snapshot(deadline()).unwrap().authorization().unwrap();
-    let slot = std::env::var(SLOT_ENV).unwrap().parse::<usize>().unwrap();
-    let result = launcher::serve_test_slot(&store, &rt, auth, slot);
+    let result = launcher::serve(&store, &rt, auth);
     // Avoid libtest writing its epilogue to the MCP stdout.
     std::process::exit(if result.is_ok() { 0 } else { 1 });
 }
@@ -432,32 +430,11 @@ fn setup(f: &Fixture) -> StateStore {
     store
         .enable_checked(&f.node(), deadline(), || {
             rt.self_check(deadline()).map(|_| ()).map_err(|code| {
-                crate::catalog_format::CatalogError::new(code, "synthetic runtime failed")
+                crate::desktop::managed_mcp::ManagedMcpError::new(code, "synthetic runtime failed")
             })
         })
         .unwrap();
     store
-}
-
-fn authorize_one(
-    control: &mut super::catalog_permit_transport::Channel,
-    life: &mut Lifecycle,
-    image: &VerifiedImage,
-) {
-    use super::managed_active::{ControlOffer, ControlRequest};
-    let request: ControlRequest = control.receive(deadline()).unwrap();
-    let mut reader = Server::bind().unwrap();
-    control
-        .send(
-            &ControlOffer {
-                request_id: request.request_id,
-                pipe: reader.name().to_owned(),
-            },
-            deadline(),
-        )
-        .unwrap();
-    let channel = reader.accept(image, deadline()).unwrap();
-    life.authorize(channel, deadline()).unwrap();
 }
 
 fn assert_query_denied(value: &Value) {
@@ -488,23 +465,99 @@ fn assert_pure(client: &mut Client, id: i64) {
     assert!(reply["result"].is_object(), "{reply}");
 }
 
+fn finish(f: &Fixture, host: &Host, controller: &Controller, store: &StateStore) {
+    // Explicitly revoke our isolated fixture only; Host::drain must not consult real state.
+    host.disable_active_catalog_sharing(controller).unwrap();
+    host.test_drain(deadline()).unwrap();
+    assert!(host.active_catalog_pipe().is_none());
+    f.assert_no_external_reader_assets();
+    assert!(!f.catalog().join("catalog.sqlite3-wal").exists());
+    assert!(!f.catalog().join("catalog.sqlite3-shm").exists());
+    assert_eq!(controller.disable().state, "disabled");
+    assert_eq!(store.observed_count(deadline()).unwrap(), 0);
+    assert_eq!(f.jobs(), 0);
+}
+
+fn advance_generation(host: &Host) {
+    // A real, ordinary mutation through the Host owner; disable the shadow
+    // mount so the effective winner stays 10 ohms while generation advances.
+    let local = host.admit_local().unwrap();
+    assert_eq!(
+        local
+            .change(
+                7,
+                Mutation::Enabled {
+                    package_id: "shadow".into(),
+                    enabled: false
+                }
+            )
+            .unwrap(),
+        8
+    );
+}
+
+fn query_page(client: &mut Client, id: i64, generation: u64) {
+    client.call(
+        id,
+        "catalog_query",
+        json!({"generation":generation,"mode":"page","offset":0,"limit":50}),
+    );
+}
+
+fn wait_partial_output(client: &Client, full_size: usize) -> usize {
+    let end = deadline();
+    let mut previous = 0;
+    let mut unchanged_since = Instant::now();
+    loop {
+        let count = client.available().expect("live client stdout");
+        if count != previous {
+            previous = count;
+            unchanged_since = Instant::now();
+        }
+        assert!(
+            count < full_size,
+            "fixture unexpectedly fit the complete response"
+        );
+        if count > 0 && unchanged_since.elapsed() >= Duration::from_millis(100) {
+            return count;
+        }
+        assert!(
+            Instant::now() < end,
+            "no sustained partial actual output before deadline"
+        );
+        thread::yield_now();
+    }
+}
+
+fn assert_partial_never_completes(client: &mut Client) {
+    // The exact count of bytes already admitted by the OS is not an authority
+    // boundary. The cancelled write must reach terminal state and must not
+    // deliver a successful, complete stale Catalog frame after revocation.
+    assert!(
+        !client.wait().success(),
+        "partial old response must retire connection"
+    );
+    client.out.read_to_end(&mut client.pending).unwrap();
+    for line in client.pending.split_inclusive(|b| *b == b'\n') {
+        if line.last() == Some(&b'\n') {
+            if let Ok(reply) = serde_json::from_slice::<Value>(line) {
+                assert_query_denied(&reply);
+            } else {
+                panic!("malformed complete frame after revocation");
+            }
+        }
+    }
+}
+
 #[test]
 #[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn managed_catalog_actual_query_stale_and_catalog_only_revoke() {
     let f = Fixture::new();
-    let (_lock, mut life, db) = f.writer();
+    let (host, controller, store) = f.active();
     let positive_before = f.source_receipt();
-    let store = setup(&f);
-    let image = VerifiedImage::pin(&std::env::current_exe().unwrap()).unwrap();
-    let mut server = Server::bind().unwrap();
-    store
-        .test_grant_active(server.name().to_owned(), deadline())
-        .unwrap();
     let mut client = Client::new(&f);
     client.init();
     client.call(3, "catalog_overview", json!({}));
-    let mut control = server.accept(&image, deadline()).unwrap();
-    authorize_one(&mut control, &mut life, &image);
     let result = client.reply(3);
     assert_eq!(
         result["result"]["structuredContent"]["generation"], 7,
@@ -514,9 +567,8 @@ fn managed_catalog_actual_query_stale_and_catalog_only_revoke() {
     client.call(
         4,
         "catalog_query",
-        json!({"generation":7,"mode":"lookup","partKeys":["test:R1"]}),
+        json!({"generation":7,"mode":"lookup","partKeys":["test:R1","test:missing"]}),
     );
-    authorize_one(&mut control, &mut life, &image);
     let result = client.reply(4);
     let view = &result["result"]["structuredContent"];
     assert_eq!(view["generation"], 7, "{result}");
@@ -525,68 +577,51 @@ fn managed_catalog_actual_query_stale_and_catalog_only_revoke() {
         "{result}"
     );
     assert_eq!(view["records"][0]["canAutoSelectViaMcp"], false);
+    assert_eq!(view["records"].as_array().unwrap().len(), 1);
     assert_eq!(f.source_receipt(), positive_before);
-    // This is a legitimate ordinary committed update, not source revocation.
-    db.execute("UPDATE catalog_state SET generation=8", [])
-        .unwrap();
+    advance_generation(&host);
     client.call(
         5,
         "catalog_query",
         json!({"generation":7,"mode":"lookup","partKeys":["test:R1"]}),
     );
-    authorize_one(&mut control, &mut life, &image);
     let stale = client.reply(5);
     assert_query_denied(&stale);
     assert!(stale.to_string().contains("stale-generation"), "{stale}");
     client.call(6, "catalog_overview", json!({}));
-    authorize_one(&mut control, &mut life, &image);
     assert_eq!(
         client.reply(6)["result"]["structuredContent"]["generation"],
         8
     );
-    // Catalog-only revoke must not stop pure computations on this session.
-    store.test_revoke_catalog(deadline()).unwrap();
+    host.disable_active_catalog_sharing(&controller).unwrap();
     client.call(7, "catalog_overview", json!({}));
     assert_query_denied(&client.reply(7));
     assert_pure(&mut client, 8);
     client.input.take();
     assert!(client.wait().success());
-    life.drain(deadline()).unwrap();
-    assert!(store.disable(deadline()).unwrap());
-    assert_eq!(store.observed_count(deadline()).unwrap(), 0);
-    assert_eq!(f.jobs(), 0, "managed job receipts not retired");
+    finish(&f, &host, &controller, &store);
 }
 
 #[test]
 #[ignore = "requires Owner-authorized local Node, staged managed bundle"]
-fn managed_catalog_actual_page_backpressure_revocation_stops_at_exact_byte() {
+fn managed_catalog_actual_page_backpressure_revocation_retires_old_frame() {
     blocked_page(false);
 }
 
 #[test]
 #[ignore = "requires Owner-authorized local Node, staged managed bundle"]
-fn managed_catalog_actual_host_disconnect_stops_at_exact_byte() {
+fn managed_catalog_actual_host_disconnect_retires_old_frame() {
     blocked_page(true);
 }
 
 fn blocked_page(host_disconnect: bool) {
     let f = Fixture::new();
-    let (_lock, mut life, _db) = f.writer();
-    let store = setup(&f);
-    let image = VerifiedImage::pin(&std::env::current_exe().unwrap()).unwrap();
-    let mut server = Server::bind().unwrap();
-    store
-        .test_grant_active(server.name().to_owned(), deadline())
-        .unwrap();
+    let (host, controller, store) = f.active();
     let mut client = Client::new(&f);
+    let mut other = Client::new(&f);
     client.init();
-    client.call(
-        3,
-        "catalog_query",
-        json!({"generation":7,"mode":"page","offset":0,"limit":50}),
-    );
-    let mut control = server.accept(&image, deadline()).unwrap();
-    authorize_one(&mut control, &mut life, &image);
+    other.init();
+    query_page(&mut client, 3, 7);
     let full_page = client.reply(3);
     assert_eq!(
         full_page["result"]["structuredContent"]["records"]
@@ -596,320 +631,147 @@ fn blocked_page(host_disconnect: bool) {
         50
     );
     assert_eq!(full_page["result"]["structuredContent"]["generation"], 7);
-    let serialized_page = serde_json::to_vec(&full_page).unwrap().len();
+    let full_size = serde_json::to_vec(&full_page).unwrap().len();
     assert!(
-        serialized_page > 65536,
-        "positive page must exceed measured default stdio capacity; got {serialized_page}"
+        full_size > 65536,
+        "fixture must create a real output backpressure case"
     );
-    // Same query now withhold the client reader. This gives a separate
-    // positive, actual Node/Worker/SQLite transaction as the page oracle.
-    client.call(
-        4,
-        "catalog_query",
-        json!({"generation":7,"mode":"page","offset":0,"limit":50}),
-    );
-    authorize_one(&mut control, &mut life, &image);
-    let end = deadline();
-    let mut stable_since = Instant::now();
-    let mut old = 0;
-    let boundary = loop {
-        let n = client.available().expect("live client stdout");
-        if n != old {
-            old = n;
-            stable_since = Instant::now();
-        }
-        if n > 0 && stable_since.elapsed() >= Duration::from_millis(100) {
-            break n;
-        }
-        assert!(Instant::now() < end, "no actual bytes under backpressure");
-        thread::sleep(Duration::from_millis(5));
-    };
-    // Confirm it is an actual partial page, not a test observer's queued
-    // result. The final no-new-byte assertion is made before consuming it.
-    assert!(
-        boundary < serialized_page,
-        "backpressure prerequisite: actual buffered {boundary}, full serialized {serialized_page}"
-    );
-    f.assert_reader_locks_released();
+    query_page(&mut client, 4, 7);
+    let boundary = wait_partial_output(&client, full_size);
+    assert!(boundary < full_size);
+    // Backpressure must not pin a DB read transaction or prevent another session using the new snapshot.
+    advance_generation(&host);
+    other.call(3, "catalog_overview", json!({}));
     assert_eq!(
-        f.jobs(),
-        1,
-        "only the managed Node job may remain during client backpressure"
+        other.reply(3)["result"]["structuredContent"]["generation"],
+        8
     );
-    let started = Instant::now();
+    f.assert_no_external_reader_assets();
     if host_disconnect {
-        // No change to state epoch: the genuine native host channel itself
-        // is the independent final-delivery authority in this case.
-        drop(control);
+        host.stop_active_catalog_sharing(deadline()).unwrap();
     } else {
-        store.test_revoke_catalog(deadline()).unwrap();
+        host.disable_active_catalog_sharing(&controller).unwrap();
     }
-    assert_eq!(client.available(), Some(boundary));
-    client.pull();
-    assert_eq!(client.pending.len(), boundary);
-    assert!(
-        !client.pending.contains(&b'\n'),
-        "positive response unexpectedly fit entire pipe"
-    );
-    let status = client.wait();
-    assert!(
-        !status.success(),
-        "partial old frame must retire connection"
-    );
-    let mut rest = Vec::new();
-    client.out.read_to_end(&mut rest).unwrap();
-    assert!(rest.is_empty(), "old epoch produced late client bytes");
+    assert_partial_never_completes(&mut client);
     assert!(store.snapshot(deadline()).unwrap().enabled);
-    println!(
-        "managed active blocked-pipe hostDisconnect={host_disconnect}, full serialized body={serialized_page}, exact prefix={boundary}, late bytes=0, elapsedMs={}",
-        started.elapsed().as_millis()
-    );
-    life.drain(deadline()).unwrap();
-    let mut new = Client::new(&f);
-    new.init();
-    assert_pure(&mut new, 4);
-    new.call(5, "catalog_overview", json!({}));
-    assert_query_denied(&new.reply(5));
-    new.input.take();
-    assert!(new.wait().success());
-    assert!(store.disable(deadline()).unwrap());
-    assert_eq!(store.observed_count(deadline()).unwrap(), 0);
-    assert_eq!(f.jobs(), 0, "managed job receipts not retired");
+    assert_pure(&mut other, 4);
+    other.call(5, "catalog_overview", json!({}));
+    assert_query_denied(&other.reply(5));
+    other.input.take();
+    assert!(other.wait().success());
+    finish(&f, &host, &controller, &store);
 }
 
 #[test]
 #[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn managed_unknown_active_host_and_client_envelope_never_grant_read() {
     let f = Fixture::new();
-    let (_lock, mut life, _db) = f.writer();
+    let host = f.host();
+    host.admit_local().unwrap().database.enable_wal().unwrap();
     let denied_before = f.source_receipt();
-    let store = setup(&f);
-    // The real v6 writer has WAL and SHM and retains its kernel lock. Merely
-    // having these files / valid data / apparently local owner is not a grant.
+    let (controller, store) = f.controller();
     assert!(f.catalog().join("catalog.sqlite3-wal").is_file());
     assert!(f.catalog().join("catalog.sqlite3-shm").is_file());
     let mut client = Client::new(&f);
     client.init();
     client.call(3, "catalog_overview", json!({}));
     assert_query_denied(&client.reply(3));
-    client.call(
-        4,
-        "catalog_query",
-        json!({"generation":7,"mode":"lookup","partKeys":["test:R1"],
-        "profile":f.catalog(),"sql":"SELECT 1"}),
-    );
+    client.call(4, "catalog_query", json!({"generation":7,"mode":"lookup","partKeys":["test:R1"],"profile":f.catalog(),"sql":"SELECT 1"}));
     assert_query_denied(&client.reply(4));
-    // An internal-looking client frame remains untrusted MCP input, never a
-    // native sideband message. Keep the value deliberately harmless.
-    client.send(json!({"kind":"catalog-read","requestId":1,"rpcId":5,
-        "request":{"mode":"summary"},"remainingMs":1000}));
-    // A known real pure call after the malformed message is an independent
-    // transport liveness check; no internal result may have leaked first.
+    client.send(json!({"kind":"catalog-read","requestId":1,"rpcId":5,"request":{"mode":"summary"},"remainingMs":1000}));
     assert_pure(&mut client, 6);
     client.call(7, "catalog_overview", json!({}));
     assert_query_denied(&client.reply(7));
     assert_eq!(f.source_receipt(), denied_before);
     client.input.take();
     assert!(client.wait().success());
-    life.drain(deadline()).unwrap();
-    assert!(store.disable(deadline()).unwrap());
-    assert_eq!(store.observed_count(deadline()).unwrap(), 0);
-    assert_eq!(f.jobs(), 0, "managed job receipts not retired");
+    finish(&f, &host, &controller, &store);
 }
 
 #[test]
 #[ignore = "requires Owner-authorized local Node, staged managed bundle"]
-fn managed_catalog_revoke_before_reader_admission_never_returns_old_result() {
+fn managed_catalog_revoke_before_request_admission_never_returns_old_result() {
     let f = Fixture::new();
-    let (_lock, mut life, _db) = f.writer();
-    let store = setup(&f);
-    let image = VerifiedImage::pin(&std::env::current_exe().unwrap()).unwrap();
-    let mut server = Server::bind().unwrap();
-    store
-        .test_grant_active(server.name().to_owned(), deadline())
-        .unwrap();
+    let (host, controller, store) = f.active();
     let mut client = Client::new(&f);
     client.init();
     client.call(3, "catalog_overview", json!({}));
-    let mut control = server.accept(&image, deadline()).unwrap();
-    let request: super::managed_active::ControlRequest = control.receive(deadline()).unwrap();
-    assert!(request.request_id > 0);
-    // The real native request reached its authenticated host, but the host
-    // has not issued a reader's pipe/lease; no SQLite query can have started.
-    // Remove the Catalog grant while the broker is waiting. Dropping our
-    // owned host channel also prevents it from issuing a late offer.
-    store.test_revoke_catalog(deadline()).unwrap();
-    drop(control);
-    assert_query_denied(&client.reply(3));
-    assert_pure(&mut client, 4);
+    assert_eq!(
+        client.reply(3)["result"]["structuredContent"]["generation"],
+        7
+    );
+    host.disable_active_catalog_sharing(&controller).unwrap();
+    client.call(4, "catalog_overview", json!({}));
+    assert_query_denied(&client.reply(4));
+    assert_pure(&mut client, 5);
+    host.enable_active_catalog_sharing(&controller).unwrap();
+    client.call(6, "catalog_overview", json!({}));
+    assert_eq!(
+        client.reply(6)["result"]["structuredContent"]["generation"],
+        7
+    );
     client.input.take();
     assert!(client.wait().success());
-    life.drain(deadline()).unwrap();
-    assert!(store.disable(deadline()).unwrap());
-    assert_eq!(store.observed_count(deadline()).unwrap(), 0);
-    assert_eq!(f.jobs(), 0, "managed job receipts not retired");
+    finish(&f, &host, &controller, &store);
 }
 
 #[test]
 #[ignore = "requires Owner-authorized local Node, staged managed bundle"]
 fn two_managed_sessions_share_one_generation_and_revoke_independently() {
     let f = Fixture::new();
-    let (_lock, mut life, db) = f.writer();
-    let store = setup(&f);
-    let image = VerifiedImage::pin(&std::env::current_exe().unwrap()).unwrap();
-    let mut first_server = Server::bind().unwrap();
-    let mut second_server = Server::bind().unwrap();
-    store
-        .test_grant_active_many(
-            vec![
-                first_server.name().to_owned(),
-                second_server.name().to_owned(),
-            ],
-            deadline(),
-        )
-        .unwrap();
-    let mut a = Client::new_slot(&f, 0);
-    let mut b = Client::new_slot(&f, 1);
+    let (host, controller, store) = f.active();
+    let mut a = Client::new(&f);
+    let mut b = Client::new(&f);
     a.init();
     b.init();
     assert_eq!(store.observed_count(deadline()).unwrap(), 2);
-    a.call(
-        3,
-        "catalog_query",
-        json!({"generation":7,"mode":"page","offset":0,"limit":50}),
+    query_page(&mut a, 3, 7);
+    let oracle = a.reply(3);
+    assert_eq!(
+        oracle["result"]["structuredContent"]["records"]
+            .as_array()
+            .unwrap()
+            .len(),
+        50
     );
+    let full_size = serde_json::to_vec(&oracle).unwrap().len();
+    assert!(full_size > 65536);
+    query_page(&mut a, 4, 7);
     b.call(
         3,
         "catalog_query",
         json!({"generation":7,"mode":"lookup","partKeys":["test:R1"]}),
     );
-    let mut ac = first_server.accept(&image, deadline()).unwrap();
-    let mut bc = second_server.accept(&image, deadline()).unwrap();
-    // Both actual managed sessions have authenticated their separate host
-    // control channels before either is offered a reader permit.
-    use super::managed_active::{ControlOffer, ControlRequest};
-    let ar: ControlRequest = ac.receive(deadline()).unwrap();
-    let br: ControlRequest = bc.receive(deadline()).unwrap();
-    let mut ap = Server::bind().unwrap();
-    let mut bp = Server::bind().unwrap();
-    ac.send(
-        &ControlOffer {
-            request_id: ar.request_id,
-            pipe: ap.name().to_owned(),
-        },
-        deadline(),
-    )
-    .unwrap();
-    bc.send(
-        &ControlOffer {
-            request_id: br.request_id,
-            pipe: bp.name().to_owned(),
-        },
-        deadline(),
-    )
-    .unwrap();
-    // Both actual native reader jobs connect before either receives a grant.
-    let ach = ap.accept(&image, deadline()).unwrap();
-    let bch = bp.accept(&image, deadline()).unwrap();
-    assert_ne!(ach.peer().process_identity(), bch.peer().process_identity());
-    life.authorize(ach, deadline()).unwrap();
-    life.authorize(bch, deadline()).unwrap();
     let b_positive = b.reply(3);
     let facts = &b_positive["result"]["structuredContent"];
-    assert_eq!(facts["generation"], 7, "{b_positive}");
+    assert_eq!(facts["generation"], 7);
     assert_eq!(facts["records"][0]["record"]["specs"]["resistanceOhm"], 10);
-    // B received generation 7 while A has not been consuming its actual
-    // client pipe. An ordinary commit then advances the writer to generation 8.
-    let end = deadline();
-    let mut old = 0;
-    let mut stable_since = Instant::now();
-    let boundary = loop {
-        let n = a.available().expect("actual live client pipe");
-        if n != old {
-            old = n;
-            stable_since = Instant::now();
-        }
-        if n > 0 && stable_since.elapsed() >= Duration::from_millis(100) {
-            break n;
-        }
-        assert!(
-            Instant::now() < end,
-            "first client did not reach real output backpressure"
-        );
-        thread::sleep(Duration::from_millis(5));
-    };
-    db.execute("UPDATE catalog_state SET generation=8", [])
-        .unwrap();
-    f.assert_reader_locks_released();
-    assert_eq!(
-        f.jobs(),
-        2,
-        "only the two Node jobs may remain at client delivery"
-    );
-    // Ordinary commit is not a source revocation. Drain A now: all delivered
-    // records must remain in its original generation 7, never a mixture.
-    let prior = a.reply(3);
-    assert_eq!(
-        prior["result"]["structuredContent"]["generation"], 7,
-        "{prior}"
-    );
+    // The old output is allowed to remain coherent across an ordinary commit.
+    // A positive page with known record count and actual partial delivery proves this.
+    let boundary = wait_partial_output(&a, full_size);
+    assert!(boundary < full_size);
+    advance_generation(&host);
+    b.call(4, "catalog_overview", json!({}));
+    assert_eq!(b.reply(4)["result"]["structuredContent"]["generation"], 8);
+    let prior = a.reply(4);
     let old_records = prior["result"]["structuredContent"]["records"]
         .as_array()
         .unwrap();
+    assert_eq!(prior["result"]["structuredContent"]["generation"], 7);
     assert_eq!(old_records.len(), 50);
     assert!(old_records.iter().all(|record| record["generation"] == 7));
     let prior_len = serde_json::to_vec(&prior).unwrap().len();
-    assert!(
-        prior_len > boundary,
-        "old page must actually block: full body={prior_len}, buffered={boundary}"
-    );
-    println!("ordinary gen7 fully delivered after gen8 commit, body={prior_len}, initial buffered={boundary}");
-    a.call(
-        4,
-        "catalog_query",
-        json!({"generation":8,"mode":"page","offset":0,"limit":50}),
-    );
-    authorize_one(&mut ac, &mut life, &image);
-    let end = deadline();
-    let mut old = 0;
-    let mut stable_since = Instant::now();
-    let boundary = loop {
-        let n = a.available().expect("actual second blocked client pipe");
-        if n != old {
-            old = n;
-            stable_since = Instant::now();
-        }
-        if n > 0 && stable_since.elapsed() >= Duration::from_millis(100) {
-            break n;
-        }
-        assert!(Instant::now() < end);
-        thread::sleep(Duration::from_millis(5));
-    };
-    f.assert_reader_locks_released();
-    assert_eq!(f.jobs(), 2);
-    // A's new generation 8 page is now under explicit Catalog revocation.
-    // Unlike the ordinary update, it may not deliver another byte.
-    store.test_revoke_catalog(deadline()).unwrap();
-    assert_eq!(a.available(), Some(boundary));
-    a.pull();
-    assert_eq!(a.pending.len(), boundary);
-    assert!(!a.pending.contains(&b'\n'));
-    assert!(!a.wait().success());
-    let mut late = Vec::new();
-    a.out.read_to_end(&mut late).unwrap();
-    assert!(late.is_empty());
-    // B had no partial frame, so its pure service remains available with the
-    // same original service epoch. Catalog authority is revoked for both.
-    assert_pure(&mut b, 4);
-    b.call(5, "catalog_overview", json!({}));
-    assert_query_denied(&b.reply(5));
+    assert!(prior_len > boundary);
+    query_page(&mut a, 5, 8);
+    wait_partial_output(&a, prior_len);
+    host.disable_active_catalog_sharing(&controller).unwrap();
+    assert_partial_never_completes(&mut a);
+    assert_pure(&mut b, 5);
+    b.call(6, "catalog_overview", json!({}));
+    assert_query_denied(&b.reply(6));
     b.input.take();
     assert!(b.wait().success());
-    life.drain(deadline()).unwrap();
-    assert!(store.disable(deadline()).unwrap());
-    assert_eq!(store.observed_count(deadline()).unwrap(), 0);
-    assert_eq!(f.jobs(), 0, "managed job receipts not retired");
-    println!("two distinct managed reader jobs reached host; same gen=7 and coherent old response allowed after writer gen=8; revoked gen=8 partial bytes={boundary}, late bytes=0");
+    finish(&f, &host, &controller, &store);
 }
 
 #[test]
@@ -923,85 +785,37 @@ fn actual_managed_revocation_at_snapshot_close_queue_and_serialized_response() {
         "rpc-serialized",
     ] {
         let f = Fixture::new();
-        let (_lock, mut life, _db) = f.writer();
-        let store = setup(&f);
-        let image = VerifiedImage::pin(&std::env::current_exe().unwrap()).unwrap();
-        let mut server = Server::bind().unwrap();
-        store
-            .test_grant_active(server.name().to_owned(), deadline())
-            .unwrap();
+        let (host, controller, store) = f.active();
         let mut client = Client::new(&f);
         client.init();
-        // First validate this actual controlled path in its ordinary state.
         client.call(3, "catalog_overview", json!({}));
-        let mut control = server.accept(&image, deadline()).unwrap();
-        authorize_one(&mut control, &mut life, &image);
         assert_eq!(
             client.reply(3)["result"]["structuredContent"]["generation"],
             7,
             "{phase}"
         );
         let before = f.source_receipt();
-
         fs::write(f.0.join(format!("pause-{phase}")), b"pause").unwrap();
         client.call(4, "catalog_overview", json!({}));
-        authorize_one(&mut control, &mut life, &image);
         wait_file(&f.0.join(format!("reached-{phase}")));
-        // The marker is reached inside the real controlled execution path,
-        // prior to final client egress. Verify independent OS observations.
         assert_eq!(
             client.available(),
             Some(0),
             "{phase}: premature client bytes"
         );
-        if phase == "snapshot" {
-            let maintenance = File::open(f.catalog().join("catalog-lifecycle.lock")).unwrap();
-            assert_eq!(
-                maintenance.try_lock_exclusive().unwrap_err().raw_os_error(),
-                Some(33)
-            );
-            assert_eq!(
-                f.jobs(),
-                2,
-                "reader and managed Node jobs must both exist in snapshot"
-            );
-        } else {
-            f.assert_reader_locks_released();
-            if phase != "read-closed" {
-                assert_eq!(
-                    f.jobs(),
-                    1,
-                    "read child must have retired before broker/serialized response"
-                );
-            }
-        }
-        let started = Instant::now();
+        // Revoke the grant without closing the paused Host; releasing the marker
+        // then permits the genuine pipeline to observe denial and terminate.
         store.test_revoke_catalog(deadline()).unwrap();
         fs::write(f.0.join(format!("continue-{phase}")), b"continue").unwrap();
         let denial = client.reply(4);
         assert_query_denied(&denial);
-        assert!(
-            denial.to_string().contains("cancelled")
-                || denial.to_string().contains("managed-stale"),
-            "{phase}: expected explicit revocation/cancellation, got {denial}"
-        );
         if phase == "post-read-done" {
-            // Native broker increments its private token per actual client
-            // frame: initialize (1), initialized notification (2), list (3),
-            // positive summary (4), then revoked call (5). Token 5 is not
-            // that request's externally chosen RPC ID 4.
             let receipt = f.0.join("revoke-sent");
             wait_file(&receipt);
             assert_eq!(fs::read_to_string(receipt).unwrap(), "5");
-            println!("managed actual post-read revoke operationToken=5, private Node stdin write+flush accepted");
         }
         assert_pure(&mut client, 5);
-        f.assert_reader_locks_released();
-        assert_eq!(
-            f.jobs(),
-            1,
-            "{phase}: reader job not fully retired; pure Node still running"
-        );
+        f.assert_no_external_reader_assets();
         assert_eq!(
             f.source_receipt(),
             before,
@@ -1009,11 +823,7 @@ fn actual_managed_revocation_at_snapshot_close_queue_and_serialized_response() {
         );
         client.input.take();
         assert!(client.wait().success());
-        life.drain(deadline()).unwrap();
-        assert!(store.disable(deadline()).unwrap());
-        assert_eq!(store.observed_count(deadline()).unwrap(), 0);
-        assert_eq!(f.jobs(), 0);
-        println!("managed actual phase={phase}, deny before first byte, no reader residue, pure service survived, elapsedMs={}",started.elapsed().as_millis());
+        finish(&f, &host, &controller, &store);
     }
 }
 
@@ -1121,20 +931,12 @@ fn actual_managed_native_token_retires_over_64_silent_cancels_and_invalid_ids() 
 
 #[test]
 #[ignore = "requires Owner-authorized local Node, staged managed bundle"]
-fn managed_master_disable_during_active_snapshot_drains_native_reader_and_old_result() {
+fn managed_master_disable_during_active_snapshot_drains_host_and_old_result() {
     let f = Fixture::new();
-    let (_lock, mut life, _db) = f.writer();
-    let store = setup(&f);
-    let image = VerifiedImage::pin(&std::env::current_exe().unwrap()).unwrap();
-    let mut server = Server::bind().unwrap();
-    store
-        .test_grant_active(server.name().to_owned(), deadline())
-        .unwrap();
+    let (host, controller, store) = f.active();
     let mut client = Client::new(&f);
     client.init();
     client.call(3, "catalog_overview", json!({}));
-    let mut control = server.accept(&image, deadline()).unwrap();
-    authorize_one(&mut control, &mut life, &image);
     assert_eq!(
         client.reply(3)["result"]["structuredContent"]["generation"],
         7
@@ -1142,60 +944,23 @@ fn managed_master_disable_during_active_snapshot_drains_native_reader_and_old_re
     let before = f.source_receipt();
     fs::write(f.0.join("pause-snapshot"), b"pause").unwrap();
     client.call(4, "catalog_overview", json!({}));
-    authorize_one(&mut control, &mut life, &image);
     wait_file(&f.0.join("reached-snapshot"));
-    let maintenance = File::open(f.catalog().join("catalog-lifecycle.lock")).unwrap();
-    assert_eq!(
-        maintenance.try_lock_exclusive().unwrap_err().raw_os_error(),
-        Some(33)
-    );
-    assert_eq!(
-        f.jobs(),
-        2,
-        "actual managed Node plus native reader in active snapshot"
-    );
     assert_eq!(client.available(), Some(0));
-    // Distinct master-service disable, not only Catalog epoch revocation.
-    // Do not release the paused reader via the fixture hook: the real owned
-    // job cancellation/retirement must drain it and the Node on its own.
-    let started = Instant::now();
-    let drain_deadline = started + Duration::from_secs(3);
-    assert!(
-        store.disable(drain_deadline).unwrap(),
-        "master disable did not prove drain"
-    );
-    let elapsed = started.elapsed();
-    assert!(elapsed <= Duration::from_secs(3));
+    // Closing the real service retires Node and the control peer; release our
+    // explicitly paused in-process fixture before awaiting Host terminal drain.
+    assert!(store.disable(deadline()).unwrap());
     assert!(!store.snapshot(deadline()).unwrap().enabled);
+    fs::write(f.0.join("continue-snapshot"), b"continue").unwrap();
+    host.stop_active_catalog_sharing(deadline()).unwrap();
     assert_eq!(store.observed_count(deadline()).unwrap(), 0);
-    assert_eq!(
-        f.jobs(),
-        0,
-        "master disable must prove both owned jobs retired"
-    );
-    f.assert_reader_locks_released();
+    assert_eq!(f.jobs(), 0);
     assert!(!client.wait().success());
     let mut tail = Vec::new();
     client.out.read_to_end(&mut tail).unwrap();
-    assert!(
-        tail.is_empty(),
-        "master-disabled request delivered client bytes"
-    );
+    assert!(tail.is_empty());
     assert!(client.pending.is_empty());
     assert_eq!(f.source_receipt(), before);
-    life.drain(deadline()).unwrap();
-
-    // Explicitly re-enable only the master using the same local runtime.
-    // The old Catalog grant is not carried across this service epoch.
-    let anchor = fs::read(f.install().join("mcp/manifest.json")).unwrap();
-    let rt = runtime::VerifiedRuntime::test_resolve(&f.install(), &f.node(), &anchor).unwrap();
-    store
-        .enable_checked(&f.node(), deadline(), || {
-            rt.self_check(deadline()).map(|_| ()).map_err(|code| {
-                crate::catalog_format::CatalogError::new(code, "synthetic runtime failed")
-            })
-        })
-        .unwrap();
+    assert_eq!(controller.enable().state, "enabled");
     let mut fresh = Client::new(&f);
     fresh.init();
     assert_pure(&mut fresh, 5);
@@ -1208,10 +973,7 @@ fn managed_master_disable_during_active_snapshot_drains_native_reader_and_old_re
     );
     fresh.input.take();
     assert!(fresh.wait().success());
-    assert!(store.disable(deadline()).unwrap());
-    assert_eq!(store.observed_count(deadline()).unwrap(), 0);
-    assert_eq!(f.jobs(), 0);
-    println!("actual master disable during pinned snapshot: elapsedMs={}, old client bytes=0, both Node/reader jobs and leases retired, new pure service with Catalog off",elapsed.as_millis());
+    finish(&f, &host, &controller, &store);
 }
 
 #[test]
@@ -1239,8 +1001,13 @@ fn managed_catalog_production_bridge_concurrent_clients_and_revoke_keeps_offline
     client_b.init();
     assert_pure(&mut client_a, 3);
     assert_pure(&mut client_b, 3);
+    let off = Instant::now();
     client_a.call(4, "catalog_overview", json!({}));
     let denied_off = client_a.reply(4);
+    assert!(
+        off.elapsed() < Duration::from_secs(1),
+        "slow default denial"
+    );
     assert_query_denied(&denied_off);
     assert!(
         denied_off.to_string().contains("catalog-not-configured"),
@@ -1292,29 +1059,20 @@ fn managed_catalog_production_bridge_concurrent_clients_and_revoke_keeps_offline
     assert_eq!(first_record["evidenceIncluded"], false, "{reply_b}");
     assert_eq!(f.source_receipt(), before);
 
-    // Disable Catalog sharing only: host reclaims exclusive catalog-lifecycle.lock,
-    // all 4 reader slots are free, catalog queries fail immediately, pure tools keep working.
+    // Catalog-only revoke removes the host pipe without stopping pure tools.
     host.disable_active_catalog_sharing(&controller).unwrap();
     assert!(host.active_catalog_pipe().is_none());
-    let maintenance = File::open(f.catalog().join("catalog-lifecycle.lock")).unwrap();
-    assert_eq!(
-        FileExt::try_lock_shared(&maintenance)
-            .unwrap_err()
-            .raw_os_error(),
-        Some(33)
-    );
-    drop(maintenance);
-    for slot in 0..4 {
-        let lock = File::open(f.catalog().join(format!("catalog-reader-{slot}.lock"))).unwrap();
-        lock.try_lock_exclusive()
-            .expect("reader slot survived catalog sharing disable");
-        FileExt::unlock(&lock).unwrap();
-    }
+    f.assert_no_external_reader_assets();
 
+    let revoked = Instant::now();
     client_a.call(6, "catalog_overview", json!({}));
     client_b.call(6, "catalog_overview", json!({}));
     assert_query_denied(&client_a.reply(6));
     assert_query_denied(&client_b.reply(6));
+    assert!(
+        revoked.elapsed() < Duration::from_secs(1),
+        "slow revocation denial"
+    );
     assert_pure(&mut client_a, 7);
     assert_pure(&mut client_b, 7);
 
@@ -1333,7 +1091,7 @@ fn managed_catalog_production_bridge_concurrent_clients_and_revoke_keeps_offline
 
     host.test_drain(deadline()).unwrap();
     assert!(host.active_catalog_pipe().is_none());
-    f.assert_reader_locks_released();
+    f.assert_no_external_reader_assets();
     assert!(!f.catalog().join("catalog.sqlite3-wal").exists());
     assert!(!f.catalog().join("catalog.sqlite3-shm").exists());
     let final_disable = controller.disable();

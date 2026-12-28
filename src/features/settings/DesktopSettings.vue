@@ -11,16 +11,16 @@
  * - 通过静态 typed sections 组织设置分区，不创建插件框架。
  */
 import { computed, reactive, ref, watch } from 'vue'
-import { locale, setLocale, tr, t } from '@/composables/useLocale'
+import { locale, setLocale, t } from '@/composables/useLocale'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
 import {
   PART_CATEGORIES,
+  PART_CATEGORY_LABELS,
   defaultManufacturerConfig,
   manufacturersForCategory,
   type ManufacturerId
-} from '@/domain/part-number/manufacturer-policy'
+} from '@/domain/part-number'
 import { useDesktopSettingsStoreWithOut } from './desktopSettings'
 import { SETTINGS_ENTRY, SETTINGS_SECTIONS } from '@/app/router/settings-navigation'
 import ManufacturerPreferences from './ManufacturerPreferences.vue'
@@ -32,7 +32,7 @@ import CatalogMaintenance from './CatalogMaintenance.vue'
 import ManagedMcpSettings from './ManagedMcpSettings.vue'
 
 defineOptions({ name: 'DesktopSettings' })
-type SettingsSection = typeof SETTINGS_SECTIONS[number]['id']
+type SettingsSection = (typeof SETTINGS_SECTIONS)[number]['id']
 
 function changeTheme(event: Event) {
   const mode = (event.target as HTMLSelectElement).value
@@ -48,26 +48,35 @@ function resolveRouteSection(raw: unknown): SettingsSection {
 }
 
 const activeSection = ref<SettingsSection>(resolveRouteSection(route.query.section))
-const sectionEnglish: Record<SettingsSection, string> = {
-  manufacturers: 'Manufacturers',
-  'manufacturer-preferences': 'Manufacturer preferences',
-  'catalog-maintenance': 'Local Catalog',
-  'managed-mcp': 'MCP Service',
-  diagnostics: 'Diagnostics',
-  shortcuts: 'Shortcuts'
+function sectionLabel(id: SettingsSection): string {
+  return {
+    manufacturers: t('settings.section-manufacturers'),
+    'manufacturer-preferences': t('settings.section-manufacturer-preferences'),
+    'catalog-maintenance': t('settings.section-local-catalog'),
+    'managed-mcp': t('settings.section-mcp'),
+    diagnostics: t('settings.section-diagnostics'),
+    shortcuts: t('settings.shortcuts')
+  }[id]
 }
 
 // 首次打开偏好时才加载事实，切换分区保留尚未保存的编辑。
 const preferencesVisited = ref(false)
-watch(activeSection, section => {
-  if (section === 'manufacturer-preferences') preferencesVisited.value = true
-}, { immediate: true })
+watch(
+  activeSection,
+  (section) => {
+    if (section === 'manufacturer-preferences') preferencesVisited.value = true
+  },
+  { immediate: true }
+)
 
 function selectSection(section: SettingsSection): void {
   activeSection.value = section
   void router.replace({
     path: route.path,
-    query: { ...route.query, section: section === SETTINGS_ENTRY.defaultModule ? undefined : section }
+    query: {
+      ...route.query,
+      section: section === SETTINGS_ENTRY.defaultModule ? undefined : section
+    }
   })
 }
 
@@ -115,10 +124,16 @@ onBeforeRouteLeave(() => {
       confirmButtonText: t('settings.discard-and-leave'),
       cancelButtonText: t('settings.keep-editing'),
       type: 'warning',
-      closeOnClickModal: false,
-      customClass: 'wb-overlay'
+      closeOnClickModal: false
     }
-  ).then(() => true, () => false).finally(() => { pendingLeave = null })
+  )
+    .then(
+      () => true,
+      () => false
+    )
+    .finally(() => {
+      pendingLeave = null
+    })
   return pendingLeave
 })
 
@@ -133,7 +148,9 @@ const storageHint = computed(() => {
     case 'read-unavailable':
       return t('settings.cannot-read-local-settings-the-active-configuration-is-retained-for')
     case 'recovered-invalid':
-      return t('settings.unrecognized-saved-settings-active-settings-retained-original-data-not-overwritten')
+      return t(
+        'settings.unrecognized-saved-settings-active-settings-retained-original-data-not-overwritten'
+      )
     default:
       return ''
   }
@@ -149,11 +166,12 @@ function save(): void {
   })
   resetDraft()
   if (result.persisted) {
-    ElMessage.success({ message: t('settings.saved-and-applied'), customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.success({ message: t('settings.saved-and-applied'), showClose: true, duration: 3500 })
   } else {
     ElMessage.warning({
       message: t('settings.applied-for-this-session-but-not-saved-to-local-storage'),
-      customClass: 'wb-message', showClose: true, duration: 3500
+      showClose: true,
+      duration: 3500
     })
   }
 }
@@ -171,9 +189,17 @@ function restoreDefault(): void {
 
 function retryPersist(): void {
   if (settingsStore.retryPersist()) {
-    ElMessage.success({ message: t('settings.saved-to-local-storage'), customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.success({
+      message: t('settings.saved-to-local-storage'),
+      showClose: true,
+      duration: 3500
+    })
   } else {
-    ElMessage.warning({ message: t('settings.still-unable-to-write-local-storage'), customClass: 'wb-message', showClose: true, duration: 3500 })
+    ElMessage.warning({
+      message: t('settings.still-unable-to-write-local-storage'),
+      showClose: true,
+      duration: 3500
+    })
   }
 }
 </script>
@@ -181,7 +207,7 @@ function retryPersist(): void {
 <template>
   <div class="desktop-settings" data-testid="desktop-settings">
     <header class="ds-header">
-      <h2>{{ tr(SETTINGS_ENTRY.title, 'Settings') }}</h2>
+      <h2>{{ t('app.settings') }}</h2>
       <p class="ds-subtitle">{{ t('settings.settings-are-stored-locally-and-work-offline') }}</p>
     </header>
 
@@ -197,18 +223,28 @@ function retryPersist(): void {
           :aria-current="section.id === activeSection ? 'page' : undefined"
           @click="selectSection(section.id)"
         >
-          {{ tr(section.label, sectionEnglish[section.id]) }}
+          {{ sectionLabel(section.id) }}
         </button>
         <div class="ds-theme" role="group" :aria-label="t('settings.appearance-theme')">
           <div class="ds-pref-field">
             <label for="desktop-theme">{{ t('settings.appearance') }}</label>
             <select id="desktop-theme" :value="themeMode" @change="changeTheme">
-              <option v-for="(label, mode) in themes" :key="mode" :value="mode">{{ tr(label, mode === 'system' ? 'System' : mode === 'dark' ? 'Dark' : 'Light') }}</option>
+              <option v-for="(_, mode) in themes" :key="mode" :value="mode">{{
+                mode === 'system'
+                  ? t('settings.theme-system')
+                  : mode === 'dark'
+                    ? t('settings.theme-dark')
+                    : t('settings.theme-light')
+              }}</option>
             </select>
           </div>
           <div class="ds-pref-field">
             <label for="desktop-locale">{{ t('settings.language') }}</label>
-            <select id="desktop-locale" :value="locale" @change="setLocale(($event.target as HTMLSelectElement).value)">
+            <select
+              id="desktop-locale"
+              :value="locale"
+              @change="setLocale(($event.target as HTMLSelectElement).value)"
+            >
               <option value="zh-CN">简体中文</option>
               <option value="en-US">English</option>
             </select>
@@ -216,16 +252,32 @@ function retryPersist(): void {
         </div>
       </nav>
 
-      <section v-show="activeSection === 'manufacturers'" class="ds-section" :aria-label="t('settings.manufacturers')">
+      <section
+        v-show="activeSection === 'manufacturers'"
+        class="ds-section"
+        :aria-label="t('settings.manufacturers')"
+      >
         <h3 class="ds-section-title">{{ t('settings.manufacturers') }}</h3>
         <p class="ds-section-desc">
-          {{ t('settings.only-affects-matching-and-new-entries-disabled-manufacturers-are-excluded') }}
+          {{
+            t('settings.only-affects-matching-and-new-entries-disabled-manufacturers-are-excluded')
+          }}
         </p>
 
         <div v-for="category in PART_CATEGORIES" :key="category" class="ds-category">
           <div class="ds-category-head">
-            <span class="ds-category-label">{{ category === 'resistor' ? t('materials.resistor') : category === 'mlcc' ? t('materials.capacitor') : category === 'inductor' ? t('materials.inductor') : PART_CATEGORY_LABELS[category] }}</span>
-            <span v-if="draft[category].length === 0" class="ds-empty-hint">{{ t('settings.no-manufacturers-selected') }}</span>
+            <span class="ds-category-label">{{
+              category === 'resistor'
+                ? t('materials.resistor')
+                : category === 'mlcc'
+                  ? t('materials.capacitor')
+                  : category === 'inductor'
+                    ? t('materials.inductor')
+                    : PART_CATEGORY_LABELS[category]
+            }}</span>
+            <span v-if="draft[category].length === 0" class="ds-empty-hint">{{
+              t('settings.no-manufacturers-selected')
+            }}</span>
           </div>
           <el-checkbox-group v-model="draft[category]" class="ds-checkbox-group">
             <el-checkbox
@@ -239,7 +291,7 @@ function retryPersist(): void {
         </div>
 
         <footer class="ds-actions">
-          <el-button type="primary" @click="save">{{
+          <el-button type="primary" :disabled="!dirty" @click="save">{{
             conflict ? t('settings.save-my-changes-anyway') : t('settings.save-and-apply')
           }}</el-button>
           <el-button :disabled="!dirty" @click="cancel">{{ t('settings.cancel') }}</el-button>
@@ -248,7 +300,9 @@ function retryPersist(): void {
 
         <p v-if="conflict" data-testid="settings-conflict" role="status">
           {{ t('settings.settings-were-updated-in-another-window-your-changes-have-not') }}
-          <el-button size="small" @click="resetDraft">{{ t('settings.reload-current-settings') }}</el-button>
+          <el-button size="small" @click="resetDraft">{{
+            t('settings.reload-current-settings')
+          }}</el-button>
         </p>
 
         <p v-if="dirty" class="ds-dirty" data-testid="settings-dirty" role="status">
@@ -256,24 +310,39 @@ function retryPersist(): void {
         </p>
         <p v-if="storageHint" class="ds-storage" data-testid="settings-storage" role="status">
           {{ storageHint }}
-          <el-button v-if="canRetryPersist" size="small" text @click="retryPersist"
-            >{{ t('settings.retry-saving') }}</el-button
-          >
+          <el-button v-if="canRetryPersist" size="small" text @click="retryPersist">{{
+            t('settings.retry-saving')
+          }}</el-button>
         </p>
-
       </section>
 
-      <section v-show="activeSection === 'manufacturer-preferences'" class="ds-section" :aria-label="t('settings.manufacturer-preferences')">
+      <section
+        v-show="activeSection === 'manufacturer-preferences'"
+        class="ds-section"
+        :aria-label="t('settings.manufacturer-preferences')"
+      >
         <ManufacturerPreferences v-if="preferencesVisited" ref="manufacturerPreferences" />
       </section>
 
-      <section v-if="activeSection === 'managed-mcp'" class="ds-section ds-mcp" :aria-label="t('settings.mcp-title')">
+      <section
+        v-if="activeSection === 'managed-mcp'"
+        class="ds-section ds-mcp"
+        :aria-label="t('settings.mcp-title')"
+      >
         <ManagedMcpSettings />
       </section>
-      <section v-if="activeSection === 'diagnostics'" class="ds-section" :aria-label="t('settings.diagnostics')">
+      <section
+        v-if="activeSection === 'diagnostics'"
+        class="ds-section"
+        :aria-label="t('settings.diagnostics')"
+      >
         <DiagnosticSettings />
       </section>
-      <section v-if="activeSection === 'shortcuts'" class="ds-section" :aria-label="t('settings.shortcuts')">
+      <section
+        v-if="activeSection === 'shortcuts'"
+        class="ds-section"
+        :aria-label="t('settings.shortcuts')"
+      >
         <ShortcutSettings />
       </section>
       <section
@@ -392,7 +461,7 @@ function retryPersist(): void {
 .ds-section {
   min-width: 0;
   padding: var(--tool-card-padding, 16px);
-  background: var(--tool-wb-surface, var(--el-bg-color, #fff));
+  background: var(--tool-wb-surface, var(--el-bg-color));
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
   border-radius: var(--tool-radius-card, 6px);
   flex: 1;

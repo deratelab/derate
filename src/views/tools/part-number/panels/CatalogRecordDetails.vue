@@ -1,11 +1,13 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
-import { materialViewLabel } from '../materialViewLabel'
+import { t } from '@/composables/useLocale'
+import { categoryText } from '../materialPresentation'
 import { ref } from 'vue'
-import type { CatalogDetail } from '@/features/catalog-records/association'
-import type { LocalCatalogDetail, LocalCatalogRecord } from '@/features/catalog-records/local-catalog'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number/category-labels'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import type { CatalogDetail } from '@/features/materials/catalog-association'
+import type {
+  LocalCatalogDetail,
+  LocalCatalogRecord
+} from '@/features/catalog-records/local-catalog'
+import { canonicalManufacturerName } from '@/domain/part-number'
 import type { CatalogApplicationDetails } from '@/features/materials/material-application'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import {
@@ -43,30 +45,44 @@ const copied = ref('')
 
 function stateLabel(state: string): string {
   switch (state) {
-    case 'matched': return t('materials.state-matched')
-    case 'conflict': return t('materials.state-conflict')
-    case 'unknown': return t('materials.state-unknown')
-    case 'opaque': return t('materials.state-opaque')
-    default: return state
+    case 'matched':
+      return t('materials.state-matched')
+    case 'conflict':
+      return t('materials.state-conflict')
+    case 'unknown':
+      return t('materials.state-unknown')
+    case 'opaque':
+      return t('materials.state-opaque')
+    default:
+      return state
   }
 }
 
 function fieldStateLabel(state: string): string {
   switch (state) {
-    case 'matched': return t('materials.state-matched')
-    case 'conflict': return t('materials.state-conflict')
-    case 'unknown': return t('materials.state-unknown')
-    default: return state
+    case 'matched':
+      return t('materials.state-matched')
+    case 'conflict':
+      return t('materials.state-conflict')
+    case 'unknown':
+      return t('materials.state-unknown')
+    default:
+      return state
   }
 }
 
 function docTypeLabel(docType: string): string {
   switch (docType) {
-    case 'datasheet': return t('materials.doc-type-datasheet')
-    case 'pcn': return t('materials.doc-type-pcn')
-    case 'eol': return t('materials.doc-type-eol')
-    case 'other': return t('materials.doc-type-other')
-    default: return docType
+    case 'datasheet':
+      return t('materials.doc-type-datasheet')
+    case 'pcn':
+      return t('materials.doc-type-pcn')
+    case 'eol':
+      return t('materials.doc-type-eol')
+    case 'other':
+      return t('materials.doc-type-other')
+    default:
+      return docType
   }
 }
 
@@ -110,14 +126,18 @@ function verificationOf(item: CatalogDetail): { verifiedAt?: string; verifiedBy?
 }
 
 function manufacturerDisplay(record: LocalCatalogRecord): string {
-  const raw = typeof record.manufacturerName === 'string' && record.manufacturerName.trim()
-    ? record.manufacturerName
-    : record.mfr
+  const raw =
+    typeof record.manufacturerName === 'string' && record.manufacturerName.trim()
+      ? record.manufacturerName
+      : record.mfr
   return canonicalManufacturerName(raw, record.schemaKey)
 }
 
 function seriesDisplay(record: LocalCatalogRecord): string {
-  const name = typeof record.seriesName === 'string' && record.seriesName.trim() ? record.seriesName.trim() : ''
+  const name =
+    typeof record.seriesName === 'string' && record.seriesName.trim()
+      ? record.seriesName.trim()
+      : ''
   const slug = typeof record.series === 'string' && record.series.trim() ? record.series.trim() : ''
   return name || slug || t('materials.not-provided')
 }
@@ -149,16 +169,20 @@ function https(value: string | null | undefined): boolean {
 }
 
 async function copy(value: string): Promise<void> {
-  copied.value = (await writeTextToClipboard(value)).ok ? t('materials.link-copied') : t('materials.copy-failed')
+  copied.value = (await writeTextToClipboard(value)).ok
+    ? t('materials.link-copied')
+    : t('materials.copy-failed')
 }
 </script>
 
 <template>
   <section class="catalog-details" data-testid="catalog-details">
     <h4 class="catalog-heading">{{ t('materials.catalog-records-and-evidence') }}</h4>
-    <p class="catalog-subnote">{{ t('materials.catalog-records-are-shown-as-is-rule-explanations-only-check') }}</p>
+    <p class="catalog-subnote">{{ t('materials.catalog-evidence-status') }}</p>
     <p v-if="loading" role="status" class="catalog-status">{{ t('materials.loading-record') }}</p>
-    <p v-if="error" role="status" class="catalog-error" data-testid="catalog-detail-error">{{ error }}</p>
+    <p v-if="error" role="status" class="catalog-error" data-testid="catalog-detail-error">{{
+      error
+    }}</p>
     <p v-if="page && !page.totalCount" class="catalog-status" data-testid="catalog-detail-empty">
       {{ t('materials.no-complete-identity-record-in-this-snapshot') }}
     </p>
@@ -167,7 +191,11 @@ async function copy(value: string): Promise<void> {
       class="catalog-warning"
       data-testid="catalog-multiple-identities"
     >
-      {{ tr(`存在 ${page.catalogIdentityCount} 个独立身份，未自动择一。`, `${page.catalogIdentityCount} distinct identities; none selected automatically.`) }}
+      {{
+        t('materials.distinct-identities-none-selected-automatically', {
+          catalogIdentityCount: String(page.catalogIdentityCount)
+        })
+      }}
     </p>
 
     <article
@@ -181,31 +209,33 @@ async function copy(value: string): Promise<void> {
           <h5 class="catalog-record-title">
             <span class="catalog-mono">{{ recordOf(item).mpn }}</span>
             <span class="catalog-sep">·</span>
-            <span>{{ materialViewLabel(PART_CATEGORY_LABELS[recordOf(item).schemaKey]) }}</span>
+            <span>{{ categoryText(recordOf(item).schemaKey) }}</span>
           </h5>
           <el-tag :type="recordOf(item).status === 'verified' ? 'success' : 'info'" size="small">
-            {{ recordOf(item).status === 'verified' ? t('materials.verified-record') : t('materials.draft') }}
+            {{
+              recordOf(item).status === 'verified'
+                ? t('materials.verified-record')
+                : t('materials.draft')
+            }}
           </el-tag>
         </header>
-
-        <p class="catalog-disclaimer">{{ t('materials.source-local-catalog-1-0-package-sha-256-indicates-integrity') }}</p>
         <p
           v-if="isIcSchemaKey(recordOf(item).schemaKey)"
           class="catalog-ic-boundary"
           data-testid="ic-readonly-boundary"
         >
-          {{ t('materials.this-category-displays-identity-parameters-and-manufacturer-evidence-only-it') }}
+          {{
+            t(
+              'materials.this-category-displays-identity-parameters-and-manufacturer-evidence-only-it'
+            )
+          }}
         </p>
 
-        <el-descriptions
-          :column="1"
-          size="small"
-          border
-          class="catalog-desc"
-          :label-width="92"
-        >
+        <el-descriptions :column="1" size="small" border class="catalog-desc" :label-width="92">
           <template v-if="isIcSchemaKey(recordOf(item).schemaKey) || !embedded">
-            <el-descriptions-item :label="t('materials.manufacturer')">{{ manufacturerDisplay(recordOf(item)) }}</el-descriptions-item>
+            <el-descriptions-item :label="t('materials.manufacturer')">{{
+              manufacturerDisplay(recordOf(item))
+            }}</el-descriptions-item>
             <el-descriptions-item :label="t('materials.model-series')">
               {{ seriesDisplay(recordOf(item)) }}
             </el-descriptions-item>
@@ -228,19 +258,26 @@ async function copy(value: string): Promise<void> {
             {{
               verificationOf(item)?.verifiedAt
                 ? formatLocalDateTime(verificationOf(item)?.verifiedAt)
-                : t('materials.unverified-2')
+                : t('materials.unverified-status')
             }}
           </el-descriptions-item>
           <el-descriptions-item
             v-if="showSummaryLine(recordOf(item))"
-            :label="isIcSchemaKey(recordOf(item).schemaKey) ? t('materials.specification-summary') : t('materials.catalog-summary')"
+            :label="
+              isIcSchemaKey(recordOf(item).schemaKey)
+                ? t('materials.specification-summary')
+                : t('materials.catalog-summary')
+            "
           >
             <span data-testid="catalog-specs-summary">{{ specsSummaryText(recordOf(item)) }}</span>
           </el-descriptions-item>
         </el-descriptions>
 
         <div
-          v-if="isIcSchemaKey(recordOf(item).schemaKey) && resolveCatalogDisplayFields(recordOf(item)).length"
+          v-if="
+            isIcSchemaKey(recordOf(item).schemaKey) &&
+            resolveCatalogDisplayFields(recordOf(item)).length
+          "
           class="catalog-subblock"
           data-testid="ic-display-fields"
         >
@@ -258,7 +295,9 @@ async function copy(value: string): Promise<void> {
 
         <div class="catalog-subblock">
           <h5 class="catalog-subblock-title">{{ t('materials.manufacturer-evidence') }}</h5>
-          <p v-if="!evidenceOf(item).length" class="catalog-muted">{{ t('materials.no-evidence-provided') }}</p>
+          <p v-if="!evidenceOf(item).length" class="catalog-muted">{{
+            t('materials.no-evidence-provided')
+          }}</p>
           <article
             v-for="(proof, idx) in evidenceOf(item)"
             :key="proof.docId + ':' + proof.pageNo + ':' + idx"
@@ -266,14 +305,24 @@ async function copy(value: string): Promise<void> {
             data-testid="catalog-evidence"
           >
             <p class="catalog-evidence-meta">
-              <span>{{ tr(`资料 ${proof.docId} · 第 ${proof.pageNo} 页`, `Document ${proof.docId} · Page ${proof.pageNo}`) }}</span>
+              <span>{{
+                t('materials.document-page', {
+                  docId: String(proof.docId),
+                  pageNo: String(proof.pageNo)
+                })
+              }}</span>
               <el-tag :type="proof.needsRecheck ? 'warning' : 'info'" size="small">
-                {{ proof.needsRecheck ? t('materials.review-required') : t('materials.not-flagged-for-review') }}
+                {{
+                  proof.needsRecheck
+                    ? t('materials.review-required')
+                    : t('materials.not-flagged-for-review')
+                }}
               </el-tag>
             </p>
             <p class="catalog-evidence-text">{{ proof.locatorText }}</p>
             <p v-if="proof.coveredFields.length" class="catalog-muted">
-              {{ t('materials.covered-fields') }}{{
+              {{ t('materials.covered-fields')
+              }}{{
                 proof.coveredFields
                   .map((field) => {
                     const label = catalogFieldLabel(field)
@@ -287,8 +336,9 @@ async function copy(value: string): Promise<void> {
 
         <div class="catalog-subblock">
           <h5 class="catalog-subblock-title">{{ t('materials.related-documents') }}</h5>
-          <p class="catalog-disclaimer">{{ t('materials.document-sha-256-is-a-metadata-declaration-contents-have-not') }}</p>
-          <p v-if="!documentsOf(item).length" class="catalog-muted">{{ t('materials.no-related-documents-provided') }}</p>
+          <p v-if="!documentsOf(item).length" class="catalog-muted">{{
+            t('materials.no-related-documents-provided')
+          }}</p>
           <div
             v-for="doc in documentsOf(item)"
             :key="doc.id"
@@ -323,12 +373,15 @@ async function copy(value: string): Promise<void> {
         <span>{{ t('materials.field-verification') }}</span>
         <el-tag
           size="small"
-          :type="item.state === 'matched' ? 'success' : item.state === 'conflict' ? 'danger' : 'info'"
+          :type="
+            item.state === 'matched' ? 'success' : item.state === 'conflict' ? 'danger' : 'info'
+          "
         >
           {{ stateLabel(item.state) }}
         </el-tag>
         <span class="catalog-rule-source">
-          {{ t('materials.rule-source') }}{{
+          {{ t('materials.rule-source')
+          }}{{
             item.rule
               ? item.rule.source === 'rule-generated'
                 ? t('materials.local-rule-generated')
@@ -339,7 +392,9 @@ async function copy(value: string): Promise<void> {
       </p>
 
       <details class="catalog-advanced" data-testid="catalog-advanced-details">
-        <summary class="catalog-advanced-summary">{{ t('materials.advanced-checks-and-raw-data') }}</summary>
+        <summary class="catalog-advanced-summary">{{
+          t('materials.advanced-checks-and-raw-data')
+        }}</summary>
         <div class="catalog-advanced-body">
           <el-descriptions :column="1" size="small" border class="catalog-desc" :label-width="104">
             <el-descriptions-item :label="t('materials.package-sha-256')">
@@ -358,7 +413,9 @@ async function copy(value: string): Promise<void> {
           </div>
 
           <div v-if="item.fields.length" class="catalog-subblock">
-            <div class="catalog-subblock-title">{{ t('materials.rule-and-catalog-raw-value-comparison') }}</div>
+            <div class="catalog-subblock-title">{{
+              t('materials.rule-and-catalog-raw-value-comparison')
+            }}</div>
             <div class="catalog-table-scroll">
               <el-table
                 :data="[...item.fields]"
@@ -368,7 +425,11 @@ async function copy(value: string): Promise<void> {
               >
                 <el-table-column prop="field" :label="t('materials.field')" min-width="180" />
                 <el-table-column prop="rule" :label="t('materials.rule-value')" min-width="110" />
-                <el-table-column prop="fact" :label="t('materials.raw-catalog-value')" min-width="110" />
+                <el-table-column
+                  prop="fact"
+                  :label="t('materials.raw-catalog-value')"
+                  min-width="110"
+                />
                 <el-table-column :label="t('materials.relation')" width="84">
                   <template #default="{ row }">
                     {{ fieldStateLabel(row.state) }}
@@ -379,18 +440,32 @@ async function copy(value: string): Promise<void> {
           </div>
 
           <div v-if="rawCatalogParameters(recordOf(item)).length" class="catalog-subblock">
-            <div class="catalog-subblock-title">{{ t('materials.raw-values-in-canonical-units') }}</div>
+            <div class="catalog-subblock-title">{{
+              t('materials.raw-values-in-canonical-units')
+            }}</div>
             <div class="catalog-table-scroll">
               <el-table :data="rawCatalogParameters(recordOf(item))" size="small" border>
-                <el-table-column prop="field" :label="t('materials.canonical-field')" min-width="200" />
-                <el-table-column prop="value" :label="t('materials.raw-value-in-canonical-units')" min-width="140" />
+                <el-table-column
+                  prop="field"
+                  :label="t('materials.canonical-field')"
+                  min-width="200"
+                />
+                <el-table-column
+                  prop="value"
+                  :label="t('materials.raw-value-in-canonical-units')"
+                  min-width="140"
+                />
               </el-table>
             </div>
           </div>
 
           <div class="catalog-subblock">
-            <div class="catalog-subblock-title">{{ t('materials.read-only-original-record-json') }}</div>
-            <pre class="catalog-json">{{ JSON.stringify(item.detail ?? item.localCatalogItem, null, 2) }}</pre>
+            <div class="catalog-subblock-title">{{
+              t('materials.read-only-original-record-json')
+            }}</div>
+            <pre class="catalog-json">{{
+              JSON.stringify(item.detail ?? item.localCatalogItem, null, 2)
+            }}</pre>
           </div>
         </div>
       </details>

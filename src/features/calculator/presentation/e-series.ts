@@ -1,11 +1,25 @@
-import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
-import { parsePower } from '@/shared/units/component-units'
+import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number'
+import { parsePower } from '@/shared/units'
 import { selectResistorPowerTier, type QuantizedPowerTier } from '@/domain/electrical'
 
-export { type ESeriesName, E12, E24, E96, E_SERIES_TABLES, type ESeriesQuantization, quantizeESeries, STANDARD_CAPACITOR_VOLTAGES_V, recommendCapacitorVoltageV, type QuantizedPowerTier } from '@/domain/electrical'
+export {
+  type ESeriesName,
+  E12,
+  E24,
+  E96,
+  E_SERIES_TABLES,
+  type ESeriesQuantization,
+  quantizeESeries,
+  STANDARD_CAPACITOR_VOLTAGES_V,
+  recommendCapacitorVoltageV,
+  type QuantizedPowerTier
+} from '@/domain/electrical'
 
 /** 保持规格表单现有的有序封装档及功率文本解析。 */
-export function quantizeResistorPowerTier(actualW: number, derating = 2): QuantizedPowerTier | null {
+export function quantizeResistorPowerTier(
+  actualW: number,
+  derating = 2
+): QuantizedPowerTier | null {
   function* ratings() {
     for (const option of PACKAGE_POWER_OPTIONS) yield { option, ratedW: parsePower(option) }
   }

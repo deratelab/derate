@@ -1,0 +1,100 @@
+.calc-card,
+.details {
+  padding: 12px 14px;
+  background: var(--el-bg-color);
+  border: 1px solid var(--el-border-color-light);
+  border-radius: var(--tool-radius-card);
+}
+
+.card-head h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.mode-switch {
+  display: inline-flex;
+  overflow: hidden;
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--tool-radius-control);
+}
+
+.mode-switch button {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+  cursor: pointer;
+  background: var(--el-fill-color-blank);
+  border: 0;
+}
+
+.mode-switch button[aria-selected='true'] {
+  color: var(--tool-wb-accent-contrast);
+  background: var(--el-color-primary);
+}
+
+.calc-field {
+  display: grid;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+}
+
+.control {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.control input {
+  width: 104px;
+  min-width: 0;
+}
+
+.unit {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}
+
+.chip-btn {
+  min-height: 28px;
+  padding: 3px 9px;
+  font-size: 12px;
+  color: var(--el-text-color-primary);
+  cursor: pointer;
+  background: var(--el-fill-color-blank);
+  border: 1px solid var(--el-border-color);
+  border-radius: var(--tool-radius-control);
+}
+
+.lock-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--el-text-color-regular);
+  cursor: pointer;
+}
+
+.slot-card {
+  display: grid;
+  padding: 10px 12px;
+  background: var(--el-fill-color-blank);
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: var(--tool-radius-card);
+  gap: 8px;
+}
+
+.slot-inputs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 14px;
+}
+
+.slot-meta {
+  display: grid;
+  gap: 2px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+}

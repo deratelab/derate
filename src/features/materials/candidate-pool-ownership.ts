@@ -1,5 +1,5 @@
 import type { LocalCatalogRules } from '@/features/catalog-records/local-catalog-projection'
-import { holdLocalCatalogDetails } from '@/infrastructure/catalog/read'
+import { holdLocalCatalogDetails } from '@/features/catalog/read'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import type { BusinessComputationPort } from './worker-client'
 import type { BusinessRunView } from './engine'
@@ -25,9 +25,6 @@ export class CandidatePoolOwnership {
   get(rowId: string): OwnedPool | undefined {
     return this.rowPools.get(rowId)
   }
-  view(rowId: string): BusinessRunView | null {
-    return this.get(rowId)?.view ?? null
-  }
   hasDetailLease(runId: string): boolean {
     return this.detailLeases.has(runId)
   }
@@ -45,7 +42,8 @@ export class CandidatePoolOwnership {
   retire(runId: string): Promise<void> {
     const existing = this.retirements.get(runId)
     if (existing) return existing
-    const release = Promise.resolve().then(() => this.computation.release(runId))
+    const release = Promise.resolve()
+      .then(() => this.computation.release(runId))
       .finally(async () => {
         try {
           const releaseDetail = this.detailLeases.get(runId)
@@ -74,7 +72,7 @@ export class CandidatePoolOwnership {
     return this.pending()
   }
   async releaseRow(rowId: string): Promise<void> {
-    const view = this.view(rowId)
+    const view = this.rowPools.get(rowId)?.view
     if (!view) return
     this.rowPools.delete(rowId)
     await this.retire(view.id)

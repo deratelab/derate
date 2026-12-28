@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t, tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { computed, reactive, watch } from 'vue'
 import { createCandidateGroupView, type CandidateGroupView } from './ui-run'
 import type { UiCandidateGroup } from './ui-run'
@@ -56,10 +56,14 @@ function toggleGroup(key: CandidateGroupKey): void {
 }
 function groupLabel(key: CandidateGroupKey): string {
   switch (key) {
-    case 'exact': return t('materials.group-exact')
-    case 'compatible': return t('materials.group-compatible')
-    case 'reference': return t('materials.group-reference')
-    case 'preference-excluded': return t('materials.group-preference-excluded')
+    case 'exact':
+      return t('materials.group-exact')
+    case 'compatible':
+      return t('materials.group-compatible')
+    case 'reference':
+      return t('materials.group-reference')
+    case 'preference-excluded':
+      return t('materials.group-preference-excluded')
   }
 }
 </script>
@@ -81,7 +85,13 @@ function groupLabel(key: CandidateGroupKey): string {
       >
         <span aria-hidden="true">{{ expanded.has(group.key) ? '▾' : '▸' }}</span>
         <span>{{ groupLabel(group.key) }}</span>
-        <span>（{{ complete ? group.count : tr('已可用 ' + group.count + '，总数未知', group.count + ' available; total unknown') }}）</span>
+        <span
+          >（{{
+            complete
+              ? group.count
+              : t('materials.available-group-unknown-total', { count: String(group.count) })
+          }}）</span
+        >
       </button>
       <CandidateResults
         v-if="expanded.has(group.key)"
@@ -126,7 +136,7 @@ function groupLabel(key: CandidateGroupKey): string {
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
   text-align: left;
   cursor: pointer;
-  background: var(--tool-wb-surface, var(--el-bg-color, #fff));
+  background: var(--tool-wb-surface, var(--el-bg-color));
   border: 0;
   border-radius: inherit;
 }

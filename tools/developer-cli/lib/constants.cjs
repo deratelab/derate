@@ -14,25 +14,26 @@ const APP_ROOT = path.resolve(__dirname, '..', '..', '..')
 const PROFILES = ['fast', 'affected', 'e2e', 'closeout']
 
 /** E2E suite → 当前真实浏览器入口；品类案例统一由 routing 承接，本地器件库维护页由 catalog 承接。 */
-const E2E_SUITES = {
-  routing: 'tools/part-number-routing/verify-browser.cjs',
-  workbench: 'tools/part-number-routing/verify-browser-workbench.cjs',
-  catalog: 'tools/part-number-routing/verify-browser-catalog-maintenance.cjs'
-}
+const E2E_SUITES = Object.fromEntries(['routing','workbench','catalog','locales','managed-mcp','material-diagnostics'].map(s=>[s,s]))
 
 /** cold suite → 原独立进程脚本（routing 为 generic 电阻首请求；无 MLCC 专项 cold）。 */
-const COLD_SUITES = {
-  routing: 'tools/part-number-routing/verify-process-cold.cjs',
-  inductor: 'tools/part-number-routing/verify-inductor-process-cold.cjs',
-  resistor: 'tools/part-number-routing/verify-resistor-process-cold.cjs'
-}
+const COLD_SUITES = Object.fromEntries(['routing','inductor','resistor'].map(s=>[s,'tools/part-number-routing/verify-process-cold.cjs']))
 
 /** E2E suite → 脚本产出的 receipt 文件名（默认 RUN_DIR 下）。 */
 const E2E_RECEIPT = {
   routing: 'browser-receipt.json',
   workbench: 'browser-workbench-receipt.json',
-  catalog: 'browser-catalog-receipt.json'
+  catalog: 'browser-catalog-receipt.json',
+  locales: 'browser-locales-receipt.json',
+  'managed-mcp': 'browser-managed-mcp-receipt.json',
+  'material-diagnostics': 'browser-material-diagnostics-receipt.json'
 }
+
+/** Project receipt files; workbench's independent journeys each produce evidence. */
+const E2E_RECEIPTS = Object.fromEntries(Object.entries(E2E_RECEIPT).map(([project, file]) => [
+  project,
+  project === 'workbench' ? [file, ...['files', 'desktop-tools', 'matching-presentation'].map(scope => 'browser-workbench-' + scope + '-receipt.json')] : [file]
+]))
 
 /** cold suite → 脚本产出的 receipt 文件名（默认 RUN_DIR 下）。 */
 const COLD_RECEIPT = {
@@ -93,6 +94,7 @@ const STATUS = {
 /** 本地可执行入口（相对 APP_ROOT）。 */
 const BIN = {
   node: process.execPath,
+  playwright: path.join(APP_ROOT,'node_modules','@playwright','test','cli.js'),
   vitest: path.join(APP_ROOT, 'node_modules', 'vitest', 'vitest.mjs'),
   eslint: path.join(APP_ROOT, 'node_modules', 'eslint', 'bin', 'eslint.js'),
   tscTools: path.join(APP_ROOT, 'node_modules', 'typescript', 'bin', 'tsc'),
@@ -104,7 +106,7 @@ const BIN = {
 const REQUIRED_DEPS = {
   fast: ['vitest'],
   affected: ['vitest'],
-  e2e: ['vitest', 'playwright', 'exceljs'],
+  e2e: ['@playwright/test', 'playwright', 'exceljs'],
   closeout: ['vitest', 'esbuild']
 }
 
@@ -113,6 +115,7 @@ module.exports = {
   PROFILES,
   E2E_SUITES,
   E2E_RECEIPT,
+  E2E_RECEIPTS,
   COLD_SUITES,
   COLD_RECEIPT,
   PLAN_STEP_TYPES,

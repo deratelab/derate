@@ -1,4 +1,3 @@
-import { canonicalRuleBindingPath } from '../rule-binding-path'
 /**
  * 统一维护入口：一次命令串起「来源准备 → 独立 corpus 验证 → 字段投影 →
  * Catalog Proposal → evaluator / parser 内存验证」，并产出一次维护账单。
@@ -24,6 +23,8 @@ import type { PartCategory, PartDatabaseEntry } from '../../../src/domain/part-n
 import type { CandidateRequest } from '../../../src/domain/part-number/request'
 import { createAllEnabledPolicySnapshot } from '../../../src/domain/part-number/manufacturer-policy'
 import { buildCatalogProposal } from '../catalog-proposal'
+import { loadSupplement, type SupplementalSource } from '../field-defaults-override'
+import { buildScienticCatalogProposal } from '../scientic-catalog-proposal'
 import { readReplayFile } from '../evidence-paths'
 import { prepareSeriesImport, readManifestFile } from '../prepare'
 import { sourceBatchAdapterByProfile } from '../source-batch'
@@ -135,7 +136,7 @@ export function parserComparisonCompleted(
   return parserResult !== null && parserResult.notApplicable === null && independentExpectationPresent
 }
 
-/** 语义指纹要绑定的实现身份（相对 frontend-tauri）。 */
+/** 语义指纹要绑定的实现身份（相对仓库根目录）。 */
 const IMPLEMENTATION_FILES: readonly string[] = [
   // 离线 proposal 输入由调用方显式注入（不再内置静态 catalog 文件）
   'src/domain/part-number/types.ts',
@@ -143,6 +144,23 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   // 实际使用的 V2 decoder / evaluator 与明确的事实资格
   'src/domain/part-number/rule-core/business-parser.ts',
   'src/domain/part-number/rule-core/business-assets.ts',
+  'src/domain/part-number/rule-core/descriptions.ts',
+  'src/domain/part-number/rule-core/index.ts',
+  'src/domain/part-number/rule-core/types.ts',
+  'src/domain/part-number/rule-core/registry.ts',
+  'src/domain/part-number/rule-core/budget.ts',
+  'src/domain/part-number/rule-core/gr-ag.ts',
+  'src/domain/part-number/rule-core/mlcc-cctc.ts',
+  'src/domain/part-number/rule-core/defaults.ts',
+  'src/domain/part-number/categories/resistor/encoding.ts',
+  'src/domain/part-number/categories/resistor/expansion-policy.ts',
+  'src/shared/units/scale.ts',
+  'src/domain/part-number/categories/inductor/dcr.ts',
+  'src/domain/part-number/categories/inductor/spec.ts',
+  'src/shared/catalog/index.ts',
+  'src/shared/labels/index.ts',
+  'src/shared/units/index.ts',
+  'src/shared/immutable/index.ts',
   'src/domain/part-number/rule-core/business-identities.ts',
   'src/domain/part-number/rule-core/capabilities.ts',
   'src/domain/part-number/rule-core/pattern-matcher.ts',
@@ -157,11 +175,10 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   'src/features/catalog-records/record-facts.ts',
   'src/domain/part-number/request.ts',
   'src/domain/part-number/manufacturer-policy.ts',
-  'src/features/materials/part-number/catalog-authority.ts',
   // V2 comparison semantics and typed projections
   'src/domain/part-number/categories/resistor/semantics.ts',
-  'src/features/materials/part-number/categories/inductor/semantics.ts',
-  'src/features/materials/part-number/categories/mlcc/semantics.ts',
+  'src/domain/part-number/categories/inductor/semantics.ts',
+  'src/domain/part-number/categories/mlcc/semantics.ts',
   'src/features/materials/part-number/categories/resistor/projection.ts',
   'src/features/materials/part-number/categories/inductor/projection.ts',
   'src/features/materials/part-number/categories/mlcc/projection.ts',
@@ -177,18 +194,19 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   'src/domain/part-number/categories/resistor/spec.ts',
   'src/domain/part-number/categories/resistor/voltage-reference.ts',
   'src/domain/part-number/categories/resistor/gr-voltage-table.ts',
-  'src/features/materials/part-number/categories/mlcc/spec.ts',
+  'src/domain/part-number/categories/mlcc/spec.ts',
   'src/domain/part-number/rule-core/semantics.ts',
   'src/domain/part-number/rules/mlcc/cctc-tcc-matrix.ts',
   'tools/part-number-series-import/prepare.ts',
-  'tools/part-number-series-import/rule-binding-path.ts',
   'tools/part-number-series-import/evidence-paths.ts',
   'tools/part-number-series-import/source-batch.ts',
   'tools/part-number-series-import/catalog-proposal.ts',
   'tools/part-number-series-import/field-defaults-override.ts',
   'tools/part-number-series-import/scientic-catalog-proposal.ts',
   'tools/part-number-series-import/types.ts',
+  'tools/part-number-series-import/cli/runtime.ts',
   'tools/part-number-series-import/cli/series-import.cjs',
+  'tools/shared/cli-bundle.cjs',
   'tools/part-number-series-import/workflow/recipe.ts',
   'tools/part-number-series-import/workflow/config-registry.ts',
   'tools/part-number-series-import/workflow/config-validation.ts',
@@ -539,7 +557,7 @@ export function runWorkflow(input: WorkflowRunInput): WorkflowReport {
     // R2：配置必须被真实验证（身份 / runtime 引用 / preset / 字段映射）
     validateSeriesConfig(config, report, (relative) => path.resolve(frontendRoot, relative))
     // 被消费的 runtime 实现也是依赖：它变了同样必须升 Level 3
-    consumedCodeCandidates.push(canonicalRuleBindingPath(config.runtimeBinding.adapterPath))
+    consumedCodeCandidates.push(config.runtimeBinding.adapterPath)
     if (!config.templateAvailable) gaps.push(`系列 ${seriesKey} 无展示模板：字段齐备仍可能 DEFERRED`)
     category = config.category
 
@@ -597,32 +615,14 @@ export function runWorkflow(input: WorkflowRunInput): WorkflowReport {
     if (profile !== SCIENTIC_BATCH_PROFILE) {
       throw new WorkflowError(`batch profile ${profile} 尚无 proposal 能力：统一入口不得静默缺失该环节`)
     }
-    const scienticProposal = require(
-      path.join(frontendRoot, 'tools', 'part-number-series-import', 'scientic-catalog-proposal.ts')
-    ) as {
-      buildScienticCatalogProposal: (
-        root: string,
-        entries: unknown[],
-        options?: { supplements?: unknown[] }
-      ) => {
-        counts: Record<string, number>
-        applied: false
-        resolutionFingerprint?: string
-        entries?: unknown[]
-      }
-    }
+    // Static sibling imports share the CLI's single module graph and supplement verifier instance.
     const catalogEntries = input.catalogEntries
-    let supplements: unknown[] = []
+    let supplements: SupplementalSource[] = []
     if (recipe.supplements && recipe.supplements.length > 0) {
-      const fieldDefaultsOverride = require(
-        path.join(frontendRoot, 'tools', 'part-number-series-import', 'field-defaults-override.ts')
-      ) as { loadSupplement: (root: string, file: string) => unknown }
-      supplements = recipe.supplements.map((file) =>
-        fieldDefaultsOverride.loadSupplement(frontendRoot, resolveFromRecipe(file))
-      )
+      supplements = recipe.supplements.map((file) => loadSupplement(frontendRoot, resolveFromRecipe(file)))
       gaps.push('batch 路径显式传入 supplements：沿用 SC-4 消费路径')
     }
-    const proposal = scienticProposal.buildScienticCatalogProposal(frontendRoot, [...catalogEntries], {
+    const proposal = buildScienticCatalogProposal(frontendRoot, [...catalogEntries], {
       supplements
     })
     write('catalog-proposal.json', proposal)
@@ -632,7 +632,7 @@ export function runWorkflow(input: WorkflowRunInput): WorkflowReport {
     resolutionFingerprint = proposal.resolutionFingerprint ?? null
     inMemoryEntries = buildInMemoryEntries(
       catalogEntries,
-      (proposal.entries ?? []) as Array<Record<string, unknown>>
+      (proposal.entries ?? []) as unknown as Array<Record<string, unknown>>
     )
     // batch：只检查提案中确实进入 catalog 的条目，类别取自条目自身（不硬编码 mlcc）
     const inMemory = inMemoryEntries
@@ -929,7 +929,11 @@ export function runEvaluatorCheck(
   if (entries === null) return null
   try {
     const proposalPn = new Set(entries.filter((entry) => entry.inProposal).map((entry) => entry.partNumber))
-    const factsInput = entries.map(({ inProposal: _inProposal, ...entry }) => entry)
+    const factsInput = entries.map((entry) => {
+      const fact = { ...entry }
+      delete fact.inProposal
+      return fact
+    })
     const digestInput = factsInput.map((entry) => ({
       partNumber: entry.partNumber,
       manufacturer: entry.manufacturer,

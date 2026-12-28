@@ -109,10 +109,34 @@ describe('DCR 解析 parseDcr', () => {
 })
 
 describe('电流解析 parseCurrent', () => {
-  it('支持额定/饱和电流前缀与裸数值', () => {
+  it('支持额定/饱和/温升电流前缀与 A/mA/µA/μA/uA 单位', () => {
     expect(parseCurrent('额定电流：3.5A')).toBeCloseTo(3.5, 12)
     expect(parseCurrent('0.85A')).toBeCloseTo(0.85, 12)
+    expect(parseCurrent('500mA')).toBeCloseTo(0.5, 12)
+    expect(parseCurrent('500 mA')).toBeCloseTo(0.5, 12)
+    expect(parseCurrent('Irated 500mA')).toBeCloseTo(0.5, 12)
+    expect(parseCurrent('Isat: 1200mA')).toBeCloseTo(1.2, 12)
+    expect(parseCurrent('饱和电流：250mA')).toBeCloseTo(0.25, 12)
+    expect(parseCurrent('250uA')).toBeCloseTo(0.00025, 12)
+    expect(parseCurrent('250µA')).toBeCloseTo(0.00025, 12)
+    expect(parseCurrent('250μA')).toBeCloseTo(0.00025, 12)
     expect(parseCurrent('')).toBe(0)
+  })
+
+  it('拒绝负值、零值、非电流后缀与料号后缀误识别', () => {
+    expect(parseCurrent('-500mA')).toBe(0)
+    expect(parseCurrent('- 500mA')).toBe(0)
+    expect(parseCurrent('0mA')).toBe(0)
+    expect(parseCurrent('0A')).toBe(0)
+    expect(parseCurrent('LM317A')).toBe(0)
+    expect(parseCurrent('74HC04MA')).toBe(0)
+    expect(parseCurrent('100mAh')).toBe(0)
+    expect(parseCurrent(`${'9'.repeat(400)}A`)).toBe(0)
+  })
+
+  it('全角电流原子支持 uA/mA/A 映射', () => {
+    expect(normalizeSpecAtomWidth('５００ｍＡ')).toBe('500mA')
+    expect(normalizeSpecAtomWidth('２５０ｕＡ')).toBe('250uA')
   })
 })
 

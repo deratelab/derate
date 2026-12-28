@@ -1,10 +1,36 @@
+import { t } from '@/composables/useLocale'
 import { classDTopologies } from '@/domain/electrical'
 
 export const classDFilters = {
-  single: { name: '单端 SE', ...classDTopologies.single },
-  differential: { name: '桥接 · 跨线电容', ...classDTopologies.differential },
-  ground: { name: '桥接 · 对地电容', ...classDTopologies.ground },
-  hybrid: { name: '桥接 · 混合', ...classDTopologies.hybrid }
+  single: {
+    get name() {
+      return t('calculator.single-ended-se')
+    },
+    ...classDTopologies.single
+  },
+  differential: {
+    get name() {
+      return t('calculator.bridge-differential-capacitance')
+    },
+    ...classDTopologies.differential
+  },
+  ground: {
+    get name() {
+      return t('calculator.bridge-shunt-capacitance')
+    },
+    ...classDTopologies.ground
+  },
+  hybrid: {
+    get name() {
+      return t('calculator.bridge-mixed')
+    },
+    ...classDTopologies.hybrid
+  }
 } as const
 
-export { classDResponse, referenceClassDParts, type ClassDTopology, type ClassDResponse } from '@/domain/electrical'
+export {
+  classDResponse,
+  referenceClassDParts,
+  type ClassDTopology,
+  type ClassDResponse
+} from '@/domain/electrical'

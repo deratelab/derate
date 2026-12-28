@@ -9,14 +9,21 @@
  * - 仅当没有已解析标签维度时，标量 `satCurrent` 走 capability fallback 且**只写 `effective`**；
  * - 缺省字段不写回请求（未输入即不构成约束）；`spec.raw` 不进入任何约束或文本 token。
  */
-import type { CurrentRequest } from '@/domain/part-number/capability-model'
-import { currentDimensionLabel, parseCurrentAmps } from '@/domain/part-number/capability-model'
+import {
+  currentDimensionLabel,
+  parseCurrentAmps,
+  parseDcrField,
+  type CurrentRequest,
+  type InductorSpec,
+  type ParsedParam,
+  type RequestContext
+} from '@/domain/part-number'
 import type { CategoryRequestFields } from '@/features/materials/part-number/category-contract'
-import { applyRequestContext, firstNamedParams } from '@/features/materials/part-number/field-semantics'
-import type { RequestContext } from '@/domain/part-number/request'
-import { parseDcrValue, parseInductance } from '@/shared/units/component-units'
-import type { ParsedParam, PartDatabaseEntry } from '@/domain/part-number/types'
-import type { InductorSpec } from './spec'
+import {
+  applyRequestContext,
+  firstNamedParams
+} from '@/features/materials/part-number/field-semantics'
+import { parseInductance } from '@/shared/units'
 
 /** 投影所需的最小已解析上下文（结构上兼容 `SearchQuery`） */
 export interface InductorTypedContext {
@@ -74,36 +81,6 @@ export type InductorParamEntry =
   | { field: 'dcr'; display: string; value: number }
   | { field: 'current'; display: string; value: CurrentRequest }
 
-// Keep one label when a structured column already identifies the DCR value.
-export function dcrFieldAtom(text: string): string {
-  return text.trim().replace(/^(?:DCR|直流电阻)\s*[:：=]?\s*/i, '').replace(/\s+(m?Ω)$/i, '$1')
-}
-
-export function parseDcrField(text: string): number | null {
-  const value = parseDcrValue(dcrFieldAtom(text))
-  return value > 0 ? value : null
-}
-
-/** Shared source diagnostic; a text zero or a missing DCR is not a catalog zero. */
-export function inductorDcrWarning(entry: PartDatabaseEntry, invalidDcr = false): 'zero-dcr' | 'invalid-dcr' | null {
-  if (entry.category !== 'inductor') return null
-  const value = entry.catalogInductorFacts?.dcrOhm
-  if (
-    invalidDcr ||
-    (value !== undefined && value !== null &&
-      (typeof value !== 'number' || !Number.isFinite(value) || value < 0))
-  ) return 'invalid-dcr'
-  return value === 0 ? 'zero-dcr' : null
-}
-export function readInductorDcr(entry: PartDatabaseEntry): number | null {
-  if (entry.catalogInductorFacts !== undefined) {
-    const value = entry.catalogInductorFacts.dcrOhm
-    return value !== null && Number.isFinite(value) && value >= 0 ? value : null
-  }
-  if (entry.localCatalog) return null
-  return parseDcrField(entry.specs.dcr ?? '')
-}
-
 /** Package is a two-dimensional footprint. A three-axis L×W×T rule fact must not become a hard package constraint. */
 function isFootprintPackage(value: string): boolean {
   const normalized = value.trim()
@@ -113,9 +90,7 @@ function isFootprintPackage(value: string): boolean {
 }
 
 /** 正式 parser 参数 → 有序字段条目（四维电流按已知标签名，不猜维度） */
-export function readInductorParamSequence(
-  params: readonly ParsedParam[]
-): InductorParamEntry[] {
+export function readInductorParamSequence(params: readonly ParsedParam[]): InductorParamEntry[] {
   const entries: InductorParamEntry[] = []
   const current: CurrentRequest = {}
   for (const param of params) {
@@ -161,12 +136,15 @@ export function readInductorParams(params: readonly ParsedParam[]): InductorPara
   const fields: InductorParamFields = {}
   const first = firstNamedParams(params)
   const preferred = (primary: string, alias: string): ParsedParam | undefined =>
-    first.find(param => param.name === primary && param.value?.trim()) ?? first.find(param => param.name === alias)
-  const selected = [preferred('电感量', '感值'), preferred('尺寸', '封装'),
-    ...first.filter(param => param.name === '精度' || param.name === 'DCR'),
+    first.find((param) => param.name === primary && param.value?.trim()) ??
+    first.find((param) => param.name === alias)
+  const selected = [
+    preferred('电感量', '感值'),
+    preferred('尺寸', '封装'),
+    ...first.filter((param) => param.name === '精度' || param.name === 'DCR'),
     // 电流维度的旧策略为首个有效值；独立于标量参数的首项/别名优先级。
-    ...params.filter(param => currentDimensionLabel(param.name))]
-    .filter((param): param is ParsedParam => param !== undefined)
+    ...params.filter((param) => currentDimensionLabel(param.name))
+  ].filter((param): param is ParsedParam => param !== undefined)
   for (const entry of readInductorParamSequence(selected)) {
     if (entry.field === 'value' && !fields.value) {
       fields.value = { value: entry.value, display: entry.display }

@@ -2,19 +2,15 @@ import { sourceAlias } from './build/source-alias'
 import { configDefaults, defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 import { workbookBrowserPlugin } from './build/workbook-browser.cjs'
-import {
-  assertPrivateEvidenceInventory,
-  assertPrivateGovernanceInventory,
-  assertPrivateReplayInventory
-} from './tools/part-number-series-import/evidence-paths'
-
 // Vitest 配置：默认 node 环境面向纯函数单测（料号解析、电路计算），
 // 组件级单测通过文件头 `// @vitest-environment jsdom` 切换
 const root = process.cwd()
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(async ({ mode }) => {
   const privateEvidence = mode === 'private-evidence'
   if (privateEvidence) {
+    const { assertPrivateEvidenceInventory, assertPrivateReplayInventory, assertPrivateGovernanceInventory } =
+      await import('./tools/part-number-series-import/evidence-paths')
     assertPrivateEvidenceInventory()
     assertPrivateReplayInventory()
     assertPrivateGovernanceInventory()
@@ -27,6 +23,8 @@ export default defineConfig(({ mode }) => {
     },
     test: {
       environment: 'node',
+      // Exercise the real ICSS breakpoint export, not Vitest's CSS module proxy.
+      css: { include: [/breakpoints\.module\.scss$/] },
       // Git/SSH 密集 fixture：避免默认高并发竞争；文件隔离仍保持默认开启。
       minWorkers: 1,
       maxWorkers: privateEvidence ? 4 : 6,
@@ -41,7 +39,7 @@ export default defineConfig(({ mode }) => {
         : {}),
       benchmark: { include: ['tests/**/*.bench.ts'] },
       include: [privateEvidence ? 'tests/**/*.private.spec.ts' : 'tests/**/*.spec.ts'],
-      exclude: privateEvidence ? configDefaults.exclude : [...configDefaults.exclude, 'tests/**/*.private.spec.ts']
+      exclude: [...configDefaults.exclude, 'tests/e2e/**', ...(!privateEvidence ? ['tests/**/*.private.spec.ts'] : [])]
     }
   }
 })

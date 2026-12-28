@@ -1,13 +1,13 @@
 /**
  * 工作台导航投影（UI-1 §10.2）。
  *
- * 只把既有 `toolRegistry` + `useFilteredTools` 的结果投影为三个一级 Workspace；
- * **不新增第二套工具注册表**，不改 registry 顺序（Ctrl+1..5 仍指向原前五个工具）。
+ * 只把既有 `toolRegistry` 的结果投影为三个一级 Workspace；
+ * **不新增第二套工具注册表**，不改 registry 顺序（Ctrl+1..9 仍指向原工具）。
  *
  * active 状态由**实际匹配路由的 toolId/category** 派生，不独立保存 activeWorkspace。
  */
 import type { InjectionKey, Ref } from 'vue'
-import { tr } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import { translatedTool } from '@/app/router/tool-display'
 import { ToolCategory, type ToolModule } from '@/types/tool'
 
@@ -32,9 +32,27 @@ const WORKSPACE_SPECS: ReadonlyArray<{
   defaultToolId: string
   icon: string
 }> = [
-  { id: 'part-selection', label: '物料选型', category: ToolCategory.PART_NUMBER, defaultToolId: 'part-selection', icon: 'ep:cpu' },
-  { id: 'buck-calculator', label: '电路计算', category: ToolCategory.CIRCUIT_CALC, defaultToolId: 'buck-calculator', icon: 'ep:odometer' },
-  { id: 'serial-port', label: '通讯调试', category: ToolCategory.COMMUNICATION, defaultToolId: 'serial-port', icon: 'ep:connection' }
+  {
+    id: 'part-selection',
+    label: '物料选型',
+    category: ToolCategory.PART_NUMBER,
+    defaultToolId: 'part-selection',
+    icon: 'ep:cpu'
+  },
+  {
+    id: 'circuit-calc',
+    label: '电路计算',
+    category: ToolCategory.CIRCUIT_CALC,
+    defaultToolId: 'buck-calculator',
+    icon: 'ep:odometer'
+  },
+  {
+    id: 'serial-port',
+    label: '通讯调试',
+    category: ToolCategory.COMMUNICATION,
+    defaultToolId: 'serial-port',
+    icon: 'ep:connection'
+  }
 ]
 
 /** 由可用工具构建三个 Workspace（缺少默认工具时仍保留入口，标为不可用）。 */
@@ -85,7 +103,7 @@ export function workspaceTargetRoute(workspace: WorkspaceDef): string | null {
 /**
  * 电路计算画布内视觉分组定义（仅通过工具 ID 引用，与 toolRegistry 顺序彻底解耦）。
  *
- * 严禁据此重排 toolRegistry，确保 Ctrl+1..5（物料选型 / Buck / Boost / LC / RC）
+ * 严禁据此重排 toolRegistry，确保 Ctrl+1..9（物料选型 / Buck / Boost / LC / RC）
  * 与 Ctrl+K 全量检索顺序不变。
  */
 export interface CalculatorNavGroupSpec {
@@ -146,14 +164,30 @@ export function buildCalculatorNavGroups(availableTools: ToolModule[]): Calculat
       const display = translatedTool(tool)
       items.push({
         toolId: tool.id,
-        shortLabel: item.toolId === 'rc-snubber-calculator' ? tr(item.shortLabel, 'RC') : item.toolId === 'resistor-network-calculator' ? tr(item.shortLabel, 'Resistors') : item.shortLabel,
+        shortLabel:
+          item.toolId === 'rc-snubber-calculator'
+            ? t('app.nav-rc')
+            : item.toolId === 'resistor-network-calculator'
+              ? t('app.nav-resistor-tools')
+              : item.shortLabel,
         name: display.name,
         route: tool.route,
         description: display.description
       })
     }
     if (items.length > 0) {
-      groups.push({ id: spec.id, label: tr(spec.label, ({ power: 'Power', 'filter-snubber': 'Filters', 'resistor-network': 'Resistors' } as Record<string,string>)[spec.id] ?? spec.label), items })
+      groups.push({
+        id: spec.id,
+        label:
+          (
+            {
+              power: t('app.nav-power'),
+              'filter-snubber': t('app.nav-filters'),
+              'resistor-network': t('app.nav-resistors')
+            } as Record<string, string>
+          )[spec.id] ?? spec.label,
+        items
+      })
     }
   }
   return groups
@@ -172,8 +206,7 @@ export interface CalculatorNavDrawerContext {
   registerTrigger: (el: HTMLButtonElement | null) => void
 }
 
-export const calculatorNavDrawerKey: InjectionKey<CalculatorNavDrawerContext> = Symbol(
-  'calculator-nav-drawer'
-)
+export const calculatorNavDrawerKey: InjectionKey<CalculatorNavDrawerContext> =
+  Symbol('calculator-nav-drawer')
 
 export { WORKSPACE_SPECS }

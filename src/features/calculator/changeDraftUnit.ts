@@ -1,3 +1,4 @@
+import { t } from '@/composables/useLocale'
 import { ElMessage } from 'element-plus'
 import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
 
@@ -10,15 +11,17 @@ export function changeDraftUnit(
 ): void {
   const raw = target[key]
   if (classifyNumber(raw) !== 'complete') {
-    ElMessage.warning('请先修正输入再切换单位')
+    ElMessage.warning(t('calculator.correct-input-before-unit-change'))
     return
   }
   const original = Number(raw)
   const next = (original * (scales[key] ?? 1)) / nextScale
   if (!Number.isFinite(next) || (original !== 0 && next === 0)) {
-    ElMessage.error('单位换算结果不可表示')
+    ElMessage.error(t('calculator.unit-result-not-representable'))
     return
   }
   scales[key] = nextScale
-  target[key] = String(significantDigits === undefined ? next : Number(next.toPrecision(significantDigits)))
+  target[key] = String(
+    significantDigits === undefined ? next : Number(next.toPrecision(significantDigits))
+  )
 }

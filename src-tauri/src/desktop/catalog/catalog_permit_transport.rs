@@ -2,127 +2,35 @@
 //! A caller must pin the known executable before its peer is launched. This is
 //! cooperative same-user admission, not a sandbox against a malicious user process.
 use super::error::{CatalogError, Result};
+use crate::desktop::win32::pipe::{
+    CancelIoEx, ConnectNamedPipe, CreateEventW, CreateFileW, CreateNamedPipeW, GetOverlappedResult,
+    PeekNamedPipe, ReadFile, WaitForMultipleObjects, WriteFile,
+};
+use crate::desktop::win32::{self, Overlapped, OwnedHandle, SecurityAttributes};
 use serde::{de::DeserializeOwned, Serialize};
 use std::{
-    ffi::c_void,
+    ffi::{c_void, OsStr},
     fs::{File, OpenOptions},
     io,
     os::windows::fs::OpenOptionsExt,
     path::{Path, PathBuf},
     ptr::{null, null_mut},
-    sync::atomic::{AtomicBool, Ordering},
     time::{Duration, Instant},
 };
 
 type Handle = *mut c_void;
-const INVALID: isize = -1;
+#[cfg(test)]
+use std::sync::atomic::{AtomicBool, Ordering};
 const MAX_MESSAGE: usize = 4096;
 #[cfg(test)]
 const PIPE_PREFIX: &str = r"\\.\pipe\derate-catalog-validation-";
 #[cfg(not(test))]
 const PIPE_PREFIX: &str = r"\\.\pipe\derate-catalog-active-";
 const WAIT_TIMEOUT: u32 = 258;
-#[repr(C)]
-struct SecurityAttributes {
-    length: u32,
-    descriptor: *mut c_void,
-    inherit: i32,
-}
-#[repr(C)]
-#[derive(Default)]
-struct FileTime {
-    low: u32,
-    high: u32,
-}
 #[link(name = "kernel32")]
 extern "system" {
-    fn CreateNamedPipeW(
-        name: *const u16,
-        open_mode: u32,
-        pipe_mode: u32,
-        instances: u32,
-        out_size: u32,
-        in_size: u32,
-        timeout: u32,
-        security: *const SecurityAttributes,
-    ) -> Handle;
-    fn ConnectNamedPipe(pipe: Handle, overlapped: *mut c_void) -> i32;
-    fn CreateFileW(
-        name: *const u16,
-        desired_access: u32,
-        share: u32,
-        security: *const SecurityAttributes,
-        creation: u32,
-        flags: u32,
-        template: Handle,
-    ) -> Handle;
-    fn SetNamedPipeHandleState(
-        pipe: Handle,
-        mode: *const u32,
-        max_count: *const u32,
-        timeout: *const u32,
-    ) -> i32;
-    fn ReadFile(
-        handle: Handle,
-        bytes: *mut c_void,
-        size: u32,
-        read: *mut u32,
-        overlapped: *mut c_void,
-    ) -> i32;
-    fn WriteFile(
-        handle: Handle,
-        bytes: *const c_void,
-        size: u32,
-        written: *mut u32,
-        overlapped: *mut c_void,
-    ) -> i32;
-    fn PeekNamedPipe(
-        pipe: Handle,
-        buffer: *mut c_void,
-        size: u32,
-        read: *mut u32,
-        available: *mut u32,
-        left: *mut u32,
-    ) -> i32;
-    fn CloseHandle(handle: Handle) -> i32;
     fn GetNamedPipeClientProcessId(pipe: Handle, id: *mut u32) -> i32;
     fn GetNamedPipeServerProcessId(pipe: Handle, id: *mut u32) -> i32;
-    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
-    fn GetCurrentProcess() -> Handle;
-    fn GetProcessTimes(
-        process: Handle,
-        creation: *mut FileTime,
-        exit: *mut FileTime,
-        kernel: *mut FileTime,
-        user: *mut FileTime,
-    ) -> i32;
-    fn QueryFullProcessImageNameW(
-        process: Handle,
-        flags: u32,
-        name: *mut u16,
-        size: *mut u32,
-    ) -> i32;
-    fn ProcessIdToSessionId(pid: u32, session: *mut u32) -> i32;
-    fn WaitForSingleObject(handle: Handle, millis: u32) -> u32;
-    fn LocalFree(memory: *mut c_void) -> *mut c_void;
-}
-#[link(name = "advapi32")]
-extern "system" {
-    fn OpenProcessToken(process: Handle, access: u32, token: *mut Handle) -> i32;
-    fn GetTokenInformation(
-        token: Handle,
-        class: u32,
-        buffer: *mut c_void,
-        bytes: u32,
-        needed: *mut u32,
-    ) -> i32;
-    fn ConvertSidToStringSidW(sid: *mut c_void, string: *mut *mut u16) -> i32;
-    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
-        string: *const u16,
-        revision: u32,
-        descriptor: *mut *mut c_void,
-        size: *mut u32,
-    ) -> i32;
 }
 fn denied() -> CatalogError {
     CatalogError::new("catalog-permit-denied", "Local Catalog permit unavailable")
@@ -142,151 +50,23 @@ fn pause(deadline: Instant) -> Result<()> {
     timely(deadline)
 }
 fn wide(text: &str) -> Vec<u16> {
-    text.encode_utf16().chain(std::iter::once(0)).collect()
+    win32::wide(OsStr::new(text))
 }
 fn errno() -> i32 {
     io::Error::last_os_error()
         .raw_os_error()
         .unwrap_or_default()
 }
-struct OwnedHandle(Handle);
-// SAFETY: owned kernel handles are process-wide and can be closed on a
-// different thread; callers require exclusive mutable channel I/O.
-unsafe impl Send for OwnedHandle {}
-// SAFETY: shared references retain the kernel handle and only probe immutable
-// process/pipe state; mutable protocol I/O still requires exclusive &mut Channel.
-unsafe impl Sync for OwnedHandle {}
-impl OwnedHandle {
-    fn new(handle: Handle) -> Result<Self> {
-        if handle.is_null() || handle as isize == INVALID {
-            Err(denied())
-        } else {
-            Ok(Self(handle))
-        }
-    }
-}
-impl Drop for OwnedHandle {
-    fn drop(&mut self) {
-        // SAFETY: exactly one owned kernel handle.
-        unsafe {
-            CloseHandle(self.0);
-        }
-    }
-}
-struct LocalMemory(*mut c_void);
-impl Drop for LocalMemory {
-    fn drop(&mut self) {
-        // SAFETY: obtained from a documented LocalFree-allocated conversion API.
-        unsafe {
-            LocalFree(self.0);
-        }
-    }
-}
-
-/// Read only the OS-assigned TokenUser SID. No credentials or broader token
-/// capabilities are requested or logged.
-fn user_sid(process: Handle) -> Result<String> {
-    let mut token = null_mut();
-    // SAFETY: process handle remains valid; TOKEN_QUERY only and initialized out pointer.
-    if unsafe { OpenProcessToken(process, 0x0008, &mut token) } == 0 {
-        return Err(denied());
-    }
-    let token = OwnedHandle::new(token)?;
-    let mut needed = 0u32;
-    // SAFETY: documented size-query form, TokenUser enumeration value 1.
-    unsafe {
-        GetTokenInformation(token.0, 1, null_mut(), 0, &mut needed);
-    }
-    if !(std::mem::size_of::<usize>() as u32..=65536).contains(&needed) {
-        return Err(denied());
-    }
-    // TOKEN_USER begins with SID_AND_ATTRIBUTES whose first field is PSID.
-    let mut storage = vec![0usize; (needed as usize).div_ceil(std::mem::size_of::<usize>())];
-    // SAFETY: aligned buffer with at least the required byte length.
-    if unsafe { GetTokenInformation(token.0, 1, storage.as_mut_ptr().cast(), needed, &mut needed) }
-        == 0
-    {
-        return Err(denied());
-    }
-    let sid = storage[0] as *mut c_void;
-    if sid.is_null() {
-        return Err(denied());
-    }
-    let mut string = null_mut();
-    // SAFETY: SID points inside TokenUser allocation which remains alive.
-    if unsafe { ConvertSidToStringSidW(sid, &mut string) } == 0 || string.is_null() {
-        return Err(denied());
-    }
-    let _memory = LocalMemory(string.cast());
-    // SAFETY: ConvertSidToStringSidW supplies a NUL-terminated allocated SID string.
-    let mut len = 0usize;
-    while len < 185 && unsafe { *string.add(len) } != 0 {
-        len += 1
-    }
-    if len == 185 {
-        return Err(denied());
-    }
-    let value = String::from_utf16(unsafe { std::slice::from_raw_parts(string, len) })
-        .map_err(|_| denied())?;
-    if !value.starts_with("S-1-")
-        || !value
-            .bytes()
-            .all(|b| b.is_ascii_digit() || b == b'S' || b == b'-')
-    {
-        return Err(denied());
-    }
-    Ok(value)
-}
-fn current_sid() -> Result<String> {
-    // SAFETY: pseudo handle for current process; never close.
-    user_sid(unsafe { GetCurrentProcess() })
-}
-fn session(pid: u32) -> Result<u32> {
-    let mut id = 0;
-    // SAFETY: initialized out pointer and process ID from Windows.
-    if unsafe { ProcessIdToSessionId(pid, &mut id) } == 0 {
-        Err(denied())
-    } else {
-        Ok(id)
-    }
-}
-fn creation_time(process: Handle) -> Result<u64> {
-    let (mut create, mut exit, mut kernel, mut user) = (
-        FileTime::default(),
-        FileTime::default(),
-        FileTime::default(),
-        FileTime::default(),
-    );
-    // SAFETY: each FILETIME matches the Win32 layout; process handle remains valid.
-    if unsafe { GetProcessTimes(process, &mut create, &mut exit, &mut kernel, &mut user) } == 0 {
-        return Err(denied());
-    }
-    Ok((u64::from(create.high) << 32) | u64::from(create.low))
-}
-fn process_image(process: Handle) -> Result<PathBuf> {
-    let mut path = vec![0u16; 32768];
-    let mut size = path.len() as u32;
-    // SAFETY: writable UTF-16 buffer and size in WCHARs.
-    if unsafe { QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut size) } == 0
-        || size == 0
-        || size as usize > path.len()
-    {
-        return Err(denied());
-    }
-    let image = String::from_utf16(&path[..size as usize]).map_err(|_| denied())?;
-    std::fs::canonicalize(image).map_err(|_| denied())
-}
-
 /// An expected executable chosen by the native owner, never by a permit frame.
 pub(super) struct VerifiedImage {
     path: PathBuf,
-    file_id: (u32, u64),
+    file_id: win32::FileIdentity,
     _parent_guards: Vec<File>,
     _pin: File,
 }
 impl VerifiedImage {
     pub(super) fn pin(path: &Path) -> Result<Self> {
-        // Reuse the fixed NTFS / ancestor identity and no-reparse guard.
+        // Use the local ancestor guard and retain the opened executable.
         let guards = super::catalog_readonly::guard_windows_parent(path).map_err(|_| denied())?;
         let file = OpenOptions::new()
             .read(true)
@@ -298,7 +78,7 @@ impl VerifiedImage {
         if !metadata.is_file() || super::catalog_schema::reparse(&metadata) {
             return Err(denied());
         }
-        let file_id = super::catalog_schema::windows_file_id(path).map_err(|_| denied())?;
+        let file_id = win32::file_identity(&file).map_err(|_| denied())?;
         let canonical = std::fs::canonicalize(path).map_err(|_| denied())?;
         Ok(Self {
             path: canonical,
@@ -315,9 +95,8 @@ pub(super) struct PeerProof {
 }
 impl PeerProof {
     pub(super) fn is_alive(&self) -> bool {
-        // SAFETY: held process handle obtained with SYNCHRONIZE.
-        (unsafe { WaitForSingleObject(self.process.0, 0) }) == WAIT_TIMEOUT
-            && creation_time(self.process.0).is_ok_and(|value| value == self.created)
+        matches!(win32::process_signaled(&self.process), Ok(false))
+            && win32::process_creation(self.process.0).is_ok_and(|value| value == self.created)
     }
     pub(super) fn process_identity(&self) -> (u32, u64) {
         (self.pid, self.created)
@@ -333,20 +112,35 @@ fn peer(pipe: Handle, expect: &VerifiedImage, server_side: bool) -> Result<PeerP
             GetNamedPipeServerProcessId(pipe, &mut pid)
         }
     };
-    if got == 0 || pid == 0 || session(pid)? != session(std::process::id())? {
-        return Err(denied());
-    }
-    // SAFETY: query limited process information + SYNCHRONIZE, no termination/write access.
-    let process = OwnedHandle::new(unsafe { OpenProcess(0x0010_1000, 0, pid) })?;
-    let actual_image = process_image(process.0)?;
-    if user_sid(process.0)? != current_sid()?
-        || actual_image != expect.path
-        || super::catalog_schema::windows_file_id(&actual_image).map_err(|_| denied())?
-            != expect.file_id
+    if got == 0
+        || pid == 0
+        || win32::process_session(pid).map_err(|_| denied())?
+            != win32::process_session(std::process::id()).map_err(|_| denied())?
     {
         return Err(denied());
     }
-    let created = creation_time(process.0)?;
+    let process = win32::open_query_process(pid).map_err(|_| denied())?;
+    let actual_image = win32::process_image(process.0).map_err(|_| denied())?;
+    if win32::process_sid(process.0).map_err(|_| denied())?
+        != win32::current_sid().map_err(|_| denied())?
+        || actual_image != expect.path
+    {
+        return Err(denied());
+    }
+    let actual = OpenOptions::new()
+        .read(true)
+        .share_mode(1)
+        .custom_flags(0x0020_0000)
+        .open(&actual_image)
+        .map_err(|_| denied())?;
+    let meta = win32::file_info(&actual).map_err(|_| denied())?;
+    if meta.directory
+        || meta.reparse
+        || win32::file_identity(&actual).map_err(|_| denied())? != expect.file_id
+    {
+        return Err(denied());
+    }
+    let created = win32::process_creation(process.0).map_err(|_| denied())?;
     let proof = PeerProof {
         process,
         pid,
@@ -371,36 +165,105 @@ pub(in crate::desktop) fn sibling_exe(file_name: &str) -> Result<PathBuf> {
     let dir = normalized.parent().ok_or_else(denied)?;
     Ok(dir.join(file_name))
 }
-fn create_pipe_instance(name: &str, max_instances: u32, first: bool) -> Result<OwnedHandle> {
-    let sddl = wide(&format!("D:P(A;;GA;;;SY)(A;;GA;;;{})", current_sid()?));
-    let mut descriptor = null_mut();
-    // SAFETY: valid UTF-16 SDDL with explicit DACL, initialized allocation pointer.
-    if unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            sddl.as_ptr(),
-            1,
-            &mut descriptor,
-            null_mut(),
-        )
-    } == 0
-        || descriptor.is_null()
-    {
+// One native operation owns its event and OVERLAPPED until terminal I/O.
+// Idle waits include the stop and authenticated peer process events, not a poll.
+fn operation(
+    pipe: &OwnedHandle,
+    deadline: Option<Instant>,
+    stop: Option<Handle>,
+    peer: Option<Handle>,
+    cancelled: &impl Fn() -> bool,
+    start: impl FnOnce(*mut Overlapped, *mut u32) -> i32,
+) -> Result<u32> {
+    if cancelled() || deadline.is_some_and(|d| Instant::now() >= d) {
         return Err(denied());
     }
-    let _memory = LocalMemory(descriptor);
-    let attrs = SecurityAttributes {
-        length: std::mem::size_of::<SecurityAttributes>() as u32,
-        descriptor,
-        inherit: 0,
+    let event =
+        OwnedHandle::new(unsafe { CreateEventW(null(), 1, 0, null()) }).map_err(|_| denied())?;
+    let mut ov = Overlapped {
+        internal: 0,
+        internal_high: 0,
+        offset: 0,
+        offset_high: 0,
+        event: event.0,
     };
-    let open_mode = if first { 0x0008_0003 } else { 0x0000_0003 };
+    let mut count = 0;
+    if start(&mut ov, &mut count) != 0 {
+        // Even immediate overlapped completion obtains the transferred count
+        // from the terminal receipt, not an asynchronous out-parameter.
+        return if unsafe { GetOverlappedResult(pipe.0, &mut ov, &mut count, 1) } != 0 {
+            Ok(count)
+        } else {
+            Err(denied())
+        };
+    }
+    let code = errno();
+    if code == 535 {
+        return Ok(0);
+    } // ConnectNamedPipe already connected
+    if code != 997 {
+        return Err(denied());
+    } // ERROR_IO_PENDING
+    let mut handles = vec![event.0];
+    if let Some(stop) = stop {
+        handles.push(stop);
+    }
+    if let Some(peer) = peer {
+        handles.push(peer);
+    }
+    loop {
+        let timeout = match deadline {
+            None => u32::MAX,
+            Some(end) => end
+                .saturating_duration_since(Instant::now())
+                .as_millis()
+                .min(25) as u32,
+        };
+        let result =
+            unsafe { WaitForMultipleObjects(handles.len() as u32, handles.as_ptr(), 0, timeout) };
+        if result == 0 {
+            if unsafe { GetOverlappedResult(pipe.0, &mut ov, &mut count, 1) } != 0 {
+                return Ok(count);
+            }
+            return Err(denied());
+        }
+        if result == WAIT_TIMEOUT && !cancelled() && deadline.is_none_or(|d| Instant::now() < d) {
+            continue;
+        }
+        // Cancel only our exact operation. Await its terminal status before
+        // returning; the buffer/OVERLAPPED cannot outlive this stack frame.
+        unsafe {
+            CancelIoEx(pipe.0, &ov);
+            GetOverlappedResult(pipe.0, &mut ov, &mut count, 1);
+        }
+        return Err(denied());
+    }
+}
+fn connect_server(
+    pipe: &OwnedHandle,
+    deadline: Option<Instant>,
+    stop: Option<Handle>,
+    cancelled: impl Fn() -> bool,
+) -> Result<()> {
+    operation(pipe, deadline, stop, None, &cancelled, |ov, _| unsafe {
+        ConnectNamedPipe(pipe.0, ov.cast())
+    })
+    .map(|_| ())
+}
+fn create_pipe_instance(name: &str, max_instances: u32, first: bool) -> Result<OwnedHandle> {
+    let sid = win32::current_sid().map_err(|_| denied())?;
+    let descriptor =
+        win32::security_descriptor(OsStr::new(&format!("D:P(A;;GA;;;SY)(A;;GA;;;{sid})")))
+            .map_err(|_| denied())?;
+    let attrs = SecurityAttributes::new(descriptor.0, false);
+    let open_mode = if first { 0x4008_0003 } else { 0x4000_0003 };
     // SAFETY: live descriptor and name. PIPE_ACCESS_DUPLEX (with FIRST_INSTANCE on first),
-    // byte, NOWAIT, REJECT_REMOTE_CLIENTS; no inherited handle and small bounded buffers.
+    // byte, WAIT, REJECT_REMOTE_CLIENTS; no inherited handle, overlapped I/O.
     let handle = unsafe {
         CreateNamedPipeW(
             wide(name).as_ptr(),
             open_mode,
-            0x0000_0009,
+            0x0000_0008,
             max_instances,
             8192,
             8192,
@@ -408,12 +271,20 @@ fn create_pipe_instance(name: &str, max_instances: u32, first: bool) -> Result<O
             &attrs,
         )
     };
-    OwnedHandle::new(handle)
+    OwnedHandle::new(handle).map_err(|error| {
+        if error.raw_os_error() == Some(231) {
+            CatalogError::new("catalog-permit-busy", "local Catalog pipe instances busy")
+        } else {
+            denied()
+        }
+    })
 }
+#[cfg(test)]
 pub(super) struct Server {
     name: String,
     pipe: Option<OwnedHandle>,
 }
+#[cfg(test)]
 impl Server {
     pub(super) fn bind() -> Result<Self> {
         let name = format!("{PIPE_PREFIX}{}", uuid::Uuid::new_v4().simple());
@@ -438,21 +309,7 @@ impl Server {
         stop: &AtomicBool,
     ) -> Result<Channel> {
         let pipe = self.pipe.take().ok_or_else(denied)?;
-        loop {
-            if stop.load(Ordering::Acquire) {
-                return Err(denied());
-            }
-            timely(deadline)?;
-            // SAFETY: owned PIPE_NOWAIT handle; no overlapped operation.
-            if unsafe { ConnectNamedPipe(pipe.0, null_mut()) } != 0 {
-                break;
-            }
-            match errno() {
-                535 => break,            // ERROR_PIPE_CONNECTED (a client won the connect race)
-                536 => pause(deadline)?, // ERROR_PIPE_LISTENING
-                _ => return Err(denied()),
-            }
-        }
+        connect_server(&pipe, Some(deadline), None, || stop.load(Ordering::Acquire))?;
         let proof = peer(pipe.0, expect, true)?;
         Ok(Channel { pipe, proof })
     }
@@ -481,33 +338,24 @@ impl ControlListener {
     pub(super) fn name(&self) -> &str {
         &self.name
     }
-    pub(super) fn try_accept(&mut self, expect: &VerifiedImage) -> Result<Option<Channel>> {
-        if self.next.is_none() {
-            match create_pipe_instance(&self.name, self.max_instances, false) {
-                Ok(handle) => self.next = Some(handle),
-                Err(_) if errno() == 231 => return Ok(None),
+    pub(super) fn accept(
+        &mut self,
+        expect: &VerifiedImage,
+        stop: &win32::StopEvent,
+    ) -> Result<Option<Channel>> {
+        let pipe = match self.next.take() {
+            Some(pipe) => pipe,
+            None => match create_pipe_instance(&self.name, self.max_instances, false) {
+                Ok(handle) => handle,
+                Err(error) if error.code == "catalog-permit-busy" => return Ok(None),
                 Err(error) => return Err(error),
-            }
-        }
-        let Some(handle) = self.next.as_ref() else {
-            return Ok(None);
+            },
         };
-        // SAFETY: owned PIPE_NOWAIT handle; no overlapped operation.
-        let connected = unsafe { ConnectNamedPipe(handle.0, null_mut()) } != 0 || errno() == 535;
-        if connected {
-            let pipe = self.next.take().ok_or_else(denied)?;
-            // Reject unauthorized peer without taking down the listener.
-            match peer(pipe.0, expect, true) {
-                Ok(proof) => return Ok(Some(Channel { pipe, proof })),
-                Err(_) => return Ok(None),
-            }
-        }
-        match errno() {
-            536 => Ok(None), // ERROR_PIPE_LISTENING
-            _ => {
-                self.next = None;
-                Err(denied())
-            }
+        connect_server(&pipe, None, Some(stop.raw()), || false)?;
+        // The expected local process is proved only after the connection.
+        match peer(pipe.0, expect, true) {
+            Ok(proof) => Ok(Some(Channel { pipe, proof })),
+            Err(_) => Ok(None),
         }
     }
 }
@@ -533,7 +381,7 @@ impl Channel {
                     0,
                     null(),
                     3,
-                    0x0011_0000,
+                    0x4011_0000,
                     null_mut(),
                 )
             };
@@ -545,11 +393,6 @@ impl Channel {
                 _ => return Err(denied()),
             }
         };
-        let mode = 1u32; // PIPE_NOWAIT
-                         // SAFETY: valid connected handle and initialized mode.
-        if unsafe { SetNamedPipeHandleState(pipe.0, &mode, null(), null()) } == 0 {
-            return Err(denied());
-        }
         let proof = peer(pipe.0, expect, false)?;
         Ok(Self { pipe, proof })
     }
@@ -573,28 +416,6 @@ impl Channel {
                 )
             } != 0
     }
-    #[cfg(not(feature = "workbench-validation"))]
-    pub(super) fn has_bytes(&self) -> Result<bool> {
-        if !self.proof.is_alive() {
-            return Err(denied());
-        }
-        let mut available = 0u32;
-        // SAFETY: valid owned pipe handle; non-consuming byte count probe.
-        if unsafe {
-            PeekNamedPipe(
-                self.pipe.0,
-                null_mut(),
-                0,
-                null_mut(),
-                &mut available,
-                null_mut(),
-            )
-        } == 0
-        {
-            return Err(denied());
-        }
-        Ok(available > 0)
-    }
     fn check(&self, deadline: Instant) -> Result<()> {
         timely(deadline)?;
         if !self.is_live() {
@@ -607,73 +428,142 @@ impl Channel {
         if payload.is_empty() || payload.len() > MAX_MESSAGE {
             return Err(denied());
         }
-        let mut frame = Vec::with_capacity(payload.len() + 4);
-        frame.extend_from_slice(&(payload.len() as u32).to_be_bytes());
-        frame.extend_from_slice(&payload);
+        self.send_blob(&(payload.len() as u32).to_be_bytes(), 4, deadline, || false)?;
+        self.send_blob(&payload, MAX_MESSAGE, deadline, || false)
+    }
+    pub(super) fn send_blob(
+        &mut self,
+        bytes: &[u8],
+        max: usize,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<()> {
+        if bytes.len() > max {
+            return Err(denied());
+        }
         let mut offset = 0;
-        while offset < frame.len() {
-            self.check(deadline)?;
-            let mut written = 0;
-            // SAFETY: PIPE_NOWAIT is set; byte slice remains valid for synchronous call.
-            let success = unsafe {
-                WriteFile(
-                    self.pipe.0,
-                    frame[offset..].as_ptr().cast(),
-                    (frame.len() - offset) as u32,
-                    &mut written,
-                    null_mut(),
-                )
-            };
-            if success == 0 && errno() != 232 {
+        while offset < bytes.len() {
+            if cancelled() {
                 return Err(denied());
             }
-            if written as usize > frame.len() - offset {
+            self.check(deadline)?;
+            let len = (bytes.len() - offset).min(8192);
+            let written = operation(
+                &self.pipe,
+                Some(deadline),
+                None,
+                Some(self.proof.process.0),
+                &cancelled,
+                |overlapped, count| unsafe {
+                    WriteFile(
+                        self.pipe.0,
+                        bytes[offset..].as_ptr().cast(),
+                        len as u32,
+                        count,
+                        overlapped,
+                    )
+                },
+            )?;
+            if written == 0 || written as usize > len {
                 return Err(denied());
             }
             offset += written as usize;
-            if written == 0 {
-                pause(deadline)?;
-            }
         }
         Ok(())
     }
-    fn read_exact(&mut self, bytes: &mut [u8], deadline: Instant) -> Result<()> {
+    fn read_exact_wait(
+        &mut self,
+        bytes: &mut [u8],
+        deadline: Option<Instant>,
+        stop: Option<Handle>,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<()> {
         let mut offset = 0;
         while offset < bytes.len() {
-            self.check(deadline)?;
-            let mut read = 0;
-            // SAFETY: valid writable bounded slice and PIPE_NOWAIT.
-            let success = unsafe {
-                ReadFile(
-                    self.pipe.0,
-                    bytes[offset..].as_mut_ptr().cast(),
-                    (bytes.len() - offset) as u32,
-                    &mut read,
-                    null_mut(),
-                )
-            };
-            if success == 0 && errno() != 232 {
+            if cancelled() {
                 return Err(denied());
             }
-            if read as usize > bytes.len() - offset {
+            let len = (bytes.len() - offset).min(8192);
+            let n = operation(
+                &self.pipe,
+                deadline,
+                stop,
+                Some(self.proof.process.0),
+                cancelled,
+                |overlapped, count| unsafe {
+                    ReadFile(
+                        self.pipe.0,
+                        bytes[offset..].as_mut_ptr().cast(),
+                        len as u32,
+                        count,
+                        overlapped,
+                    )
+                },
+            )?;
+            if n == 0 || n as usize > len {
                 return Err(denied());
             }
-            offset += read as usize;
-            if read == 0 {
-                pause(deadline)?;
-            }
+            offset += n as usize;
         }
         Ok(())
     }
-    pub(super) fn receive<T: DeserializeOwned>(&mut self, deadline: Instant) -> Result<T> {
+    fn read_exact(
+        &mut self,
+        bytes: &mut [u8],
+        deadline: Instant,
+        cancelled: &impl Fn() -> bool,
+    ) -> Result<()> {
+        self.read_exact_wait(bytes, Some(deadline), None, cancelled)
+    }
+    #[cfg(not(feature = "workbench-validation"))]
+    pub(super) fn receive_idle<T: DeserializeOwned>(
+        &mut self,
+        stop: &win32::StopEvent,
+    ) -> Result<T> {
+        // Only the first byte may wait indefinitely; incomplete control
+        // headers/messages remain bounded and stop interrupts the wait.
         let mut size = [0u8; 4];
-        self.read_exact(&mut size, deadline)?;
+        self.read_exact_wait(&mut size[..1], None, Some(stop.raw()), &|| false)?;
+        let deadline = Instant::now() + Duration::from_secs(2);
+        self.read_exact_wait(&mut size[1..], Some(deadline), Some(stop.raw()), &|| false)?;
+        let n = u32::from_be_bytes(size) as usize;
+        if n == 0 || n > MAX_MESSAGE {
+            return Err(denied());
+        }
+        let mut payload = vec![0; n];
+        self.read_exact_wait(&mut payload, Some(deadline), Some(stop.raw()), &|| false)?;
+        serde_json::from_slice(&payload).map_err(|_| denied())
+    }
+    pub(super) fn receive_blob(
+        &mut self,
+        size: usize,
+        max: usize,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<Vec<u8>> {
+        if size > max {
+            return Err(denied());
+        }
+        let mut payload = vec![0; size];
+        self.read_exact(&mut payload, deadline, &cancelled)?;
+        Ok(payload)
+    }
+    #[cfg(test)]
+    pub(super) fn receive<T: DeserializeOwned>(&mut self, deadline: Instant) -> Result<T> {
+        self.receive_if(deadline, || false)
+    }
+    pub(super) fn receive_if<T: DeserializeOwned>(
+        &mut self,
+        deadline: Instant,
+        cancelled: impl Fn() -> bool,
+    ) -> Result<T> {
+        let mut size = [0u8; 4];
+        self.read_exact(&mut size, deadline, &cancelled)?;
         let size = u32::from_be_bytes(size) as usize;
         if size == 0 || size > MAX_MESSAGE {
             return Err(denied());
         }
-        let mut payload = vec![0; size];
-        self.read_exact(&mut payload, deadline)?;
+        let payload = self.receive_blob(size, MAX_MESSAGE, deadline, cancelled)?;
         serde_json::from_slice(&payload).map_err(|_| denied())
     }
 }

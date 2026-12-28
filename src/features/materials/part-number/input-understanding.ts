@@ -1,3 +1,4 @@
+import { equal } from '@/shared/immutable'
 /** Raw evidence -> Intent -> controlled decode -> one staged request owner. */
 import {
   createLexicalSpecUnderstandingCore,
@@ -8,12 +9,22 @@ import {
 } from './spec-understanding-core'
 import { trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import { createCatalogContext } from './catalog-context'
-import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
-import type { BusinessParseResult } from '@/domain/part-number/rule-core/business-parser'
+import {
+  CATEGORY_SYNONYMS,
+  normalizeQueryTokenSpans,
+  specFromInductorFormFields,
+  specFromMlccFormFields,
+  specFromResistorFormFields,
+  type CandidateRequest,
+  type InductorFormFields,
+  type MlccFormFields,
+  type PartCategory,
+  type ResistorFormFields,
+  type RuleRegistry,
+  type SpecScoreField
+} from '@/domain/part-number'
+import type { BusinessParseResult } from '@/domain/part-number/rule-core'
 import type { BusinessFact } from './candidate-evaluation'
-import { specFromResistorFormFields, type ResistorFormFields } from '@/domain/part-number/categories/resistor/spec'
-import { specFromInductorFormFields, type InductorFormFields } from './categories/inductor/spec'
-import { specFromMlccFormFields, type MlccFormFields } from './categories/mlcc/spec'
 import { projectResistorParams, projectResistorRequest } from './categories/resistor/projection'
 import { projectInductorParams, projectInductorRequest } from './categories/inductor/projection'
 import { projectMlccParams, projectMlccRequest } from './categories/mlcc/projection'
@@ -25,11 +36,10 @@ import {
 } from './input-context-core'
 import { collectCategorySignalsWithParser } from './category-signals'
 import { createBomInputAssembler } from './bom-input'
-import { categoryDelimitedValue, isPotentialSourcePnAtom } from './search-query'
-import { normalizeQueryTokenSpans } from '@/domain/part-number/query-tokens'
-import { CATEGORY_SYNONYMS } from '@/domain/part-number/category-labels'
-import type { CandidateRequest } from '@/domain/part-number/request'
-import type { PartCategory, SpecScoreField } from '@/domain/part-number/types'
+import { createRowTokens, categoryDelimitedValue, isPotentialSourcePnAtom } from './search-query'
+const core = createLexicalSpecUnderstandingCore()
+const bomAssembler = createBomInputAssembler(core.isKnownSourceWord, core.recognizeAttribute)
+
 const SCORE_FIELDS: readonly SpecScoreField[] = [
   'value',
   'package',
@@ -90,7 +100,10 @@ export interface PreparedBusinessInput {
   }[]
 }
 const whitelist: Record<PartCategory, readonly SpecFieldName[]> = {
-  mcu: [], dcdc: [], ldo: [], charger: [],
+  mcu: [],
+  dcdc: [],
+  ldo: [],
+  charger: [],
   resistor: ['value', 'package', 'tolerance', 'power'],
   mlcc: ['value', 'package', 'tolerance', 'voltage', 'dielectric'],
   inductor: ['value', 'package', 'tolerance']
@@ -110,20 +123,22 @@ function prepare(
   raw: string,
   options: SpecUnderstandingOptions,
   declaredSources: readonly string[] = [],
-  classification: InputClassification | null = null
+  row = createRowTokens(options.catalog.entries)
 ): PreparedBusinessInput {
-  const core = createLexicalSpecUnderstandingCore()
-  let understanding = core.understandSpecInput(raw, options)
+  let understanding = core.understandSpecInput(raw, options, row)
   const tokens = normalizeQueryTokenSpans(raw)
-  const categoryLedDescription = tokens.some(({text}) =>
-    /[\u3400-\u9fff]/.test(text) && CATEGORY_SYNONYMS.get(text) !== undefined
+  const categoryLedDescription = tokens.some(
+    ({ text }) => /[\u3400-\u9fff]/.test(text) && CATEGORY_SYNONYMS.get(text) !== undefined
   )
-  const invalidFieldTokens = new Set(categoryLedDescription
-    ? tokens.filter(({text}) => core.malformedUnderscoreField(text) !== null).map(({text}) => text)
-    : [])
+  const invalidFieldTokens = new Set(
+    categoryLedDescription
+      ? tokens
+          .filter(({ text }) => core.malformedUnderscoreField(text) !== null)
+          .map(({ text }) => text)
+      : []
+  )
   const sourceCandidate = (token: string) =>
-    !invalidFieldTokens.has(token) &&
-    isPotentialSourcePnAtom(token, options.catalog.entries)
+    !invalidFieldTokens.has(token) && isPotentialSourcePnAtom(token, options.catalog.entries)
   const sourcePns = [
     ...new Set([
       ...declaredSources,
@@ -203,19 +218,11 @@ function prepare(
     source: {},
     intent,
     understanding,
-    classification,
+    classification: null,
     request: understanding.request,
     sourcePns,
     ruleEvidence: [],
-    blocked:
-      understanding.blocked ||
-      Boolean(
-        classification &&
-          (classification.fieldErrors.length ||
-            classification.ambiguities.length ||
-            classification.requestErrors.length ||
-            classification.categoryConflict)
-      ),
+    blocked: understanding.blocked,
     requestVersion: 1,
     symbolRoles: tokens.flatMap((token) => {
       const value = categoryDelimitedValue(token.text)
@@ -251,15 +258,12 @@ export function prepareBusinessBom(
       : input.text.length > 16384
   )
     throw new Error('input-limit')
-  const core = createLexicalSpecUnderstandingCore()
-  const assembled = createBomInputAssembler(
-    core.isKnownSourceWord,
-    core.recognizeAttribute
-  ).prepareBomUnderstandingInput(
+  const assembled = bomAssembler.prepareBomUnderstandingInput(
     input.context === 'STRUCTURED_BOM_FIELDS' ? input.fields : undefined,
     input.context === 'FULL_BOM_ROW' ? input.text : ''
   )
   const catalog = entriesOf(options.facts)
+  const row = createRowTokens(catalog.entries)
   const preliminary = prepare(
     assembled.input.text,
     {
@@ -267,7 +271,8 @@ export function prepareBusinessBom(
       fixedCategory: input.category,
       bomContext: { ...assembled.input, fieldSpans: assembled.fieldSpans }
     },
-    assembled.input.sourcePns
+    assembled.input.sourcePns,
+    row
   )
   const category = input.category ?? preliminary.intent.category
   const classification = category
@@ -282,7 +287,8 @@ export function prepareBusinessBom(
             detected,
             conflict: Boolean(declared && detected && declared !== detected)
           }
-        }
+        },
+        row
       )
     : null
   // Named value columns retain their existing semantics, independently of free-text bare numbers.
@@ -353,7 +359,10 @@ function requestFromMatch(match: BusinessParseResult['matches'][number]): Candid
 export function supplementBusinessInput(
   value: PreparedBusinessInput,
   registry: RuleRegistry,
-  resolve?: (pn: string, result: BusinessParseResult) => { request: CandidateRequest; catalogKey: string } | null | undefined,
+  resolve?: (
+    pn: string,
+    result: BusinessParseResult
+  ) => { request: CandidateRequest; catalogKey: string } | null | undefined,
   withinBudget: () => boolean = () => true
 ): PreparedBusinessInput {
   if (!hasSupplementOpportunity(value)) return value
@@ -363,11 +372,15 @@ export function supplementBusinessInput(
     const result = registry.parse!({ kind: 'parse', partNumber })
     const catalog = resolve?.(partNumber, result)
     // Only absence allows rule fallback. Occupied but unavailable keys return null.
-    const source = catalog === undefined && result.status === 'matched'
-      ? requestFromMatch(result.matches[0]) : catalog?.request
+    const source =
+      catalog === undefined && result.status === 'matched'
+        ? requestFromMatch(result.matches[0])
+        : catalog?.request
     decoded.push({ partNumber, result, source, catalogKey: catalog?.catalogKey })
   }
-  const reliable = new Set(decoded.filter(({ source }) => source).map(({ partNumber }) => partNumber))
+  const reliable = new Set(
+    decoded.filter(({ source }) => source).map(({ partNumber }) => partNumber)
+  )
   const diagnostics: SpecDiagnostic[] = [
     ...value.understanding.diagnostics.filter(
       (d) =>
@@ -378,7 +391,9 @@ export function supplementBusinessInput(
   ]
   let category = value.intent.category
   if (!category) {
-    const categories = [...new Set(decoded.flatMap(({ source }) => source ? [source.category] : []))]
+    const categories = [
+      ...new Set(decoded.flatMap(({ source }) => (source ? [source.category] : [])))
+    ]
     if (categories.length === 1) category = categories[0]
     else if (categories.length > 1)
       diagnostics.push({ kind: 'AMBIGUOUS_CATEGORY', detail: '多个来源 PN 类别不一致，不选择首项' })
@@ -390,7 +405,9 @@ export function supplementBusinessInput(
         raw: partNumber,
         value: partNumber,
         label: null,
-        detail: '来源料号不可用于补充：' + (result.status === 'matched' ? '身份或仓事实不可用' : result.status)
+        detail:
+          '来源料号不可用于补充：' +
+          (result.status === 'matched' ? '身份或仓事实不可用' : result.status)
       })
     if (source && category && source.category !== category)
       diagnostics.push({
@@ -401,8 +418,15 @@ export function supplementBusinessInput(
       })
   }
   if (!category)
-    return { ...value, understanding: { ...value.understanding, diagnostics: [...diagnostics, { kind: 'MISSING_CORE_PARAMETER' }] },
-      ruleEvidence: decoded.map(({ result }) => result), blocked: true }
+    return {
+      ...value,
+      understanding: {
+        ...value.understanding,
+        diagnostics: [...diagnostics, { kind: 'MISSING_CORE_PARAMETER' }]
+      },
+      ruleEvidence: decoded.map(({ result }) => result),
+      blocked: true
+    }
   const request: CandidateRequest = {
     ...(value.request ?? { category, textTokens: [] }),
     category,
@@ -413,14 +437,20 @@ export function supplementBusinessInput(
     const candidates = decoded
       .flatMap(({ partNumber, result, source, catalogKey }) =>
         source?.category === category
-          ? [{ partNumber, value: fieldValue(source, field), catalogKey, ruleVersion: result.matches[0]?.ruleVersion }]
+          ? [
+              {
+                partNumber,
+                value: fieldValue(source, field),
+                catalogKey,
+                ruleVersion: result.matches[0]?.ruleVersion
+              }
+            ]
           : []
       )
       .filter((candidate) => candidate.value !== undefined)
-    const distinct = [...new Set(candidates.map((candidate) => JSON.stringify(candidate.value)))]
     const existing = fieldValue(request, field)
     if (existing !== undefined) {
-      for (const difference of candidates.filter((item) => JSON.stringify(item.value) !== JSON.stringify(existing)))
+      for (const difference of candidates.filter((item) => !equal(item.value, existing)))
         diagnostics.push({
           kind: 'FIELD_SOURCE_DIFF',
           field,
@@ -430,7 +460,7 @@ export function supplementBusinessInput(
       continue
     }
     if (value.intent.fields[field] && value.intent.fields[field] !== 'missing') continue
-    if (distinct.length > 1) {
+    if (candidates.some((item) => !equal(item.value, candidates[0].value))) {
       diagnostics.push({
         kind: 'PN_FALLBACK_CONFLICT',
         field,
@@ -458,7 +488,9 @@ export function supplementBusinessInput(
         source: 'pn-fallback',
         display: String(proposed),
         partNumber: candidate.partNumber,
-        ...(candidate.catalogKey ? { catalogKey: candidate.catalogKey } : { ruleVersion: candidate.ruleVersion }),
+        ...(candidate.catalogKey
+          ? { catalogKey: candidate.catalogKey }
+          : { ruleVersion: candidate.ruleVersion }),
         reason: 'missing-allowed-field',
         requestVersion: 2
       })
@@ -591,7 +623,13 @@ export function understandBusinessForm(input: BusinessFormInput) {
     const invalid = Object.entries(input.fields)
       .filter(
         ([key, value]) =>
-          key !== 'raw' && typeof value === 'string' && value.trim() && values[key] === undefined
+          key !== 'raw' &&
+          typeof value === 'string' &&
+          value.trim() &&
+          values[key] === undefined &&
+          !(
+            key === 'current' && errors.some((error) => error.code === 'UNSUPPORTED_CURRENT_FORMAT')
+          )
       )
       .map(([field, raw]) => ({ code: 'INVALID_FORM_FIELD', field, raw: String(raw) }))
     const explicitlySubmittedFields = new Set<SpecScoreField>()

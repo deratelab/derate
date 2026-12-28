@@ -5,7 +5,15 @@ import type { CellValue } from 'exceljs'
 import ExcelJS from 'virtual:derate-workbook'
 import { format as excelDisplay } from 'ssf'
 import { encodeXlsxText, hasXlsxEscape } from './xlsx-text'
-import { FILE_LIMITS, checkShape, checkText, type ExportedTable, type ImportedSheet, type SourceCell, type SourceRow } from './contract'
+import {
+  FILE_LIMITS,
+  checkShape,
+  checkText,
+  type ExportedTable,
+  type ImportedSheet,
+  type SourceCell,
+  type SourceRow
+} from './contract'
 
 const errorCodes = {
   '#NULL!': 0,
@@ -34,7 +42,8 @@ function displayCell(
 ): Pick<SourceCell, 'rawValue' | 'display'> {
   if (value === null || value === undefined) return { rawValue: null, display: '' }
   if (typeof value === 'object' && !(value instanceof Date)) {
-    if ('error' in value) return { rawValue: errorCodes[value.error], display: checkText(value.error) }
+    if ('error' in value)
+      return { rawValue: errorCodes[value.error], display: checkText(value.error) }
     if ('hyperlink' in value) return displayCell(value.text, numberFormat, date1904)
     if ('richText' in value) {
       return displayCell(value.richText.map((item) => item.text).join(''), numberFormat, date1904)
@@ -43,11 +52,12 @@ function displayCell(
   }
   // ExcelJS exposes formatted serials as Date; downstream matching expects the
   // original Excel-epoch number, independently of the display format.
-  const rawValue = value instanceof Date
-    ? (value.getTime() + (25_569 - (date1904 ? 1_462 : 0)) * 86_400_000) / 86_400_000
-    : typeof value === 'string'
-      ? value.replace(/\r\n/g, '\n')
-      : value
+  const rawValue =
+    value instanceof Date
+      ? (value.getTime() + (25_569 - (date1904 ? 1_462 : 0)) * 86_400_000) / 86_400_000
+      : typeof value === 'string'
+        ? value.replace(/\r\n/g, '\n')
+        : value
   if (typeof rawValue === 'number' && !Number.isFinite(rawValue)) {
     throw new Error('file-cell-value-invalid')
   }
@@ -62,7 +72,10 @@ function displayCell(
   return { rawValue, display: checkText(display) }
 }
 
-export async function readWorkbook(bytes: Uint8Array, layout: ImportLayout = {}): Promise<ImportedSheet> {
+export async function readWorkbook(
+  bytes: Uint8Array,
+  layout: ImportLayout = {}
+): Promise<ImportedSheet> {
   // A named .xlsx file must actually contain an OOXML ZIP; never accept CSV or
   // legacy binary files as an implicit fallback. Native has already preflighted
   // entry counts, expansion and XML before sending the byte frame to the worker.
@@ -71,22 +84,40 @@ export async function readWorkbook(bytes: Uint8Array, layout: ImportLayout = {})
   }
   const workbook = new ExcelJS.Workbook()
   try {
-    await workbook.xlsx.load(bytes.slice().buffer)
+    // The worker already owns an exact buffer. Direct callers can pass a bounded view.
+    const buffer = bytes.buffer
+    await workbook.xlsx.load(
+      buffer instanceof ArrayBuffer &&
+        bytes.byteOffset === 0 &&
+        bytes.byteLength === buffer.byteLength
+        ? buffer
+        : new Uint8Array(bytes).buffer
+    )
   } catch {
     throw new Error('xlsx-container-invalid')
   }
-  const selectedSheet = layout.worksheet === undefined ? workbook.worksheets[0] : workbook.getWorksheet(layout.worksheet)
-  if (!selectedSheet) throw new Error(layout.worksheet ? 'file-worksheet-invalid' : 'xlsx-container-invalid')
+  const selectedSheet =
+    layout.worksheet === undefined
+      ? workbook.worksheets[0]
+      : workbook.getWorksheet(layout.worksheet)
+  if (!selectedSheet)
+    throw new Error(layout.worksheet ? 'file-worksheet-invalid' : 'xlsx-container-invalid')
   const sheet = selectedSheet
-  checkShape(sheet.rowCount, sheet.columnCount)
-
-  let firstRow = Infinity, firstCol = Infinity, lastRow = 0, lastCol = 0
+  let firstRow = Infinity,
+    firstCol = Infinity,
+    lastRow = 0,
+    lastCol = 0
+  let populatedCells = 0
   const needsCacheMetadata = new Set<string>()
   sheet.eachRow((row, r) => {
     row.eachCell((cell, c) => {
       if (cell.isMerged && cell.master.address !== cell.address) return
       const formula = cell.formula
       const value = formula ? cell.result : cell.value
+      // Ignore pure-style blank cells (e.g., whole-row formatting extending to XFD).
+      if (!formula && cell.value == null) return
+      populatedCells += 1
+      if (populatedCells > FILE_LIMITS.cells) throw new Error('file-shape-limit')
       if (value instanceof Date || (formula && value == null) || hasEscapedText(value)) {
         needsCacheMetadata.add(cell.address)
       }
@@ -98,8 +129,13 @@ export async function readWorkbook(bytes: Uint8Array, layout: ImportLayout = {})
   })
   if (lastRow === 0) return { header: [], columnCount: 0, rows: [], diagnostics: [] }
   checkShape(lastRow, lastCol)
+  checkShape(lastRow - firstRow + 1, lastCol - firstCol + 1)
   if (layout.headerRow !== undefined) {
-    if (!Number.isSafeInteger(layout.headerRow) || layout.headerRow < firstRow || layout.headerRow > lastRow)
+    if (
+      !Number.isSafeInteger(layout.headerRow) ||
+      layout.headerRow < firstRow ||
+      layout.headerRow > lastRow
+    )
       throw new Error('file-header-invalid')
     firstRow = layout.headerRow
   }
@@ -136,11 +172,14 @@ export async function readWorkbook(bytes: Uint8Array, layout: ImportLayout = {})
       ...(formula ? { formula: checkText(formula) } : {})
     }
   }
-  const displayHeader = (row: number) => Array.from({ length: columnCount }, (_, i) => readCell(row, firstCol + i).display)
+  const displayHeader = (row: number) =>
+    Array.from({ length: columnCount }, (_, i) => readCell(row, firstCol + i).display)
   if (layout.headerRow === undefined) {
-    firstRow += inferBomHeader(Array.from(
-      { length: Math.min(16, lastRow - firstRow + 1) }, (_, i) => displayHeader(firstRow + i)
-    ))
+    firstRow += inferBomHeader(
+      Array.from({ length: Math.min(16, lastRow - firstRow + 1) }, (_, i) =>
+        displayHeader(firstRow + i)
+      )
+    )
   }
   if (layout.worksheet === undefined && workbook.worksheets.length > 1)
     diagnostics.add('worksheet-selection-available')

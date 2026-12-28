@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { tr, t } from '@/composables/useLocale'
-import { materialViewLabel } from '../materialViewLabel'
+import { t } from '@/composables/useLocale'
+
 /**
  * 规格匹配面板（内置单行统一品类条：阻/容/感规格匹配 + DC-DC/LDO 器件库预筛 + MCU/充电管理预留禁用）。
  *
@@ -39,31 +39,73 @@ const activePower = ref<'dcdc' | 'ldo' | null>(null)
 const EMPTY_POWER_ITEMS: readonly LocalCatalogItem[] = []
 
 const PASSIVE_CATEGORIES: readonly { id: PassiveWorkspaceCategory; label: string }[] = [
-  { id: 'resistor', label: '电阻' },
-  { id: 'mlcc', label: '电容 (MLCC)' },
-  { id: 'inductor', label: '电感' }
+  {
+    id: 'resistor',
+    get label() {
+      return t('materials.resistor')
+    }
+  },
+  {
+    id: 'mlcc',
+    get label() {
+      return t('materials.capacitor-mlcc-ascii')
+    }
+  },
+  {
+    id: 'inductor',
+    get label() {
+      return t('materials.inductor')
+    }
+  }
 ]
 
-const RESERVED_IC_CATEGORIES: readonly { id: 'mcu' | 'dcdc' | 'ldo' | 'charger'; label: string }[] = [
-  { id: 'mcu', label: 'MCU' },
-  { id: 'dcdc', label: 'DC-DC' },
-  { id: 'ldo', label: 'LDO' },
-  { id: 'charger', label: '充电管理' }
-]
+const RESERVED_IC_CATEGORIES: readonly { id: 'mcu' | 'dcdc' | 'ldo' | 'charger'; label: string }[] =
+  [
+    { id: 'mcu', label: 'MCU' },
+    { id: 'dcdc', label: 'DC-DC' },
+    { id: 'ldo', label: 'LDO' },
+    {
+      id: 'charger',
+      get label() {
+        return t('materials.battery-charging')
+      }
+    }
+  ]
 
 const SPEC_EXAMPLES: Record<PassiveWorkspaceCategory, readonly SpecQuickExample[]> = {
   resistor: [
-    { label: '10kΩ · 0603 · ±1% · 1/10W', fields: { resistance: '10kΩ', pkg: '0603', tolerance: '±1%', power: '1/10W' } },
+    {
+      label: '10kΩ · 0603 · ±1% · 1/10W',
+      fields: { resistance: '10kΩ', pkg: '0603', tolerance: '±1%', power: '1/10W' }
+    },
     { label: '100Ω · 0603 · ±1%', fields: { resistance: '100Ω', pkg: '0603', tolerance: '±1%' } },
     { label: '4.7kΩ · 0402 · ±5%', fields: { resistance: '4.7kΩ', pkg: '0402', tolerance: '±5%' } }
   ],
   mlcc: [
-    { label: '100nF · 0603 · X7R · 50V · ±10%', fields: { capacitance: '100nF', pkg: '0603', dielectric: 'X7R', voltage: '50V', tolerance: '±10%' } },
-    { label: '10uF · 0805 · X5R · 25V', fields: { capacitance: '10uF', pkg: '0805', dielectric: 'X5R', voltage: '25V' } }
+    {
+      label: '100nF · 0603 · X7R · 50V · ±10%',
+      fields: {
+        capacitance: '100nF',
+        pkg: '0603',
+        dielectric: 'X7R',
+        voltage: '50V',
+        tolerance: '±10%'
+      }
+    },
+    {
+      label: '10uF · 0805 · X5R · 25V',
+      fields: { capacitance: '10uF', pkg: '0805', dielectric: 'X5R', voltage: '25V' }
+    }
   ],
   inductor: [
-    { label: '10uH · 3225 · 240mΩ · 1A', fields: { inductance: '10uH', pkg: '3225', dcr: '240mΩ', current: '1A' } },
-    { label: '2.2uH · 2520 · ±20%', fields: { inductance: '2.2uH', pkg: '2520', tolerance: '±20%' } }
+    {
+      label: '10uH · 3225 · 240mΩ · 1A',
+      fields: { inductance: '10uH', pkg: '3225', dcr: '240mΩ', current: '1A' }
+    },
+    {
+      label: '2.2uH · 2520 · ±20%',
+      fields: { inductance: '2.2uH', pkg: '2520', tolerance: '±20%' }
+    }
   ]
 }
 
@@ -136,6 +178,11 @@ const canReportMissingSpec = computed(
     !props.catalogDegraded
 )
 
+function selectCategory(category: PassiveWorkspaceCategory): void {
+  activePower.value = null
+  emit('select-category', category)
+}
+
 function addChecked(): void {
   if (!canAddMatchChecked.value) return
   emit('add-checked', resolvedRows.value)
@@ -165,9 +212,9 @@ function runRecent(item: CategoryRecentQuery): void {
             class="spec-cat-btn"
             :aria-checked="!activePower && category === item.id"
             :data-testid="`spec-category-${item.id}`"
-            @click="activePower = null; emit('select-category', item.id)"
+            @click="selectCategory(item.id)"
           >
-            {{ materialViewLabel(item.label) }}
+            {{ item.label }}
           </button>
         </div>
 
@@ -179,21 +226,25 @@ function runRecent(item: CategoryRecentQuery): void {
           :aria-label="t('materials.catalog-ic-filtering-and-reserved-categories')"
         >
           <span class="spec-reserved-badge">IC</span>
-          <button
-            v-for="item in RESERVED_IC_CATEGORIES"
-            :key="item.id"
-            type="button"
-            class="spec-cat-btn"
-            :class="{ 'spec-cat-btn--reserved': !categoryCapabilities(item.id).filter }"
-            :disabled="!categoryCapabilities(item.id).filter"
-            :aria-disabled="!categoryCapabilities(item.id).filter"
-            :aria-pressed="activePower === item.id"
-            @click="(item.id === 'dcdc' || item.id === 'ldo') && (activePower = item.id)"
-            :aria-label="categoryCapabilities(item.id).filter ? materialViewLabel(item.label) : tr(`${item.label}（预留，暂未开放规格匹配）`, `${materialViewLabel(item.label)} (reserved; specification matching unavailable)`)"
-            :data-testid="`spec-category-reserved-${item.id}`"
-          >
-            {{ materialViewLabel(item.label) }}
-          </button>
+          <template v-for="item in RESERVED_IC_CATEGORIES" :key="item.id">
+            <button
+              v-if="categoryCapabilities(item.id).filter"
+              type="button"
+              class="spec-cat-btn"
+              :aria-pressed="activePower === item.id"
+              @click="(item.id === 'dcdc' || item.id === 'ldo') && (activePower = item.id)"
+              :data-testid="`spec-category-reserved-${item.id}`"
+              >{{ item.label }}</button
+            >
+            <span
+              v-else
+              class="spec-cat-btn spec-cat-btn--reserved"
+              aria-disabled="true"
+              :aria-label="t('materials.reserved-category', { category: item.label })"
+              :data-testid="`spec-category-reserved-${item.id}`"
+              >{{ item.label }}</span
+            >
+          </template>
         </div>
       </div>
 
@@ -206,117 +257,129 @@ function runRecent(item: CategoryRecentQuery): void {
         @select="emit('power-select', $event)"
       />
       <template v-else>
-      <div
-        v-if="specRecentQueries.length"
-        class="recent-queries"
-        data-testid="category-recent-queries"
-        :aria-label="t('materials.recent-queries')"
-      >
-        <span class="recent-label">{{ t('materials.recent-queries') }}</span>
-        <div class="guide-chips">
-          <button
-            v-for="item in specRecentQueries"
-            :key="item.label"
-            type="button"
-            class="guide-chip recent-query-chip"
-            :title="item.label"
-            :disabled="busy"
-            @click="runRecent(item)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
-      </div>
-
-      <div class="spec-mode">
-        <SpecForm
-          :category="category"
-          :form="form"
-          @field="(key, value) => emit('field', key, value)"
-          @reset="emit('reset-form')"
-          @match="emit('submit-form')"
-        />
-
-        <div v-if="run" class="category-results">
-          <div class="results-header">
-            <span>{{ t('materials.specification-match') }}{{ candidatePoolSummary(run.view) }}</span>
-            <el-button type="primary" size="small" :disabled="!canAddMatchChecked" @click="addChecked">
-              {{ t('materials.add-to-selection-results') }}
-            </el-button>
-          </div>
-          <p class="results-request" data-testid="spec-source">
-            <span class="results-request-label">{{ t('materials.submitted-criteria') }}</span>
-            <span class="results-request-text">{{ submitted }}</span>
-          </p>
-
-          <SpecUnderstandingDetails
-            v-if="run.view.blocked"
-            :evidence="evidence"
-            :diagnostics="run.view.diagnostics"
-            :blocked="true"
-            testid-prefix="spec"
-            mode="alerts"
-          />
-          <CandidateResultGroups
-            v-else-if="run.groups?.length"
-            :groups="run.groups"
-            :run-id="run.view.id"
-            :complete="run.view.complete"
-            :allow-bring-back="allowBringBack"
-            :state="run.groupView"
-            @page="(key, page) => emit('group-page', key, page)"
-            @add="emit('add', $event)"
-            @detail="emit('detail', $event)"
-            @bring-back="emit('bring-back', $event)"
-            @toggle="emit('toggle', $event)"
-          />
-          <CandidateResults
-            v-else-if="resolvedRows.length"
-            :rows="resolvedRows"
-            :allow-bring-back="allowBringBack"
-            @add="emit('add', $event)"
-            @detail="emit('detail', $event)"
-            @bring-back="emit('bring-back', $event)"
-            @toggle="emit('toggle', $event)"
-          />
-          <el-empty
-            v-else-if="!run.view.opaqueCount"
-            :description="t('materials.no-match-relax-specifications-or-try-fuzzy-search')"
-            :image-size="60"
-          >
-            <p v-if="shouldSuggestMlccPackage(run.view) && !busy && !error && !catalogDegraded" data-testid="mlcc-package-suggestion">
-              {{ t('materials.mlcc-package-suggestion') }}
-            </p>
-            <el-button
-              v-if="canReportMissingSpec"
-              size="small"
-              data-testid="spec-feedback-missing-spec"
-              @click="emit('feedback-missing-spec')"
+        <div
+          v-if="specRecentQueries.length"
+          class="recent-queries"
+          data-testid="category-recent-queries"
+          :aria-label="t('materials.recent-queries')"
+        >
+          <span class="recent-label">{{ t('materials.recent-queries') }}</span>
+          <div class="guide-chips">
+            <button
+              v-for="item in specRecentQueries"
+              :key="item.label"
+              type="button"
+              class="guide-chip recent-query-chip"
+              :title="item.label"
+              :disabled="busy"
+              @click="runRecent(item)"
             >
-              {{ t('materials.report-missing-specifications') }}
-            </el-button>
-          </el-empty>
+              {{ item.label }}
+            </button>
+          </div>
         </div>
 
-        <div v-else class="empty-guide" data-testid="category-empty-guide">
-          <p class="empty-guide-tip">{{ t('materials.enter-specifications-and-select-match-or-choose-an-engineering-example') }}</p>
-          <div class="guide-group">
-            <span class="guide-label">{{ t('materials.quick-examples') }}</span>
-            <div class="guide-chips">
-              <button
-                v-for="example in SPEC_EXAMPLES[category]"
-                :key="example.label"
-                type="button"
-                class="guide-chip"
-                :disabled="busy"
-                @click="emit('apply-spec-example', example.fields)"
+        <div class="spec-mode">
+          <SpecForm
+            :category="category"
+            :form="form"
+            @field="(key, value) => emit('field', key, value)"
+            @reset="emit('reset-form')"
+            @match="emit('submit-form')"
+          />
+
+          <div v-if="run" class="category-results">
+            <div class="results-header">
+              <span
+                >{{ t('materials.specification-match') }}{{ candidatePoolSummary(run.view) }}</span
               >
-                {{ example.label }}
-              </button>
+              <el-button
+                type="primary"
+                size="small"
+                :disabled="!canAddMatchChecked"
+                @click="addChecked"
+              >
+                {{ t('materials.add-to-selection-results') }}
+              </el-button>
+            </div>
+            <p class="results-request" data-testid="spec-source">
+              <span class="results-request-label">{{ t('materials.submitted-criteria') }}</span>
+              <span class="results-request-text">{{ submitted }}</span>
+            </p>
+
+            <SpecUnderstandingDetails
+              v-if="run.view.blocked"
+              :evidence="evidence"
+              :diagnostics="run.view.diagnostics"
+              :blocked="true"
+              testid-prefix="spec"
+              mode="alerts"
+            />
+            <CandidateResultGroups
+              v-else-if="run.groups?.length"
+              :groups="run.groups"
+              :run-id="run.view.id"
+              :complete="run.view.complete"
+              :allow-bring-back="allowBringBack"
+              :state="run.groupView"
+              @page="(key, page) => emit('group-page', key, page)"
+              @add="emit('add', $event)"
+              @detail="emit('detail', $event)"
+              @bring-back="emit('bring-back', $event)"
+              @toggle="emit('toggle', $event)"
+            />
+            <CandidateResults
+              v-else-if="resolvedRows.length"
+              :rows="resolvedRows"
+              :allow-bring-back="allowBringBack"
+              @add="emit('add', $event)"
+              @detail="emit('detail', $event)"
+              @bring-back="emit('bring-back', $event)"
+              @toggle="emit('toggle', $event)"
+            />
+            <el-empty
+              v-else-if="!run.view.opaqueCount"
+              :description="t('materials.no-match-relax-specifications-or-try-fuzzy-search')"
+              :image-size="60"
+            >
+              <p
+                v-if="shouldSuggestMlccPackage(run.view) && !busy && !error && !catalogDegraded"
+                data-testid="mlcc-package-suggestion"
+              >
+                {{ t('materials.mlcc-package-suggestion') }}
+              </p>
+              <el-button
+                v-if="canReportMissingSpec"
+                size="small"
+                data-testid="spec-feedback-missing-spec"
+                @click="emit('feedback-missing-spec')"
+              >
+                {{ t('materials.report-missing-specifications') }}
+              </el-button>
+            </el-empty>
+          </div>
+
+          <div v-else class="empty-guide" data-testid="category-empty-guide">
+            <p class="empty-guide-tip">{{
+              t('materials.enter-specifications-and-select-match-or-choose-an-engineering-example')
+            }}</p>
+            <div class="guide-group">
+              <span class="guide-label">{{ t('materials.quick-examples') }}</span>
+              <div class="guide-chips">
+                <button
+                  v-for="example in SPEC_EXAMPLES[category]"
+                  :key="example.label"
+                  type="button"
+                  class="guide-chip"
+                  :disabled="busy"
+                  @click="emit('apply-spec-example', example.fields)"
+                >
+                  {{ example.label }}
+                </button>
+              </div>
             </div>
           </div>
         </div>
-      </div>
       </template>
     </section>
 
@@ -349,7 +412,7 @@ function runRecent(item: CategoryRecentQuery): void {
   max-width: 100%;
   min-width: 0;
   padding: var(--tool-card-padding);
-  background: var(--tool-wb-surface, var(--el-bg-color, #fff));
+  background: var(--tool-wb-surface, var(--el-bg-color));
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
   border-radius: var(--tool-radius-card);
   box-sizing: border-box;
@@ -418,7 +481,7 @@ function runRecent(item: CategoryRecentQuery): void {
   color: var(--tool-wb-text-secondary, var(--el-text-color-secondary));
   background: var(--tool-wb-navigation, var(--el-fill-color-lighter));
   border: 1px dashed var(--tool-wb-border, var(--el-border-color));
-  border-radius: 4px;
+  border-radius: var(--tool-radius-sm);
 }
 
 .spec-cat-btn--reserved {

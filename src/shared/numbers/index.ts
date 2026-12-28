@@ -1,1 +1,1 @@
-export { assertNumbers, positive } from './finite'
+export { assertNumbers, positive, FiniteNumberError } from './finite'

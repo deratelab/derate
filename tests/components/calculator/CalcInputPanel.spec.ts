@@ -34,7 +34,10 @@ interface InputField {
   step?: number
 }
 
-const routeStub = vi.hoisted(() => ({ name: 'circuit-calc-buck', path: '/tools/circuit-calc/buck' }))
+const routeStub = vi.hoisted(() => ({
+  name: 'circuit-calc-buck',
+  path: '/tools/circuit-calc/buck'
+}))
 vi.mock('vue-router', () => ({ useRoute: () => routeStub }))
 
 // ── jsdom polyfill：Element Plus 组件依赖 ResizeObserver / matchMedia ──
@@ -67,8 +70,12 @@ const IND: UnitOption[] = [
   { label: 'mH', scale: 1e-3 },
   { label: 'H', scale: 1 }
 ]
-const FIELDS_FREQ: InputField[] = [{ key: 'fsw', label: '开关频率', unit: 'kHz', unitOptions: FREQ, hint: '500' }]
-const FIELDS_IND: InputField[] = [{ key: 'l', label: '电感值', unit: 'μH', unitOptions: IND, hint: '10' }]
+const FIELDS_FREQ: InputField[] = [
+  { key: 'fsw', label: '开关频率', unit: 'kHz', unitOptions: FREQ, hint: '500' }
+]
+const FIELDS_IND: InputField[] = [
+  { key: 'l', label: '电感值', unit: 'μH', unitOptions: IND, hint: '10' }
+]
 
 /** 真实受控宿主：与五消费者相同接线（ui/unitScales 由宿主持有并应用 update 事件） */
 function mountHost(
@@ -101,7 +108,9 @@ function panel(wrapper: AnyWrapper) {
   return wrapper.findComponent(CalcInputPanel)
 }
 function itemFor(wrapper: AnyWrapper, label: string) {
-  const item = wrapper.findAll('.input-item').find((i) => i.find('.input-label').text().includes(label))
+  const item = wrapper
+    .findAll('.input-item')
+    .find((i) => i.find('.input-label').text().includes(label))
   if (!item) throw new Error('field not found: ' + label)
   return item
 }
@@ -165,7 +174,9 @@ describe('计算器逐键数值输入保真', () => {
     expect(ui.fsw).toBe(1)
     await input.setValue('1e')
     expect(domValue(wrapper, '开关频率')).toBe('1e')
-    expect(itemFor(wrapper, '开关频率').find('.input-number').classes()).not.toContain('input-error')
+    expect(itemFor(wrapper, '开关频率').find('.input-number').classes()).not.toContain(
+      'input-error'
+    )
     expect(ui.fsw).toBe(1) // 不得把 1e 截断提交为 1 之外的数；仍保留最近完整值
     await input.setValue('1e3')
     expect(ui.fsw).toBe(1000)
@@ -173,35 +184,38 @@ describe('计算器逐键数值输入保真', () => {
     expect(ui.fsw).toBe(2.5e-4)
   })
 
-  it('非法/空/未完成阻断计算与保存（含 Ctrl+Enter），修正后可计算', async () => {
-    const { wrapper } = mountHost(FIELDS_FREQ, { fsw: 500 }, { fsw: 1e3 })
-    const warn = vi.spyOn(ElMessage, 'warning').mockImplementation(() => undefined as never)
+  it('非法/空/未完成阻断实时提交与保存，修正后可提交', async () => {
+    const { wrapper, ui } = mountHost(FIELDS_FREQ, { fsw: 500 }, { fsw: 1e3 })
+    const error = vi.spyOn(ElMessage, 'error').mockImplementation(() => undefined as never)
     const input = inputFor(wrapper, '开关频率')
-
     await input.setValue('1e')
-    expect((buttonByText(wrapper, '计算').element as HTMLButtonElement).disabled).toBe(true)
-    await buttonByText(wrapper, '计算').trigger('click')
-    await flushPromises()
-    expect(panel(wrapper).emitted('calculate')).toBeUndefined()
-
-    // Ctrl+Enter 与按钮共用门禁：未完成态同样拦截并给出提示
-    await wrapper.find('.calc-input-panel').trigger('keydown', { key: 'Enter', ctrlKey: true })
-    await flushPromises()
-    expect(panel(wrapper).emitted('calculate')).toBeUndefined()
-    expect(warn).toHaveBeenCalled()
-
-    for (const literal of ['abc', '1e3x', '10k', 'NaN', 'Infinity', '0x10', '1 2', '1e400', '+e3', '.e3']) {
+    expect(panel(wrapper).emitted('draft-validity')?.at(-1)?.[0]).toBe(false)
+    expect(ui.fsw).toBe(500)
+    await buttonByText(wrapper, '保存预设').trigger('click')
+    expect(error).toHaveBeenCalled()
+    expect(wrapper.findAll('button').some((button) => button.text() === '计算')).toBe(false)
+    for (const literal of [
+      'abc',
+      '1e3x',
+      '10k',
+      'NaN',
+      'Infinity',
+      '0x10',
+      '1 2',
+      '1e400',
+      '+e3',
+      '.e3'
+    ]) {
       await input.setValue(literal)
       expect(domValue(wrapper, '开关频率')).toBe(literal)
-      expect((buttonByText(wrapper, '计算').element as HTMLButtonElement).disabled).toBe(true)
+      expect(panel(wrapper).emitted('draft-validity')?.at(-1)?.[0]).toBe(false)
       expect(itemFor(wrapper, '开关频率').find('.input-number').classes()).toContain('input-error')
     }
-
     await input.setValue('1e3')
-    expect((buttonByText(wrapper, '计算').element as HTMLButtonElement).disabled).toBe(false)
-    await buttonByText(wrapper, '计算').trigger('click')
-    await flushPromises()
-    expect(panel(wrapper).emitted('calculate')).toHaveLength(1)
+    expect(panel(wrapper).emitted('draft-validity')?.at(-1)?.[0]).toBe(true)
+    expect(ui.fsw).toBe(1000)
+    error.mockRestore()
+    wrapper.unmount()
   })
 
   it('清空标红、0 为合法、退格恢复', async () => {
@@ -211,7 +225,9 @@ describe('计算器逐键数值输入保真', () => {
     await input.setValue('')
     expect(itemFor(wrapper, '开关频率').find('.input-number').classes()).toContain('input-error')
     await input.setValue('0')
-    expect(itemFor(wrapper, '开关频率').find('.input-number').classes()).not.toContain('input-error')
+    expect(itemFor(wrapper, '开关频率').find('.input-number').classes()).not.toContain(
+      'input-error'
+    )
     expect(ui.fsw).toBe(0)
   })
 
@@ -221,16 +237,20 @@ describe('计算器逐键数值输入保真', () => {
       await inputFor(wrapper, '开关频率').setValue(literal)
       expect(domValue(wrapper, '开关频率')).toBe(literal)
       expect(Number(ui.fsw) === 0).toBe(true)
-      expect((buttonByText(wrapper, '计算').element as HTMLButtonElement).disabled).toBe(false)
+      expect(panel(wrapper).emitted('draft-validity')?.at(-1)?.[0]).toBe(true)
     }
     await inputFor(wrapper, '开关频率').setValue('1e-400')
-    expect((buttonByText(wrapper, '计算').element as HTMLButtonElement).disabled).toBe(true)
+    expect(panel(wrapper).emitted('draft-validity')?.at(-1)?.[0]).toBe(false)
     expect(itemFor(wrapper, '开关频率').find('.input-number').classes()).toContain('input-error')
     wrapper.unmount()
   })
 
   it('父级自身回显保留小数原文，其他字段变化不覆盖草稿，真实外部变更同步', async () => {
-    const { wrapper, ui } = mountHost([...FIELDS_FREQ, { key: 'other', label: '其他参数', unit: 'V' }], { fsw: 500, other: 2 }, { fsw: 1e3 })
+    const { wrapper, ui } = mountHost(
+      [...FIELDS_FREQ, { key: 'other', label: '其他参数', unit: 'V' }],
+      { fsw: 500, other: 2 },
+      { fsw: 1e3 }
+    )
     await inputFor(wrapper, '开关频率').setValue('0.10')
     expect(ui.fsw).toBe(0.1)
     expect(domValue(wrapper, '开关频率')).toBe('0.10')
@@ -300,7 +320,7 @@ describe('计算器逐键数值输入保真', () => {
       itemFor(selectHost, '拓扑').findComponent({ name: 'ElSelect' }).vm.$emit('change', 'boost')
       await nextTick()
       expect(ui.topology).toBe('boost')
-      expect((buttonByText(selectHost, '计算').element as HTMLButtonElement).disabled).toBe(false)
+      expect(panel(selectHost).emitted('draft-validity')?.at(-1)?.[0]).toBe(true)
       await buttonByText(selectHost, '保存预设').trigger('click')
       expect(localStorage.getItem('calc-preset:Custom_Explicit_NS')).toBeTruthy()
       expect(localStorage.getItem('calc-preset:' + routeStub.name)).toBeNull()
@@ -347,8 +367,25 @@ describe('计算器单位切换 SI 守恒与精度', () => {
   })
 
   it('mV↔V 与 pF↔nF 正负小量往返，拒绝 SI 下溢/溢出时保持整对状态', async () => {
-    for (const [value, oldScale, newScale, label] of [[-0.25, 1e-3, 1, '电压'], [0.01, 1e-12, 1e-9, '电容']] as const) {
-      const host = mountHost([{ key: 'q', label, unit: '', unitOptions: [{ label: '原单位', scale: oldScale }, { label: '新单位', scale: newScale }] }], { q: value }, { q: oldScale })
+    for (const [value, oldScale, newScale, label] of [
+      [-0.25, 1e-3, 1, '电压'],
+      [0.01, 1e-12, 1e-9, '电容']
+    ] as const) {
+      const host = mountHost(
+        [
+          {
+            key: 'q',
+            label,
+            unit: '',
+            unitOptions: [
+              { label: '原单位', scale: oldScale },
+              { label: '新单位', scale: newScale }
+            ]
+          }
+        ],
+        { q: value },
+        { q: oldScale }
+      )
       for (let i = 0; i < 3; i++) {
         await switchUnit(host.wrapper, label, newScale)
         expect(conserved(value * oldScale, Number(host.ui.q) * host.unitScales.q)).toBe(true)
@@ -358,7 +395,7 @@ describe('计算器单位切换 SI 守恒与精度', () => {
       host.wrapper.unmount()
     }
     const host = mountHost(FIELDS_IND, { l: 1e-320 }, { l: 1e-6 })
-    expect((buttonByText(host.wrapper, '计算').element as HTMLButtonElement).disabled).toBe(true)
+    expect(panel(host.wrapper).emitted('draft-validity')?.at(-1)?.[0]).toBe(false)
     await switchUnit(host.wrapper, '电感值', 1)
     expect(host.ui.l).toBe(1e-320)
     expect(host.unitScales.l).toBe(1e-6)
@@ -392,60 +429,63 @@ describe('计算器真实消费者与预设兼容', () => {
       defaultValue: '50',
       storageKey: 'calc-preset:' + routeStub.name
     }
-  ])('实时计算器 $field 隐藏计算按钮，重置与恢复预设实时发布结果并保留已保存预设', async ({ Tool, field, edited, defaultValue, storageKey }) => {
-    localStorage.removeItem(storageKey)
-    clearCalculatorSessionDraft()
-    const wrapper = mount(Tool, { global: { plugins: [ElementPlus] } })
-    await nextTick()
-    const clickPreset = async (action: 'save' | 'restore' | 'reset') => {
-      await wrapper.get('[data-testid="calc-preset-menu-trigger"]').trigger('click')
-      await wrapper.get(`[data-testid="calc-preset-${action}"]`).trigger('click')
-    }
-    try {
-      const status = () => wrapper.get('[data-testid="calc-preset-status"]').text()
-      expect(status()).toBe('暂无已保存的预设')
-      expect(wrapper.find('[data-testid="calc-preset-dot"]').exists()).toBe(false)
-      // 实时计算器不显示手动「计算」按钮，且初次默认合法输入即自动出数
-      expect(wrapper.findAll('button').some((b) => b.text().trim() === '计算')).toBe(false)
-      expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
-
-      await inputFor(wrapper, field).setValue(edited)
-      await nextTick()
-      expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
-      expect(wrapper.get('[data-testid="calculation-basis"]').text()).toContain(edited)
-
-      await clickPreset('save')
-      const saved = localStorage.getItem(storageKey)
-      expect(saved).toBeTruthy()
-      expect(wrapper.find('[data-testid="calc-preset-dot"]').exists()).toBe(true)
-      expect(status()).toMatch(/^已保存于 \d{2}:\d{2}$/)
-
-      await clickPreset('reset')
-      await nextTick()
-      expect(domValue(wrapper, field)).toBe(defaultValue)
-      expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
-      expect(wrapper.get('[data-testid="calculation-basis"]').text()).toContain(defaultValue)
-      expect(localStorage.getItem(storageKey)).toBe(saved)
-
-      await clickPreset('restore')
-      await flushPromises()
-      expect(domValue(wrapper, field)).toBe(edited)
-      expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
-      expect(wrapper.get('[data-testid="calculation-basis"]').text()).toContain(edited)
-
-      await inputFor(wrapper, field).setValue('1e')
-      await nextTick()
-      expect(wrapper.find('.calc-result-panel').exists()).toBe(false)
-      await clickPreset('reset')
-      await nextTick()
-      expect(domValue(wrapper, field)).toBe(defaultValue)
-      expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
-    } finally {
-      wrapper.unmount()
-      clearCalculatorSessionDraft()
+  ])(
+    '实时计算器 $field 隐藏计算按钮，重置与恢复预设实时发布结果并保留已保存预设',
+    async ({ Tool, field, edited, defaultValue, storageKey }) => {
       localStorage.removeItem(storageKey)
+      clearCalculatorSessionDraft()
+      const wrapper = mount(Tool, { global: { plugins: [ElementPlus] } })
+      await nextTick()
+      const clickPreset = async (action: 'save' | 'restore' | 'reset') => {
+        await wrapper.get('[data-testid="calc-preset-menu-trigger"]').trigger('click')
+        await wrapper.get(`[data-testid="calc-preset-${action}"]`).trigger('click')
+      }
+      try {
+        const status = () => wrapper.get('[data-testid="calc-preset-status"]').text()
+        expect(status()).toBe('暂无已保存的预设')
+        expect(wrapper.find('[data-testid="calc-preset-dot"]').exists()).toBe(false)
+        // 实时计算器不显示手动「计算」按钮，且初次默认合法输入即自动出数
+        expect(wrapper.findAll('button').some((b) => b.text().trim() === '计算')).toBe(false)
+        expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
+
+        await inputFor(wrapper, field).setValue(edited)
+        await nextTick()
+        expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
+        expect(wrapper.get('[data-testid="calculation-basis"]').text()).toContain(edited)
+
+        await clickPreset('save')
+        const saved = localStorage.getItem(storageKey)
+        expect(saved).toBeTruthy()
+        expect(wrapper.find('[data-testid="calc-preset-dot"]').exists()).toBe(true)
+        expect(status()).toMatch(/^已保存于 \d{2}:\d{2}$/)
+
+        await clickPreset('reset')
+        await nextTick()
+        expect(domValue(wrapper, field)).toBe(defaultValue)
+        expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
+        expect(wrapper.get('[data-testid="calculation-basis"]').text()).toContain(defaultValue)
+        expect(localStorage.getItem(storageKey)).toBe(saved)
+
+        await clickPreset('restore')
+        await flushPromises()
+        expect(domValue(wrapper, field)).toBe(edited)
+        expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
+        expect(wrapper.get('[data-testid="calculation-basis"]').text()).toContain(edited)
+
+        await inputFor(wrapper, field).setValue('1e')
+        await nextTick()
+        expect(wrapper.find('.calc-result-panel').exists()).toBe(false)
+        await clickPreset('reset')
+        await nextTick()
+        expect(domValue(wrapper, field)).toBe(defaultValue)
+        expect(wrapper.find('.calc-result-panel').exists()).toBe(true)
+      } finally {
+        wrapper.unmount()
+        clearCalculatorSessionDraft()
+        localStorage.removeItem(storageKey)
+      }
     }
-  })
+  )
   it('真实 Buck 默认选件不随单件计算参考改变', async () => {
     const wrapper = mount(BuckCalculator, { global: { plugins: [ElementPlus] } })
     for (const [key, selected, reference] of [
@@ -497,17 +537,27 @@ describe('计算器真实消费者与预设兼容', () => {
       await nextTick()
       expect(ui.fsw).toBe(1000)
       expect(domValue(wrapper, '开关频率')).toBe('1000')
-      store.set('calc-preset:circuit-calc-buck', JSON.stringify({ version: 1, savedAt: 1, values: { fsw: '0.10' }, unitScales: { fsw: 1e3 } }))
+      store.set(
+        'calc-preset:circuit-calc-buck',
+        JSON.stringify({
+          version: 1,
+          savedAt: 1,
+          values: { fsw: '0.10' },
+          unitScales: { fsw: 1e3 }
+        })
+      )
       await buttonByText(wrapper, '恢复预设').trigger('click')
       expect(domValue(wrapper, '开关频率')).toBe('0.10')
       expect(ui.fsw).toBe('0.10')
-      expect((buttonByText(wrapper, '计算').element as HTMLButtonElement).disabled).toBe(false)
+      expect(panel(wrapper).emitted('draft-validity')?.at(-1)?.[0]).toBe(true)
       await input.setValue('1e')
-      getItem.mockImplementationOnce(() => { throw new Error('storage unavailable') })
+      getItem.mockImplementationOnce(() => {
+        throw new Error('storage unavailable')
+      })
       await buttonByText(wrapper, '恢复预设').trigger('click')
       expect(domValue(wrapper, '开关频率')).toBe('1e')
       expect(ui.fsw).toBe('0.10')
-      expect((buttonByText(wrapper, '计算').element as HTMLButtonElement).disabled).toBe(true)
+      expect(panel(wrapper).emitted('draft-validity')?.at(-1)?.[0]).toBe(false)
       wrapper.unmount()
     } finally {
       if (storageDescriptor) Object.defineProperty(window, 'localStorage', storageDescriptor)

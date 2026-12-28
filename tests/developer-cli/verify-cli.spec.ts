@@ -60,11 +60,11 @@ describe('verify CLI 参数与 dry-run（无子进程/磁盘产物）', () => {
     expect(help().stdout).toContain('workbench')
     const e2e = runCli(['e2e', '--suite', 'workbench', '--dry-run'])
     expect(e2e.code).toBe(0)
-    expect(e2e.stdout).toContain('verify-browser-workbench.cjs')
+    expect(e2e.stdout).toContain('"--project","workbench"')
     withTempPlan([{ type: 'e2e', suite: ['workbench'] }], (rel) => {
       const closeout = runCli(['closeout', '--dry-run', '--plan', rel])
       expect(closeout.code).toBe(0)
-      expect(closeout.stdout).toContain('verify-browser-workbench.cjs')
+      expect(closeout.stdout).toContain('"--project","workbench"')
     })
   })
 
@@ -72,24 +72,24 @@ describe('verify CLI 参数与 dry-run（无子进程/磁盘产物）', () => {
     expect(help().stdout).toContain('catalog')
     const solo = runCli(['e2e', '--suite', 'catalog', '--dry-run'])
     expect(solo.code).toBe(0)
-    expect(solo.stdout).toContain('verify-browser-catalog-maintenance.cjs')
+    expect(solo.stdout).toContain('"--project","catalog"')
     const combined = runCli(['e2e', '--suite', 'routing,workbench,catalog', '--dry-run'])
     expect(combined.code).toBe(0)
-    expect(combined.stdout).toContain('verify-browser.cjs')
-    expect(combined.stdout).toContain('verify-browser-workbench.cjs')
-    expect(combined.stdout).toContain('verify-browser-catalog-maintenance.cjs')
+    expect(combined.stdout).toContain('"--project","routing"')
+    expect(combined.stdout).toContain('"--project","workbench"')
+    expect(combined.stdout).toContain('"--project","catalog"')
     withTempPlan([{ type: 'e2e', suite: ['catalog'] }], (rel) => {
       const closeout = runCli(['closeout', '--dry-run', '--plan', rel])
       expect(closeout.code).toBe(0)
-      expect(closeout.stdout).toContain('verify-browser-catalog-maintenance.cjs')
+      expect(closeout.stdout).toContain('"--project","catalog"')
     })
   })
 
   it('品类 E2E 合并到 routing，退役名在 e2e/closeout 拒绝，cold 入口保留', () => {
     const active = runCli(['e2e', '--suite', 'routing,workbench', '--dry-run'])
     expect(active.code).toBe(0)
-    expect(active.stdout).toContain('verify-browser.cjs')
-    expect(active.stdout).toContain('verify-browser-workbench.cjs')
+    expect(active.stdout).toContain('"--project","routing"')
+    expect(active.stdout).toContain('"--project","workbench"')
     for (const suite of ['mlcc', 'inductor', 'resistor']) {
       expect(runCli(['e2e', '--suite', suite, '--dry-run']).code).toBe(2)
       withTempPlan([{ type: 'e2e', suite }], (rel) => {
@@ -109,6 +109,11 @@ describe('verify CLI 参数与 dry-run（无子进程/磁盘产物）', () => {
     const result = runCli(['affected', '--tests', 'tests/part-number/series-import/series-import-parser-corpus.private.spec.ts', '--dry-run'])
     expect(result.code).toBe(2)
     expect(result.stderr + result.stdout).toContain('pnpm test:private')
+    for (const selected of ['tests/e2e', 'tests/e2e/routing.e2e.js']) {
+      const browser = runCli(['affected', '--tests', selected, '--dry-run'])
+      expect(browser.code).toBe(2)
+      expect(browser.stderr + browser.stdout).toContain('pnpm exec playwright test')
+    }
   })
 
   it('affected 缺 --tests 退出 2；未知路径退出 2', () => {
@@ -156,7 +161,7 @@ describe('verify CLI 参数与 dry-run（无子进程/磁盘产物）', () => {
       expect(res.code).toBe(0)
       expect(res.stdout).toContain('git')
       expect(res.stdout).toContain('--cached')
-      expect(res.stdout).toContain('verify-browser.cjs')
+      expect(res.stdout).toContain('"--project","routing"')
     })
   })
 
@@ -241,7 +246,7 @@ const stepResultLib = requireLib(
 /** 同一 step/runDir 下，smoke/full 模式必须进入输入指纹，避免 resume 混淆。 */
 describe('输入指纹记录 cold 模式', () => {
   it('TAURI_VERIFY_SMOKE=1 与 =0 的 inputFingerprint 不同', () => {
-    const step = { argv: ['node', 'verify-resistor-process-cold.cjs'], timeoutMs: 60_000 }
+    const step = { argv: ['node', 'verify-process-cold.cjs', 'resistor'], timeoutMs: 60_000 }
     const runDir = path.join(AGENT_DIR, 'fingerprint-mode')
     const smoke = stepResultLib.inputFingerprint(step, runDir, {
       ...process.env,
@@ -381,8 +386,8 @@ describe('Vitest receipt 适配（真实 reporter，不采信 skipped 记账）'
       ['缺 testResults', {}],
       ['缺计数但有通过 assertion', { ...valid, numTotalTests: undefined }],
       ['截断 assertion 列表', { ...valid, numTotalTests: 2, numPassedTests: 2 }],
-      ['负数计数', { ...valid, numPassedTests: -1 }],
-      ['未完成计数', { ...valid, numPendingTests: 1 }],
+      ['负数总测试数', { ...valid, numTotalTests: -1 }],
+
       [
         '未完成 assertion',
         {

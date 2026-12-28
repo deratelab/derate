@@ -12,13 +12,24 @@ export interface CategoryCapabilities {
 }
 
 const unknown = Object.freeze({
-  exact: false, keyword: false, filter: false, compare: false,
-  parse: false, generate: false, recommend: false, linkage: false
+  exact: false,
+  keyword: false,
+  filter: false,
+  compare: false,
+  parse: false,
+  generate: false,
+  recommend: false,
+  linkage: false
 })
 const readOnly = Object.freeze({ ...unknown, exact: true, keyword: true, compare: true })
 const power = Object.freeze({ ...readOnly, filter: true })
 const passive = Object.freeze({
-  ...readOnly, filter: true, parse: true, generate: true, recommend: true, linkage: true
+  ...readOnly,
+  filter: true,
+  parse: true,
+  generate: true,
+  recommend: true,
+  linkage: true
 })
 const capabilities: Readonly<Record<PartCategory, CategoryCapabilities>> = Object.freeze({
   resistor: passive,

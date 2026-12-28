@@ -1,4 +1,4 @@
-import type {PartCategory,ParsedPart} from '@/domain/part-number/types'
+import type { PartCategory, ParsedPart } from '@/domain/part-number'
 export type CategorySignalSource = 'pn-rule' | 'unit' | 'keyword' | 'category-name'
 export interface CategorySignal {
   category: PartCategory
@@ -8,7 +8,10 @@ export interface CategorySignal {
 }
 export const CATEGORY_ORDER: readonly PartCategory[] = ['resistor', 'inductor', 'mlcc']
 
-export function collectCategorySignalsWithParser(text: string,parsePartNumber:(text:string)=>ParsedPart|null): CategorySignal[] {
+export function collectCategorySignalsWithParser(
+  text: string,
+  parsePartNumber: (text: string) => ParsedPart | null
+): CategorySignal[] {
   const raw = text.trim()
   if (!raw) return []
 
@@ -26,8 +29,19 @@ export function collectCategorySignalsWithParser(text: string,parsePartNumber:(t
   }
 
   const signals: CategorySignal[] = []
-  const push = (category: PartCategory, source: CategorySignalSource, reason: string, fragment: string): void => {
-    if (signals.some((signal) => signal.category === category && signal.source === source && signal.fragment === fragment)) return
+  const push = (
+    category: PartCategory,
+    source: CategorySignalSource,
+    reason: string,
+    fragment: string
+  ): void => {
+    if (
+      signals.some(
+        (signal) =>
+          signal.category === category && signal.source === source && signal.fragment === fragment
+      )
+    )
+      return
     signals.push({ category, source, reason, fragment })
   }
 
@@ -52,9 +66,11 @@ export function collectCategorySignalsWithParser(text: string,parsePartNumber:(t
   if (resistorPrefix) push('resistor', 'unit', 'R 前缀阻值', resistorPrefix[0])
 
   // 3) 关键词也作为 shadow 信号保留；排在单位之后，首项仍保持生产回退顺序。
-  if (/电容|容值|介质/.test(raw)) push('mlcc', 'keyword', '中文关键词（电容/容值/介质）', '电容|容值|介质')
+  if (/电容|容值|介质/.test(raw))
+    push('mlcc', 'keyword', '中文关键词（电容/容值/介质）', '电容|容值|介质')
   if (/电感|感值/.test(raw)) push('inductor', 'keyword', '中文关键词（电感/感值）', '电感|感值')
-  if (/电阻|阻值|欧姆/.test(raw)) push('resistor', 'keyword', '中文关键词（电阻/阻值/欧姆）', '电阻|阻值|欧姆')
+  if (/电阻|阻值|欧姆/.test(raw))
+    push('resistor', 'keyword', '中文关键词（电阻/阻值/欧姆）', '电阻|阻值|欧姆')
 
   return signals
 }

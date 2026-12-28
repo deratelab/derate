@@ -7,7 +7,7 @@ import en from 'element-plus/es/locale/lang/en'
 import { computed, watchEffect } from 'vue'
 import { locale } from '@/composables/useLocale'
 
-const elementLocale = computed(() => locale.value === 'en-US' ? en : zhCn)
+const elementLocale = computed(() => (locale.value === 'en-US' ? en : zhCn))
 watchEffect(() => {
   if (typeof document !== 'undefined') document.documentElement.lang = locale.value
 })

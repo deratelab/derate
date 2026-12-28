@@ -1,7 +1,7 @@
 'use strict'
 /**
  * 进程生命周期：argv 数组 spawn（禁 shell）、deadline、Windows PID 树清理、
- * 自管 Vite 服务（严格端口/就绪上限）、依赖探测。
+ * 端口/借用服务和依赖探测。自管服务生命周期由 Playwright webServer 提供。
  *
  * 只负责传输与生命周期；不解释业务输出、不改断言。所有临时资源仅限本次 run。
  */
@@ -10,7 +10,7 @@ const net = require('node:net')
 const http = require('node:http')
 const path = require('node:path')
 const { spawn, spawnSync } = require('node:child_process')
-const { APP_ROOT, BIN, VITE_READY_TIMEOUT_MS, BROWSER_ACTION_TIMEOUT_MS } = require('./constants.cjs')
+const { APP_ROOT, BROWSER_ACTION_TIMEOUT_MS } = require('./constants.cjs')
 
 class BlockerError extends Error {
   constructor(code, message, detail) {
@@ -40,6 +40,26 @@ function killTree(pid) {
   }
 }
 
+/** POSIX fallback: include only currently owned descendants, even if detached. */
+function killOwnedTree(pid) {
+  if (!pid || process.platform === 'win32') return killTree(pid)
+  const result = spawnSync('ps', ['-eo', 'pid=,ppid='], { encoding: 'utf8', timeout: 2000 })
+  if (result.status === 0) {
+    const rows = result.stdout.trim().split(/\r?\n/).map(line => line.trim().split(/\s+/).map(Number))
+    const children = parent => rows.filter(row => row[1] === parent && row[0] > 1).map(row => row[0])
+    const stopChildren = parent => {
+      for (const child of children(parent)) {
+        stopChildren(child)
+        try { process.kill(child, 'SIGKILL') } catch { /* exited */ }
+      }
+    }
+    stopChildren(pid)
+  }
+  // This path runs only after the normal SIGINT teardown's ten-second grace.
+  try { process.kill(-pid, 'SIGKILL') } catch { /* process group already exited */ }
+  try { process.kill(pid, 'SIGKILL') } catch { /* runner already exited */ }
+}
+
 /**
  * 执行单个 step。
  * @returns {{status:string, exitCode:number|null, signal:string|null, errorCode:string|null,
@@ -55,6 +75,8 @@ function spawnStep(step, { cwd = APP_ROOT, env = process.env, logDir, onChild = 
     let timedOut = false
     let child
     let timer
+    let escalation
+    let stopping = false
     try {
       child = spawn(step.argv[0], step.argv.slice(1), {
         cwd,
@@ -72,10 +94,20 @@ function spawnStep(step, { cwd = APP_ROOT, env = process.env, logDir, onChild = 
     }
     child.stdout.on('data', (chunk) => fs.writeSync(fd, chunk))
     child.stderr.on('data', (chunk) => fs.writeSync(fd, chunk))
-    onChild(child)
+    const stop = () => {
+      if (settled || stopping) return
+      stopping = true
+      if (step.kind === 'e2e' && process.platform !== 'win32') {
+        // Playwright owns detached webServer children. Its SIGINT handler runs
+        // the normal webServer teardown before exit; SIGTERM would bypass it.
+        try { child.kill('SIGINT') } catch { /* already exited */ }
+        escalation = setTimeout(() => { killOwnedTree(child.pid) }, 10_000)
+      } else killTree(child.pid)
+    }
+    onChild(child, stop)
     timer = setTimeout(() => {
       timedOut = true
-      killTree(child.pid)
+      stop()
     }, step.timeoutMs)
     child.on('error', (error) => {
       if (settled) return
@@ -89,6 +121,7 @@ function spawnStep(step, { cwd = APP_ROOT, env = process.env, logDir, onChild = 
     function finish(extra) {
       settled = true
       clearTimeout(timer)
+      clearTimeout(escalation)
       try { fs.closeSync(fd) } catch { /* ignore */ }
       resolve({ status: null, timedOut, durationMs: Date.now() - started, logPath, argv: step.argv, ...extra })
     }
@@ -119,49 +152,6 @@ function httpGet(url, timeoutMs = 3000) {
     req.on('timeout', () => { req.destroy(); resolve({ statusCode: 0, body: '' }) })
     req.on('error', () => resolve({ statusCode: 0, body: '' }))
   })
-}
-
-/**
- * 启动受管 Vite（tools 模式，严格端口），等待 browser 页面就绪。
- * 端口占用 → PORT_IN_USE（BLOCKER）；就绪超时 → SERVICE_NOT_READY（BLOCKER）。
- */
-async function startManagedVite({ port, logDir, onChild = () => {}, isInterrupted = () => false, readyTimeoutMs = VITE_READY_TIMEOUT_MS }) {
-  if (await isPortInUse(port)) {
-    throw new BlockerError('PORT_IN_USE', `端口 ${port} 已被占用；不杀进程、不换口`, { port })
-  }
-  fs.mkdirSync(logDir, { recursive: true })
-  const logPath = path.join(logDir, `vite-${port}.log`)
-  const fd = fs.openSync(logPath, 'w')
-  const argv = [BIN.node, BIN.vite, '--mode', 'tools', '--host', '127.0.0.1', '--port', String(port), '--strictPort']
-  const child = spawn(argv[0], argv.slice(1), { cwd: APP_ROOT, shell: false, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, VITE_PORT: String(port) } })
-  onChild(child)
-  let spawnError = null
-  child.on('error', error => { spawnError = error })
-  child.on('close', () => { try { fs.closeSync(fd) } catch { /* 已关闭 */ } })
-  child.stdout.on('data', (c) => fs.writeSync(fd, c))
-  child.stderr.on('data', (c) => fs.writeSync(fd, c))
-  const readyUrl = `http://127.0.0.1:${port}/tools/part-number-routing/browser.html`
-  const startedAt = Date.now()
-  let ready = false
-  while (Date.now() - startedAt < readyTimeoutMs) {
-    if (child.exitCode !== null || spawnError || isInterrupted()) break
-    const res = await httpGet(readyUrl, 2000)
-    if (res.statusCode === 200) { ready = true; break }
-    await new Promise((r) => setTimeout(r, 500))
-  }
-  if (!ready) {
-    killTree(child.pid)
-    throw new BlockerError(spawnError?.code || 'SERVICE_NOT_READY', `Vite 未就绪：${readyUrl}`, { logPath, readyMs: Date.now() - startedAt })
-  }
-  return {
-    argv,
-    pid: child.pid,
-    port,
-    url: `http://127.0.0.1:${port}`,
-    readyMs: Date.now() - startedAt,
-    logPath,
-    stop: () => { killTree(child.pid) }
-  }
 }
 
 /**
@@ -205,7 +195,7 @@ async function probeBorrowedServer(baseUrl, needsCatalog = false) {
 
 /** 解析直接依赖：优先 require.resolve（pnpm 提升），否则回退 node_modules 路径。 */
 function resolveDependency(spec) {
-  if (spec.includes('/')) {
+  if (spec.startsWith('node_modules/') || spec.startsWith('./') || path.isAbsolute(spec)) {
     return fs.existsSync(path.join(APP_ROOT, spec)) ? path.join(APP_ROOT, spec) : null
   }
   try {
@@ -228,7 +218,6 @@ module.exports = {
   spawnStep,
   isPortInUse,
   httpGet,
-  startManagedVite,
   probeBorrowedServer,
   resolveDependency,
   missingDependencies,

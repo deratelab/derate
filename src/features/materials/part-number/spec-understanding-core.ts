@@ -18,13 +18,15 @@
  *   `candidate-evaluator`；`CandidateRequest` 仍是唯一匹配请求；
  * - 不经过显示格式化或精度截断再匹配；数值比较沿用 normalized equality。
  */
-import type { PartCategory } from '@/domain/part-number/types'
-import { buildSeriesRegistry, normalizeQueryTokens } from './search-query'
+import {
+  normalizeQueryTokenSpans,
+  resolveManufacturerId,
+  type CandidateRequest,
+  type PartCategory
+} from '@/domain/part-number'
+import { createRowTokens, normalizeQueryTokens } from './search-query'
 import { requestFromQuery } from './field-semantics'
-import type { CandidateRequest } from '@/domain/part-number/request'
 import type { BomFieldRole } from './bom-field-roles'
-import { normalizeQueryTokenSpans } from '@/domain/part-number/query-tokens'
-import { resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
 import {
   type SpecDiagnostic,
   type UnverifiedSourcePn,
@@ -141,7 +143,8 @@ function resolveWholeInputPnOnly(
 function buildSpecUnderstandingCore(parser: InputParsePort | null) {
   function understandSpecInput(
     input: string,
-    options: SpecUnderstandingOptions
+    options: SpecUnderstandingOptions,
+    row = createRowTokens(options.catalog.entries)
   ): SpecUnderstanding {
     const entries = options.catalog.entries
     const raw = input.trim()
@@ -156,7 +159,12 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
     }
 
     // 2) 区分来源料号和描述，保留完整原文及未确认的来源证据。
-    const { sourcePns, unverifiedSourcePns } = collectSourcePns(tokens, sourceNotes.notes, options, parser)
+    const { sourcePns, unverifiedSourcePns } = collectSourcePns(
+      tokens,
+      sourceNotes.notes,
+      options,
+      parser
+    )
     const sourcePartNumbers = sourcePns.map((pn) => pn.partNumber)
     const descriptionTokens = tokens.filter((token) => !sourcePartNumbers.includes(token))
     const categoryEvidenceTokens = options.bomContext?.fieldSpans
@@ -170,12 +178,18 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
             if (field) {
               if (field.role === 'value' && !addedValueFields.has(field)) {
                 addedValueFields.add(field)
-                for (const valueToken of normalizeQueryTokenSpans(raw.slice(field.valueStart, field.end)))
+                for (const valueToken of normalizeQueryTokenSpans(
+                  raw.slice(field.valueStart, field.end)
+                ))
                   values.push({ text: valueToken.text, start: field.valueStart + valueToken.start })
               }
               continue
             }
-            if (!sourcePartNumbers.some((partNumber) => partNumber.toLowerCase() === token.text.toLowerCase()))
+            if (
+              !sourcePartNumbers.some(
+                (partNumber) => partNumber.toLowerCase() === token.text.toLowerCase()
+              )
+            )
               values.push({ text: token.text, start: token.start })
           }
           return values.sort((left, right) => left.start - right.start).map((value) => value.text)
@@ -209,8 +223,8 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
     // 类型证据使用原文token，避免来源注记分段/类别归一化隐藏嵌套或紧邻PN的器件名称。
     // 规格请求及来源证据仍完全沿既有sourceNotes/descriptionTokens路径。
     const unsupportedDevice = detectUnsupportedDevice(
-      normalizeQueryTokens(raw).filter((token) =>
-        !sourcePartNumbers.some((pn) => pn.toLowerCase() === token.toLowerCase())
+      normalizeQueryTokens(raw).filter(
+        (token) => !sourcePartNumbers.some((pn) => pn.toLowerCase() === token.toLowerCase())
       )
     )
     if (unsupportedDevice) {
@@ -232,28 +246,47 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
       )
     }
 
-    const evidence = collectCategoryEvidence(categoryEvidenceTokens, {
+    const evidence = collectCategoryEvidence(categoryEvidenceTokens, row, {
       fixedCategory: options.fixedCategory ?? null
     })
     let category: PartCategory | null = null
-    let categoryEvidence: SpecUnderstanding['categoryEvidence'] = { from: 'none', detail: '无类别证据' }
+    let categoryEvidence: SpecUnderstanding['categoryEvidence'] = {
+      from: 'none',
+      detail: '无类别证据'
+    }
 
     if (sourceNotes.invalidNestedFields.length > 0) {
       diagnostics.push(...sourceNotes.invalidNestedFields)
-      return blockedOutcome(raw, categoryEvidence, diagnostics, sourcePartNumbers,
-        sourceNotes.invalidNestedFields.map((diagnostic) => diagnostic.detail).join('；'), unverifiedSourcePns)
+      return blockedOutcome(
+        raw,
+        categoryEvidence,
+        diagnostics,
+        sourcePartNumbers,
+        sourceNotes.invalidNestedFields.map((diagnostic) => diagnostic.detail).join('；'),
+        unverifiedSourcePns
+      )
     }
 
     const fixed = options.fixedCategory ?? null
     /** 固定类别冲突 → 停止候选（§2.2/§2.7：不降级为关键词重试、不重标身份） */
-    const stopForFixedConflict = (detected: PartCategory | null, detail: string): SpecUnderstanding => {
+    const stopForFixedConflict = (
+      detected: PartCategory | null,
+      detail: string
+    ): SpecUnderstanding => {
       diagnostics.push({
         kind: 'FIXED_CATEGORY_CONFLICT',
         required: fixed as PartCategory,
         detected,
         detail
       })
-      return blockedOutcome(raw, categoryEvidence, diagnostics, sourcePartNumbers, detail, unverifiedSourcePns)
+      return blockedOutcome(
+        raw,
+        categoryEvidence,
+        diagnostics,
+        sourcePartNumbers,
+        detail,
+        unverifiedSourcePns
+      )
     }
 
     if (evidence.core.length === 1) {
@@ -277,7 +310,15 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
         kind: 'AMBIGUOUS_CATEGORY',
         detail: `描述自身跨类别核心参数（${evidence.core.join('、')}）；停止规格匹配并报告`
       })
-      return keywordOutcome(raw, null, categoryEvidence, diagnostics, sourcePartNumbers, null, unverifiedSourcePns)
+      return keywordOutcome(
+        raw,
+        null,
+        categoryEvidence,
+        diagnostics,
+        sourcePartNumbers,
+        null,
+        unverifiedSourcePns
+      )
     } else if (evidence.secondary.length === 1) {
       const secondary = evidence.secondary[0]
       categoryEvidence = { from: 'description', detail: `描述次级类别证据：${secondary}` }
@@ -299,22 +340,40 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
         kind: 'AMBIGUOUS_CATEGORY',
         detail: `描述自身多个类别证据（${evidence.secondary.join('、')}）；停止规格匹配并报告`
       })
-      return keywordOutcome(raw, null, categoryEvidence, diagnostics, sourcePartNumbers, null, unverifiedSourcePns)
+      return keywordOutcome(
+        raw,
+        null,
+        categoryEvidence,
+        diagnostics,
+        sourcePartNumbers,
+        null,
+        unverifiedSourcePns
+      )
     } else if (parser !== null && sourcePns.length > 0) {
       // 解析器支持模式：描述没有类别证据时允许可靠 PN 类别回退（冻结 §2.2/§2.5）
       const confirmed = [
-        ...new Set(sourcePns.map((pn) => sourcePnCategory(pn)).filter((value): value is PartCategory => value !== null))
+        ...new Set(
+          sourcePns
+            .map((pn) => sourcePnCategory(pn))
+            .filter((value): value is PartCategory => value !== null)
+        )
       ]
       if (confirmed.length === 1) {
         if (fixed && confirmed[0] !== fixed) {
-          categoryEvidence = { from: 'partNumber', detail: `描述无类别证据，来源 PN 类别：${confirmed[0]}` }
+          categoryEvidence = {
+            from: 'partNumber',
+            detail: `描述无类别证据，来源 PN 类别：${confirmed[0]}`
+          }
           return stopForFixedConflict(
             confirmed[0],
             `描述无类别证据，来源 PN 类别「${confirmed[0]}」与要求类别「${fixed}」冲突；停止规格匹配，不重标身份`
           )
         }
         category = confirmed[0]
-        categoryEvidence = { from: 'partNumber', detail: `描述无类别证据，按来源 PN 类别回退：${category}` }
+        categoryEvidence = {
+          from: 'partNumber',
+          detail: `描述无类别证据，按来源 PN 类别回退：${category}`
+        }
       } else if (confirmed.length > 1) {
         if (fixed) {
           return stopForFixedConflict(
@@ -326,7 +385,15 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
           kind: 'AMBIGUOUS_CATEGORY',
           detail: `多个来源 PN 类别不一致（${confirmed.join('、')}）；不选择首个来源 PN`
         })
-        return keywordOutcome(raw, null, categoryEvidence, diagnostics, sourcePartNumbers, null, unverifiedSourcePns)
+        return keywordOutcome(
+          raw,
+          null,
+          categoryEvidence,
+          diagnostics,
+          sourcePartNumbers,
+          null,
+          unverifiedSourcePns
+        )
       }
     }
 
@@ -340,11 +407,24 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
       evidence.core.length === 0 &&
       evidence.secondary.length === 0 &&
       categoryEvidenceTokens.some(
-        (token) => negativeResistorCoreOfToken(token) !== null || invalidResistorCoreOfToken(token) !== null || /(?:电阻|电阻器|电容|电感|resistor|capacitor|inductor|mlcc|cap|res|ind)[-−–—](?:$|[\s+\-−–—0-9])/i.test(token)
+        (token) =>
+          negativeResistorCoreOfToken(token) !== null ||
+          invalidResistorCoreOfToken(token) !== null ||
+          /(?:电阻|电阻器|电容|电感|resistor|capacitor|inductor|mlcc|cap|res|ind)[-−–—](?:$|[\s+\-−–—0-9])/i.test(
+            token
+          )
       )
     ) {
-      const malformed = categoryEvidenceTokens.find((token) => /(?:电容|capacitor|mlcc|cap)[-−–—]/i.test(token) || /(?:电感|inductor|ind)[-−–—]/i.test(token))
-      category = malformed ? /(?:电容|capacitor|mlcc|cap)[-−–—]/i.test(malformed) ? 'mlcc' : 'inductor' : 'resistor'
+      const malformed = categoryEvidenceTokens.find(
+        (token) =>
+          /(?:电容|capacitor|mlcc|cap)[-−–—]/i.test(token) ||
+          /(?:电感|inductor|ind)[-−–—]/i.test(token)
+      )
+      category = malformed
+        ? /(?:电容|capacitor|mlcc|cap)[-−–—]/i.test(malformed)
+          ? 'mlcc'
+          : 'inductor'
+        : 'resistor'
       categoryEvidence = { from: 'description', detail: '非法核心字段证据：' + category }
     }
 
@@ -352,7 +432,10 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
     // 空输入不引入类别（保持原「无类别」语义，接点另有空输入的失效路径）。
     if (category === null && fixed && tokens.length > 0) {
       category = fixed
-      categoryEvidence = { from: 'fixed', detail: `调用方固定类别约束：${fixed}（描述无类别证据，按该类别既有语法理解）` }
+      categoryEvidence = {
+        from: 'fixed',
+        detail: `调用方固定类别约束：${fixed}（描述无类别证据，按该类别既有语法理解）`
+      }
     }
 
     // 4) 单 token 且无法确认为原 PN：明确不能确认（不猜测厂家授权）
@@ -365,27 +448,39 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
 
     // 5) 无类别：保持现有 Smart 类别/搜索语义（KEYWORD_SEARCH 由接点走原链路）
     if (category === null) {
-      return keywordOutcome(raw, null, categoryEvidence, diagnostics, sourcePartNumbers, null, unverifiedSourcePns)
+      return keywordOutcome(
+        raw,
+        null,
+        categoryEvidence,
+        diagnostics,
+        sourcePartNumbers,
+        null,
+        unverifiedSourcePns
+      )
     }
 
     // 6) 描述 token 行走（字段权威 + 冲突检测）
-    const registry = category === 'resistor' ? null : buildSeriesRegistry(category, entries)
+    const registry = row.registry(category)
     const walkText = category === 'resistor' ? sourceNotes.resistorText : sourceNotes.text
     const walkTokenSpans = options.bomContext?.fieldSpans
-      ? normalizeQueryTokenSpans(walkText).filter(token => !sourcePartNumbers.includes(token.text))
+      ? normalizeQueryTokenSpans(walkText).filter(
+          (token) => !sourcePartNumbers.includes(token.text)
+        )
       : null
-    const walkTokens = walkTokenSpans?.map(token => token.text) ?? (
-      category === 'resistor' && sourceNotes.resistorText !== sourceNotes.text
-        ? normalizeQueryTokens(walkText).filter(token => !sourcePartNumbers.includes(token))
+    const walkTokens =
+      walkTokenSpans?.map((token) => token.text) ??
+      (category === 'resistor' && sourceNotes.resistorText !== sourceNotes.text
+        ? normalizeQueryTokens(walkText).filter((token) => !sourcePartNumbers.includes(token))
         : descriptionTokens)
     const fieldEvidence = new Map<number, { role: BomFieldRole; value: string }>()
     // 来源注记只改变文本分段；按同一组编辑平移字段范围，不靠 token 次序或标签内容猜对应关系。
     const translatedOffset = (offset: number): number => {
       let translated = offset
       for (const segment of sourceNotes.segments) {
-        const replacement = category === 'resistor'
-          ? sourceNotes.resistorTcrReplacements.get(segment.start) ?? segment.replacement
-          : segment.replacement
+        const replacement =
+          category === 'resistor'
+            ? (sourceNotes.resistorTcrReplacements.get(segment.start) ?? segment.replacement)
+            : segment.replacement
         if (replacement !== null && segment.end <= offset) {
           translated += replacement.length - (segment.end - segment.start)
         }
@@ -396,11 +491,15 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
       const start = translatedOffset(field.start)
       const valueStart = translatedOffset(field.valueStart)
       const end = translatedOffset(field.end)
-      const index = walkTokenSpans?.findIndex(token =>
-        token.start === start && token.end >= valueStart && token.end <= end) ?? -1
+      const index =
+        walkTokenSpans?.findIndex(
+          (token) => token.start === start && token.end >= valueStart && token.end <= end
+        ) ?? -1
       if (index >= 0) {
-        fieldEvidence.set(index, { role: field.role,
-          value: walkText.slice(valueStart, walkTokenSpans![index].end).trim() })
+        fieldEvidence.set(index, {
+          role: field.role,
+          value: walkText.slice(valueStart, walkTokenSpans![index].end).trim()
+        })
       }
     }
     const walk = walkDescription(
@@ -410,12 +509,15 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
       options.bomContext !== undefined,
       fieldEvidence,
       // 仅在正式 free-text 主 walk 启用负值探测；共享来源注记/BOM 预检查默认不启用。
-      true
+      true,
+      row
     )
-    diagnostics.push(...walk.crossCategoryLabels.map((label) => ({
-      kind: 'CROSS_CATEGORY_LABEL' as const,
-      detail: `描述内存在与已识别类别 ${category} 冲突的跨类证据「${label}」；停止规格匹配并报告`
-    })))
+    diagnostics.push(
+      ...walk.crossCategoryLabels.map((label) => ({
+        kind: 'CROSS_CATEGORY_LABEL' as const,
+        detail: `描述内存在与已识别类别 ${category} 冲突的跨类证据「${label}」；停止规格匹配并报告`
+      }))
+    )
     diagnostics.push(
       ...walk.conflicts.map((conflict) => ({
         kind: 'FIELD_CONFLICT' as const,
@@ -451,7 +553,13 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
 
     // 6.2) 固定类别：单 token 既非已确认 PN，也不是该类别可理解的核心/结构值 → 明确不能确认
     //      （不删原输入后按默认规格查询；冻结 §2.3）
-    if (fixed && tokens.length === 1 && /\d/.test(tokens[0]) && !walk.hasCoreValue && !walk.hasStructuredField) {
+    if (
+      fixed &&
+      tokens.length === 1 &&
+      /\d/.test(tokens[0]) &&
+      !walk.hasCoreValue &&
+      !walk.hasStructuredField
+    ) {
       diagnostics.push({
         kind: 'UNCONFIRMED_PN',
         detail: `无法确认「${tokens[0]}」为原 PN（正式 parser 与库内 exact 均不支持），且不是「${fixed}」可理解的规格值`
@@ -460,7 +568,8 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
 
     // 来源厂家词与来源 PN 厂家不一致仅记录，不否决描述规格（冻结 §4；仅解析器支持模式）
     if (parser !== null) {
-      const pnManufacturer = sourcePns[0]?.parsed?.manufacturer ?? sourcePns[0]?.catalogEntry?.manufacturer ?? null
+      const pnManufacturer =
+        sourcePns[0]?.parsed?.manufacturer ?? sourcePns[0]?.catalogEntry?.manufacturer ?? null
       if (walk.sourceManufacturer && pnManufacturer) {
         const pnId = resolveManufacturerId(pnManufacturer, category)
         if (walk.sourceManufacturer.id && pnId && walk.sourceManufacturer.id !== pnId) {
@@ -473,11 +582,24 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
     }
 
     const hasDescriptionEvidence =
-      walk.hasCoreValue || walk.hasStructuredField || walk.attributes.length > 0 || sourcePns.length > 0 || walk.invalidFields.length > 0
+      walk.hasCoreValue ||
+      walk.hasStructuredField ||
+      walk.attributes.length > 0 ||
+      sourcePns.length > 0 ||
+      walk.invalidFields.length > 0
     if (!hasDescriptionEvidence) {
-      const conflict = diagnostics.find(diagnostic => diagnostic.kind === 'SERIES_CONDITION_CONFLICT')
+      const conflict = diagnostics.find(
+        (diagnostic) => diagnostic.kind === 'SERIES_CONDITION_CONFLICT'
+      )
       if (conflict?.kind === 'SERIES_CONDITION_CONFLICT') {
-        return blockedOutcome(raw, categoryEvidence, diagnostics, sourcePartNumbers, conflict.detail, unverifiedSourcePns)
+        return blockedOutcome(
+          raw,
+          categoryEvidence,
+          diagnostics,
+          sourcePartNumbers,
+          conflict.detail,
+          unverifiedSourcePns
+        )
       }
       // 仅有类别名/关键词：保持现有搜索语义
       return keywordOutcome(
@@ -534,7 +656,7 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
           : seriesConflict
             ? seriesConflict.detail
             : walk.invalidFields.length > 0
-              ? walk.invalidFields.map(diagnostic => diagnostic.detail).join('；')
+              ? walk.invalidFields.map((diagnostic) => diagnostic.detail).join('；')
               : `请求侧错误：${walk.query.requestErrors.map((error) => error.code).join('、')}`
       return {
         ...base,

@@ -180,11 +180,17 @@ test('managed MCP script and manifest are identical across clean in-memory build
   const { buildManagedMcp } = require('./release-mcp.cjs')
   const first = buildManagedMcp()
   const second = buildManagedMcp()
+  const cli = spawnSync(process.execPath, [path.resolve(__dirname, '../tools/mcp-server/cli.cjs'), '--bundle'], {
+    maxBuffer: 4 * 1024 * 1024
+  })
+  assert.equal(cli.status, 0, cli.stderr?.toString())
+  assert.deepEqual(first.script, cli.stdout)
   assert.deepEqual(first.script, second.script)
   assert.deepEqual(first.manifestBytes, second.manifestBytes)
   assert.deepEqual(first.inputs, second.inputs)
   assert.ok(first.inputs.length > 0)
-  assert.ok(first.inputs.every(name => /^(src|tools)\//.test(name) && !name.includes('node_modules/')))
+  assert.ok(first.inputs.every(name => !name.includes('node_modules/')))
+  assert.deepEqual(first.inputs.filter(name => !/^(src|tools)\//.test(name)), ['src-tauri/catalog/parameters.json'])
   assert.deepEqual(first.builtins, ['node:child_process', 'node:crypto', 'node:fs', 'node:path', 'node:perf_hooks', 'node:stream', 'node:worker_threads'])
   assert.deepEqual(first.manifest, {
     schemaVersion: 'derate.mcp.materials/1.0',

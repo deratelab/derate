@@ -7,7 +7,6 @@
 import { existsSync, statSync } from 'node:fs'
 import path from 'node:path'
 import type { SeriesImportReport } from '../types'
-import { canonicalRuleBindingPath } from '../rule-binding-path'
 import type { ConfigurableCategory, SeriesConfig } from './recipe'
 
 export class ConfigValidationError extends Error {}
@@ -25,7 +24,7 @@ export const REGISTERED_PRESETS: readonly string[] = [
   'scientic-source-contract-corpus'
 ]
 
-/** 已登记 preset → 其绑定的独立证据文件（相对 frontend-tauri）。 */
+/** 已登记 preset → 其绑定的独立证据文件（相对仓库根目录）。 */
 export const PRESET_EVIDENCE: Readonly<Record<string, string>> = {
   'scientic-source-contract-corpus':
     'docs/maintenance/evidence/part-number/scientic-all-series-source/reconciliation-report.json'
@@ -73,7 +72,7 @@ export function validateSeriesConfig(
   resolvePath: (relative: string) => string
 ): void {
   // runtime binding 必须指向真实存在的实现文件
-  const adapterAbsolute = resolvePath(canonicalRuleBindingPath(config.runtimeBinding.adapterPath))
+  const adapterAbsolute = resolvePath(config.runtimeBinding.adapterPath)
   if (!existsSync(adapterAbsolute) || !statSync(adapterAbsolute).isFile()) {
     fail(`runtimeBinding.adapterPath 不存在：${config.runtimeBinding.adapterPath}`)
   }

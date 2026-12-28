@@ -251,7 +251,7 @@ function sourceFileEvidence(frontendRoot: string, sourceIndex: JsonRecord): Json
   const candidatePath = path.resolve(frontendRoot, sourcePath)
   const relative = path.relative(path.resolve(frontendRoot), candidatePath)
   if (relative.startsWith('..' + path.sep) || relative === '..' || path.isAbsolute(relative)) {
-    throw new ScienticSourceBatchInputError('Official brochure path escapes frontend-tauri')
+    throw new ScienticSourceBatchInputError('Official brochure path escapes the repository')
   }
   const bytes = readEvidenceFile(sourcePath, process.env, frontendRoot)
   const actualSha = sha256(bytes)

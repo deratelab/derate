@@ -23,6 +23,23 @@ export interface BusinessParseMatch {
   readonly provenance: 'rule-parsed'
   readonly skuVerified: false
 }
+/** Pattern order and explanatory copy do not change the parameter multiset. */
+export function sameInterpretation(a: BusinessParseMatch, b: BusinessParseMatch): boolean {
+  if (a === b) return true
+  if (
+    a.ruleId !== b.ruleId ||
+    a.category !== b.category ||
+    a.parameters.length !== b.parameters.length
+  )
+    return false
+  const remaining = [...b.parameters]
+  for (const { name, value } of a.parameters) {
+    const index = remaining.findIndex((p) => p.name === name && p.value === value)
+    if (index < 0) return false
+    remaining.splice(index, 1)
+  }
+  return true
+}
 export interface BusinessParseResult {
   readonly status: 'matched' | 'ambiguous' | 'unknown' | 'rejected'
   readonly complete: boolean
@@ -67,7 +84,10 @@ export function parseBusinessPartNumber(
   const matches: BusinessParseMatch[] = []
   const conflicts = new Set<PartCategory>()
   for (const rule of assets) {
-    for (const { patternIndex: index, parameters } of matchRuleDefinitionPatterns(input.partNumber, rule)) {
+    for (const { patternIndex: index, parameters } of matchRuleDefinitionPatterns(
+      input.partNumber,
+      rule
+    )) {
       if (input.category && rule.category !== input.category) {
         conflicts.add(rule.category)
         continue
@@ -92,26 +112,14 @@ export function parseBusinessPartNumber(
   }
   // Multiple source patterns can independently support the same semantic interpretation.
   // Preserve their evidence; only distinct interpretations are ambiguous.
-  const interpretations = new Set(
-    matches.map((match) =>
-      JSON.stringify([
-        match.ruleId,
-        match.category,
-        match.parameters
-          .map((p) => [p.name, p.value])
-          .sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)))
-      ])
-    )
-  )
   return {
-    status:
-      interpretations.size > 1
-        ? 'ambiguous'
-        : matches.length
-          ? 'matched'
-          : conflicts.size
-            ? 'rejected'
-            : 'unknown',
+    status: matches.some((match) => !sameInterpretation(matches[0], match))
+      ? 'ambiguous'
+      : matches.length
+        ? 'matched'
+        : conflicts.size
+          ? 'rejected'
+          : 'unknown',
     complete: true,
     matches: Object.freeze(matches),
     conflictingCategories: Object.freeze([...conflicts]),

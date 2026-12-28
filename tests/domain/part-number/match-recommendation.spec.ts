@@ -10,8 +10,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { ResistorSpec } from '@/domain/part-number/categories/resistor/spec'
-import type { InductorSpec } from '@/features/materials/part-number/categories/inductor/spec'
-import type { MlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
+import type { InductorSpec } from '@/domain/part-number/categories/inductor/spec'
+import type { MlccSpec } from '@/domain/part-number/categories/mlcc/spec'
 import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
 import type { CandidateRequest } from '@/domain/part-number/request'
 import { bundledBusinessFacts } from '@/features/materials/part-number/candidate-sources'

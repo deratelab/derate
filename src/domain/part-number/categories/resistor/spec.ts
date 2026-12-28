@@ -15,18 +15,21 @@
  *   `package-config` 为唯一功率来源。
  */
 import { PACKAGE_SIZES, getPower } from '../../package-config'
+import { GR_TOLERANCE_RUNTIME, GR_TOLERANCE_RUNTIME_CLASS } from '../../rules/resistor/gr-tolerance'
 import {
-  GR_TOLERANCE_RUNTIME,
-  GR_TOLERANCE_RUNTIME_CLASS
-} from '../../rules/resistor/gr-tolerance'
-import { mapSpecWidthCharacters, normalizeSpecAtomWidth, normalizeToleranceExpression, parsePower, parseVoltage } from '@/shared/units/component-units'
+  mapSpecWidthCharacters,
+  normalizeSpecAtomWidth,
+  normalizeToleranceExpression,
+  parsePower,
+  parseVoltage
+} from '@/shared/units'
 
 /** 电阻结构化规格（SI：resistance=Ω、power=W） */
 export interface ResistorSpec {
   package_: string
-  resistance: number    // Ω
-  tolerance: string     // "±1%"
-  power: number         // W
+  resistance: number // Ω
+  tolerance: string // "±1%"
+  power: number // W
   raw: string
   /** 无单位纯数字输入（如 "10" / "4.7"），匹配层按 Ω/kΩ/MΩ 多单位展开候选（实测反馈问题 4-2） */
   unitless?: boolean
@@ -105,7 +108,10 @@ const RE_RESISTANCE_RCODE = new RegExp(`${RC_REEL_PREFIX}(\\d+(?:\\.\\d+)?)[Rr](
 /** RKM 阻值（K/M 夹在数字之间作小数点：4K7=4.7k、4M7=4.7M、10K5=10.5k） */
 const RE_RESISTANCE_RKM = new RegExp(`${RC_REEL_PREFIX}(\\d+)([KMkm])(\\d+)`)
 /** 标准单位阻值（10k / 4.7K / 100Ω / 1M） */
-const RE_RESISTANCE_UNIT = new RegExp(`${RC_REEL_PREFIX}(\\d+\\.?\\d*)\\s*(MΩ|M(?:ohm)?|kΩ|K(?:ohm)?|k|K|Ω|R|ohm)(?![0-9HhFf])`, 'i')
+const RE_RESISTANCE_UNIT = new RegExp(
+  `${RC_REEL_PREFIX}(\\d+\\.?\\d*)\\s*(MΩ|M(?:ohm)?|kΩ|K(?:ohm)?|k|K|Ω|R|ohm)(?![0-9HhFf])`,
+  'i'
+)
 
 /**
  * 表单核心字段的完整性边界（仅用于专业 form 的 resistance 字段）。
@@ -164,7 +170,7 @@ function extractPackageToken(raw: string): string {
 }
 
 /**
- * M1（Owner 追加）：电阻封装别名 token（`R0402`／`r0603`／`R0100`）。
+ * 电阻封装别名 token（`R0402`／`r0603`／`R0100`）。
  *
  * 仅**整 token** 命中「R/r + 合法封装码」才归一化为标准封装码；不是别名返回 null。
  * 合法封装码唯一来源仍是 `package-config.PACKAGE_SIZES`，不新增封装形态，
@@ -181,7 +187,7 @@ export function resistorPackageAliasOf(token: string): string | null {
 }
 
 /**
- * M1 §5.1-3：整 token 是否为 GR/AG 编码料号（正式 PN 语法形态）。
+ * 整 token 是否为 GR/AG 编码料号（正式 PN 语法形态）。
  *
  * 用于「未知型号污染防护」的豁免判定：正式 GR/AG 料号是可识别规格形式，
  * 不按未知型号降级；不新增 PN 语法，也不确认任何身份（身份仍由 parser/Catalog 路径负责）。
@@ -223,7 +229,8 @@ function parseGenericResistance(raw: string): number {
   // followed by the reel suffix. Keep this narrow exception so prose such as 4.7mH
   // cannot be consumed as a resistance value.
   const tightSuffix = raw.match(/(\d+\.?\d*)([KM])(?=TEE(?:$|[^A-Za-z]))/i)
-  if (tightSuffix) return parseFloat(tightSuffix[1]) * (tightSuffix[2].toUpperCase() === 'K' ? 1e3 : 1e6)
+  if (tightSuffix)
+    return parseFloat(tightSuffix[1]) * (tightSuffix[2].toUpperCase() === 'K' ? 1e3 : 1e6)
   // 标准单位（同样排除卷盘前缀，避免前缀数字并入阻值）
   const rMatch = raw.match(RE_RESISTANCE_UNIT)
   if (rMatch) {
@@ -241,12 +248,13 @@ function parseGenericResistance(raw: string): number {
  * 单字母码仅在「独立 token」时生效（前后不紧邻其它字母/数字），
  * 避免把厂商名等普通词里的字母当作精度码（YAGEO 的 G 曾被识别为 ±2%）。
  *
- * M1 §5.1-1：容差表达内的全角数字与全角百分号等价（`±５％` → `±5%`）；
+ * 容差表达内的全角数字与全角百分号等价（`±５％` → `±5%`）；
  * 只转换容差片段，不做全局 NFKC，不影响 PN/编号。
  */
 function extractToleranceText(raw: string): string {
-  // M1：全角容差表达（±５％ / ±5％ / ±５%）优先归一为 ASCII 投影
-  const expressions = raw.match(/[±+]?\s*[\uFF10-\uFF19\d]+(?:\.[\uFF10-\uFF19\d]+)?\s*[%\uFF05]/g) ?? []
+  // 全角容差表达（±５％ / ±5％ / ±５%）优先归一为 ASCII 投影
+  const expressions =
+    raw.match(/[±+]?\s*[\uFF10-\uFF19\d]+(?:\.[\uFF10-\uFF19\d]+)?\s*[%\uFF05]/g) ?? []
   for (const expression of expressions) {
     if (!/[\uFF10-\uFF19\uFF05]/.test(expression)) continue
     const normalized = normalizeToleranceExpression(expression)
@@ -280,7 +288,11 @@ function extractToleranceText(raw: string): string {
  * 提取阶段的功率兜底纯 helper：随 category 保留内部共享实现，
  * 与 RuleCore 一样以 `package-config` 为唯一权威来源，不复制 fallback。
  */
-export function resolveSpecPower(package_: string, resistance: number, powerFromText: number): number {
+export function resolveSpecPower(
+  package_: string,
+  resistance: number,
+  powerFromText: number
+): number {
   if (powerFromText > 0) return powerFromText
   const powerText = getPower(package_, resistance)
   return powerText ? parsePower(powerText) : 0
@@ -295,16 +307,21 @@ export function resolveSpecPower(package_: string, resistance: number, powerFrom
  */
 function parseUnitlessOhm(raw: string | readonly string[], package_: string): number | null {
   const parts = typeof raw === 'string' ? [raw] : raw
-  const remaining = parts.map((part) => {
-    let rest = part
-    // 去掉已提取的封装 token（按词边界，避免误删阻值数字内的子串）
-    if (package_) {
-      rest = rest.replace(new RegExp(`(^|\\s)${package_}(?=\\s|$)`, 'g'), '$1')
-    }
-    // 去掉精度 token（'±1%' / '1%' / '0.1%' 等；M1：容差内全角数字与全角百分号等价）
-    rest = rest.replace(/\s*[±+]?\s*[\uFF10-\uFF19\d]+(?:\.[\uFF10-\uFF19\d]+)?\s*[%\uFF05]/g, ' ')
-    return rest.trim()
-  }).filter(Boolean)
+  const remaining = parts
+    .map((part) => {
+      let rest = part
+      // 去掉已提取的封装 token（按词边界，避免误删阻值数字内的子串）
+      if (package_) {
+        rest = rest.replace(new RegExp(`(^|\\s)${package_}(?=\\s|$)`, 'g'), '$1')
+      }
+      // 去掉精度 token（'±1%' / '1%' / '0.1%' 等；容差内全角数字与全角百分号等价）
+      rest = rest.replace(
+        /\s*[±+]?\s*[\uFF10-\uFF19\d]+(?:\.[\uFF10-\uFF19\d]+)?\s*[%\uFF05]/g,
+        ' '
+      )
+      return rest.trim()
+    })
+    .filter(Boolean)
   if (remaining.length !== 1) return null
   const m = remaining[0].match(/^(\d+(?:\.\d+)?)$/)
   if (!m) return null
@@ -322,7 +339,12 @@ function isExplicitZeroOhm(raw: string, standalone = true): boolean {
   const t = raw.trim()
   // 完整合法单位/RKM 原子中的全零数值同为 0Ω；不从描述或 PN 子串判零。
   const digits = t.match(/\d/g)
-  if (RE_RESISTOR_FORM_CORE.test(t) && !/^\d+(?:\.\d+)?$/.test(t) && digits?.every((digit) => digit === '0')) return true
+  if (
+    RE_RESISTOR_FORM_CORE.test(t) &&
+    !/^\d+(?:\.\d+)?$/.test(t) &&
+    digits?.every((digit) => digit === '0')
+  )
+    return true
   // 纯 0 / 0R / 0R0 / 0.0Ω / 0Ω / 0ohm（整体输入）
   if (standalone && /^0+(?:\.0+)?(?:\s*R\s*0*)?(?:\s*(?:Ω|ohm))?$/i.test(t)) return true
   // 独立 0R/0Ω token（可携带封装/精度等其它 token）。
@@ -352,7 +374,8 @@ function readResistorFormCore(text: string): ResistorFormCore | null {
   const resistance = parseGenericResistance(value)
   const unitlessOhm = parseUnitlessOhm(value, '')
   // 超长数字可被 parseFloat 提升为 Infinity；非有限值不是合法核心值。
-  if (!Number.isFinite(resistance) || (unitlessOhm !== null && !Number.isFinite(unitlessOhm))) return null
+  if (!Number.isFinite(resistance) || (unitlessOhm !== null && !Number.isFinite(unitlessOhm)))
+    return null
   return { resistance }
 }
 
@@ -404,7 +427,10 @@ export function extractResistorSpec(desc: string): ResistorSpec | null {
 
 /** 文本与字段入口共用的规格装配：零值、裸值、部分规格与功率来源只在这里决定。 */
 function assembleResistorSpec(
-  values: Pick<ResistorSpec, 'package_' | 'resistance' | 'tolerance' | 'raw' | 'series' | 'voltage'>,
+  values: Pick<
+    ResistorSpec,
+    'package_' | 'resistance' | 'tolerance' | 'raw' | 'series' | 'voltage'
+  >,
   powerFromText: number,
   explicitZero: boolean,
   unitlessOhm: number | null,
@@ -556,13 +582,21 @@ export function readResistorSpecColumn(token: string): ResistorSpec | null {
   if (!package_ || core === null || !tolerance) return null
   // 已验证段仍由既有装配决定功率/裸值/零值语义；不再把复合串交给会丢失 0R 身份的读取。
   const spec = assembleResistorSpec(
-    { package_, resistance: core.resistance, tolerance, raw: trimmed, series: undefined, voltage: undefined },
+    {
+      package_,
+      resistance: core.resistance,
+      tolerance,
+      raw: trimmed,
+      series: undefined,
+      voltage: undefined
+    },
     parsePower(parts.map(columnPartText).join('-')),
     core.explicitZero,
     null,
     tolerance
   )
-  if (!spec || spec.unitless || spec.package_ !== package_ || spec.resistance !== core.resistance) return null
+  if (!spec || spec.unitless || spec.package_ !== package_ || spec.resistance !== core.resistance)
+    return null
   return spec
 }
 
@@ -658,18 +692,31 @@ export function specFromResistorFormFields(fields: ResistorFormFields): Resistor
   // 原裸值门槛只剥离封装和精度；功率/电压文本存在时不能将裸数字升级为有效阻值。
   // 具名 resistance 字段中的显式 0 是零欧姆，与其他字段是否填写无关。
   // 非零裸值继续保留现有多单位/功率门槛，不借零值修复扩展该语义。
-  const validationFields = [fields.resistance, fields.package, fields.tolerance, fields.power, fields.voltage]
+  const validationFields = [
+    fields.resistance,
+    fields.package,
+    fields.tolerance,
+    fields.power,
+    fields.voltage
+  ]
   const coreText = resistanceText.trim()
   const core = coreText ? readResistorFormCore(coreText) : null
   const invalidCore = coreText.length > 0 && core === null
   // 恢复既有裸值门槛：功率/电压文本存在时，纯数字不得升级为有效阻值。
   const unitlessOhm = core
-    ? parseUnitlessOhm([resistanceText, packageText, toleranceText, powerText, voltageText], package_)
+    ? parseUnitlessOhm(
+        [resistanceText, packageText, toleranceText, powerText, voltageText],
+        package_
+      )
     : null
   const spec = assembleResistorSpec(
     {
-      package_, resistance: core?.resistance ?? 0, tolerance,
-      raw: fields.raw, series, voltage
+      package_,
+      resistance: core?.resistance ?? 0,
+      tolerance,
+      raw: fields.raw,
+      series,
+      voltage
     },
     powerFromText,
     core ? isExplicitZeroOhm(resistanceText, true) : false,
@@ -677,8 +724,10 @@ export function specFromResistorFormFields(fields: ResistorFormFields): Resistor
     tolerance,
     invalidCore
   )
-  return spec ? {
-    spec,
-    validationFields
-  } : null
+  return spec
+    ? {
+        spec,
+        validationFields
+      }
+    : null
 }

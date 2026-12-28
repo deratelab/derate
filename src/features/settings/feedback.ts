@@ -9,7 +9,10 @@
  */
 import { invoke } from '@tauri-apps/api/core'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
+import pkg from '../../../package.json'
 const textEncoder = new TextEncoder()
+
+export const DEFAULT_APP_VERSION = pkg.version
 
 export function utf8ByteLength(text: string): number {
   return textEncoder.encode(text).byteLength
@@ -62,7 +65,11 @@ export interface FeedbackBuildResult {
 
 export interface FeedbackBuildError {
   ok: false
-  code: 'empty_description' | 'description_too_large' | 'diagnostics_too_large' | 'payload_too_large'
+  code:
+    | 'empty_description'
+    | 'description_too_large'
+    | 'diagnostics_too_large'
+    | 'payload_too_large'
   message: string
   descriptionBytes: number
   diagnosticsBytes: number
@@ -79,7 +86,11 @@ function cleanContext(context: FeedbackContext): FeedbackContext {
   if (typeof context.mode === 'string' && context.mode.trim()) {
     out.mode = context.mode.trim().slice(0, 32)
   }
-  if (typeof context.candidate_count === 'number' && Number.isSafeInteger(context.candidate_count) && context.candidate_count >= 0) {
+  if (
+    typeof context.candidate_count === 'number' &&
+    Number.isSafeInteger(context.candidate_count) &&
+    context.candidate_count >= 0
+  ) {
     out.candidate_count = context.candidate_count
   }
   if (typeof context.catalog_state === 'string' && context.catalog_state.trim()) {
@@ -88,11 +99,15 @@ function cleanContext(context: FeedbackContext): FeedbackContext {
   return out
 }
 
-export function buildFeedbackPayload(input: FeedbackDraftInput): FeedbackBuildResult | FeedbackBuildError {
+export function buildFeedbackPayload(
+  input: FeedbackDraftInput
+): FeedbackBuildResult | FeedbackBuildError {
   const description = input.description.trim()
   const descriptionBytes = utf8ByteLength(description)
   const diagnostics =
-    input.includeDiagnostics && typeof input.diagnosticsText === 'string' && input.diagnosticsText.length > 0
+    input.includeDiagnostics &&
+    typeof input.diagnosticsText === 'string' &&
+    input.diagnosticsText.length > 0
       ? input.diagnosticsText
       : null
   const diagnosticsBytes = diagnostics ? utf8ByteLength(diagnostics) : 0
@@ -135,7 +150,7 @@ export function buildFeedbackPayload(input: FeedbackDraftInput): FeedbackBuildRe
     app_version:
       typeof input.appVersion === 'string' && input.appVersion.trim()
         ? input.appVersion.trim().slice(0, 32)
-        : '0.1.0',
+        : DEFAULT_APP_VERSION,
     install_id: null,
     kind: input.kind,
     context: cleanContext(input.context),
@@ -183,7 +198,11 @@ export async function copyFeedbackJson(json: string): Promise<{ ok: boolean; rea
 }
 
 function triggerBrowserJsonDownload(json: string, filename: string): boolean {
-  if (typeof document === 'undefined' || typeof URL === 'undefined' || typeof Blob === 'undefined') {
+  if (
+    typeof document === 'undefined' ||
+    typeof URL === 'undefined' ||
+    typeof Blob === 'undefined'
+  ) {
     return false
   }
   try {

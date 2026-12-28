@@ -14,7 +14,7 @@ const path = require('node:path')
 const { spawnSync } = require('node:child_process')
 const {
   APP_ROOT,
-  E2E_RECEIPT,
+  E2E_RECEIPTS,
   EXIT,
   STATUS,
   CLASSIFICATION,
@@ -109,7 +109,7 @@ async function run() {
   if (flags.timeout) for (const step of preview.steps) step.timeoutMs = Number(flags.timeout) * 1000
 
   if (preview.steps.some(s => s.kind === 'e2e')) {
-    const missingBrowserDeps = runner.missingDependencies(['playwright', 'exceljs', 'node_modules/vite/bin/vite.js'])
+    const missingBrowserDeps = runner.missingDependencies(['@playwright/test', 'playwright', 'exceljs', 'node_modules/vite/bin/vite.js'])
     missing.push(...missingBrowserDeps)
     if (!missingBrowserDeps.includes('playwright')) {
       browser = browserTarget()
@@ -175,11 +175,13 @@ async function run() {
   let interrupted = false
   let service = null
   let currentChild = null
+  let stopCurrent = null
   const startedAt = new Date().toISOString()
 
   const onSignal = () => {
     interrupted = true
-    if (currentChild && currentChild.pid) runner.killTree(currentChild.pid)
+    if (stopCurrent) stopCurrent()
+    else if (currentChild && currentChild.pid) runner.killTree(currentChild.pid)
     if (service) service.stop()
   }
   process.on('SIGINT', onSignal)
@@ -193,7 +195,8 @@ async function run() {
         service = await runner.probeBorrowedServer(flags.server, plan.steps.some(s => s.kind === 'e2e' && s.suite === 'catalog'))
       } else {
         const port = Number(flags.port || 5193)
-        service = await runner.startManagedVite({ port, logDir, onChild: c => { currentChild = c }, isInterrupted: () => interrupted })
+        if (await runner.isPortInUse(port)) throw new runner.BlockerError('PORT_IN_USE', 'E2E port already occupied: ' + port, { port })
+        service = {borrowed:false,port,url:'http://127.0.0.1:' + port,stop:()=>{}} // Playwright webServer owns and stops the managed service
       }
       lifecycle.public.service = {
         mode: service.borrowed ? 'borrowed' : 'managed',
@@ -211,13 +214,12 @@ async function run() {
         continue
       }
       const env = buildStepEnv(step, runDir, service)
-      const fingerprint = inputFingerprint(step, runDir, env)
+      const fingerprint = reuse ? inputFingerprint(step, runDir, env) : null
       const reused = reuse && step.kind !== 'diff' ? reuse.map.get(step.id) : null
       if (reused && reused.exitCode === 0 && reused.inputFingerprint === fingerprint &&
           Array.isArray(reused.artifactFiles) && reused.artifactFiles.length &&
           reused.artifactFiles.every(a => a.hash && report.hashFile(a.path) === a.hash) &&
-          (step.suite !== 'catalog' || reused.artifactFiles.some(a =>
-            path.basename(a.path) === E2E_RECEIPT.catalog && report.parseBrowserReceipt(a.path, 'catalog')))) {
+          (step.kind !== 'e2e' || (E2E_RECEIPTS[step.suite].every(name => reused.artifactFiles.some(a => path.basename(a.path) === name && report.parseBrowserReceipt(a.path, step.suite))) && reused.artifactFiles.some(a => path.basename(a.path) === 'playwright-' + step.suite + '.json' && report.parsePlaywrightJson(a.path, step.suite))))) {
         stepResults.push(
           baseStep(step, {
             status: STATUS.REUSED,
@@ -239,12 +241,13 @@ async function run() {
       }
 
       log(`RUN ${step.kind}/${step.id} argv=${JSON.stringify(step.argv)}`)
-      const result = await runner.spawnStep(step, { logDir, env, onChild: c => { currentChild = c } })
+      const result = await runner.spawnStep(step, { logDir, env, onChild: (c, stop) => { currentChild = c; stopCurrent = stop } })
       currentChild = step._child
       const item = finalizeStep(step, result, runDir, fingerprint)
-      item.environment = Object.fromEntries(['TAURI_VERIFY_RUN_DIR','TAURI_VERIFY_BASE_URL','TAURI_VERIFY_ACTION_TIMEOUT_MS','TAURI_VERIFY_COLD_TIMEOUT_MS','TAURI_VERIFY_SMOKE'].filter(key => env[key]).map(key => [key,env[key]]))
+      item.environment = Object.fromEntries(['TAURI_VERIFY_RUN_DIR','TAURI_VERIFY_BASE_URL','TAURI_VERIFY_PORT','TAURI_VERIFY_ACTION_TIMEOUT_MS','TAURI_VERIFY_COLD_TIMEOUT_MS','TAURI_VERIFY_SMOKE'].filter(key => env[key]).map(key => [key,env[key]]))
       stepResults.push(item)
       currentChild = null
+      stopCurrent = null
       log(`${item.status} ${step.kind}/${step.id} exit=${result.exitCode ?? ''}${item.classification ? ` [${item.classification}]` : ''}`)
       if (['EPERM','EACCES'].includes(result.errorCode)) log(`权限或沙箱可能阻止了spawn：${result.errorCode}；核对日志与实际argv，在获准环境复跑同命令，不自动提权。`)
 

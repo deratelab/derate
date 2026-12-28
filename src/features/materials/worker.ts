@@ -1,15 +1,12 @@
+import { freeze } from '@/shared/immutable'
 import { BusinessEngine, type BusinessRun } from './engine'
-import { materialRules } from '@/domain/part-number/rule-core/defaults'
+import { materialRules } from '@/domain/part-number/rule-core'
 const engine = new BusinessEngine(materialRules)
-const contexts = new Map<string, Pick<BusinessRun, 'facts' | 'policy' | 'preferredManufacturers' | 'catalogRules'>>()
+const contexts = new Map<
+  string,
+  Pick<BusinessRun, 'facts' | 'policy' | 'preferredManufacturers' | 'catalogRules'>
+>()
 const snapshots = new Map<string, BusinessRun['facts']>()
-function freeze<T>(value: T): T {
-  if (value && typeof value === 'object' && !Object.isFrozen(value)) {
-    Object.values(value).forEach(freeze)
-    Object.freeze(value)
-  }
-  return value
-}
 const jobs = new Map<string, { aborted: boolean }>()
 self.onmessage = async (event: MessageEvent) => {
   const message = event.data

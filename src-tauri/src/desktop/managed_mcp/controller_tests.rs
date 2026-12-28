@@ -104,17 +104,14 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) {
-        if runtime::validate_private_fixture_root(&self.root).is_ok()
-            && self
-                .root
-                .file_name()
-                .and_then(|v| v.to_str())
-                .is_some_and(|v| v.starts_with(PREFIX))
-        {
-            if let Ok(path) = self.root.canonicalize() {
-                let _ = fs::remove_dir_all(path);
-            }
-        }
+        runtime::validate_private_fixture_root(&self.root).unwrap();
+        assert!(self
+            .root
+            .file_name()
+            .and_then(|v| v.to_str())
+            .is_some_and(|v| v.starts_with(PREFIX)));
+        let path = self.root.canonicalize().unwrap();
+        super::tests::retry_fixture_removal(|| fs::remove_dir_all(&path)).unwrap();
     }
 }
 

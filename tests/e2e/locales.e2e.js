@@ -1,0 +1,348 @@
+const assert = require('node:assert/strict')
+const { test, receiptDirectory } = require('./fixtures')
+const fs = require('node:fs')
+const path = require('node:path')
+
+test('locales: mounted language/theme switching, keyboard, search and BOM', async ({ page, baseURL: base, tauriMock }, testInfo) => {
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const errors = []
+    page.on('pageerror', e=>errors.push(e.message))
+    await tauriMock(() => {
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: ()=>{} }
+      return {
+
+        transformCallback: () => 1, unregisterCallback: () => {},
+        invoke: async cmd => {
+          if (cmd === 'plugin:app|version') return 'browser-bridge'
+          if (cmd === 'diagnostics_status') return true
+          if (cmd === 'diagnostics_export') return 'exported'
+          if (cmd === 'catalog_local_hold') return 'fixture-empty-lease'
+          if (cmd === 'catalog_local_summary') return {
+            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+            mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
+          }
+          return null
+        }
+      }
+    })
+    const uri=base+'/tools/part-number-routing/workbench.html?route='+encodeURIComponent('/tools/settings')
+    page.setDefaultTimeout(120000)
+    await page.goto(uri, {waitUntil: 'commit', timeout: 120000})
+    const locale=page.locator('#desktop-locale')
+    await locale.waitFor()
+    assert.equal(await locale.inputValue(),'zh-CN')
+    const theme = page.locator('#desktop-theme')
+    for (const language of ['zh-CN','en-US']) {
+      await locale.selectOption(language)
+      for (const mode of ['light','dark']) {
+        await theme.selectOption(mode)
+        await theme.focus()
+        assert.equal(await theme.evaluate(el=>el===document.activeElement),true)
+        assert.equal(await page.locator('html').getAttribute('lang'),language)
+        assert.equal(await page.locator('html').evaluate(el=>el.classList.contains('dark')),mode==='dark')
+        assert.equal(await page.locator('.desktop-settings').evaluate(el=>el.scrollWidth<=el.clientWidth+1),true)
+      }
+    }
+    await theme.selectOption('light')
+    await locale.selectOption('en-US')
+    assert.equal(await page.locator('html').getAttribute('lang'),'en-US')
+    const settingsNav = page.getByRole('button', { name: 'Settings', exact: true })
+    await settingsNav.waitFor()
+    assert.equal(await settingsNav.evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
+    assert.equal(await page.locator('.desktop-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
+    await page.keyboard.press('Control+k')
+    const query = page.getByPlaceholder('Search tools by name or description (Ctrl+K)')
+    await query.fill('Buck calculator')
+    await page.getByText('Buck calculator', {exact:true}).waitFor()
+    await page.keyboard.press('Escape')
+    await page.getByTestId('settings-nav-diagnostics').click()
+    await page.getByRole('heading',{name:'Diagnostics',exact:true}).waitFor()
+    await page.getByRole('button',{name:'Export diagnostics',exact:true}).click()
+    await page.getByText('Diagnostics saved',{exact:true}).waitFor()
+    await page.setViewportSize({width: 1080, height: 720})
+    assert.equal(await page.locator('.desktop-settings').evaluate(el => el.scrollWidth <= el.clientWidth + 1), true)
+    await page.reload({waitUntil: 'commit', timeout: 120000})
+    await locale.waitFor()
+    assert.equal(await locale.inputValue(),'en-US')
+    async function runSmartSearch() {
+      const link = base + '/tools/part-number-routing/workbench.html?route=' + encodeURIComponent('/tools/part-number/selector?view=smart')
+      await page.goto(link, { waitUntil: 'commit' })
+      await page.waitForFunction(() => window.__wbReady === true)
+      const view = page.getByTestId('material-view-smart')
+      await view.getByTestId('smart-intent-fuzzy').click()
+      await view.getByTestId('smart-fuzzy-cat-resistor').click()
+      const input = view.getByRole('textbox').first()
+      await input.fill('10kΩ 0603')
+      await view.getByRole('button', { name: /^(?:搜索|Search)$/ }).click()
+      const candidate = view.getByText('GR0603F10KT5G00', { exact: true }).first()
+      await candidate.waitFor({ timeout: 20000 }).catch(async error => {
+        throw new Error(`${error.message}\nVisible search: ${(await view.innerText()).slice(-1200)}`)
+      })
+      return candidate.innerText()
+    }
+    const englishSearch = await runSmartSearch()
+    await page.goto(uri, {waitUntil: 'commit', timeout: 120000})
+    await locale.waitFor()
+    await locale.selectOption('zh-CN')
+    const chineseSearch = await runSmartSearch()
+    assert.equal(englishSearch, 'GR0603F10KT5G00')
+    assert.equal(englishSearch, chineseSearch)
+    await page.goto(uri, {waitUntil: 'commit', timeout: 120000})
+    await locale.waitFor()
+    await page.getByTestId('settings-nav-diagnostics').click()
+    await page.getByRole('heading',{name:'诊断信息',exact:true}).waitFor()
+    assert.equal(await page.locator('html').getAttribute('lang'),'zh-CN')
+    async function setAppearance(language, mode) {
+      await page.evaluate(async ({ language, mode }) => {
+        const { setLocale } = await import('/src/composables/useLocale.ts')
+        const { setTheme } = await import('/src/composables/useDesktopTheme.ts')
+        setLocale(language)
+        setTheme(mode)
+      }, { language, mode })
+    }
+    page.setDefaultTimeout(30_000)
+    const matrix = []
+    const cases = [
+      { name: 'buck-design', route: '/tools/circuit-calc/buck', input: 'input[data-field="vin"]', reading: '[data-testid="converter-results"] [data-result="duty"] dd:first-of-type', title: '[data-testid="converter-results"] [data-result="duty"] dt', error: 'converter-validity-error' },
+      { name: 'boost-design', route: '/tools/circuit-calc/boost', input: 'input[data-field="vinMin"]', reading: '[data-testid="converter-results"] [data-result="duty"] dd:first-of-type', title: '[data-testid="converter-results"] [data-result="duty"] dt', error: 'converter-validity-error' },
+      { name: 'buck-ripple', route: '/tools/circuit-calc/buck?mode=ripple', input: '[data-field="vin"] .input-number input' },
+      { name: 'boost-ripple', route: '/tools/circuit-calc/boost?mode=ripple', input: '[data-field="vin"] .input-number input' },
+      { name: 'ldo-fixed', route: '/tools/circuit-calc/ldo', input: 'input[data-field="vin"]', reading: '[data-testid="ldo-readouts"] [data-result="power"] dd:first-of-type', title: '[data-testid="ldo-readouts"] [data-result="power"] dt' },
+      { name: 'ldo-adjustable', route: '/tools/circuit-calc/ldo', setup: 'ldo-mode-adjustable', input: 'input[data-field="vin"]', reading: '[data-testid="ldo-readouts"] [data-result="power"] dd:first-of-type', title: '[data-testid="ldo-readouts"] [data-result="power"] dt' },
+      { name: 'rc-snubber', route: '/tools/circuit-calc/rc-snubber', input: '[data-field="fr"] .input-number input' },
+      { name: 'lc-filter', route: '/tools/circuit-calc/lc-filter', input: '[data-field="l"] .input-number input', reading: '[data-result="f0"]', title: '[data-result="f0"] >> xpath=preceding-sibling::dt' },
+      { name: 'class-d', route: '/tools/circuit-calc/class-d-lc', input: '.design input', reading: '[data-result="natural-frequency"]', title: '[data-result="natural-frequency"] >> xpath=preceding-sibling::dt', errorSelector: '.error[role="alert"]' },
+      { name: 'resistor-divider', route: '/tools/circuit-calc/resistor-network', input: 'input[data-field="vin"]' },
+      { name: 'resistor-limit', route: '/tools/circuit-calc/resistor-network', setup: 'rn-mode-limit', input: 'input[data-field="vSupply"]', button: 'rn-adopt-limit' },
+      { name: 'resistor-sense', route: '/tools/circuit-calc/resistor-network', setup: 'rn-mode-sense', input: 'input[data-field="vSenseTarget"]', button: 'rn-adopt-sense' }
+    ]
+    const openCalculator = route => page.goto(base + '/tools/part-number-routing/workbench.html?route=' + encodeURIComponent(route), {waitUntil:'commit'})
+    for (const item of cases) {
+      await test.step('mounted calculator: ' + item.name, async () => {
+        await openCalculator(item.route)
+        await setAppearance('zh-CN','light')
+        if (item.setup) await page.getByTestId(item.setup).click()
+        const field = page.locator(item.input).first()
+        await field.waitFor()
+        const original = await field.inputValue()
+        const edited = /^\d+(?:\.\d+)?$/.test(original) ? original + (original.includes('.') ? '00' : '.00') : original
+        await field.fill(edited)
+        const value = page.locator(item.reading || '.calc-result-panel .result-value-copy').first()
+        const title = page.locator(item.title || '.calc-result-panel .result-group-title').first()
+        await value.waitFor()
+        const expected = await value.innerText()
+        const label = await title.innerText()
+        assert.ok(expected && expected !== '—', item.name)
+        const adopt = item.button ? page.getByTestId(item.button) : null
+        const adoptZh = adopt ? await adopt.innerText() : ''
+        await field.focus()
+        for (const language of ['zh-CN','en-US']) for (const mode of ['light','dark']) {
+          await setAppearance(language,mode)
+          await page.waitForFunction(lang => document.documentElement.lang === lang, language)
+          assert.equal(await field.inputValue(), edited, item.name)
+          assert.equal(await field.evaluate(el => el === document.activeElement), true, item.name)
+          assert.equal(await value.innerText(), expected, item.name)
+          assert.equal(await page.locator('html').evaluate(el => el.classList.contains('dark')), mode === 'dark')
+          if (language === 'en-US') {
+            assert.notEqual(await title.innerText(), label, item.name)
+            assert.doesNotMatch(await page.locator('.calculator-page').innerText(), /[\u4e00-\u9fff]/, item.name)
+            if (adopt) {
+              assert.notEqual(await adopt.innerText(), adoptZh, item.name)
+              assert.match(await adopt.innerText(), /^Use E(?:24|96) standard value/)
+            }
+          } else if (adopt) {
+            assert.equal(await adopt.innerText(), adoptZh)
+          }
+        }
+        const error = item.errorSelector ? page.locator(item.errorSelector) : page.getByTestId(item.error || 'calculator-validity-error')
+        await field.fill('-')
+        await error.waitFor()
+        const englishError = await error.innerText()
+        assert.ok(englishError, item.name)
+        assert.doesNotMatch(englishError, /[\u4e00-\u9fff]/, item.name)
+        await setAppearance('zh-CN','dark')
+        assert.notEqual(await error.innerText(), englishError, item.name)
+        assert.equal(await field.inputValue(), '-', item.name)
+        assert.equal(await field.evaluate(el => el === document.activeElement), true, item.name)
+        await field.fill(edited)
+        await error.waitFor({ state: 'hidden' })
+        await value.waitFor()
+        assert.equal(await value.innerText(), expected, item.name)
+        matrix.push({ entry: item.name, value: expected, ok: true })
+        console.log('PASS calculator locale matrix', item.name)
+      })
+    }
+
+    const sessions = () => page.evaluate(async () => {
+      const { getActiveCalculatorLinkage } = await import('/src/features/materials/calculator-linkage.ts')
+      const s = getActiveCalculatorLinkage()
+      return s && { id: s.id, calculatorId: s.calculatorId, slotKey: s.slotKey, formFields: s.formFields, consumed: s.consumed }
+    })
+    // The other six production handoff producers must each provide localized
+    // presentation without rewriting the session ID, category or preset data.
+    const producerLinks = [
+      ['converter', '/tools/circuit-calc/buck', 'converter-quick-link-l'],
+      ['ldo', '/tools/circuit-calc/ldo', 'ldo-link-cin'],
+      ['resistor', '/tools/circuit-calc/resistor-network', 'rn-link-r1'],
+      ['lc', '/tools/circuit-calc/lc-filter', 'lc-link-l'],
+      ['class-d', '/tools/circuit-calc/class-d-lc', 'classd-link-cbtl'],
+      ['rc', '/tools/circuit-calc/rc-snubber', 'snubber-link-rs']
+    ]
+    for (const [name, route, control] of producerLinks) {
+      await test.step('real linkage producer: ' + name, async () => {
+        await openCalculator(route)
+        await setAppearance('zh-CN','light')
+        await page.getByTestId(control).click()
+        const activeBanner = page.getByTestId('calculator-linkage-banner')
+        await activeBanner.waitFor()
+        await page.waitForFunction(async () => (await import('/src/features/materials/calculator-linkage.ts')).getActiveCalculatorLinkage()?.consumed === true)
+        const initial = await sessions()
+        const chinese = await activeBanner.innerText()
+        await setAppearance('en-US','dark')
+        const english = await activeBanner.innerText()
+        assert.notEqual(english, chinese, name)
+        assert.doesNotMatch(english, /[\u4e00-\u9fff]/, name)
+        assert.deepEqual(await sessions(), initial, name)
+        await setAppearance('zh-CN','light')
+        assert.equal(await activeBanner.innerText(), chinese, name)
+        assert.deepEqual(await sessions(), initial, name)
+        await page.getByTestId('linkage-return-calculator').click()
+        await page.waitForFunction(expected => location.pathname === expected, route)
+        matrix.push({entry:'linkage-producer-' + name,ok:true})
+        console.log('PASS calculator linkage producer', name)
+      })
+    }
+
+    // A cross-topology preset must use current-language confirm/cancel copy and
+    // cancel preserves the current draft; confirm restores the exact other topology.
+    const clickPreset = async action => {
+      await page.getByTestId('calc-preset-menu-trigger').click()
+      await page.getByTestId('calc-preset-' + action).click()
+    }
+    await openCalculator('/tools/circuit-calc/boost?mode=ripple')
+    await page.getByTestId('ripple-workbench-boost').waitFor()
+    const boostCout = page.locator('[data-field="cout"] .input-number input')
+    const caps = page.locator('[data-field="numCaps"] .input-number input')
+    await boostCout.fill('10')
+    await caps.fill('2')
+    await clickPreset('save')
+    const preset = await page.evaluate(() => localStorage.getItem('calc-preset:Tool_ripple-estimator'))
+    assert.equal(JSON.parse(preset).values.cout, 10)
+    await openCalculator('/tools/circuit-calc/buck?mode=ripple')
+    await page.getByTestId('ripple-workbench-buck').waitFor()
+    const buckVin = page.locator('[data-field="vin"] .input-number input')
+    await buckVin.fill('16')
+    await setAppearance('en-US','light')
+    await clickPreset('restore')
+    const dialog = page.getByRole('dialog', { name: 'Switch topology and restore preset' })
+    await dialog.waitFor()
+    assert.match(await dialog.innerText(), /This preset belongs to Boost/)
+    await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+    assert.equal(await buckVin.inputValue(), '16')
+    assert.equal(await page.evaluate(() => location.pathname + location.search), '/tools/circuit-calc/buck?mode=ripple')
+    await clickPreset('restore')
+    await dialog.getByRole('button', { name: 'Switch and restore', exact: true }).click()
+    await page.getByTestId('ripple-workbench-boost').waitFor()
+    assert.equal(await boostCout.inputValue(), '10')
+    assert.equal(await caps.inputValue(), '2')
+    assert.equal(await page.evaluate(() => localStorage.getItem('calc-preset:Tool_ripple-estimator')), preset)
+    matrix.push({entry:'cross-topology-preset-cancel-and-restore',ok:true})
+    console.log('PASS cross-topology preset cancel and restore')
+
+    // Real calculator-to-material handoff, same session/fields, actual rule candidate
+    // selected in English and restored to the original topology. Catalog failure is
+    // injected only at the synthetic native IPC boundary, then recovered.
+    await setAppearance('zh-CN','light')
+    await page.getByTestId('ripple-link-cout').click()
+    const banner = page.getByTestId('calculator-linkage-banner')
+    const spec = page.getByTestId('material-view-spec')
+    await banner.waitFor()
+    const zhBanner = await banner.innerText()
+    assert.match(zhBanner, /输出电容 Cout/)
+    const capacitance = spec.getByPlaceholder('如 100nF / 10uF / 100pF')
+    assert.equal(await capacitance.inputValue(), '10uF')
+    await spec.locator('.el-form-item').filter({ hasText: '封装' }).locator('.el-select__wrapper').click()
+    await page.getByRole('option', { name: '0805', exact: true }).click()
+    await spec.getByRole('button', { name: '匹配选型', exact: true }).click()
+    await spec.getByTestId('candidate-results').locator('tbody tr').first().waitFor()
+    const row = spec.getByTestId('candidate-results').locator('tbody tr').first()
+    const mpn = await row.locator('.pn-cell').innerText()
+    const originalSession = await sessions()
+    await setAppearance('en-US','dark')
+    assert.notEqual(await banner.innerText(), zhBanner)
+    assert.match(await banner.innerText(), /Output capacitor Cout/)
+    assert.match(await banner.innerText(), /10uF/)
+    assert.doesNotMatch(await banner.innerText(), /[\u4e00-\u9fff]/)
+    assert.deepEqual(await sessions(), originalSession)
+    assert.equal(await row.locator('.pn-cell').innerText(), mpn)
+    await page.evaluate(async () => {
+      const invoke = window.__TAURI_INTERNALS__.invoke
+      window.__p2OriginalInvoke = invoke
+      window.__TAURI_INTERNALS__.invoke = (cmd,args) => cmd === 'catalog_local_summary'
+        ? Promise.reject({ code:'catalog-profile-in-use' }) : invoke(cmd,args)
+      await (await import('/src/features/catalog/index.ts')).getCatalogApplication().loadFacts(true).catch(() => {})
+    })
+    await spec.getByTestId('candidate-bring-back').first().click()
+    await page.getByText('The component catalog changed. Refresh and match again before bringing the part back.', {exact:true}).waitFor()
+    assert.deepEqual(await sessions(), originalSession)
+    console.log('PASS localized reverse Catalog failure')
+    await page.evaluate(async () => {
+      window.__TAURI_INTERNALS__.invoke = window.__p2OriginalInvoke
+      delete window.__p2OriginalInvoke
+      await (await import('/src/features/catalog/index.ts')).getCatalogApplication().loadFacts(true)
+    })
+    await spec.getByTestId('candidate-bring-back').first().click()
+    await page.getByTestId('ripple-workbench-boost').waitFor()
+    const badge = page.getByTestId('bound-part-cout')
+    await badge.waitFor()
+    assert.equal(await page.getByTestId('bound-part-mpn-cout').innerText(), mpn)
+    const trust = await page.getByTestId('bound-part-trust-cout').innerText()
+    assert.equal(await caps.inputValue(), '2')
+    await setAppearance('zh-CN','light')
+    assert.notEqual(await page.getByTestId('bound-part-trust-cout').innerText(), trust)
+    assert.equal(await page.getByTestId('bound-part-mpn-cout').innerText(), mpn)
+    await boostCout.fill('11')
+    const note = page.getByTestId('bound-part-decoupled-cout')
+    await note.waitFor()
+    const zhNote = await note.innerText()
+    await setAppearance('en-US','dark')
+    assert.notEqual(await note.innerText(), zhNote)
+    assert.doesNotMatch(await note.innerText(), /[\u4e00-\u9fff]/)
+    assert.equal(await boostCout.inputValue(), '11')
+    matrix.push({entry:'linkage-live-locale-catalog-failure-recovery-and-decoupling',partNumber:mpn,ok:true})
+    await page.setViewportSize({width: 1024, height: 580})
+    await page.goto(base + '/tools/part-number-routing/workbench.html?route=' + encodeURIComponent('/tools/communication/serial-port'), {waitUntil:'commit'})
+    const send = page.locator('.send-input').first()
+    await send.waitFor()
+    await send.scrollIntoViewIfNeeded()
+    const sendBox = await send.boundingBox()
+    assert.ok(sendBox && sendBox.y < 580 && sendBox.y + sendBox.height > 0)
+    await page.goto(base + '/tools/part-number-routing/workbench.html?route=' + encodeURIComponent('/tools/part-number/selector'), {waitUntil:'commit'})
+    await setAppearance('zh-CN','dark')
+    await page.getByTestId('material-tab-bom').click()
+    const bom = page.getByTestId('material-view-bom')
+    const text = bom.getByRole('textbox', {name:'BOM 文本输入'})
+    await text.fill('ORIGINAL-PART')
+    await bom.getByRole('button', {name:'查看示例'}).click()
+    const example = page.locator('.bom-example-row').first()
+    await example.waitFor()
+    const sample = await example.innerText()
+    await example.focus()
+    await page.keyboard.press('Enter')
+    assert.equal(await text.inputValue(),'ORIGINAL-PART\n'+sample.trim())
+    const upload = bom.locator('.bom-upload')
+    const transfer = await page.evaluateHandle(() => {
+      const data = new DataTransfer()
+      data.items.add(new File(['synthetic'], 'synthetic.csv', {type: 'text/csv'}))
+      return data
+    })
+    await upload.dispatchEvent('dragenter',{dataTransfer:transfer})
+    assert.equal(await upload.evaluate(el=>el.classList.contains('is-dragging')),true)
+    await upload.dispatchEvent('drop',{dataTransfer:transfer})
+    assert.equal(await upload.evaluate(el=>el.classList.contains('is-dragging')),false)
+    assert.equal(await text.inputValue(),'ORIGINAL-PART\n'+sample.trim())
+    await transfer.dispose()
+    assert.deepEqual(errors,[])
+    fs.writeFileSync(path.join(receiptDirectory(testInfo), 'browser-locales-receipt.json'), JSON.stringify({ verdict: 'PASS', cases: [{ entry: 'mounted-locale-theme-keyboard-search-and-bom', ok: true }, ...matrix], pageErrors: errors }, null, 2))
+    console.log('PASS isolated Chromium: default zh, zh/en x light/dark and focus, en switch, accessible nav and English search, 1440/1080 settings fit, diagnostics export notification, persistence across reload, zh restore')
+})

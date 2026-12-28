@@ -1,3 +1,4 @@
+import { t } from '@/composables/useLocale'
 import { checkedGroups, formatValue, type CalcResultGroup, type CalcResult } from './common'
 import type { FeedbackResult, RippleCheck, SelectionResult } from '@/domain/electrical'
 /** 分压的微安/微瓦也须通过现有显示归零保护。 */
@@ -7,12 +8,19 @@ export function numericItem(label: string, n: number, unit: string, precision = 
     n !== 0 && Number.parseFloat(formatted) === 0
       ? Math.abs(n).toExponential(3) + (unit ? ' ' + unit : '')
       : formatted
-  checkedGroups([{ title: '', items: [{ label, value, unit: '' }] }], n === 0 ? [label] : [])
+  checkedGroups([
+    {
+      title: '',
+      items: [
+        { label, value, unit: '', ...(n === 0 ? { numericPolicy: 'nonnegative' as const } : {}) }
+      ]
+    }
+  ])
   return { label, value: n < 0 ? '-' + value : value, unit: '' }
 }
 export function formatCcmRatio(ratio: number, ccm: boolean): string {
   if (!Number.isFinite(ratio) || ratio < 0) {
-    throw new Error('最大 CCM 纹波比率无效')
+    throw new Error(t('calculator.invalid-maximum-ccm-ripple-ratio'))
   }
   if (ratio === 0) return '0'
   if (ratio < 0.0005) return ratio.toExponential(3)
@@ -38,57 +46,67 @@ export function formatFeedbackDeviation(deviation: number): string {
 export function feedbackGroups(f: FeedbackResult): CalcResultGroup[] {
   return [
     {
-      title: '反馈与负载（标称模型）',
+      title: t('calculator.feedback-load-nominal'),
       items: [
-        numericItem('输出电压', f.voltage, 'V'),
+        numericItem(t('calculator.output-voltage'), f.voltage, 'V'),
         {
-          label: '相对目标偏差',
+          label: t('calculator.deviation-from-target'),
           value: formatFeedbackDeviation(f.deviation),
           unit: ''
         },
-        numericItem('外部负载电流', f.externalCurrent, 'A'),
-        numericItem('分压电流', f.dividerCurrent, 'A'),
+        numericItem(t('calculator.external-load-current'), f.externalCurrent, 'A'),
+        numericItem(t('calculator.divider-current'), f.dividerCurrent, 'A'),
         {
-          ...numericItem('功率级总输出电流', f.totalCurrent, 'A', 6),
-          description: '外部负载 + 分压电流'
+          ...numericItem(t('calculator.total-power-stage-output-current'), f.totalCurrent, 'A', 6),
+          description: t('calculator.load-plus-divider-current')
         },
-        numericItem('上端电阻功耗', f.topPower, 'W'),
-        numericItem('下端电阻功耗', f.bottomPower, 'W'),
-        numericItem('分压网络功耗', f.dividerPower, 'W')
+        numericItem(t('calculator.upper-resistor-dissipation'), f.topPower, 'W'),
+        numericItem(t('calculator.lower-resistor-dissipation'), f.bottomPower, 'W'),
+        numericItem(t('calculator.divider-network-dissipation'), f.dividerPower, 'W')
       ]
     }
   ]
 }
 function rippleGroup(title: string, r: RippleCheck): CalcResultGroup {
-  const items: CalcResult[] = [numericItem('估算工况 Vin', r.vin, 'V')]
+  const items: CalcResult[] = [numericItem(t('calculator.estimated-operating-vin'), r.vin, 'V')]
   if (!r.applicable)
     items.push({
-      label: '模型适用性',
-      value: '简化模型不适用／未核查',
+      label: t('calculator.model-applicability'),
+      value: t('calculator.simplified-model-not-applicable'),
       unit: '',
-      description:
-        'CCM 是必要条件；本位置电容电流过零条件不满足时，不能用简化容性式给出完整峰峰纹波。'
+      description: t('calculator.ccm-capacitor-crossing-condition')
     })
   else {
-    if (r.capacitive !== null) items.push(numericItem('容性纹波贡献', r.capacitive, 'V'))
+    if (r.capacitive !== null)
+      items.push(numericItem(t('calculator.capacitive-ripple-contribution'), r.capacitive, 'V'))
     items.push(
       r.esr === null
-        ? { label: 'ESR 贡献', value: '未知；总纹波未核查', unit: '' }
-        : numericItem('ESR 纹波贡献', r.esr, 'V')
+        ? {
+            label: t('calculator.esr-contribution'),
+            value: t('calculator.ripple-total-unchecked'),
+            unit: ''
+          }
+        : numericItem(t('calculator.esr-ripple-contribution'), r.esr, 'V')
     )
-    if (r.total !== null) items.push(numericItem('保守纹波估算', r.total, 'V'))
+    if (r.total !== null)
+      items.push(numericItem(t('calculator.conservative-ripple-estimate'), r.total, 'V'))
     if (r.target !== null)
-      items.push(numericItem('纹波目标', r.target, 'V'), {
-        label: '目标比较',
+      items.push(numericItem(t('calculator.ripple-target'), r.target, 'V'), {
+        label: t('calculator.target-comparison'),
         value:
           r.meetsTarget === null
-            ? '未核查'
+            ? t('calculator.not-checked')
             : r.meetsTarget
-              ? '当前估算不超过目标'
-              : '当前估算超过目标',
+              ? t('calculator.estimate-meets-target')
+              : t('calculator.estimate-exceeds-target'),
         unit: ''
       })
-    else items.push({ label: '目标比较', value: '未设置输入纹波目标', unit: '' })
+    else
+      items.push({
+        label: t('calculator.target-comparison'),
+        value: t('calculator.input-ripple-target-not-set'),
+        unit: ''
+      })
   }
   return { title, items }
 }
@@ -98,47 +116,53 @@ export function selectionGroups(
 ): CalcResultGroup[] {
   return [
     {
-      title: '选用功率级与 CCM',
+      title: t('calculator.selected-power-stage-ccm'),
       items: [
-        numericItem('实际使用 L', r.parts.l, 'H'),
-        numericItem('实际使用 Cin', r.parts.cin, 'F'),
-        numericItem('实际使用 Cout', r.parts.cout, 'F'),
+        numericItem(t('calculator.actual-use-l'), r.parts.l, 'H'),
+        numericItem(t('calculator.actual-use-cin'), r.parts.cin, 'F'),
+        numericItem(t('calculator.actual-use-cout'), r.parts.cout, 'F'),
         {
-          label: 'Cin 容量依据',
-          value: basis.cin === 'effective' ? '工作条件有效容量' : '按标称值假定',
+          label: t('calculator.cin-capacitance-basis'),
+          value:
+            basis.cin === 'effective'
+              ? t('calculator.effective-capacitance-at-operating-conditions')
+              : t('calculator.assume-nominal-capacitance'),
           unit: ''
         },
         {
-          label: 'Cout 容量依据',
-          value: basis.cout === 'effective' ? '工作条件有效容量' : '按标称值假定',
+          label: t('calculator.cout-capacitance-basis'),
+          value:
+            basis.cout === 'effective'
+              ? t('calculator.effective-capacitance-at-operating-conditions')
+              : t('calculator.assume-nominal-capacitance'),
           unit: ''
         },
-        numericItem('最大峰峰电感电流', r.deltaIL, 'A'),
-        numericItem('最大纹波工况 Vin', r.deltaVinAt, 'V'),
+        numericItem(t('calculator.maximum-peak-to-peak-inductor-current'), r.deltaIL, 'A'),
+        numericItem(t('calculator.worst-ripple-vin'), r.deltaVinAt, 'V'),
         ...(r.ccm
           ? [
-              numericItem('峰值电感电流', r.iPeak, 'A'),
-              numericItem('谷值电流（CCM 核查工况）', r.iValley, 'A'),
-              numericItem('RMS 电感电流', r.iRms, 'A'),
-              numericItem('峰值/RMS 工况 Vin', r.peakVin, 'V')
+              numericItem(t('calculator.peak-inductor-current'), r.iPeak, 'A'),
+              numericItem(t('calculator.valley-current-ccm'), r.iValley, 'A'),
+              numericItem(t('calculator.rms-inductor-current'), r.iRms, 'A'),
+              numericItem(t('calculator.peak-rms-vin'), r.peakVin, 'V')
             ]
           : []),
         {
-          label: '最大 CCM 纹波比率',
+          label: t('calculator.maximum-ccm-ripple-ratio'),
           value: formatCcmRatio(r.ccmRatio, r.ccm),
           unit: ''
         },
-        numericItem('CCM 最不利工况 Vin', r.ccmVin, 'V'),
+        numericItem(t('calculator.worst-ccm-vin'), r.ccmVin, 'V'),
         {
-          label: 'CCM 适用性',
+          label: t('calculator.ccm-applicability'),
           value: r.ccm
-            ? '全输入范围 CCM（当前模型）'
-            : '无法保持全范围 CCM；纹波模型未核查，不计算 DCM',
+            ? t('calculator.full-input-ccm')
+            : t('calculator.full-input-ccm-not-maintained'),
           unit: ''
         }
       ]
     },
-    rippleGroup('输入纹波校核', r.inputRipple),
-    rippleGroup('输出纹波校核', r.outputRipple)
+    rippleGroup(t('calculator.input-ripple-check'), r.inputRipple),
+    rippleGroup(t('calculator.output-ripple-check'), r.outputRipple)
   ]
 }

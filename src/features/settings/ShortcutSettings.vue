@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { translatedTool } from '@/app/router/tool-display'
-import { tr, t } from '@/composables/useLocale'
+import { t } from '@/composables/useLocale'
 import {
   quickToolShortcutLabel,
   TOOL_SEARCH_KEY,
@@ -17,13 +17,19 @@ const searchKey = TOOL_SEARCH_KEY.toUpperCase()
     <section :aria-label="t('settings.global-navigation')">
       <h4>{{ t('settings.global-navigation') }}</h4>
       <dl>
-        <dt><kbd>Ctrl+{{ searchKey }}</kbd> / <kbd>⌘+{{ searchKey }}</kbd></dt>
+        <dt
+          ><kbd>Ctrl+{{ searchKey }}</kbd> / <kbd>⌘+{{ searchKey }}</kbd></dt
+        >
         <dd>{{ t('settings.open-or-close-tool-search') }}</dd>
         <dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd> <kbd>Esc</kbd></dt>
         <dd>{{ t('settings.select-open-or-close-in-tool-search') }}</dd>
         <template v-for="(tool, index) in quickTools" :key="tool.id">
-          <dt><kbd>{{ quickToolShortcutLabel(index) }}</kbd></dt>
-          <dd>{{ tr(`打开${tool.name}`, `Open ${translatedTool(tool).name}`) }}</dd>
+          <dt
+            ><kbd>{{ quickToolShortcutLabel(index) }}</kbd></dt
+          >
+          <dd>{{
+            t('settings.open-tool-shortcut', { tool: String(translatedTool(tool).name) })
+          }}</dd>
         </template>
       </dl>
     </section>
@@ -39,8 +45,6 @@ const searchKey = TOOL_SEARCH_KEY.toUpperCase()
     <section :aria-label="t('settings.circuit-calculation')">
       <h4>{{ t('settings.circuit-calculation') }}</h4>
       <dl>
-        <dt><kbd>Ctrl+Enter</kbd></dt>
-        <dd>{{ t('settings.calculate-in-rc-snubber-or-ripple-estimation-parameters') }}</dd>
         <dt><kbd>↑</kbd> <kbd>↓</kbd></dt>
         <dd>{{ t('settings.adjust-load-in-buck-or-boost-load-input') }}</dd>
       </dl>
@@ -83,6 +87,6 @@ const searchKey = TOOL_SEARCH_KEY.toUpperCase()
 .shortcut-groups kbd {
   padding: 1px 4px;
   border: 1px solid var(--tool-wb-border);
-  border-radius: 3px;
+  border-radius: var(--tool-radius-sm);
 }
 </style>

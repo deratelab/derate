@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 import { assertNumbers, positive } from '@/shared/numbers'
 
 export interface FeedbackResult {
@@ -23,7 +24,11 @@ export function calculateFeedback(
   assertNumbers({ target, vref, rt, rb, externalCurrent }, ['rt', 'externalCurrent'])
   const ratio = rt === 0 ? 0 : positive(rt / rb, '反馈阻值比')
   const voltage = positive(vref * positive(1 + ratio, '反馈增益'), '反馈回算电压')
-  if (rt > 0 && voltage === vref) throw new Error('计算结果不可表示：反馈电压增量')
+  if (rt > 0 && voltage === vref)
+    throw new ElectricalCalculationError(
+      'feedback-voltage-increment-cannot-be-represented',
+      '计算结果不可表示：反馈电压增量'
+    )
   const dividerCurrent = positive(vref / rb, '分压电流')
   const topPower =
     rt === 0
@@ -36,7 +41,11 @@ export function calculateFeedback(
   const dividerPower = positive(topPower + bottomPower, '分压功耗')
   const totalCurrent = positive(externalCurrent + dividerCurrent, '功率级总输出电流')
   const deviation = (voltage / target - 1) * 100
-  if (!Number.isFinite(deviation)) throw new Error('计算结果不可表示：目标偏差')
+  if (!Number.isFinite(deviation))
+    throw new ElectricalCalculationError(
+      'target-deviation-cannot-be-represented',
+      '计算结果不可表示：目标偏差'
+    )
   return {
     rt,
     rb,
@@ -57,7 +66,11 @@ export function referenceFeedback(
   externalCurrent: number
 ): FeedbackResult {
   assertNumbers({ target, vref, rb })
-  if (vref > target) throw new Error('反馈参考电压不得大于目标输出电压')
+  if (vref > target)
+    throw new ElectricalCalculationError(
+      'feedback-reference-voltage-cannot-exceed-target-output-voltage',
+      '反馈参考电压不得大于目标输出电压'
+    )
   const rt =
     target === vref ? 0 : positive(rb * positive(target / vref - 1, '参考反馈比'), '参考上端电阻')
   return {

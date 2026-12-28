@@ -1,6 +1,11 @@
 pub(crate) mod catalog;
-#[cfg(not(feature = "workbench-validation"))]
 mod commands;
+
+pub(in crate::desktop) const MAIN_WINDOW: &str = "main";
+
+pub(in crate::desktop) fn is_main_window(label: &str) -> bool {
+    label == MAIN_WINDOW
+}
 #[cfg(not(feature = "workbench-validation"))]
 mod production;
 mod release;
@@ -16,3 +21,6 @@ pub(super) fn run() {
 
 #[cfg(all(windows, not(feature = "workbench-validation")))]
 pub(crate) mod managed_mcp;
+
+#[cfg(windows)]
+pub(crate) mod win32;

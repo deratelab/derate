@@ -9,10 +9,12 @@ import { t } from '@/composables/useLocale'
  */
 import { computed } from 'vue'
 import { QuestionFilled } from '@element-plus/icons-vue'
-import type { RuleCategory as PartCategory } from '@/domain/part-number/types'
-import { toleranceDisplayLabel } from '@/domain/part-number/categories/resistor/encoding'
-import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
-import { GR_MWV_TABLE } from '@/domain/part-number/categories/resistor/gr-voltage-table'
+import {
+  GR_MWV_TABLE,
+  PACKAGE_POWER_OPTIONS,
+  toleranceDisplayLabel,
+  type RuleCategory as PartCategory
+} from '@/domain/part-number'
 import type { SpecFormState } from './spec-form-state'
 
 defineOptions({ name: 'SpecForm' })
@@ -100,25 +102,23 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.package')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.pkg"
           clearable
           :placeholder="t('materials.e-g-0603-0402')"
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in resistorPackageOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
       <el-form-item :label="t('materials.tolerance')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.tolerance"
           clearable
           :placeholder="t('materials.e-g-1-5')"
           @update:model-value="(v: string) => emit('field', 'tolerance', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option
             v-for="o in toleranceOptionsMap.resistor"
             :key="o"
@@ -129,14 +129,13 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.power')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.power"
           clearable
           :placeholder="t('materials.e-g-1-10w-1-16w')"
           class="select-wide"
           @update:model-value="(v: string) => emit('field', 'power', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in PACKAGE_POWER_OPTIONS" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
@@ -144,7 +143,10 @@ const hasAnyValue = computed(() =>
         <template #label>
           <span class="voltage-label">
             {{ t('materials.voltage') }}
-            <el-tooltip :content="t('materials.check-package-maximum-working-voltage-only')" placement="top">
+            <el-tooltip
+              :content="t('materials.check-package-maximum-working-voltage-only')"
+              placement="top"
+            >
               <el-icon
                 class="voltage-label-hint"
                 tabindex="0"
@@ -157,7 +159,6 @@ const hasAnyValue = computed(() =>
           </span>
         </template>
         <el-select
-          popper-class="wb-popper"
           :model-value="form.voltage"
           filterable
           allow-create
@@ -167,7 +168,7 @@ const hasAnyValue = computed(() =>
           data-testid="resistor-voltage"
           @update:model-value="(v: string) => emit('field', 'voltage', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in resistorVoltageOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
@@ -186,7 +187,6 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.package')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.pkg"
           filterable
           allow-create
@@ -195,7 +195,7 @@ const hasAnyValue = computed(() =>
           :placeholder="t('materials.e-g-3225-2-5-2-0mm')"
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in inductorPackageOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
@@ -210,13 +210,12 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.tolerance')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.tolerance"
           clearable
           :placeholder="t('materials.e-g-20-30')"
           @update:model-value="(v: string) => emit('field', 'tolerance', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option
             v-for="o in toleranceOptionsMap.inductor"
             :key="o"
@@ -249,25 +248,23 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.package')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.pkg"
           clearable
           :placeholder="t('materials.e-g-0603-0402')"
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in mlccPackageOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
       <el-form-item :label="t('materials.tolerance')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.tolerance"
           clearable
           :placeholder="t('materials.e-g-10-5')"
           @update:model-value="(v: string) => emit('field', 'tolerance', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option-group :label="t('materials.absolute-tolerance-pf')">
             <el-option
               v-for="o in mlccTolerancePicoFarad"
@@ -276,7 +273,7 @@ const hasAnyValue = computed(() =>
               :value="o"
             />
           </el-option-group>
-          <el-option-group :label="t('materials.tolerance-2')">
+          <el-option-group :label="t('materials.tolerance-percentage')">
             <el-option
               v-for="o in mlccTolerancePercent"
               :key="o"
@@ -297,21 +294,24 @@ const hasAnyValue = computed(() =>
       </el-form-item>
       <el-form-item :label="t('materials.dielectric')">
         <el-select
-          popper-class="wb-popper"
           :model-value="form.dielectric"
           clearable
           :placeholder="t('materials.e-g-x7r-c0g')"
           @update:model-value="(v: string) => emit('field', 'dielectric', v ?? '')"
         >
-          <el-option :label="t('materials.any-2')" value="" />
+          <el-option :label="t('materials.any-filter')" value="" />
           <el-option v-for="o in dielectricOptions" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
     </template>
 
     <el-form-item class="spec-form-actions">
-      <el-button type="primary" @click="emit('match')">{{ t('materials.match-specifications') }}</el-button>
-      <el-button v-if="hasAnyValue" text @click="emit('reset')">{{ t('materials.clear-criteria') }}</el-button>
+      <el-button type="primary" @click="emit('match')">{{
+        t('materials.match-specifications')
+      }}</el-button>
+      <el-button v-if="hasAnyValue" text @click="emit('reset')">{{
+        t('materials.clear-criteria')
+      }}</el-button>
     </el-form-item>
   </el-form>
 </template>

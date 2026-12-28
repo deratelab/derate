@@ -61,17 +61,20 @@ function resolveInsideApp(input, label) {
 /** 展开目录/文件选择为完整 tests 文件集合（去重、排序）；未知或空匹配报错。 */
 function expandTestSelection(inputs) {
   const out = new Set()
+  const e2eRoot = path.join(APP_ROOT, 'tests', 'e2e')
+  const isE2e = file => file === e2eRoot || file.startsWith(e2eRoot + path.sep)
   for (const raw of inputs) {
     if (!raw) continue
     const abs = resolveInsideApp(raw, '--tests')
     if (!fs.existsSync(abs)) throw new UsageError(2, `--tests 路径不存在：${raw}`)
+    if (isE2e(fs.realpathSync(abs))) throw new UsageError(2, 'Browser E2E requires pnpm exec playwright test or pnpm verify e2e')
     const stat = fs.statSync(abs)
     if (stat.isDirectory()) {
       const found = []
       const walk = (dir) => {
         for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
           const full = path.join(dir, entry.name)
-          if (entry.isDirectory()) walk(full)
+          if (entry.isDirectory() && !isE2e(full)) walk(full)
           else if (entry.isFile() && entry.name.endsWith('.spec.ts') && !entry.name.endsWith('.private.spec.ts')) found.push(full)
         }
       }
@@ -213,7 +216,7 @@ function buildPlan(parsed, ctx) {
     }
   } else if (profile === 'e2e') {
     const suites = (flags.suite || '').split(',').map((s) => s.trim()).filter(Boolean)
-    if (suites.length === 0) throw new UsageError(2, 'e2e 需要 --suite（routing/workbench/catalog）')
+    if (suites.length === 0) throw new UsageError(2, 'e2e 需要 --suite（routing/workbench/catalog/locales/managed-mcp/material-diagnostics）')
     for (const s of suites) {
       if (!E2E_SUITES[s]) throw new UsageError(2, `未知 e2e suite：${s}（允许：${Object.keys(E2E_SUITES).join(',')}）`)
     }
@@ -223,7 +226,7 @@ function buildPlan(parsed, ctx) {
         id: `e2e:${s}`,
         kind: 'e2e',
         suite: s,
-        argv: [BIN.node, E2E_SUITES[s]],
+        argv: [BIN.node, BIN.playwright, 'test', '--project', s, '--reporter=list,json'],
         timeoutMs: TIMEOUTS.browserSuite
       })
     }
@@ -253,7 +256,7 @@ function buildPlan(parsed, ctx) {
       if (!PLAN_STEP_TYPES.includes(type)) {
         throw new UsageError(2, `plan.steps[${index}] 未知 step 类型：${type}（允许：${PLAN_STEP_TYPES.join(',')}）`)
       }
-      steps.push(...buildCloseoutSteps(step, index, { receiptPath, runDir }))
+      steps.push(...buildCloseoutSteps(step, index, { receiptPath }))
     }
   }
 
@@ -286,7 +289,7 @@ function buildPlan(parsed, ctx) {
 }
 
 /** 单个 closeout step → 已登记 argv 列表（禁止任意 shell 或脚本路径）。可展开为多个 step。 */
-function buildCloseoutSteps(step, index, { receiptPath, runDir }) {
+function buildCloseoutSteps(step, index, { receiptPath }) {
   for (const key of ['tests','paths']) if (step[key] !== undefined && (!Array.isArray(step[key]) || step[key].some(value => typeof value !== 'string'))) throw new UsageError(2, `${key} 必须为路径数组`)
   const allowed = {
     tests: ['id','type','mode','tests'], typecheck: ['id','type','target'], lint: ['id','type','paths'],
@@ -304,7 +307,7 @@ function buildCloseoutSteps(step, index, { receiptPath, runDir }) {
     return [{ id, kind: 'tests', argv: vitestArgv(tests.map((t) => relPosix(t)), receiptPath(`${id}.json`)), timeoutMs: TIMEOUTS.tests, jsonReceipt: receiptPath(`${id}.json`) }]
   }
   if (step.type === 'typecheck') {
-    if (step.target === 'strict') return [{ id, kind: 'typecheck', argv: [BIN.node, '--max-old-space-size=4096', BIN.vueTsc, '--noEmit', '-p', 'tsconfig.strict.json'], timeoutMs: TIMEOUTS.typecheck }]
+    if (step.target === 'strict') return [{ id, kind: 'typecheck', argv: [BIN.node, '--max-old-space-size=4096', BIN.vueTsc, '--noEmit', '-p', 'tsconfig.json'], timeoutMs: TIMEOUTS.typecheck }]
     if (step.target === 'tools') return [{ id, kind: 'typecheck', argv: [BIN.node, '--max-old-space-size=4096', BIN.tscTools, '--noEmit', '-p', 'tsconfig.tools.json'], timeoutMs: TIMEOUTS.typecheck }]
     throw new UsageError(2, `typecheck step 需要 target=strict|tools：${id}`)
   }
@@ -323,14 +326,14 @@ function buildCloseoutSteps(step, index, { receiptPath, runDir }) {
       id: `${id}:${s}`,
       kind: 'e2e',
       suite: s,
-      argv: [BIN.node, E2E_SUITES[s]],
+      argv: [BIN.node, BIN.playwright, 'test', '--project', s, '--reporter=list,json'],
       timeoutMs: TIMEOUTS.browserSuite
     }))
   }
   if (step.type === 'cold') {
     const s = step.suite
     if (!COLD_SUITES[s]) throw new UsageError(2, `cold step 未知 suite：${s}`)
-    return [{ id, kind: 'cold', suite: s, argv: [BIN.node, COLD_SUITES[s]], timeoutMs: TIMEOUTS.cold }]
+    return [{ id, kind: 'cold', suite: s, argv: [BIN.node, COLD_SUITES[s], s], timeoutMs: TIMEOUTS.cold }]
   }
   // diff：工作树与暂存区分别检查（原命令语义，argv 数组，无 shell）
   return [
@@ -346,7 +349,7 @@ function helpText() {
     'profiles：',
     '  fast        vitest run 全部公开测试（另存 JSON reporter）',
     '  affected    --tests <csv|dir> [--lint <csv>] [--cjs <csv>] 仅执行显式选择范围',
-    '  e2e         --suite <routing,workbench,catalog> [--port <p> | --server <url>]',
+    '  e2e         --suite <routing,workbench,catalog,locales,managed-mcp,material-diagnostics> [--port <p> | --server <url>]',
     '  closeout    --plan <phase-checks.json> [--reuse <prior-summary.json>]',
     '',
     '',

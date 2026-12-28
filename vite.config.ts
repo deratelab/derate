@@ -5,7 +5,7 @@ import validationConfig from './src-tauri/tauri.validation.conf.json'
 import type {ConfigEnv, UserConfig} from 'vite'
 import {loadEnv} from 'vite'
 import {createVitePlugins} from './build/vite'
-import {workbookBrowserPlugin} from './build/workbook-browser.cjs'
+import {workbookBrowserPlugin, workbookBuild} from './build/workbook-browser.cjs'
 import {workbookNoticePlugin} from './build/workbook-notices.cjs'
 import {entries, exclude, include} from "./build/vite/optimize"
 // 当前执行node命令时文件夹的地址(工作目录)
@@ -20,6 +20,7 @@ function pathResolve(dir: string) {
 export default ({mode, command}: ConfigEnv): UserConfig => {
     // 统一使用配置函数收到的 mode 参数加载环境变量（原实现手工解析 process.argv，脆弱且难读）
     const env = command === 'build' ? process.env : loadEnv(mode, root)
+    const compileWorkbook = workbookBuild()
     const host = mode === 'workbench-validation' ? validationConfig : desktopConfig
     const base = env.VITE_BASE_PATH || '/'
     const releaseEnv = {
@@ -28,7 +29,6 @@ export default ({mode, command}: ConfigEnv): UserConfig => {
     }
     const htmlTitle = host.productName.replace(/[&<>"']/g, character =>
         ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'})[character] || character)
-    const proxyTarget = env.VITE_DEV_PROXY_TARGET?.trim()
     return {
         base,
         root: root,
@@ -58,20 +58,12 @@ export default ({mode, command}: ConfigEnv): UserConfig => {
                 // Only this project root serves local files.
                 allow: [pathResolve('.')]
             },
-            // Optional local integration. By default the offline workbench has no API proxy.
-            proxy: proxyTarget ? {
-                [env.VITE_API_URL || '/api/v1']: {
-                    target: proxyTarget,
-                    ws: false,
-                    changeOrigin: true,
-                },
-            } : undefined,
         },
         // 项目使用的vite插件。 单独提取到build/vite/plugin中管理
         plugins: [
             ...createVitePlugins(command),
-            workbookBrowserPlugin(),
-            workbookNoticePlugin(),
+            workbookBrowserPlugin(compileWorkbook),
+            workbookNoticePlugin(compileWorkbook),
             {name: 'derate-release-title', transformIndexHtml: html =>
                 html.replace(/(<title>)[^<]*(<\/title>)/, (_full, open, close) => open + htmlTitle + close)
                     .replaceAll('__DERATE_APP_TITLE__', htmlTitle)}
@@ -80,7 +72,6 @@ export default ({mode, command}: ConfigEnv): UserConfig => {
             preprocessorOptions: {
                 scss: {
                     additionalData: '@use "@/styles/variables.scss" as *;',
-                    javascriptEnabled: true,
                     silenceDeprecations: ["legacy-js-api"], // 参考自 https://stackoverflow.com/questions/78997907/the-legacy-js-api-is-deprecated-and-will-be-removed-in-dart-sass-2-0-0
                 }
             }
@@ -96,7 +87,7 @@ export default ({mode, command}: ConfigEnv): UserConfig => {
             ]
         },
         // Module workers keep the XLSX codec out of the initial CSV/clipboard worker.
-        worker: {format: 'es', plugins: () => [workbookBrowserPlugin()]},
+        worker: {format: 'es', plugins: () => [workbookBrowserPlugin(compileWorkbook)]},
         build: {
             minify: 'esbuild',
             outDir: env.VITE_OUT_DIR || (mode === 'tools' ? 'dist-tools' : 'dist'),

@@ -1,11 +1,11 @@
 //! Local desktop controller. The production constructor accepts no paths:
 //! only the OS-known authority root and compiled installation binding.
+use super::Result;
 use super::{
     runtime::{self, VerifiedRuntime},
     runtime_error,
     state::{self, StateStore},
 };
-use crate::catalog_format::Result;
 use serde::Serialize;
 use std::{
     path::{Path, PathBuf},
@@ -96,7 +96,7 @@ pub(in crate::desktop) struct ManagedTemplate {
     pub(super) args: [&'static str; 1],
 }
 pub(in crate::desktop) fn managed_mcp_allowed(label: &str, identifier: &str) -> bool {
-    label == "main" && identifier == "io.github.deratelab.derate"
+    crate::desktop::is_main_window(label) && identifier == "io.github.deratelab.derate"
 }
 #[derive(Clone)]
 pub(in crate::desktop) struct Controller {
@@ -322,7 +322,10 @@ impl Controller {
         status.can_enable = status.state == "disabled" && current.node_verified;
         if current.node_verified {
             status.version = current.node_version.clone();
-            status.architecture = Some("x64");
+            status.architecture = current
+                .node
+                .as_deref()
+                .and_then(|path| runtime::selected_architecture(path).ok());
             status.source = Some("user-selected");
         }
         if current.enabled {

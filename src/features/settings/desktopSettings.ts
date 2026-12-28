@@ -21,16 +21,17 @@ import {
   SELECTION_COLUMN_DEFS,
   type SelectionColumnKey
 } from '@/features/materials/part-number/selection-columns'
-import { MANUFACTURER_IDS, type ManufacturerId } from '@/domain/part-number/manufacturer-policy'
-import { store } from '@/app/pinia'
 import {
+  MANUFACTURER_IDS,
   canonicalizeConfig,
   configsEqual,
   createManufacturerPolicySnapshot,
   defaultManufacturerConfig,
   type ManufacturerConfig,
+  type ManufacturerId,
   type ManufacturerPolicySnapshot
-} from '@/domain/part-number/manufacturer-policy'
+} from '@/domain/part-number'
+import { store } from '@/app/pinia'
 import {
   AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY,
   canonicalizeAutoRecommendationConfig,

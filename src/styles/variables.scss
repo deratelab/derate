@@ -1,11 +1,4 @@
 // 工具台样式变量（vite.config css additionalData 全局注入）
-$namespace: v;
-$elNamespace: el;
-
-// Element Plus 常用过渡变量（与共享后台一致）
-$transition-time-02: 0.2s;
-$transition-time-03: 0.3s;
-
 // ── 工具台设计令牌 ───────────────────────────────────────────
 // 统一圆角 / 阴影 / 间距；值在 styles/index.scss 的 :root 落地为
 // --tool-* CSS 变量，供各组件 var() 引用，暗色下沿用 EP 变量语义。
@@ -33,5 +26,11 @@ $bp-compact: 1100px;
 // 电路计算画布内左侧固定目录断点（错开 $bp-narrow=1280px，半屏 ≤1080px 收起为页头内联抽屉）
 $bp-calc-nav: 1080px;
 
-$tool-font-sans: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+$tool-font-sans:
+  system-ui,
+  -apple-system,
+  'Segoe UI',
+  'PingFang SC',
+  'Microsoft YaHei',
+  sans-serif;
 $tool-font-mono: ui-monospace, 'Cascadia Mono', 'SFMono-Regular', Menlo, Consolas, monospace;

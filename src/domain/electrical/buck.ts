@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 /**
  * BUCK 降压转换器计算器
  *
@@ -6,7 +7,6 @@
  */
 
 import { assertNumbers, positive } from '@/shared/numbers'
-
 
 /** Buck 计算输入参数 */
 export interface BuckInput {
@@ -34,7 +34,6 @@ export interface BuckResult {
   powerDissipation: number // 估算功耗 (W)
 }
 
-
 /** Buck 计算 */
 export function calculateBuck(input: BuckInput, referenceRb = 10e3): BuckResult {
   const { vin, vout, iout, fsw, deltaIl, deltaVout, deltaVin, vref } = input
@@ -49,9 +48,21 @@ export function calculateBuck(input: BuckInput, referenceRb = 10e3): BuckResult 
     输入纹波: deltaVin,
     反馈参考电压: vref
   })
-  if (!(vout < vin)) throw new Error('输出电压必须小于输入电压（0< Vout < Vin）')
-  if (!(vref <= vout)) throw new Error('反馈参考电压不得大于输出电压（0< Vref ≤ Vout）')
-  if (!(deltaIl < 2)) throw new Error('纹波比率必须小于 2（峰峰值/平均值比，临界为 2）')
+  if (!(vout < vin))
+    throw new ElectricalCalculationError(
+      'output-voltage-must-be-lower-than-input-voltage-0-vout',
+      '输出电压必须小于输入电压（0< Vout < Vin）'
+    )
+  if (!(vref <= vout))
+    throw new ElectricalCalculationError(
+      'feedback-reference-voltage-cannot-exceed-output-voltage-0-vref-vout',
+      '反馈参考电压不得大于输出电压（0< Vref ≤ Vout）'
+    )
+  if (!(deltaIl < 2))
+    throw new ElectricalCalculationError(
+      'peak-to-peak-ripple-divided-by-average-current-must-be',
+      '纹波比率必须小于 2（峰峰值/平均值比，临界为 2）'
+    )
 
   // 占空比
   const dutyCycle = vout / vin
@@ -104,6 +115,10 @@ export function calculateBuck(input: BuckInput, referenceRb = 10e3): BuckResult 
     powerDissipation
   }
   assertNumbers(result, vref === vout ? ['rfbt'] : [])
-  if (!(dutyCycle < 1)) throw new Error('计算结果不可表示：占空比')
+  if (!(dutyCycle < 1))
+    throw new ElectricalCalculationError(
+      'duty-cycle-cannot-be-represented',
+      '计算结果不可表示：占空比'
+    )
   return result
 }

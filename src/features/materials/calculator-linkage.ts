@@ -10,17 +10,25 @@
 import { shallowRef, type ShallowRef } from 'vue'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
-import { readLocalCatalogDetail } from '@/infrastructure/catalog/read'
-import { hasVerifiedLocalCatalogFact, ruleCatalogKey } from '@/features/catalog-records/local-catalog-projection'
+import { hydrateCurrentCatalogFact } from '@/features/catalog/read'
 import {
-  sameLocalCatalogProjection,
+  hasVerifiedLocalCatalogFact,
+  ruleCatalogKey
+} from '@/features/catalog-records/local-catalog-projection'
+import {
   type CatalogCustomParameter,
   type LocalCatalogDetail,
   type LocalCatalogItem
 } from '@/features/catalog-records/local-catalog'
-import { supportsPassiveLinkage } from '@/domain/part-number'
-import { CURRENT_VALUE, parseCurrentAmps } from '@/domain/part-number/capability-model'
-import { canonicalManufacturerName } from '@/domain/part-number/manufacturer-policy'
+import {
+  CURRENT_VALUE,
+  canonicalManufacturerName,
+  extractResistorSpec,
+  inductorDcrWarning,
+  parseCurrentAmps,
+  readInductorDcr,
+  supportsPassiveLinkage
+} from '@/domain/part-number'
 import {
   parseCapacitance,
   parseCurrent,
@@ -29,9 +37,7 @@ import {
   parseInductance,
   parsePower,
   parseVoltage
-} from '@/shared/units/component-units'
-import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
-import { inductorDcrWarning, readInductorDcr } from './part-number/categories/inductor/projection'
+} from '@/shared/units'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import type { CalculatorLinkageFormFields } from './calculator-linkage-contract'
 
@@ -44,6 +50,13 @@ export type CalculatorId =
   | 'class-d-lc-filter'
   | 'ldo-calculator'
   | 'resistor-network-calculator'
+
+export type CalculatorLinkageErrorCode = 'unsupported-passive-candidate' | 'slot-category-mismatch'
+export class CalculatorLinkageError extends Error {
+  constructor(readonly code: CalculatorLinkageErrorCode) {
+    super(code)
+  }
+}
 
 export type LinkagePassiveCategory = 'resistor' | 'mlcc' | 'inductor'
 export type LinkageTrustState = 'catalog-verified' | 'unverified' | 'history-only'
@@ -100,15 +113,30 @@ export interface ReversePassivePatch {
 }
 
 /** 槽位绑定的器件来源、信任与字段带入审计记录 */
+export type BoundCalculatorSourceKind =
+  | 'verified'
+  | 'history'
+  | 'catalog-embedded'
+  | 'catalog-local'
+  | 'rule-generated'
+  | 'rule-parsed'
+  | 'bundled-unverified'
+  | 'manual-unverified'
+  | 'unknown'
+
 export interface BoundCalculatorPart {
   partNumber: string
   manufacturer: string
   category: LinkagePassiveCategory
   trust: LinkageTrustState
   sourceLabel: string
+  sourceKind?: BoundCalculatorSourceKind
   appliedFields: string[]
   referenceFields: string[]
   missingFields: string[]
+  appliedFieldKeys?: ReverseSlotFieldKey[]
+  referenceFieldKeys?: ReverseSlotFieldKey[]
+  missingFieldKeys?: ReverseSlotFieldKey[]
   summary: string
   dcrWarning?: 'zero-applied' | 'zero-reference' | 'invalid-dcr'
 }
@@ -163,7 +191,9 @@ export interface CalculatorContextSnapshot<
   readonly ui?: TUi
 }
 
-export type LinkageNavigator = (to: string | { path: string; query?: Record<string, string> }) => unknown
+export type LinkageNavigator = (
+  to: string | { path: string; query?: Record<string, string> }
+) => unknown
 
 let registeredNavigator: LinkageNavigator | null = null
 const activeSessionRef: ShallowRef<CalculatorLinkageSession | null> = shallowRef(null)
@@ -236,19 +266,25 @@ export function peekCalculatorSnapshot<T extends CalculatorContextSnapshot>(
   return existing as T
 }
 
+type LinkagePresentationText = string | (() => string)
+
+function present(text: LinkagePresentationText): string {
+  return typeof text === 'function' ? text() : text
+}
+
 export interface StartLinkageOptions {
   calculatorId: CalculatorId
-  calculatorName: string
+  calculatorName: LinkagePresentationText
   calculatorRoute: string
   sourceTopology?: LinkageTopology
   sourceSubmode?: LinkageSubmode
   slotKey: string
-  slotLabel: string
+  slotLabel: LinkagePresentationText
   category: LinkagePassiveCategory
   formFields: Partial<CalculatorLinkageFormFields>
   expectedReverseFields: readonly ReverseSlotFieldKey[]
-  summaryNote: string
-  advisoryNote?: string
+  summaryNote: LinkagePresentationText
+  advisoryNote?: LinkagePresentationText
   snapshot: CalculatorContextSnapshot
   navigator?: LinkageNavigator | null
 }
@@ -264,20 +300,31 @@ export async function startCalculatorToSelectionLinkage(
   }
   saveCalculatorSnapshot(snapshotWithContext)
   pendingReturnRef.value = null
+  // Retain only presentation descriptors over immutable handoff values, not the options
+  // object (which also owns the navigation callback and source context snapshot).
+  const { calculatorName, slotLabel, summaryNote, advisoryNote } = options
   const session: CalculatorLinkageSession = {
     id: crypto.randomUUID(),
     calculatorId: options.calculatorId,
-    calculatorName: options.calculatorName,
+    get calculatorName() {
+      return present(calculatorName)
+    },
     calculatorRoute: options.calculatorRoute,
     ...(options.sourceTopology !== undefined ? { sourceTopology: options.sourceTopology } : {}),
     ...(options.sourceSubmode !== undefined ? { sourceSubmode: options.sourceSubmode } : {}),
     slotKey: options.slotKey,
-    slotLabel: options.slotLabel,
+    get slotLabel() {
+      return present(slotLabel)
+    },
     category: options.category,
     formFields: { ...options.formFields },
     expectedReverseFields: [...options.expectedReverseFields],
-    summaryNote: options.summaryNote,
-    advisoryNote: options.advisoryNote,
+    get summaryNote() {
+      return present(summaryNote)
+    },
+    get advisoryNote() {
+      return advisoryNote === undefined ? undefined : present(advisoryNote)
+    },
     consumed: false
   }
   activeSessionRef.value = session
@@ -351,18 +398,25 @@ function readCustomParamNumber(
 function resolveTrustAndSource(decision: BusinessDecision): {
   trust: LinkageTrustState
   sourceLabel: string
+  sourceKind: BoundCalculatorSourceKind
 } {
   const fact = decision.fact
   if (hasVerifiedLocalCatalogFact(fact) && !fact.evidence.ruleConflict) {
-    return { trust: 'catalog-verified', sourceLabel: '已核验库 · 已核验' }
+    return { trust: 'catalog-verified', sourceLabel: '已核验库 · 已核验', sourceKind: 'verified' }
   }
   if (fact.source === 'history-only') {
-    return { trust: 'history-only', sourceLabel: '历史记录 · 未核验' }
+    return { trust: 'history-only', sourceLabel: '历史记录 · 未核验', sourceKind: 'history' }
   }
   if (fact.source === 'catalog-local') {
     const item = fact.evidence.localCatalogItem as LocalCatalogItem | undefined
-    return { trust: 'unverified', sourceLabel: item?.origin === 'embedded'
-      ? 'Catalog 1.0 内置虚拟参考，不可采购' : 'Catalog 1.0 本地记录 · 手动应用' }
+    return {
+      trust: 'unverified',
+      sourceKind: item?.origin === 'embedded' ? 'catalog-embedded' : 'catalog-local',
+      sourceLabel:
+        item?.origin === 'embedded'
+          ? 'Catalog 1.0 内置虚拟参考，不可采购'
+          : 'Catalog 1.0 本地记录 · 手动应用'
+    }
   }
   const sourceNames: Record<string, string> = {
     'rule-generated': '规则生成',
@@ -371,7 +425,13 @@ function resolveTrustAndSource(decision: BusinessDecision): {
     'manual-unverified': '人工录入'
   }
   const base = sourceNames[fact.source] ?? '本地候选'
-  return { trust: 'unverified', sourceLabel: `${base} · 未核验` }
+  return {
+    trust: 'unverified',
+    sourceLabel: `${base} · 未核验`,
+    sourceKind: Object.prototype.hasOwnProperty.call(sourceNames, fact.source)
+      ? (fact.source as BoundCalculatorSourceKind)
+      : 'unknown'
+  }
 }
 
 /**
@@ -386,56 +446,83 @@ export function extractReversePassiveData(
   const fact = decision.fact
   const category = fact.entry.category
   if (!supportsPassiveLinkage(category)) {
-    throw new Error('仅阻/容/感无源候选支持反向回填计算器')
+    throw new CalculatorLinkageError('unsupported-passive-candidate')
   }
 
   const specs = fact.entry.specs ?? {}
+  const numeric = fact.entry.numeric
   const detail = fact.evidence?.catalogDetail as LocalCatalogDetail | undefined
   const localItem = fact.evidence?.localCatalogItem as LocalCatalogItem | undefined
-  const rawSpecs = ((detail?.record.specs ?? localItem?.record.specs ?? {}) as Record<string, unknown>)
+  const rawSpecs = (detail?.record.specs ?? localItem?.record.specs ?? numeric ?? {}) as Record<
+    string,
+    unknown
+  >
   const patch: ReversePassivePatch = { category }
   const sourceDcrWarning = inductorDcrWarning(fact.entry, fact.evidence.invalidDcr === true)
 
   if (category === 'resistor') {
-    if (typeof rawSpecs.resistanceOhm === 'number' && Number.isFinite(rawSpecs.resistanceOhm) && rawSpecs.resistanceOhm >= 0) {
+    if (
+      typeof rawSpecs.resistanceOhm === 'number' &&
+      Number.isFinite(rawSpecs.resistanceOhm) &&
+      rawSpecs.resistanceOhm >= 0
+    ) {
       patch.resistanceOhm = rawSpecs.resistanceOhm
-    } else if (fact.entry.catalogResistorFacts?.resistanceOhm !== null && fact.entry.catalogResistorFacts?.resistanceOhm !== undefined) {
+    } else if (
+      fact.entry.catalogResistorFacts?.resistanceOhm !== null &&
+      fact.entry.catalogResistorFacts?.resistanceOhm !== undefined
+    ) {
       const v = Number(fact.entry.catalogResistorFacts.resistanceOhm)
       if (Number.isFinite(v) && v >= 0) patch.resistanceOhm = v
-    } else if (specs.resistance) {
+    } else if (!numeric && specs.resistance) {
       const parsed = extractResistorSpec(specs.resistance)
       if (parsed && (parsed.resistance > 0 || parsed.resistanceSpecified)) {
         patch.resistanceOhm = parsed.resistance
       }
     }
 
-    if (typeof rawSpecs.tolerancePercent === 'number' && Number.isFinite(rawSpecs.tolerancePercent) && rawSpecs.tolerancePercent > 0) {
+    if (
+      typeof rawSpecs.tolerancePercent === 'number' &&
+      Number.isFinite(rawSpecs.tolerancePercent) &&
+      rawSpecs.tolerancePercent > 0
+    ) {
       patch.tolerance = `±${rawSpecs.tolerancePercent}%`
     } else if (specs.tolerance?.trim()) {
       patch.tolerance = specs.tolerance.trim()
     }
 
-    if (typeof rawSpecs.ratedPowerW === 'number' && Number.isFinite(rawSpecs.ratedPowerW) && rawSpecs.ratedPowerW > 0) {
+    if (
+      typeof rawSpecs.ratedPowerW === 'number' &&
+      Number.isFinite(rawSpecs.ratedPowerW) &&
+      rawSpecs.ratedPowerW > 0
+    ) {
       patch.ratedPowerW = rawSpecs.ratedPowerW
     } else if (fact.entry.catalogResistorFacts?.ratedPowerW) {
       const p = Number(fact.entry.catalogResistorFacts.ratedPowerW)
       if (Number.isFinite(p) && p > 0) patch.ratedPowerW = p
-    } else if (specs.power) {
+    } else if (!numeric && specs.power) {
       const p = parsePower(specs.power)
       if (Number.isFinite(p) && p > 0) patch.ratedPowerW = p
     }
   } else if (category === 'mlcc') {
-    if (typeof rawSpecs.capacitanceF === 'number' && Number.isFinite(rawSpecs.capacitanceF) && rawSpecs.capacitanceF > 0) {
+    if (
+      typeof rawSpecs.capacitanceF === 'number' &&
+      Number.isFinite(rawSpecs.capacitanceF) &&
+      rawSpecs.capacitanceF > 0
+    ) {
       patch.capacitanceF = rawSpecs.capacitanceF
     } else if (fact.entry.catalogFacts?.capacitanceF) {
       const c = Number(fact.entry.catalogFacts.capacitanceF)
       if (Number.isFinite(c) && c > 0) patch.capacitanceF = c
-    } else if (specs.capacitance) {
+    } else if (!numeric && specs.capacitance) {
       const c = parseCapacitance(specs.capacitance)
       if (Number.isFinite(c) && c > 0) patch.capacitanceF = c
     }
 
-    if (typeof rawSpecs.esrOhm === 'number' && Number.isFinite(rawSpecs.esrOhm) && rawSpecs.esrOhm >= 0) {
+    if (
+      typeof rawSpecs.esrOhm === 'number' &&
+      Number.isFinite(rawSpecs.esrOhm) &&
+      rawSpecs.esrOhm >= 0
+    ) {
       patch.esrOhm = rawSpecs.esrOhm
     } else if (specs.esr) {
       const esr = parseDcr(specs.esr)
@@ -445,12 +532,16 @@ export function extractReversePassiveData(
       if (customEsr !== undefined) patch.esrOhm = customEsr
     }
 
-    if (typeof rawSpecs.ratedVoltageV === 'number' && Number.isFinite(rawSpecs.ratedVoltageV) && rawSpecs.ratedVoltageV > 0) {
+    if (
+      typeof rawSpecs.ratedVoltageV === 'number' &&
+      Number.isFinite(rawSpecs.ratedVoltageV) &&
+      rawSpecs.ratedVoltageV > 0
+    ) {
       patch.ratedVoltageV = rawSpecs.ratedVoltageV
     } else if (fact.entry.catalogFacts?.ratedVoltageV) {
       const v = Number(fact.entry.catalogFacts.ratedVoltageV)
       if (Number.isFinite(v) && v > 0) patch.ratedVoltageV = v
-    } else if (specs.voltage) {
+    } else if (!numeric && specs.voltage) {
       const v = parseVoltage(specs.voltage)
       if (Number.isFinite(v) && v > 0) patch.ratedVoltageV = v
     }
@@ -462,16 +553,24 @@ export function extractReversePassiveData(
     }
   } else {
     // inductor
-    if (typeof rawSpecs.inductanceH === 'number' && Number.isFinite(rawSpecs.inductanceH) && rawSpecs.inductanceH > 0) {
+    if (
+      typeof rawSpecs.inductanceH === 'number' &&
+      Number.isFinite(rawSpecs.inductanceH) &&
+      rawSpecs.inductanceH > 0
+    ) {
       patch.inductanceH = rawSpecs.inductanceH
-    } else if (specs.inductance) {
+    } else if (!numeric && specs.inductance) {
       const l = parseInductance(specs.inductance)
       if (Number.isFinite(l) && l > 0) patch.inductanceH = l
     }
 
     if (sourceDcrWarning !== 'invalid-dcr') {
       if (rawSpecs.dcrOhm !== undefined) {
-        if (typeof rawSpecs.dcrOhm === 'number' && Number.isFinite(rawSpecs.dcrOhm) && rawSpecs.dcrOhm >= 0) {
+        if (
+          typeof rawSpecs.dcrOhm === 'number' &&
+          Number.isFinite(rawSpecs.dcrOhm) &&
+          rawSpecs.dcrOhm >= 0
+        ) {
           patch.dcrOhm = rawSpecs.dcrOhm
         }
       } else {
@@ -480,9 +579,13 @@ export function extractReversePassiveData(
       }
     }
 
-    if (typeof rawSpecs.saturationCurrentA === 'number' && Number.isFinite(rawSpecs.saturationCurrentA) && rawSpecs.saturationCurrentA > 0) {
+    if (
+      typeof rawSpecs.saturationCurrentA === 'number' &&
+      Number.isFinite(rawSpecs.saturationCurrentA) &&
+      rawSpecs.saturationCurrentA > 0
+    ) {
       patch.saturationCurrentA = rawSpecs.saturationCurrentA
-    } else if (specs.saturationCurrent) {
+    } else if (!numeric && specs.saturationCurrent) {
       const isat = parseCurrent(specs.saturationCurrent)
       if (Number.isFinite(isat) && isat > 0) patch.saturationCurrentA = isat
     } else {
@@ -490,9 +593,15 @@ export function extractReversePassiveData(
       if (customIsat !== undefined) patch.saturationCurrentA = customIsat
     }
 
-    if (typeof rawSpecs.rmsCurrentA === 'number' && Number.isFinite(rawSpecs.rmsCurrentA) && rawSpecs.rmsCurrentA > 0) {
+    if (
+      typeof rawSpecs.rmsCurrentA === 'number' &&
+      Number.isFinite(rawSpecs.rmsCurrentA) &&
+      rawSpecs.rmsCurrentA > 0
+    ) {
       patch.rmsCurrentA = rawSpecs.rmsCurrentA
-    } else if (specs.rmsCurrent) {
+    } else if (numeric?.rmsCurrentA !== undefined) {
+      patch.rmsCurrentA = numeric.rmsCurrentA
+    } else if (!numeric && specs.rmsCurrent) {
       const irms = parseCurrent(specs.rmsCurrent)
       if (Number.isFinite(irms) && irms > 0) patch.rmsCurrentA = irms
     } else {
@@ -500,9 +609,13 @@ export function extractReversePassiveData(
       if (customIrms !== undefined) patch.rmsCurrentA = customIrms
     }
 
-    if (typeof rawSpecs.ratedCurrentA === 'number' && Number.isFinite(rawSpecs.ratedCurrentA) && rawSpecs.ratedCurrentA > 0) {
+    if (
+      typeof rawSpecs.ratedCurrentA === 'number' &&
+      Number.isFinite(rawSpecs.ratedCurrentA) &&
+      rawSpecs.ratedCurrentA > 0
+    ) {
       patch.ratedCurrentA = rawSpecs.ratedCurrentA
-    } else if (specs.ratedCurrent) {
+    } else if (!numeric && specs.ratedCurrent) {
       const irated = parseCurrent(specs.ratedCurrent)
       if (Number.isFinite(irated) && irated > 0) patch.ratedCurrentA = irated
     }
@@ -535,29 +648,40 @@ export function extractReversePassiveData(
     }
   }
 
-  const appliedFields: string[] = []
-  const referenceFields: string[] = []
-  const missingFields: string[] = []
+  const appliedFieldKeys: ReverseSlotFieldKey[] = []
+  const referenceFieldKeys: ReverseSlotFieldKey[] = []
+  const missingFieldKeys: ReverseSlotFieldKey[] = []
   for (const field of expectedFields) {
-    if (!hasField(field)) missingFields.push(FIELD_LABELS[field])
-    else if (appliedKeys.includes(field)) appliedFields.push(FIELD_LABELS[field])
-    else referenceFields.push(FIELD_LABELS[field])
+    if (!hasField(field)) missingFieldKeys.push(field)
+    else if (appliedKeys.includes(field)) appliedFieldKeys.push(field)
+    else referenceFieldKeys.push(field)
   }
 
-  const { trust, sourceLabel } = resolveTrustAndSource(decision)
-  const dcrWarning = category !== 'inductor' ? undefined
-    : sourceDcrWarning === 'invalid-dcr' || (rawSpecs.dcrOhm !== undefined && patch.dcrOhm === undefined) ? 'invalid-dcr'
-      : patch.dcrOhm === 0 ? (expectedFields.includes('dcr') && appliedKeys.includes('dcr') ? 'zero-applied' : 'zero-reference')
-        : undefined
+  const { trust, sourceLabel, sourceKind } = resolveTrustAndSource(decision)
+  const dcrWarning =
+    category !== 'inductor'
+      ? undefined
+      : sourceDcrWarning === 'invalid-dcr' ||
+          (rawSpecs.dcrOhm !== undefined && patch.dcrOhm === undefined)
+        ? 'invalid-dcr'
+        : patch.dcrOhm === 0
+          ? expectedFields.includes('dcr') && appliedKeys.includes('dcr')
+            ? 'zero-applied'
+            : 'zero-reference'
+          : undefined
   const binding: BoundCalculatorPart = {
     partNumber: fact.entry.partNumber,
     manufacturer: canonicalManufacturerName(fact.entry.manufacturer, category),
     category,
     trust,
     sourceLabel,
-    appliedFields,
-    referenceFields,
-    missingFields,
+    sourceKind,
+    appliedFields: appliedFieldKeys.map((field) => FIELD_LABELS[field]),
+    referenceFields: referenceFieldKeys.map((field) => FIELD_LABELS[field]),
+    missingFields: missingFieldKeys.map((field) => FIELD_LABELS[field]),
+    appliedFieldKeys,
+    referenceFieldKeys,
+    missingFieldKeys,
     ...(dcrWarning ? { dcrWarning } : {}),
     summary: buildEntrySummary(fact.entry)
   }
@@ -566,7 +690,15 @@ export function extractReversePassiveData(
 }
 
 // 只有实际写入计算模型的字段可标为已带入，其余候选参数仅供核对。
-const converterInputs = ['inductance', 'dcr', 'isat', 'irms', 'capacitance', 'esr', 'resistance'] as const
+const converterInputs = [
+  'inductance',
+  'dcr',
+  'isat',
+  'irms',
+  'capacitance',
+  'esr',
+  'resistance'
+] as const
 const calculatorInputs: Record<CalculatorId, readonly ReverseSlotFieldKey[]> = {
   'buck-calculator': converterInputs,
   'boost-calculator': converterInputs,
@@ -586,7 +718,7 @@ export async function commitCandidateBackToCalculator(
   const session = activeSessionRef.value
   if (!session) return null
   if (decision.fact.entry.category !== session.category) {
-    throw new Error('候选品类与目标计算器元件槽位不匹配')
+    throw new CalculatorLinkageError('slot-category-mismatch')
   }
   let effectiveDecision = decision
   if (hasNativeCatalog()) {
@@ -594,27 +726,20 @@ export async function commitCandidateBackToCalculator(
     const local = catalog.localProjectionForRun()!
     const fact = decision.fact
     if (fact.source === 'catalog-local') {
-      const current = local.facts.find((entry) => entry.identity === fact.identity)
-      if (!current || JSON.stringify(current) !== JSON.stringify(fact))
+      const hydrated = await hydrateCurrentCatalogFact(fact, local.facts, 'linkage')
+      if (catalog.localProjectionForRun() !== local || activeSessionRef.value !== session)
         throw new Error('catalog-local-refresh-required')
-      const item = current.evidence.localCatalogItem as LocalCatalogItem
-      const { partKey, packageId, version, archiveSha256 } = item
-      const detail = await readLocalCatalogDetail({
-        generation: local.snapshot.summary.generation, partKey, packageId, version, archiveSha256
-      })
-      if (catalog.localProjectionForRun() !== local || activeSessionRef.value !== session ||
-        !sameLocalCatalogProjection(item, detail)) throw new Error('catalog-local-refresh-required')
-      effectiveDecision = {
-        ...decision,
-        fact: { ...fact, evidence: { ...fact.evidence, catalogDetail: detail } }
-      }
+      effectiveDecision = { ...decision, fact: hydrated }
     } else {
       const key = ruleCatalogKey(fact)
-      if (key && local.rules.ownedKeys.includes(key)) throw new Error('catalog-local-refresh-required')
+      if (key && local.rules.ownedKeys.includes(key))
+        throw new Error('catalog-local-refresh-required')
     }
   }
   const { patch, binding } = extractReversePassiveData(
-    effectiveDecision, session.expectedReverseFields, calculatorInputs[session.calculatorId]
+    effectiveDecision,
+    session.expectedReverseFields,
+    calculatorInputs[session.calculatorId]
   )
   const payload: SelectionReturnPayload = {
     id: crypto.randomUUID(),

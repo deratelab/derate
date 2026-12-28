@@ -16,7 +16,7 @@
 import { describe, expect, it } from 'vitest'
 import { partDatabase } from './support/historical-reference-catalog'
 import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
-import { extractMlccSpec } from '@/features/materials/part-number/categories/mlcc/spec'
+import { extractMlccSpec } from '@/domain/part-number/categories/mlcc/spec'
 import type { PartCategory, PartDatabaseEntry } from '@/domain/part-number/types'
 import {
   candidateView,

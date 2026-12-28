@@ -13,7 +13,7 @@ const {
   STATUS,
   CLASSIFICATION,
   COLD_RECEIPT,
-  E2E_RECEIPT,
+  E2E_RECEIPTS,
   BROWSER_ACTION_TIMEOUT_MS
 } = require('./constants.cjs')
 const { UsageError } = require('./plan.cjs')
@@ -22,7 +22,7 @@ const report = require('./report.cjs')
 function inputFingerprint(step, runDir, effectiveEnv = process.env) {
   const normalize = (s) => (typeof s === 'string' && runDir ? s.split(runDir).join('<RUN>') : s)
   const parts = { argv: step.argv.map(normalize), node:process.version, timeoutMs: step.timeoutMs,
-    env: Object.fromEntries(['NODE_OPTIONS','TAURI_VERIFY_BASE_URL','TAURI_VERIFY_RUN_DIR','TAURI_VERIFY_ACTION_TIMEOUT_MS','TAURI_VERIFY_COLD_TIMEOUT_MS','TAURI_VERIFY_SMOKE','TAURI_VERIFY_SCOPE','TAURI_VERIFY_EDGE_EXECUTABLE','PLAYWRIGHT_BROWSERS_PATH','VITE_PORT','VITE_OUT_DIR'].map(k => [k, normalize(effectiveEnv[k] || null)])), files: [] }
+    env: Object.fromEntries(['NODE_OPTIONS','TAURI_VERIFY_BASE_URL','TAURI_VERIFY_PORT','TAURI_VERIFY_RUN_DIR','TAURI_VERIFY_ACTION_TIMEOUT_MS','TAURI_VERIFY_COLD_TIMEOUT_MS','TAURI_VERIFY_SMOKE','TAURI_VERIFY_SCOPE','TAURI_VERIFY_EDGE_EXECUTABLE','PLAYWRIGHT_BROWSERS_PATH','VITE_PORT','VITE_OUT_DIR'].map(k => [k, normalize(effectiveEnv[k] || null)])), files: [] }
   const walk = (dir) => {
     if (!fs.existsSync(dir)) return
     for (const entry of fs.readdirSync(dir, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name))) {
@@ -33,9 +33,9 @@ function inputFingerprint(step, runDir, effectiveEnv = process.env) {
     }
   }
   // Conservative whole input scope: no dependency graph or guessed closure.
-  for (const name of ['src','tools','tests','build','types','public']) walk(path.join(APP_ROOT,name))
+  for (const name of ['src','tools','tests','build','types','public','locales','src-tauri/catalog','src-tauri/resources/catalog']) walk(path.join(APP_ROOT,name))
   for (const name of fs.readdirSync(APP_ROOT).sort()) {
-    if (/^(package\.json|pnpm-lock\.yaml|workbench-validation\.html|tsconfig.*\.json|vite.*|vitest.*|\.env.*|\.eslintrc.*)$/.test(name)) {
+    if (/^(package\.json|pnpm-lock\.yaml|.*\.html|tsconfig.*\.json|vite.*|vitest.*|playwright.*|\.env.*|\.eslintrc.*)$/.test(name)) {
       const file = path.join(APP_ROOT,name)
       if (fs.statSync(file).isFile()) parts.files.push([name,report.hashFile(file)])
     }
@@ -79,7 +79,9 @@ function buildStepEnv(step, runDir, service) {
   const env = { ...process.env, TAURI_VERIFY_RUN_DIR: runDir }
   if (step.kind === 'cold') env.TAURI_VERIFY_COLD_TIMEOUT_MS = String(step.timeoutMs)
   if (step.kind === 'e2e') {
-    env.TAURI_VERIFY_BASE_URL = (service && service.url) || process.env.TAURI_VERIFY_BASE_URL || 'http://127.0.0.1:5193'
+    if (service?.borrowed) env.TAURI_VERIFY_BASE_URL=service.url
+    else {delete env.TAURI_VERIFY_BASE_URL;env.TAURI_VERIFY_PORT=String(service?.port || 5193)}
+    env.PLAYWRIGHT_JSON_OUTPUT_FILE = path.join(runDir, 'playwright-' + step.suite + '.json')
     env.TAURI_VERIFY_ACTION_TIMEOUT_MS = String(BROWSER_ACTION_TIMEOUT_MS)
   }
   return env
@@ -151,15 +153,17 @@ function finalizeStep(step, result, runDir, fingerprint) {
     receipt.vitest = parsed
   }
   if (step.kind === 'e2e') {
-    const found = path.join(runDir, E2E_RECEIPT[step.suite])
-    const parsed = report.parseBrowserReceipt(found, step.suite)
-    if (status === STATUS.PASSED && (!parsed || parsed.failed > 0)) {
+    const receipts = E2E_RECEIPTS[step.suite].map(name => ({ name, parsed: report.parseBrowserReceipt(path.join(runDir, name), step.suite) }))
+    const parsed = receipts.every(item => item.parsed) ? { cases: receipts.reduce((total, item) => total + item.parsed.cases, 0), verdict: 'PASS', receipts } : null
+    const playwright = report.parsePlaywrightJson(path.join(runDir, 'playwright-' + step.suite + '.json'), step.suite)
+    if (status === STATUS.PASSED && (!parsed || !playwright)) {
       status = 'BLOCKER'
       blocking = true
       classification = CLASSIFICATION.DEFERRED_GATE
       reasonCodes.push('MISSING_RECEIPT')
     }
     receipt.browser = parsed
+    receipt.playwright = playwright
   }
   if (step.kind === 'cold') {
     const name = COLD_RECEIPT[step.suite]
@@ -170,7 +174,7 @@ function finalizeStep(step, result, runDir, fingerprint) {
   }
 
   const files = [result.logPath, step.jsonReceipt]
-  if (step.kind === 'e2e') files.push(path.join(runDir, E2E_RECEIPT[step.suite]))
+  if (step.kind === 'e2e') files.push(...E2E_RECEIPTS[step.suite].map(name => path.join(runDir, name)), path.join(runDir, 'playwright-' + step.suite + '.json'))
   if (step.kind === 'cold') files.push(path.join(runDir, COLD_RECEIPT[step.suite]))
   return baseStep(step, {
     status,

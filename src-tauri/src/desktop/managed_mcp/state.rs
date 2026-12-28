@@ -1,6 +1,10 @@
 //! Single Windows managed authority. Stable OS locks are independent of the
 //! atomically replaced state file. The launcher never updates authority.
-use crate::catalog_format::{CatalogError, Result};
+use super::{ManagedMcpError, Result};
+use crate::desktop::win32::pipe::CreateFileW;
+use crate::desktop::win32::{
+    self, LocalMemory as Local, OwnedHandle as Handle, SecurityAttributes,
+};
 use fs2::FileExt;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -8,7 +12,6 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{Read, Write},
     os::windows::{
-        ffi::OsStrExt,
         fs::OpenOptionsExt,
         io::{AsRawHandle, FromRawHandle},
     },
@@ -26,8 +29,8 @@ const TTL_MS: u64 = 3000;
 const MAX_STATE: u64 = 16384;
 const MAX_OBSERVATION: u64 = 2048;
 const SYSTEM_SID: &str = "S-1-5-18";
-pub(super) fn error(code: &str) -> CatalogError {
-    CatalogError::new(code, "managed MCP authority unavailable")
+pub(super) fn error(code: &str) -> ManagedMcpError {
+    ManagedMcpError::new(code, "managed MCP authority unavailable")
 }
 fn expired(deadline: Instant) -> Result<()> {
     if Instant::now() >= deadline {
@@ -44,24 +47,7 @@ fn now_ms() -> Result<u64> {
         .ok_or_else(|| error("managed-unavailable"))
 }
 fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
-    text.encode_wide().chain(std::iter::once(0)).collect()
-}
-#[repr(C)]
-struct SecurityAttributes {
-    length: u32,
-    descriptor: *mut c_void,
-    inherit: i32,
-}
-#[repr(C)]
-#[derive(Default)]
-struct FileInfo {
-    attrs: u32,
-    times: [u32; 6],
-    volume: u32,
-    size: [u32; 2],
-    links: u32,
-    high: u32,
-    low: u32,
+    win32::wide(text)
 }
 #[repr(C)]
 #[derive(Default)]
@@ -69,12 +55,6 @@ struct AclInfo {
     count: u32,
     used: u32,
     free: u32,
-}
-#[repr(C)]
-#[derive(Default)]
-struct FileTime {
-    low: u32,
-    high: u32,
 }
 #[repr(C)]
 struct Guid {
@@ -85,59 +65,14 @@ struct Guid {
 }
 #[link(name = "kernel32")]
 extern "system" {
-    fn GetCurrentProcess() -> *mut c_void;
-    fn ProcessIdToSessionId(pid: u32, session: *mut u32) -> i32;
-    fn GetProcessTimes(
-        process: *mut c_void,
-        creation: *mut FileTime,
-        exit: *mut FileTime,
-        kernel: *mut FileTime,
-        user: *mut FileTime,
-    ) -> i32;
     fn CreateJobObjectW(security: *const c_void, name: *const u16) -> *mut c_void;
-    fn OpenProcess(access: u32, inherit: i32, pid: u32) -> *mut c_void;
-    fn WaitForSingleObject(handle: *mut c_void, millis: u32) -> u32;
     fn OpenJobObjectW(access: u32, inherit: i32, name: *const u16) -> *mut c_void;
-    fn QueryInformationJobObject(
-        job: *mut c_void,
-        class: u32,
-        info: *mut c_void,
-        size: u32,
-        needed: *mut u32,
-    ) -> i32;
-    fn CloseHandle(handle: *mut c_void) -> i32;
     fn SetLastError(code: u32);
-    fn LocalFree(memory: *mut c_void) -> *mut c_void;
-    fn GetFileInformationByHandle(handle: *mut c_void, info: *mut c_void) -> i32;
     fn CreateDirectoryW(path: *const u16, security: *const SecurityAttributes) -> i32;
-    fn CreateFileW(
-        path: *const u16,
-        access: u32,
-        share: u32,
-        security: *const SecurityAttributes,
-        creation: u32,
-        flags: u32,
-        template: *mut c_void,
-    ) -> *mut c_void;
     fn MoveFileExW(src: *const u16, dst: *const u16, flags: u32) -> i32;
 }
 #[link(name = "advapi32")]
 extern "system" {
-    fn OpenProcessToken(process: *mut c_void, access: u32, token: *mut *mut c_void) -> i32;
-    fn GetTokenInformation(
-        token: *mut c_void,
-        class: u32,
-        buffer: *mut c_void,
-        bytes: u32,
-        needed: *mut u32,
-    ) -> i32;
-    fn ConvertSidToStringSidW(sid: *mut c_void, string: *mut *mut u16) -> i32;
-    fn ConvertStringSecurityDescriptorToSecurityDescriptorW(
-        string: *const u16,
-        revision: u32,
-        descriptor: *mut *mut c_void,
-        size: *mut u32,
-    ) -> i32;
     fn GetSecurityInfo(
         handle: *mut c_void,
         object_type: u32,
@@ -148,13 +83,9 @@ extern "system" {
         sacl: *mut *mut c_void,
         descriptor: *mut *mut c_void,
     ) -> u32;
-    fn GetSecurityDescriptorControl(
-        descriptor: *mut c_void,
-        control: *mut u16,
-        revision: *mut u32,
-    ) -> i32;
     fn GetAclInformation(acl: *mut c_void, info: *mut c_void, size: u32, class: u32) -> i32;
-    fn GetAce(acl: *mut c_void, index: u32, ace: *mut *mut c_void) -> i32;
+    fn GetSecurityDescriptorLength(descriptor: *mut c_void) -> u32;
+    fn IsValidAcl(acl: *mut c_void) -> i32;
 }
 #[link(name = "shell32")]
 extern "system" {
@@ -169,26 +100,6 @@ extern "system" {
 extern "system" {
     fn CoTaskMemFree(memory: *mut c_void);
 }
-struct Local(*mut c_void);
-impl Drop for Local {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                LocalFree(self.0);
-            }
-        }
-    }
-}
-struct Handle(*mut c_void);
-impl Drop for Handle {
-    fn drop(&mut self) {
-        if !self.0.is_null() {
-            unsafe {
-                CloseHandle(self.0);
-            }
-        }
-    }
-}
 unsafe fn utf16_string(ptr: *const u16) -> Result<String> {
     if ptr.is_null() {
         return Err(error("managed-unavailable"));
@@ -201,52 +112,24 @@ unsafe fn utf16_string(ptr: *const u16) -> Result<String> {
     }
     Err(error("managed-unavailable"))
 }
-pub(super) fn sid_string(sid: *mut c_void) -> Result<String> {
-    let mut text = null_mut();
-    if sid.is_null() || unsafe { ConvertSidToStringSidW(sid, &mut text) } == 0 {
-        return Err(error("managed-unavailable"));
-    }
-    let _release = Local(text.cast());
-    unsafe { utf16_string(text) }
+fn sid_string(sid: *mut c_void) -> Result<String> {
+    // SAFETY: caller obtained a live SID from GetSecurityInfo or checked,
+    // aligned SID storage.
+    unsafe { win32::sid_string(sid) }.map_err(|_| error("managed-unavailable"))
 }
 pub(super) fn current_sid() -> Result<String> {
-    let mut token = null_mut();
-    if unsafe { OpenProcessToken(GetCurrentProcess(), 8, &mut token) } == 0 {
-        return Err(error("managed-unavailable"));
-    }
-    let token = Handle(token);
-    let mut needed = 0;
-    unsafe {
-        GetTokenInformation(token.0, 1, null_mut(), 0, &mut needed);
-    };
-    if needed == 0 || needed > 65536 {
-        return Err(error("managed-unavailable"));
-    }
-    let mut buffer = vec![0usize; (needed as usize).div_ceil(size_of::<usize>())];
-    if unsafe { GetTokenInformation(token.0, 1, buffer.as_mut_ptr().cast(), needed, &mut needed) }
-        == 0
-    {
-        return Err(error("managed-unavailable"));
-    }
-    let sid = unsafe { buffer.as_ptr().cast::<*mut c_void>().read() };
-    sid_string(sid)
+    win32::current_sid().map_err(|_| error("managed-unavailable"))
 }
 fn protected_descriptor(sid: &str) -> Result<Local> {
-    let sddl = wide(std::ffi::OsStr::new(&format!(
+    win32::security_descriptor(std::ffi::OsStr::new(&format!(
         "O:{sid}D:P(A;;FA;;;SY)(A;;FA;;;{sid})"
-    )));
-    let mut out = null_mut();
-    if unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut out, null_mut())
-    } == 0
-    {
-        return Err(error("managed-unavailable"));
-    }
-    Ok(Local(out))
+    )))
+    .map_err(|_| error("managed-unavailable"))
 }
 fn verify_acl(file: &File, sid: &str) -> Result<()> {
-    // Inspect only owner and DACL of the actual owned file handle, no SACL or
-    // credential access. Require an explicitly protected exact two-principal ACL.
+    // Inspect actual owner and DACL, not exact ACE counts/flags. Read-only
+    // enterprise principals and inherited entries are harmless; other users
+    // must not be able to modify the authority or its files.
     let (mut owner, mut acl, mut descriptor) = (null_mut(), null_mut(), null_mut());
     let rc = unsafe {
         GetSecurityInfo(
@@ -264,10 +147,8 @@ fn verify_acl(file: &File, sid: &str) -> Result<()> {
     if rc != 0 || descriptor.is_null() || acl.is_null() || sid_string(owner)? != sid {
         return Err(error("managed-unavailable"));
     }
-    let (mut control, mut revision) = (0, 0);
-    if unsafe { GetSecurityDescriptorControl(descriptor, &mut control, &mut revision) } == 0
-        || control & 0x1000 == 0
-    {
+    // SAFETY: acl is a live, non-null Windows DACL returned by GetSecurityInfo.
+    if unsafe { IsValidAcl(acl) } == 0 {
         return Err(error("managed-unavailable"));
     }
     let mut info = AclInfo::default();
@@ -279,50 +160,99 @@ fn verify_acl(file: &File, sid: &str) -> Result<()> {
             2,
         )
     } == 0
-        || info.count != 2
     {
         return Err(error("managed-unavailable"));
     }
-    let (mut self_seen, mut system_seen) = (false, false);
-    for i in 0..info.count {
-        let mut ace = null_mut();
-        if unsafe { GetAce(acl, i, &mut ace) } == 0 || ace.is_null() {
-            return Err(error("managed-unavailable"));
+    // GetSecurityInfo owns a self-relative security descriptor until LocalFree.
+    // Bound the ACL to that allocation before interpreting any of its bytes.
+    let descriptor_length = unsafe { GetSecurityDescriptorLength(descriptor) } as usize;
+    let acl_offset = (acl as usize)
+        .checked_sub(descriptor as usize)
+        .ok_or_else(|| error("managed-unavailable"))?;
+    let used = info.used as usize;
+    let allocated = used
+        .checked_add(info.free as usize)
+        .ok_or_else(|| error("managed-unavailable"))?;
+    if used < 8
+        || used > u16::MAX as usize
+        || acl_offset > descriptor_length
+        || allocated > descriptor_length - acl_offset
+    {
+        return Err(error("managed-unavailable"));
+    }
+    // SAFETY: the Windows-owned DACL is live and its used byte range is
+    // contained in the security descriptor. No typed ACE reference is formed.
+    let bytes = unsafe { std::slice::from_raw_parts(acl.cast::<u8>(), used) };
+    verify_acl_entries(bytes, info.count, sid)
+}
+
+fn verify_acl_entries(bytes: &[u8], count: u32, sid: &str) -> Result<()> {
+    let unavailable = || error("managed-unavailable");
+    let header = bytes.get(..8).ok_or_else(unavailable)?;
+    let acl_size = usize::from(u16::from_le_bytes([header[2], header[3]]));
+    let ace_count = u32::from(u16::from_le_bytes([header[4], header[5]]));
+    if acl_size < bytes.len() || count != ace_count {
+        return Err(unavailable());
+    }
+    let mut rest = &bytes[8..];
+    for _ in 0..count {
+        let header = rest.get(..4).ok_or_else(unavailable)?;
+        let size = usize::from(u16::from_le_bytes([header[2], header[3]]));
+        if size < 16 || !size.is_multiple_of(4) {
+            return Err(unavailable());
         }
-        let p = ace.cast::<u8>();
-        let typ = unsafe { *p };
-        let flags = unsafe { *p.add(1) };
-        let len = unsafe { p.add(2).cast::<u16>().read_unaligned() };
-        let mask = unsafe { p.add(4).cast::<u32>().read_unaligned() };
-        if typ != 0 || flags != 0 || len < 16 || mask != 0x1f01ff {
-            return Err(error("managed-unavailable"));
-        }
-        match sid_string(unsafe { p.add(8).cast() })?.as_str() {
-            v if v == sid && !self_seen => self_seen = true,
-            SYSTEM_SID if !system_seen => system_seen = true,
-            _ => return Err(error("managed-unavailable")),
+        let (ace, tail) = rest.split_at_checked(size).ok_or_else(unavailable)?;
+        rest = tail;
+        match ace[0] {
+            1 => continue, // deny entries cannot grant modification rights
+            0 => {
+                let mask = u32::from_le_bytes([ace[4], ace[5], ace[6], ace[7]]);
+                let principal = &ace[8..];
+                // A SID contains an 8-byte header followed by at most 15
+                // 32-bit subauthorities. Check its entire range before FFI.
+                let count = usize::from(principal[1]);
+                if principal[0] != 1 || count > 15 || principal.len() < 8 + 4 * count {
+                    return Err(unavailable());
+                }
+                // Copy to aligned fixed storage before calling the existing
+                // Windows SID conversion helper, including for byte fixtures.
+                let mut aligned_sid = [0u32; 17];
+                let (words, remainder) = principal[..8 + 4 * count].as_chunks::<4>();
+                debug_assert!(remainder.is_empty());
+                for (word, chunk) in aligned_sid.iter_mut().zip(words) {
+                    *word = u32::from_le_bytes(*chunk);
+                }
+                let principal = sid_string(aligned_sid.as_mut_ptr().cast())?;
+                if !acceptable_write_principal(&principal, sid, mask) {
+                    return Err(unavailable());
+                }
+            }
+            _ => return Err(unavailable()),
         }
     }
-    if !self_seen || !system_seen {
-        return Err(error("managed-unavailable"));
+    if !rest.is_empty() {
+        return Err(unavailable());
     }
     Ok(())
 }
-fn file_id(file: &File, regular: bool) -> Result<(u32, u64)> {
-    let mut info = FileInfo::default();
-    if unsafe {
-        GetFileInformationByHandle(file.as_raw_handle(), (&mut info as *mut FileInfo).cast())
-    } == 0
-        || info.attrs & 0x400 != 0
-        || (regular && (info.attrs & 0x10 != 0 || info.links != 1))
-        || (!regular && info.attrs & 0x10 == 0)
+fn acceptable_write_principal(principal: &str, owner: &str, mask: u32) -> bool {
+    // FILE_READ_DATA, FILE_READ_EA, FILE_EXECUTE, FILE_READ_ATTRIBUTES,
+    // READ_CONTROL, SYNCHRONIZE, GENERIC_READ and GENERIC_EXECUTE.
+    const READ_OR_EXECUTE: u32 = 0xA012_00A9;
+    principal == owner
+        || principal == SYSTEM_SID
+        || principal == "S-1-5-32-544" // Builtin Administrators
+        || mask & !READ_OR_EXECUTE == 0
+}
+fn file_id(file: &File, regular: bool) -> Result<win32::FileIdentity> {
+    let info = win32::file_info(file).map_err(|_| error("managed-unavailable"))?;
+    if info.reparse
+        || (regular && (info.directory || info.links != 1))
+        || (!regular && !info.directory)
     {
         return Err(error("managed-unavailable"));
     }
-    Ok((
-        info.volume,
-        (u64::from(info.high) << 32) | u64::from(info.low),
-    ))
+    win32::file_identity(file).map_err(|_| error("managed-unavailable"))
 }
 fn open_file(path: &Path, sid: &str, dir: bool) -> Result<File> {
     let mut opts = OpenOptions::new();
@@ -336,11 +266,7 @@ fn open_file(path: &Path, sid: &str, dir: bool) -> Result<File> {
 }
 fn create_file(path: &Path, sid: &str) -> Result<File> {
     let descriptor = protected_descriptor(sid)?;
-    let attrs = SecurityAttributes {
-        length: size_of::<SecurityAttributes>() as u32,
-        descriptor: descriptor.0,
-        inherit: 0,
-    };
+    let attrs = SecurityAttributes::new(descriptor.0, false);
     let path = wide(path.as_os_str());
     let raw = unsafe {
         CreateFileW(
@@ -363,27 +289,11 @@ fn create_file(path: &Path, sid: &str) -> Result<File> {
 }
 #[cfg(test)]
 pub(super) fn create_private_fixture_dir(path: &Path, sid: &str) -> Result<()> {
-    let sddl = wide(std::ffi::OsStr::new(&format!(
+    let descriptor = win32::security_descriptor(std::ffi::OsStr::new(&format!(
         "O:{sid}D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;{sid})"
-    )));
-    let mut descriptor = null_mut();
-    if unsafe {
-        ConvertStringSecurityDescriptorToSecurityDescriptorW(
-            sddl.as_ptr(),
-            1,
-            &mut descriptor,
-            null_mut(),
-        )
-    } == 0
-    {
-        return Err(error("managed-unavailable"));
-    }
-    let _release = Local(descriptor);
-    let attributes = SecurityAttributes {
-        length: size_of::<SecurityAttributes>() as u32,
-        descriptor,
-        inherit: 0,
-    };
+    )))
+    .map_err(|_| error("managed-unavailable"))?;
+    let attributes = SecurityAttributes::new(descriptor.0, false);
     let path = wide(path.as_os_str());
     if unsafe { CreateDirectoryW(path.as_ptr(), &attributes) } == 0 {
         return Err(error("managed-unavailable"));
@@ -392,11 +302,7 @@ pub(super) fn create_private_fixture_dir(path: &Path, sid: &str) -> Result<()> {
 }
 fn create_dir(path: &Path, sid: &str) -> Result<()> {
     let descriptor = protected_descriptor(sid)?;
-    let attrs = SecurityAttributes {
-        length: size_of::<SecurityAttributes>() as u32,
-        descriptor: descriptor.0,
-        inherit: 0,
-    };
+    let attrs = SecurityAttributes::new(descriptor.0, false);
     let path = wide(path.as_os_str());
     if unsafe { CreateDirectoryW(path.as_ptr(), &attrs) } == 0 {
         return Err(error("managed-unavailable"));
@@ -487,6 +393,7 @@ pub(in crate::desktop) fn known_app_data_root() -> Result<PathBuf> {
     };
     Ok(PathBuf::from(result?).join("io.github.deratelab.derate"))
 }
+#[cfg(not(test))]
 pub(in crate::desktop) fn known_catalog_profile() -> Result<PathBuf> {
     Ok(known_app_data_root()?.join("catalog"))
 }
@@ -549,13 +456,7 @@ pub(in crate::desktop) struct Snapshot {
 #[serde(rename_all = "camelCase")]
 enum CatalogMode {
     Off,
-    Active {
-        pipe: String,
-    },
-    #[cfg(test)]
-    ActiveTest {
-        pipes: Vec<String>,
-    },
+    Active { pipe: String },
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(in crate::desktop) struct Authorization {
@@ -581,7 +482,7 @@ impl Snapshot {
 }
 struct Stable {
     path: PathBuf,
-    id: (u32, u64),
+    id: win32::FileIdentity,
     _pin: File,
 }
 pub(in crate::desktop) struct StateStore {
@@ -617,23 +518,10 @@ struct JobRecord {
     creation: u64,
 }
 fn local_session_id() -> Result<u32> {
-    let mut session = 0;
-    if unsafe { ProcessIdToSessionId(std::process::id(), &mut session) } == 0 {
-        return Err(error("managed-unavailable"));
-    }
-    Ok(session)
+    win32::process_session(std::process::id()).map_err(|_| error("managed-unavailable"))
 }
 fn process_creation(handle: *mut c_void) -> Result<u64> {
-    let (mut created, mut exited, mut kernel, mut user) = (
-        FileTime::default(),
-        FileTime::default(),
-        FileTime::default(),
-        FileTime::default(),
-    );
-    if unsafe { GetProcessTimes(handle, &mut created, &mut exited, &mut kernel, &mut user) } == 0 {
-        return Err(error("managed-unavailable"));
-    }
-    Ok((u64::from(created.high) << 32) | u64::from(created.low))
+    win32::process_creation(handle).map_err(|_| error("managed-unavailable"))
 }
 fn job_name(id: uuid::Uuid) -> String {
     format!("Local\\derate-managed-mcp-{}", id.simple())
@@ -647,28 +535,12 @@ pub(super) struct JobTicket {
 }
 impl JobTicket {
     pub(super) fn create_handle(&self) -> Result<*mut c_void> {
-        let sddl = wide(std::ffi::OsStr::new(&format!(
+        let descriptor = win32::security_descriptor(std::ffi::OsStr::new(&format!(
             "O:{}D:P(A;;GA;;;SY)(A;;GA;;;{})",
             self.sid, self.sid
-        )));
-        let mut descriptor = null_mut();
-        if unsafe {
-            ConvertStringSecurityDescriptorToSecurityDescriptorW(
-                sddl.as_ptr(),
-                1,
-                &mut descriptor,
-                null_mut(),
-            )
-        } == 0
-        {
-            return Err(error("managed-unavailable"));
-        }
-        let _release = Local(descriptor);
-        let attributes = SecurityAttributes {
-            length: size_of::<SecurityAttributes>() as u32,
-            descriptor,
-            inherit: 0,
-        };
+        )))
+        .map_err(|_| error("managed-unavailable"))?;
+        let attributes = SecurityAttributes::new(descriptor.0, false);
         let name = wide(std::ffi::OsStr::new(&job_name(self.id)));
         let handle = unsafe {
             SetLastError(0);
@@ -682,9 +554,7 @@ impl JobTicket {
         }
         // A colliding name is never adopted or modified.
         if std::io::Error::last_os_error().raw_os_error() == Some(183) {
-            unsafe {
-                CloseHandle(handle);
-            };
+            drop(Handle(handle));
             return Err(error("managed-unavailable"));
         }
         Ok(handle)
@@ -748,7 +618,7 @@ impl SessionLease {
             service_epoch: self.observation.epoch,
             pid: std::process::id(),
             session_id: local_session_id()?,
-            creation: process_creation(unsafe { GetCurrentProcess() })?,
+            creation: process_creation(win32::current_process())?,
         };
         write_atomic(
             &self.jobs,
@@ -851,8 +721,6 @@ impl StateStore {
                             pipe,
                         )
                 }
-                #[cfg(test)]
-                CatalogMode::ActiveTest { .. } => !state.enabled,
             }
         {
             return Err(error("managed-unavailable"));
@@ -894,13 +762,12 @@ impl StateStore {
             if matches!(state.catalog_mode, CatalogMode::Active { .. }) {
                 return Ok(());
             }
-            #[cfg(test)]
-            if matches!(state.catalog_mode, CatalogMode::ActiveTest { .. }) {
-                return Ok(());
-            }
             return Err(error("query-unavailable"));
         }
         Ok(())
+    }
+    pub(super) fn authority_root(&self) -> &Path {
+        &self.root
     }
     pub(super) fn delivery_snapshot(
         &self,
@@ -1371,110 +1238,31 @@ impl StateStore {
         Ok(true)
     }
     #[cfg(test)]
-    pub(in crate::desktop) fn test_grant_active(
-        &self,
-        pipe: String,
-        deadline: Instant,
-    ) -> Result<()> {
-        self.test_grant_active_many(vec![pipe], deadline)
-    }
-    #[cfg(test)]
-    pub(in crate::desktop) fn test_grant_active_many(
-        &self,
-        pipes: Vec<String>,
-        deadline: Instant,
-    ) -> Result<()> {
-        let parent = self
-            .root
-            .parent()
-            .ok_or_else(|| error("query-unavailable"))?;
-        super::runtime::validate_private_fixture_root(parent).map_err(super::runtime_error)?;
-        if pipes.is_empty()
-            || pipes.len() > 4
-            || pipes.iter().any(|p| p.len() > 128)
-            || pipes
-                .iter()
-                .enumerate()
-                .any(|(i, p)| pipes[..i].contains(p))
-            || !parent.join("catalog").is_dir()
-        {
-            return Err(error("query-unavailable"));
-        }
-        let _control = self.lock(&self._control, true, deadline)?;
-        let _authority = self.lock(&self.authority, true, deadline)?;
-        let mut state = self.read()?;
-        if !state.enabled {
-            return Err(error("managed-disabled"));
-        }
-        state.catalog_epoch = state
-            .catalog_epoch
-            .checked_add(1)
-            .ok_or_else(|| error("managed-unavailable"))?;
-        state.catalog_mode = CatalogMode::ActiveTest { pipes };
-        write_atomic(&self.root, STATE, &state, &self.sid, MAX_STATE)
-    }
-    #[cfg(test)]
     pub(in crate::desktop) fn test_revoke_catalog(&self, deadline: Instant) -> Result<()> {
         self.revoke_catalog(deadline)
+    }
+    #[cfg(test)]
+    pub(super) fn test_catalog_profile(&self) -> PathBuf {
+        self.root.parent().unwrap().join("catalog")
     }
     pub(super) fn capture_active(
         &self,
         service: &Authorization,
-        slot: usize,
         deadline: Instant,
-    ) -> Result<(Authorization, PathBuf, String)> {
+    ) -> Result<(Authorization, String)> {
         let _authority = self.delivery_snapshot(service, deadline)?;
         let state = self.read()?;
-        match state.catalog_mode {
-            CatalogMode::Active { pipe } => {
-                #[cfg(test)]
-                let profile = {
-                    let parent = self.root.parent();
-                    if let Some(parent) = parent.filter(|p| {
-                        super::runtime::validate_private_fixture_root(p).is_ok()
-                            && p.join("catalog").is_dir()
-                    }) {
-                        parent.join("catalog")
-                    } else {
-                        known_catalog_profile()?
-                    }
-                };
-                #[cfg(not(test))]
-                let profile = known_catalog_profile()?;
-                Ok((
-                    Authorization {
-                        service_epoch: state.service_epoch,
-                        catalog_epoch: Some(state.catalog_epoch),
-                    },
-                    profile,
-                    pipe,
-                ))
-            }
-            #[cfg(test)]
-            CatalogMode::ActiveTest { pipes } => {
-                let parent = self
-                    .root
-                    .parent()
-                    .ok_or_else(|| error("query-unavailable"))?;
-                super::runtime::validate_private_fixture_root(parent)
-                    .map_err(super::runtime_error)?;
-                Ok((
-                    Authorization {
-                        service_epoch: state.service_epoch,
-                        catalog_epoch: Some(state.catalog_epoch),
-                    },
-                    parent.join("catalog"),
-                    pipes
-                        .get(slot)
-                        .cloned()
-                        .ok_or_else(|| error("query-unavailable"))?,
-                ))
-            }
-            CatalogMode::Off => {
-                let _ = slot;
-                Err(error("catalog-not-configured"))
-            }
-        }
+        let pipe = match state.catalog_mode {
+            CatalogMode::Active { pipe } => pipe,
+            CatalogMode::Off => return Err(error("catalog-not-configured")),
+        };
+        Ok((
+            Authorization {
+                service_epoch: state.service_epoch,
+                catalog_epoch: Some(state.catalog_epoch),
+            },
+            pipe,
+        ))
     }
     pub(in crate::desktop) fn disable(&self, deadline: Instant) -> Result<bool> {
         let _control = self.lock(&self._control, true, deadline)?;
@@ -1507,18 +1295,6 @@ impl StateStore {
         self.jobs_drained_for(&self.install_id, deadline)
     }
     fn jobs_drained_for(&self, allowed_install_id: &str, deadline: Instant) -> Result<bool> {
-        #[repr(C)]
-        #[derive(Default)]
-        struct Accounting {
-            total_user: i64,
-            total_kernel: i64,
-            period_user: i64,
-            period_kernel: i64,
-            faults: u32,
-            total: u32,
-            active: u32,
-            terminated: u32,
-        }
         loop {
             if Instant::now() >= deadline {
                 return Ok(false);
@@ -1568,16 +1344,16 @@ impl StateStore {
                 }
                 // Observe only the exact recorded launcher identity (PID and
                 // kernel creation time); never terminate or modify another process.
-                let process = unsafe { OpenProcess(0x00101000, 0, record.pid) };
-                if process.is_null() {
-                    if std::io::Error::last_os_error().raw_os_error() != Some(87) {
-                        pending = true;
-                        continue;
+                match win32::open_query_process(record.pid) {
+                    Ok(process) => {
+                        let same = process_creation(process.0)? == record.creation;
+                        if same && !matches!(win32::process_signaled(&process), Ok(true)) {
+                            pending = true;
+                            continue;
+                        }
                     }
-                } else {
-                    let process = Handle(process);
-                    let same = process_creation(process.0)? == record.creation;
-                    if same && unsafe { WaitForSingleObject(process.0, 0) } != 0 {
+                    Err(error) if error.raw_os_error() == Some(87) => {}
+                    Err(_) => {
                         pending = true;
                         continue;
                     }
@@ -1593,18 +1369,7 @@ impl StateStore {
                     }
                 } else {
                     let job = Handle(job);
-                    let mut info = Accounting::default();
-                    if unsafe {
-                        QueryInformationJobObject(
-                            job.0,
-                            1,
-                            (&mut info as *mut Accounting).cast(),
-                            size_of::<Accounting>() as u32,
-                            null_mut(),
-                        )
-                    } == 0
-                        || info.active != 0
-                    {
+                    if win32::job_active_processes(job.0).map_or(true, |active| active != 0) {
                         pending = true;
                         continue;
                     }
@@ -1657,6 +1422,75 @@ mod job_receipt_tests {
     use super::*;
 
     #[test]
+    fn acl_accepts_read_only_enterprise_principals_but_not_broad_writes() {
+        let owner = "S-1-5-21-1-2-3-1000";
+        assert!(acceptable_write_principal(owner, owner, 0x1f01ff));
+        assert!(acceptable_write_principal(SYSTEM_SID, owner, 0x1f01ff));
+        assert!(acceptable_write_principal("S-1-5-32-544", owner, 0x1f01ff));
+        assert!(acceptable_write_principal("S-1-5-11", owner, 0x8000_0000));
+        assert!(acceptable_write_principal(
+            "S-1-5-21-1-2-3-1001",
+            owner,
+            0x0012_0089
+        ));
+        assert!(!acceptable_write_principal("S-1-1-0", owner, 0x1000_0000));
+        assert!(!acceptable_write_principal("S-1-5-11", owner, 0x4000_0000));
+        assert!(!acceptable_write_principal(
+            "S-1-5-21-1-2-3-1001",
+            owner,
+            0x0004_0000
+        ));
+    }
+
+    #[test]
+    fn acl_entries_reject_inconsistent_lengths_and_truncated_sid() {
+        // ACL header + one ACCESS_ALLOWED_ACE for S-1-5-18.
+        let valid = [
+            2, 0, 28, 0, 1, 0, 0, 0, // ACL
+            0, 0, 20, 0, 255, 1, 31, 0, // ACE header and mask
+            1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0, // SID
+        ];
+        assert!(verify_acl_entries(&valid, 1, "S-1-5-21-1-2-3-1000").is_ok());
+        assert!(verify_acl_entries(&valid[..27], 1, SYSTEM_SID).is_err());
+        assert!(verify_acl_entries(&valid, 2, SYSTEM_SID).is_err());
+        for (index, value) in [(2, 27), (10, 24), (17, 2), (16, 2), (8, 2)] {
+            let mut invalid = valid;
+            invalid[index] = value;
+            assert!(verify_acl_entries(&invalid, 1, SYSTEM_SID).is_err());
+        }
+    }
+
+    #[test]
+    fn actual_acl_accepts_read_only_enterprise_entries_and_rejects_global_write() {
+        let root =
+            super::super::runtime::create_private_fixture_root("derate-managed-acl-test").unwrap();
+        let sid = current_sid().unwrap();
+        let good = root.join("read-only-enterprise");
+        let bad = root.join("broad-write");
+        for (path, extra) in [
+            (&good, "(A;OICI;FR;;;AU)(A;OICI;FA;;;BA)"),
+            (&bad, "(A;OICI;FW;;;WD)"),
+        ] {
+            let descriptor = win32::security_descriptor(std::ffi::OsStr::new(&format!(
+                "O:{sid}D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;{sid}){extra}"
+            )))
+            .unwrap();
+            let attrs = SecurityAttributes::new(descriptor.0, false);
+            // SAFETY: unique synthetic fixture path, live descriptor and attrs.
+            assert_ne!(
+                unsafe { CreateDirectoryW(wide(path.as_os_str()).as_ptr(), &attrs) },
+                0
+            );
+        }
+        assert!(open_file(&good, &sid, true).is_ok());
+        assert!(open_file(&bad, &sid, true).is_err());
+        // Delete only the two known empty synthetic fixture children.
+        fs::remove_dir(&bad).unwrap();
+        fs::remove_dir(&good).unwrap();
+        fs::remove_dir(&root).unwrap();
+    }
+
+    #[test]
     fn cross_session_receipt_is_pending_and_only_exact_unpublished_temp_is_retired() {
         let root =
             super::super::runtime::create_private_fixture_root("derate-job-receipt-test").unwrap();
@@ -1677,7 +1511,7 @@ mod job_receipt_tests {
             service_epoch: 1,
             pid: std::process::id(),
             session_id: local_session_id().unwrap() ^ 1,
-            creation: process_creation(unsafe { GetCurrentProcess() }).unwrap(),
+            creation: process_creation(win32::current_process()).unwrap(),
         };
         write_atomic(&jobs, &filename, &receipt, &store.sid, MAX_OBSERVATION).unwrap();
         assert!(!store.disable(deadline()).unwrap());

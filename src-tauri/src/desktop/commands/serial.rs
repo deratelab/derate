@@ -12,7 +12,10 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use tauri::{Emitter, EventTarget, State};
 
-const SERIAL_WINDOW: &str = "main";
+use crate::desktop::{is_main_window, MAIN_WINDOW};
+
+// 1,000 records, 64 KiB drained per record, up to 3x UTF-8/hex representation plus headers.
+const MAX_SERIAL_LOG_BYTES: usize = 200 * 1024 * 1024;
 
 /// 单次发送最大字节数（与前端输入框 maxlength 对齐）
 const MAX_SEND_BYTES: usize = 4096;
@@ -166,7 +169,7 @@ impl SerialState {
 }
 
 fn window_allowed(label: &str) -> Result<(), String> {
-    if label == SERIAL_WINDOW {
+    if is_main_window(label) {
         Ok(())
     } else {
         Err("window-denied".into())
@@ -493,7 +496,7 @@ pub async fn open_serial_port(
                 if main_closed.load(Ordering::Acquire) {
                     return;
                 }
-                let target = EventTarget::webview_window(SERIAL_WINDOW);
+                let target = EventTarget::webview_window(MAIN_WINDOW);
                 match event {
                     ReaderEvent::Data => {
                         let _ = window.emit_to(target, "serial-data", ());
@@ -631,6 +634,26 @@ pub async fn read_serial_data(
     .map_err(|e| format!("读取串口任务失败: {}", e))?
 }
 
+fn check_serial_log_size(bytes: usize) -> Result<(), String> {
+    if bytes > MAX_SERIAL_LOG_BYTES {
+        Err("serial-log-budget".into())
+    } else {
+        Ok(())
+    }
+}
+
+fn write_serial_log(path: &std::path::Path, content: &str) -> Result<String, String> {
+    check_serial_log_size(content.len())?;
+    let filename = path
+        .file_name()
+        .ok_or("serial-log-name-invalid")?
+        .to_string_lossy()
+        .into_owned();
+    super::atomic_write(path, content.as_bytes()).map_err(|_| "serial-log-write-failed")?;
+    // Never expose the selected directory or the OS error path to the WebView.
+    Ok(filename)
+}
+
 /// 保存串口日志为 .txt（系统原生「另存为」对话框，用户自定义路径与文件名）
 ///
 /// 使用 `rfd` 原生文件对话框（无需插件/权限注册），在异步线程池运行避免阻塞 UI；
@@ -642,7 +665,13 @@ pub async fn save_serial_log(
     default_name: String,
 ) -> Result<Option<String>, String> {
     window_allowed(window.label())?;
-    let default_name = if default_name.trim().is_empty() {
+    check_serial_log_size(content.len())?;
+    let default_name = if default_name.trim().is_empty()
+        || std::path::Path::new(&default_name)
+            .file_name()
+            .and_then(|name| name.to_str())
+            != Some(default_name.as_str())
+    {
         "serial-log.txt".to_string()
     } else {
         default_name
@@ -658,16 +687,34 @@ pub async fn save_serial_log(
             return Ok(None);
         };
 
-        std::fs::write(&path, content).map_err(|e| format!("写入日志文件失败: {}", e))?;
-        Ok(Some(path.to_string_lossy().to_string()))
+        write_serial_log(&path, &content).map(Some)
     })
     .await
-    .map_err(|e| format!("保存串口日志任务失败: {}", e))?
+    .map_err(|_| "serial-log-save-task-failed".to_string())?
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn serial_log_export_budget_and_result_do_not_disclose_directory() {
+        assert!(check_serial_log_size(MAX_SERIAL_LOG_BYTES).is_ok());
+        assert_eq!(
+            check_serial_log_size(MAX_SERIAL_LOG_BYTES + 1).unwrap_err(),
+            "serial-log-budget"
+        );
+        let root =
+            std::env::temp_dir().join(format!("derate-private-serial-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir(&root).unwrap();
+        let path = root.join("record.txt");
+        std::fs::write(&path, b"old").unwrap();
+        assert_eq!(write_serial_log(&path, "温度").unwrap(), "record.txt");
+        assert_eq!(std::fs::read(&path).unwrap(), "温度".as_bytes());
+        let err = write_serial_log(&root.join("absent").join("record.txt"), "text").unwrap_err();
+        assert_eq!(err, "serial-log-write-failed");
+        std::fs::remove_dir_all(root).unwrap();
+    }
 
     #[test]
     fn serial_commands_are_main_window_only() {

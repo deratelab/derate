@@ -8,8 +8,7 @@
  * 两种形态均提供完整无障碍名称「{slotLabel} 去选型」，并统一亮/暗双主题对比度与已绑定高亮。
  */
 import { computed } from 'vue'
-import { tr, t } from '@/composables/useLocale'
-import { calculatorText } from './calculator-language'
+import { t } from '@/composables/useLocale'
 
 defineOptions({ name: 'CalcLinkButton' })
 
@@ -34,9 +33,13 @@ const emit = defineEmits<{
 }>()
 
 const buttonText = computed(() =>
-  props.variant === 'bar' ? calculatorText(props.slotLabel) + ' · ' + t('calculator.find-parts') : t('calculator.find-parts')
+  props.variant === 'bar'
+    ? props.slotLabel + ' · ' + t('calculator.find-parts')
+    : t('calculator.find-parts')
 )
-const accessibleLabel = computed(() => tr(`${props.slotLabel} 去选型`, `Find parts for ${calculatorText(props.slotLabel)}`))
+const accessibleLabel = computed(() =>
+  t('calculator.find-slot-parts', { label: String(props.slotLabel) })
+)
 </script>
 
 <template>
@@ -69,8 +72,11 @@ const accessibleLabel = computed(() => tr(`${props.slotLabel} 去选型`, `Find 
   cursor: pointer;
   background: var(--el-fill-color-blank);
   border: 1px solid var(--el-border-color);
-  border-radius: 6px;
-  transition: border-color 0.14s, color 0.14s, background-color 0.14s;
+  border-radius: var(--tool-radius-control);
+  transition:
+    border-color 0.14s,
+    color 0.14s,
+    background-color 0.14s;
   align-items: center;
   gap: 4px;
 }

@@ -1,46 +1,58 @@
 import { expect, it } from 'vitest'
 import { createHash } from 'node:crypto'
-import { readFileSync, readdirSync } from 'node:fs'
-import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
-import { CCTC_TCC_MATRIX_BLOCKS } from '@/domain/part-number/rules/mlcc/cctc-tcc-matrix'
-import { ruleInventory, materialRuleCapabilities } from '@/domain/part-number/rule-core/capabilities'
+import { CCTC_RULE_ID, CCTC_RULE_VERSION, cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
+import { cctcMatrixBlocks } from '@/domain/part-number/rules/mlcc/cctc-tcc-matrix'
+import { materialRuleCapabilities } from '@/domain/part-number/rule-core/capabilities'
 import { existingRuleInventory } from '@/domain/part-number/rule-core/business-parser'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
 
 it('keeps lightweight settings metadata aligned with the executable rules', () => {
-  expect(ruleInventory).toEqual(existingRuleInventory)
+  expect(
+    materialRuleCapabilities.map(({ ruleId, category, manufacturerLabel, seriesCode }) => ({
+      ruleId,
+      category,
+      manufacturer: manufacturerLabel,
+      seriesCode
+    }))
+  ).toEqual(
+    existingRuleInventory.map(({ ruleId, category, manufacturer, series }) => ({
+      ruleId,
+      category,
+      manufacturer,
+      seriesCode:
+        ({ 'dingsheng-gr': 'GR', 'dingsheng-ag': 'AG' } as Record<string, string>)[ruleId] ?? series
+    }))
+  )
+  expect(
+    existingRuleInventory
+      .filter((rule) => rule.patternCount !== 1)
+      .map((rule) => [rule.ruleId, rule.patternCount])
+  ).toEqual([
+    ['scientic-skfb', 4],
+    ['fenghua', 2],
+    ['cctc-mlcc', 5]
+  ])
   expect(materialRuleCapabilities).toEqual(materialRules.capabilities)
 })
 
 it('preserves every original decoded CCTC matrix cell and its order', () => {
-  const decoded = JSON.stringify(CCTC_TCC_MATRIX_BLOCKS)
-  expect(createHash('sha256').update(decoded).digest('hex')).toBe('2ed26213d9febed077fb7d3a357b8e81de9a7a4ee66868219651dbf6849ee542')
+  const blocks = ['0105', '0201', '0402', '0603', '0805', '1206', '1210', '1812', '2220'].flatMap(
+    cctcMatrixBlocks
+  )
+  expect(cctcRule.preferenceDielectrics).toEqual([
+    ...new Set(blocks.map((block) => block.dielectric))
+  ])
+  const decoded = JSON.stringify(blocks)
+  expect(createHash('sha256').update(decoded).digest('hex')).toBe(
+    '2ed26213d9febed077fb7d3a357b8e81de9a7a4ee66868219651dbf6849ee542'
+  )
 })
 
-it('binds CCTC rule identity to source and matrix bytes, excluding the self-referential hash declaration', () => {
-  const base = 'src/domain/part-number/rule-core/'
-  const shared = ['types.ts', 'semantics.ts', 'budget.ts'].map((p) => base + p)
-  const matrix = 'src/domain/part-number/rules/mlcc/cctc-tcc-matrix'
-  for (const [rule, files] of [
-    [
-      cctcRule,
-      [
-        ...shared,
-        base + 'mlcc-cctc.ts',
-        matrix + '.ts',
-        ...readdirSync(matrix)
-          .filter((p) => p.endsWith('.ts'))
-          .map((p) => matrix + '/' + p)
-      ]
-    ]
-  ] as const) {
-    const hash = createHash('sha256')
-    for (const path of [...files].sort()) {
-      const text = readFileSync(path, 'utf8')
-        .replace(/\r\n/g, '\n')
-        .replace(/^export const CCTC_CONTENT_HASH = .*\n/gm, '')
-      hash.update(path + '\0' + text + '\0')
-    }
-    expect(rule.identity.contentHash).toBe(hash.digest('hex'))
-  }
+it('binds CCTC rule identity to explicit ruleId and ruleVersion without raw-source byte locks', () => {
+  const expected = createHash('sha256')
+    .update(`derate.rule/v1:${CCTC_RULE_ID}@${CCTC_RULE_VERSION}`, 'utf8')
+    .digest('hex')
+  expect(cctcRule.identity.ruleId).toBe(CCTC_RULE_ID)
+  expect(cctcRule.identity.ruleVersion).toBe(CCTC_RULE_VERSION)
+  expect(cctcRule.identity.contentHash).toBe(expected)
 })

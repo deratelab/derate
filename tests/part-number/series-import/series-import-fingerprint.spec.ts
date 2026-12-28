@@ -77,11 +77,11 @@ describe('REWORK2 R1 — 真实 runner 的已变更依赖必须参与风险升�
     expect(decision.scope).toBe('KNOWN')
   })
 
-  it('分级：依赖清单中的实现文件（含 `frontend-tauri/` 前缀形式）同样升级', () => {
+  it('分级：依赖清单中的实现文件（含 `./` 前缀形式）同样升级', () => {
     const decision = classifyLevel({
       base: BASE,
       changedFiles: ['docs/maintenance/evidence/x/a.source-manifest.v1.json'],
-      dependencyChangedFiles: ['frontend-tauri/src/data/part-number/rules/mlcc/samsung.definitions.ts'],
+      dependencyChangedFiles: ['./src/domain/part-number/rules/mlcc/samsung.definitions.ts'],
       templateAvailable: true
     })
     expect(decision.level).toBe(3)

@@ -38,7 +38,11 @@ export function checkText(value: string): string {
 }
 
 export function checkShape(rows: number, columns: number): void {
-  if (rows > FILE_LIMITS.rows || columns > FILE_LIMITS.columns || rows * columns > FILE_LIMITS.cells) {
+  if (
+    rows > FILE_LIMITS.rows ||
+    columns > FILE_LIMITS.columns ||
+    rows * columns > FILE_LIMITS.cells
+  ) {
     throw new Error('file-shape-limit')
   }
 }

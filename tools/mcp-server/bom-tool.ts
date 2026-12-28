@@ -1,3 +1,4 @@
+import { ALL_CATEGORIES, assertActive as guard, hasOnlyKeys, isRecord } from '../shared/tool-contract'
 import { randomUUID } from 'node:crypto'
 import { BusinessEngine, type BusinessRunView } from '@/features/materials/engine'
 import type { BusinessBomInput } from '@/features/materials/part-number/input-understanding'
@@ -8,7 +9,7 @@ import { createAllEnabledPolicySnapshot, resolveManufacturerId } from '@/domain/
 import type { PartCategory } from '@/domain/part-number/types'
 import type { RuleCandidate } from '@/domain/part-number/rule-core/types'
 import { ruleCatalogKey, verifyLocalCatalogFact } from '@/features/catalog-records/local-catalog-projection'
-import { associationRuleCandidate } from '@/features/catalog-records/association'
+import { associationRuleCandidate } from '@/features/materials/catalog-association'
 import { localCatalogPartKey, type LocalCatalogItem, type LocalCatalogStatus } from '@/features/catalog-records/local-catalog'
 import { classifyCatalogRecordFacts } from '@/features/catalog-records/record-facts'
 import { catalogBridgeErrorCode, type CatalogBatchRequest, type CatalogBatchResult, type CatalogRecord } from './catalog-bridge'
@@ -17,7 +18,7 @@ import { boundedToolError, frameFits, type ToolContext } from './protocol'
 type Dict = Record<string,unknown>
 type Input = { readonly rows: BusinessBomInput[]; readonly risks: boolean; readonly generation?: number }
 const tool = 'bom_precheck'
-const categories: readonly PartCategory[] = ['resistor','mlcc','inductor','mcu','dcdc','ldo','charger']
+const categories: readonly PartCategory[] = ALL_CATEGORIES
 const BOM_ERRORS: ReadonlySet<string> = new Set(['invalid-input','limit-exceeded','timeout','cancelled','tool-failed'])
 function bomErrorCode(cause:unknown):string {
   if(cause instanceof Error && BOM_ERRORS.has(cause.message)) return cause.message
@@ -29,10 +30,10 @@ const MAX_CANDIDATES = 3
 const MAX_KEYS = 300
 function fail(code:string): never {throw new Error(code)}
 function obj(v:unknown): Dict {
-  if(typeof v!=='object'||v===null||Array.isArray(v))fail('invalid-input')
-  return v as Dict
+  if(!isRecord(v))fail('invalid-input')
+  return v
 }
-function exact(v:Dict,allowed:readonly string[]) {if(Object.keys(v).some(k=>!allowed.includes(k)))fail('invalid-input')}
+function exact(v:Dict,allowed:readonly string[]) {if(!hasOnlyKeys(v,allowed))fail('invalid-input')}
 function cat(v:unknown): PartCategory|undefined {
   if(v===undefined)return
   if(typeof v!=='string'||!categories.includes(v as PartCategory))fail('invalid-input')
@@ -66,10 +67,6 @@ function parseInput(raw:Dict): Input {
     return {context:'STRUCTURED_BOM_FIELDS',fields,category:cat(r.category)}
   })
   return {rows,risks,generation:generation as number|undefined}
-}
-function guard(context:ToolContext) {
-  if(context.signal.aborted)fail('cancelled')
-  if(performance.now()>=context.deadline)fail('timeout')
 }
 function safeKey(mfr:unknown,pn:string):string|null {
   if(typeof mfr!=='string')return null

@@ -3,7 +3,7 @@ use super::{
     catalog_native_store::{
         check_public_key, read_public_lookup, read_public_page, read_public_summary,
     },
-    catalog_schema::{self, GroupSnapshot, SIDECARS},
+    catalog_schema::{self, GroupSnapshot},
     error::{CatalogError, Result},
 };
 use rusqlite::{Connection, OpenFlags};
@@ -20,15 +20,13 @@ fn rejected(code: &str) -> CatalogError {
 }
 
 fn clean(target: &Path) -> Result<(GroupSnapshot, bool)> {
-    for suffix in SIDECARS {
-        if catalog_schema::plain_file_exists(&catalog_schema::sidecar(target, suffix))? {
-            return Err(rejected("database-recovery-required"));
-        }
-    }
     if catalog_schema::plain_file_exists(&target.with_extension("recovery-required"))? {
         return Err(rejected("database-recovery-required"));
     }
-    let snapshot = GroupSnapshot::capture(target)?;
+    let (snapshot, main_file) = GroupSnapshot::capture_with_main_file(target)?;
+    if snapshot.has_sidecars() {
+        return Err(rejected("database-recovery-required"));
+    }
     if !snapshot.has_main() {
         return Err(rejected("query-unavailable"));
     }
@@ -39,7 +37,9 @@ fn clean(target: &Path) -> Result<(GroupSnapshot, bool)> {
         return Err(rejected("query-budget"));
     }
     let mut header = [0u8; 100];
-    File::open(target)?.read_exact(&mut header)?;
+    main_file
+        .ok_or_else(|| rejected("query-unavailable"))?
+        .read_exact(&mut header)?;
     let wal = header[18..20] == [2, 2];
     if &header[..16] != b"SQLite format 3\0" || (header[18..20] != [1, 1] && !wal) {
         return Err(rejected("database-recovery-required"));
@@ -53,26 +53,12 @@ fn clean(target: &Path) -> Result<(GroupSnapshot, bool)> {
 
 #[cfg(windows)]
 pub(crate) fn guard_windows_parent(target: &Path) -> Result<Vec<File>> {
-    use std::os::windows::{ffi::OsStrExt, fs::OpenOptionsExt};
+    use std::os::windows::fs::OpenOptionsExt;
     use std::path::{Component, Prefix};
     const READ: u32 = 1;
     const WRITE: u32 = 2;
     const BACKUP: u32 = 0x02000000;
     const REPARSE: u32 = 0x00200000;
-    #[link(name = "kernel32")]
-    extern "system" {
-        fn GetDriveTypeW(root: *const u16) -> u32;
-        fn GetVolumeInformationW(
-            root: *const u16,
-            name: *mut u16,
-            name_len: u32,
-            serial: *mut u32,
-            max_component: *mut u32,
-            flags: *mut u32,
-            fs: *mut u16,
-            fs_len: u32,
-        ) -> i32;
-    }
     let mut components = target.components();
     if !matches!(components.next(),Some(Component::Prefix(prefix)) if matches!(prefix.kind(),Prefix::Disk(_)))
         || !target.is_absolute()
@@ -84,31 +70,9 @@ pub(crate) fn guard_windows_parent(target: &Path) -> Result<Vec<File>> {
         .ancestors()
         .last()
         .ok_or_else(|| rejected("database-recovery-required"))?;
-    let root_wide: Vec<_> = root
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
-    // SAFETY: root_wide is NUL-terminated and kept alive for this call.
-    if unsafe { GetDriveTypeW(root_wide.as_ptr()) } != 3 {
-        return Err(rejected("database-recovery-required"));
-    }
-    let mut fs_name = [0u16; 32];
-    // SAFETY: the root string and writable output buffer live for this call.
-    if unsafe {
-        GetVolumeInformationW(
-            root_wide.as_ptr(),
-            std::ptr::null_mut(),
-            0,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            fs_name.as_mut_ptr(),
-            fs_name.len() as u32,
-        )
-    } == 0
-        || String::from_utf16_lossy(&fs_name).trim_end_matches('\0') != "NTFS"
-    {
+    // Real open/locking operations below are the policy boundary. Do not
+    // categorically reject local ReFS/Dev Drive volumes.
+    if !crate::desktop::win32::local_drive(root) {
         return Err(rejected("database-recovery-required"));
     }
     let mut guards = Vec::new();
@@ -185,7 +149,7 @@ pub(super) fn read_profile<T>(
         return Err(rejected("database-recovery-required"));
     }
     #[cfg(windows)]
-    catalog_schema::windows_file_id(&lock_path)?;
+    catalog_schema::windows_handle_identity(&lock)?;
     fs2::FileExt::try_lock_shared(&lock).map_err(|_| rejected("catalog-profile-in-use"))?;
     #[cfg(windows)]
     let _maintenance = super::catalog_lifecycle::Lifecycle::existing(&root)?;

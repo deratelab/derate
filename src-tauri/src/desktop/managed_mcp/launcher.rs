@@ -1,5 +1,6 @@
 //! Native broker owns stdout, bounded queues and the entire child lifetime.
 //! Only the child spawned by this launcher can be terminated on failed drain.
+use super::Result;
 use super::{
     egress::Egress,
     native_child::NativeChild,
@@ -7,7 +8,6 @@ use super::{
     runtime_error,
     state::{self, Authorization, StateStore},
 };
-use crate::catalog_format::Result;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -34,12 +34,34 @@ fn deadline() -> Instant {
 /// Inbound malformed UTF-8/oversize is left to the MCP stdio parser; a huge line is
 /// drained into a bounded oversize sentinel. Child output is always strict,
 /// since no incomplete or invalid frame may reach the real stdout fence.
+#[cfg(test)]
 fn read_frames<R: Read + Send + 'static>(
     reader: R,
     inbound: bool,
 ) -> (Receiver<TimedFrame>, thread::JoinHandle<()>) {
+    read_frames_notify(reader, inbound, None)
+}
+fn read_frames_notify<R: Read + Send + 'static>(
+    reader: R,
+    inbound: bool,
+    wake: Option<SyncSender<()>>,
+) -> (Receiver<TimedFrame>, thread::JoinHandle<()>) {
     let (send, recv) = mpsc::sync_channel(QUEUE);
     let task = thread::spawn(move || {
+        struct Notify(Option<SyncSender<()>>);
+        impl Drop for Notify {
+            fn drop(&mut self) {
+                if let Some(w) = &self.0 {
+                    let _ = w.try_send(());
+                }
+            }
+        }
+        let notify = Notify(wake);
+        let signal = || {
+            if let Some(w) = &notify.0 {
+                let _ = w.try_send(());
+            }
+        };
         let mut reader = BufReader::new(reader);
         loop {
             let mut bytes = Vec::new();
@@ -57,11 +79,13 @@ fn read_frames<R: Read + Send + 'static>(
                         && (count > max || body != count || std::str::from_utf8(&bytes).is_err())
                     {
                         let _ = send.send(Err(state::error("managed-frame-invalid")));
+                        signal();
                         break;
                     }
                     if send.send(Ok((bytes, Instant::now()))).is_err() {
                         break;
                     }
+                    signal();
                 }
                 Ok(_) if inbound => {
                     // Overlong line: discard remaining bytes until actual LF
@@ -90,9 +114,11 @@ fn read_frames<R: Read + Send + 'static>(
                     if send.send(Ok((oversize, Instant::now()))).is_err() {
                         break;
                     }
+                    signal();
                 }
                 _ => {
                     let _ = send.send(Err(state::error("managed-frame-invalid")));
+                    signal();
                     break;
                 }
             }
@@ -178,12 +204,7 @@ struct Pending {
     catalog_allowed: bool,
     // Native alone records which public request consumed Catalog data.
     // Pure requests retain service epoch only.
-    produced: Option<(
-        Authorization,
-        super::active::Host,
-        Instant,
-        std::path::PathBuf,
-    )>,
+    produced: Option<(Authorization, super::active::Host, Instant)>,
     active_started: bool,
     post_done: bool,
     revoke_sent: bool,
@@ -214,7 +235,6 @@ struct Job {
     rpc: Value,
     auth: Authorization,
     end: Instant,
-    profile: std::path::PathBuf,
     cancel: Arc<AtomicBool>,
     rx: Receiver<Result<(super::active::Host, Vec<Value>)>>,
 }
@@ -238,7 +258,7 @@ struct OwnedChild {
     stop: Arc<AtomicBool>,
 }
 impl OwnedChild {
-    fn new(mut child: NativeChild) -> Result<Self> {
+    fn new(mut child: NativeChild, wake: SyncSender<()>) -> Result<Self> {
         let (Some(mut stdin), Some(stdout), Some(mut stderr)) =
             (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
@@ -274,7 +294,7 @@ impl OwnedChild {
                 }
             }
         });
-        let (output, reader) = read_frames(stdout, false);
+        let (output, reader) = read_frames_notify(stdout, false, Some(wake));
         // Do not relay child diagnostic paths, credentials, raw data or text to
         // MCP stdout. Drain stderr continuously in bounded storage only.
         let err = thread::spawn(move || {
@@ -487,25 +507,206 @@ pub(in crate::desktop) fn serve(
     runtime: &VerifiedRuntime,
     expected: Authorization,
 ) -> Result<()> {
-    serve_inner(store, runtime, expected, 0)
+    serve_inner(store, runtime, expected)
 }
-#[cfg(test)]
-pub(in crate::desktop) fn serve_test_slot(
+type ActiveResult = Result<(super::active::Host, Vec<Value>)>;
+fn complete_active_job(
+    job: Job,
+    result: ActiveResult,
+    host: &mut Option<(Authorization, super::active::Host)>,
+    pending: &mut [Pending],
     store: &StateStore,
-    runtime: &VerifiedRuntime,
-    expected: Authorization,
-    slot: usize,
+    child: &OwnedChild,
+    cancel: &AtomicBool,
 ) -> Result<()> {
-    if slot >= 4 {
-        return Err(state::error("query-unavailable"));
+    let id = job.id;
+    let rpc = job.rpc.clone();
+    let token = job.token;
+    let mut error = None;
+    match result {
+        Ok((authenticated, frames)) => {
+            *host = Some((job.auth.clone(), authenticated.clone()));
+            #[cfg(test)]
+            let _ = crate::desktop::catalog::managed_active::pause(
+                &store.test_catalog_profile(),
+                "broker-queued",
+                job.end,
+            );
+            if frames.len() == 1 && frames[0]["type"] == "error" {
+                error = Some(
+                    frames[0]["errorCode"]
+                        .as_str()
+                        .unwrap_or("query-unavailable")
+                        .to_owned(),
+                );
+            } else if job.cancel.load(Ordering::Acquire)
+                || store.delivery_snapshot(&job.auth, job.end).is_err()
+                || !super::active::live(&authenticated)
+            {
+                error = Some("managed-stale".into());
+            } else if let Some(record) = pending.iter_mut().find(|p| p.token == token) {
+                // Set provenance before the first byte can reach Node.
+                record.produced = Some((job.auth.clone(), authenticated.clone(), job.end));
+                for frame in frames {
+                    if store.delivery_snapshot(&job.auth, job.end).is_err()
+                        || !super::active::live(&authenticated)
+                        || job.cancel.load(Ordering::Acquire)
+                    {
+                        error = Some("managed-stale".into());
+                        break;
+                    }
+                    child.send_bounded(encoded(json!({"kind":"catalog-frame","operationToken":token,"requestId":id,"rpcId":rpc,"frame":frame}))?,job.end,cancel)?;
+                }
+                if error.is_none() {
+                    if store.delivery_snapshot(&job.auth, job.end).is_err()
+                        || !super::active::live(&authenticated)
+                    {
+                        error = Some("managed-stale".into());
+                    } else {
+                        child.send_bounded(encoded(json!({"kind":"catalog-done","operationToken":token,"requestId":id,"rpcId":rpc}))?,job.end,cancel)?;
+                        record.post_done = true;
+                        #[cfg(test)]
+                        let _ = crate::desktop::catalog::managed_active::pause(
+                            &store.test_catalog_profile(),
+                            "post-read-done",
+                            job.end,
+                        );
+                    }
+                }
+            } else {
+                error = Some("cancelled".into());
+            }
+        }
+        Err(e) => error = Some(e.code),
     }
-    serve_inner(store, runtime, expected, slot)
+    if let Some(code) = error {
+        child.send(encoded(json!({"kind":"catalog-error","operationToken":token,"requestId":id,"rpcId":rpc,"code":code}))?)?;
+    }
+    Ok(())
+}
+fn admit_client_frame(
+    frame: TimedFrame,
+    next_token: &mut u64,
+    pending: &mut Vec<Pending>,
+    child: &OwnedChild,
+) -> Result<()> {
+    let (frame, received) = frame?;
+    if pending.len() >= 64 || *next_token >= 9007199254740991 {
+        return Err(state::error("managed-queue-full"));
+    }
+    *next_token += 1;
+    let parsed = serde_json::from_slice::<Value>(&frame).ok();
+    let id = parsed
+        .as_ref()
+        .and_then(|value| value.get("id"))
+        .and_then(canonical_id);
+    let tool = parsed
+        .as_ref()
+        .filter(|v| v["jsonrpc"] == "2.0" && v["method"] == "tools/call")
+        .and_then(|v| v["params"]["name"].as_str())
+        .filter(|n| super::TOOL_NAMES.contains(n))
+        .map(str::to_owned);
+    let catalog_allowed = matches!(tool.as_deref(), Some("catalog_overview" | "catalog_query"))
+        || (tool.as_deref() == Some("bom_precheck")
+            && parsed.as_ref().is_some_and(|v| {
+                v["params"]["arguments"]["includeLocalCatalogRisks"] == Value::Bool(true)
+            }));
+    pending.push(Pending {
+        token: *next_token,
+        id,
+        end: received + Duration::from_secs(10),
+        tool,
+        catalog_allowed,
+        produced: None,
+        active_started: false,
+        post_done: false,
+        revoke_sent: false,
+    });
+    child.send(wrapped(&frame, *next_token)?)?;
+    Ok(())
+}
+fn deliver_client_frame(
+    frame: String,
+    token: u64,
+    pending: &mut Vec<Pending>,
+    egress: &mut Egress,
+    store: &StateStore,
+    expected: &Authorization,
+    cancel: &AtomicBool,
+) -> Result<()> {
+    let bytes = unwrapped(&frame)?;
+    let value: Value =
+        serde_json::from_slice(&bytes).map_err(|_| state::error("managed-frame-invalid"))?;
+    if value["jsonrpc"] != "2.0"
+        || (value.get("result").is_some() == value.get("error").is_some())
+        || !value.is_object()
+    {
+        return Err(state::error("managed-frame-invalid"));
+    }
+    let pos = pending
+        .iter()
+        .position(|p| p.token == token)
+        .ok_or_else(|| state::error("managed-frame-invalid"))?;
+    let record = pending.swap_remove(pos);
+    let response_id = value
+        .get("id")
+        .ok_or_else(|| state::error("managed-frame-invalid"))?;
+    if !response_id.is_null() && canonical_id(response_id) != record.id {
+        return Err(state::error("managed-frame-invalid"));
+    }
+    if response_id.is_null() && value.get("error").is_none() {
+        return Err(state::error("managed-frame-invalid"));
+    }
+    if let Some((auth, origin, end)) = record.produced.as_ref() {
+        #[cfg(test)]
+        let _ = crate::desktop::catalog::managed_active::pause(
+            &store.test_catalog_profile(),
+            "rpc-serialized",
+            *end,
+        );
+        if let Some(code) = egress.write_request_frame(
+            &bytes,
+            store,
+            auth,
+            (*end).min(record.end),
+            cancel,
+            || super::active::live(origin),
+        )? {
+            egress.write_frame(
+                &safe_error(&record, &value, code)?,
+                store,
+                expected,
+                deadline(),
+                cancel,
+            )?;
+        }
+        return Ok(());
+    }
+    if Instant::now() >= record.end {
+        egress.write_frame(
+            &safe_error(&record, &value, "timeout")?,
+            store,
+            expected,
+            deadline(),
+            cancel,
+        )?;
+    } else if let Some(code) =
+        egress.write_request_frame(&bytes, store, expected, record.end, cancel, || true)?
+    {
+        egress.write_frame(
+            &safe_error(&record, &value, code)?,
+            store,
+            expected,
+            deadline(),
+            cancel,
+        )?;
+    }
+    Ok(())
 }
 fn serve_inner(
     store: &StateStore,
     runtime: &VerifiedRuntime,
     expected: Authorization,
-    _slot: usize,
 ) -> Result<()> {
     let lease = store.admit(&expected, deadline())?;
     let mut egress = Egress::stdout()?;
@@ -513,33 +714,55 @@ fn serve_inner(
         let _admission = store.delivery_snapshot(&expected, deadline())?;
         NativeChild::spawn(runtime, lease.prepare_job()?)?
     };
-    let mut child = OwnedChild::new(child)?;
+    let (wake, events) = mpsc::sync_channel::<()>(1);
+    let mut child = OwnedChild::new(child, wake.clone())?;
     // Input can be idle indefinitely. The independent owner loop does not
     // block on external stdin; closing this dedicated console process ends the
     // detached reader. No authority or egress handle is owned by that reader.
-    let (incoming, _stdin_reader) = read_frames(io::stdin(), true);
+    let (incoming, _stdin_reader) = read_frames_notify(io::stdin(), true, Some(wake.clone()));
     let cancel = AtomicBool::new(false);
+    use crate::desktop::win32::{ChangeWake, DirectoryChange, StopEvent};
+    let stop = StopEvent::new()?;
+    // Register before reading authority, so no state change can be lost.
+    let changes = DirectoryChange::new(store.authority_root())?;
     let result = thread::scope(|scope| {
-        struct Stop<'a>(&'a AtomicBool);
+        struct Stop<'a>(&'a AtomicBool, &'a StopEvent);
         impl Drop for Stop<'_> {
             fn drop(&mut self) {
                 self.0.store(true, Ordering::Release);
+                self.1.set();
             }
         }
-        let _stop = Stop(&cancel);
-        // Independent of client input, Node Worker, and final pipe backpressure.
+        let _stop = Stop(&cancel, &stop);
+        // Local directory changes wake this watcher immediately. The bounded
+        // observation refresh is not an authorization proof and has no hot poll.
         scope.spawn(|| {
             let mut refreshed = Instant::now();
-            while !cancel.load(Ordering::Acquire) {
+            loop {
                 if same(store, &expected).is_err() {
                     cancel.store(true, Ordering::Release);
+                    let _ = wake.try_send(());
                     break;
                 }
                 if refreshed.elapsed() >= Duration::from_secs(1) {
                     let _ = lease.refresh();
                     refreshed = Instant::now();
                 }
-                thread::sleep(Duration::from_millis(25));
+                match changes.wait(
+                    &stop,
+                    Duration::from_secs(1).saturating_sub(refreshed.elapsed()),
+                ) {
+                    Ok(ChangeWake::Stopped) => break,
+                    Ok(ChangeWake::Changed) => {
+                        let _ = wake.try_send(());
+                    }
+                    Ok(ChangeWake::Deadline) => {}
+                    Err(_) => {
+                        cancel.store(true, Ordering::Release);
+                        let _ = wake.try_send(());
+                        break;
+                    }
+                }
             }
         });
         let mut pending: Vec<Pending> = Vec::new();
@@ -552,80 +775,30 @@ fn serve_inner(
                 return Err(state::error("managed-stale"));
             }
             same(store, &expected)?;
+            let mut progressed = false;
             if let Some(job) = active_job.as_ref() {
+                if store
+                    .delivery_snapshot(
+                        &job.auth,
+                        job.end.min(Instant::now() + Duration::from_millis(100)),
+                    )
+                    .is_err()
+                {
+                    job.cancel.store(true, Ordering::Release);
+                }
                 match job.rx.try_recv() {
                     Ok(result) => {
                         let job = active_job.take().unwrap();
-                        let id = job.id;
-                        let rpc = job.rpc.clone();
-                        let token = job.token;
-                        let mut error = None;
-                        match result {
-                            Ok((authenticated, frames)) => {
-                                host = Some((job.auth.clone(), authenticated.clone()));
-                                #[cfg(test)]
-                                let _ = crate::desktop::catalog::managed_active::pause(
-                                    &job.profile,
-                                    "broker-queued",
-                                    job.end,
-                                );
-                                if frames.len() == 1 && frames[0]["type"] == "error" {
-                                    error = Some(
-                                        frames[0]["errorCode"]
-                                            .as_str()
-                                            .unwrap_or("query-unavailable")
-                                            .to_owned(),
-                                    );
-                                } else if job.cancel.load(Ordering::Acquire)
-                                    || store.delivery_snapshot(&job.auth, job.end).is_err()
-                                    || !super::active::live(&authenticated)
-                                {
-                                    error = Some("managed-stale".into());
-                                } else if let Some(record) =
-                                    pending.iter_mut().find(|p| p.token == token)
-                                {
-                                    // Set provenance before the first byte can reach Node.
-                                    record.produced = Some((
-                                        job.auth.clone(),
-                                        authenticated.clone(),
-                                        job.end,
-                                        job.profile.clone(),
-                                    ));
-                                    for frame in frames {
-                                        if store.delivery_snapshot(&job.auth, job.end).is_err()
-                                            || !super::active::live(&authenticated)
-                                            || job.cancel.load(Ordering::Acquire)
-                                        {
-                                            error = Some("managed-stale".into());
-                                            break;
-                                        }
-                                        child.send_bounded(encoded(json!({"kind":"catalog-frame","operationToken":token,"requestId":id,"rpcId":rpc,"frame":frame}))?,job.end,&cancel)?;
-                                    }
-                                    if error.is_none() {
-                                        if store.delivery_snapshot(&job.auth, job.end).is_err()
-                                            || !super::active::live(&authenticated)
-                                        {
-                                            error = Some("managed-stale".into());
-                                        } else {
-                                            child.send_bounded(encoded(json!({"kind":"catalog-done","operationToken":token,"requestId":id,"rpcId":rpc}))?,job.end,&cancel)?;
-                                            record.post_done = true;
-                                            #[cfg(test)]
-                                            let _ = crate::desktop::catalog::managed_active::pause(
-                                                &job.profile,
-                                                "post-read-done",
-                                                job.end,
-                                            );
-                                        }
-                                    }
-                                } else {
-                                    error = Some("cancelled".into());
-                                }
-                            }
-                            Err(e) => error = Some(e.code),
-                        }
-                        if let Some(code) = error {
-                            child.send(encoded(json!({"kind":"catalog-error","operationToken":token,"requestId":id,"rpcId":rpc,"code":code}))?)?;
-                        }
+                        complete_active_job(
+                            job,
+                            result,
+                            &mut host,
+                            &mut pending,
+                            store,
+                            &child,
+                            &cancel,
+                        )?;
+                        progressed = true;
                     }
                     Err(TryRecvError::Disconnected) => {
                         return Err(state::error("managed-unavailable"))
@@ -641,7 +814,7 @@ fn serve_inner(
                 if !record.post_done || record.revoke_sent {
                     continue;
                 }
-                if let Some((auth, live, end, _profile)) = record.produced.as_ref() {
+                if let Some((auth, live, end)) = record.produced.as_ref() {
                     let check_end = (*end).min(Instant::now() + Duration::from_millis(100));
                     if store.delivery_snapshot(auth, check_end).is_err()
                         || !super::active::live(live)
@@ -650,7 +823,7 @@ fn serve_inner(
                         record.revoke_sent = true;
                         #[cfg(test)]
                         let _ = crate::desktop::catalog::managed_active::revoke_sent(
-                            _profile,
+                            &store.test_catalog_profile(),
                             record.token,
                         );
                     }
@@ -659,56 +832,15 @@ fn serve_inner(
             match incoming.try_recv() {
                 Ok(frame) => {
                     same(store, &expected)?;
-                    let (frame, received) = frame?;
-                    if pending.len() >= 64 || next_token >= 9007199254740991 {
-                        return Err(state::error("managed-queue-full"));
-                    }
-                    next_token += 1;
-                    let parsed = serde_json::from_slice::<Value>(&frame).ok();
-                    let id = parsed
-                        .as_ref()
-                        .and_then(|value| value.get("id"))
-                        .and_then(canonical_id);
-                    let tool = parsed
-                        .as_ref()
-                        .filter(|v| v["jsonrpc"] == "2.0" && v["method"] == "tools/call")
-                        .and_then(|v| v["params"]["name"].as_str())
-                        .filter(|n| {
-                            [
-                                "catalog_overview",
-                                "catalog_query",
-                                "calculate_circuit",
-                                "parse_part_number",
-                                "bom_precheck",
-                            ]
-                            .contains(n)
-                        })
-                        .map(str::to_owned);
-                    let catalog_allowed =
-                        matches!(tool.as_deref(), Some("catalog_overview" | "catalog_query"))
-                            || (tool.as_deref() == Some("bom_precheck")
-                                && parsed.as_ref().is_some_and(|v| {
-                                    v["params"]["arguments"]["includeLocalCatalogRisks"]
-                                        == Value::Bool(true)
-                                }));
-                    pending.push(Pending {
-                        token: next_token,
-                        id,
-                        end: received + Duration::from_secs(10),
-                        tool,
-                        catalog_allowed,
-                        produced: None,
-                        active_started: false,
-                        post_done: false,
-                        revoke_sent: false,
-                    });
-                    child.send(wrapped(&frame, next_token)?)?;
+                    admit_client_frame(frame, &mut next_token, &mut pending, &child)?;
+                    progressed = true;
                 }
                 Err(TryRecvError::Disconnected) => return Ok(()),
                 Err(TryRecvError::Empty) => {}
             }
             match child.output() {
                 Ok(frame) => {
+                    progressed = true;
                     let (frame, _received) = frame?;
                     match serde_json::from_slice::<ChildEnvelope>(&frame)
                         .map_err(|_| state::error("managed-frame-invalid"))?
@@ -717,78 +849,15 @@ fn serve_inner(
                             frame,
                             operation_token: token,
                         } => {
-                            let bytes = unwrapped(&frame)?;
-                            let value: Value = serde_json::from_slice(&bytes)
-                                .map_err(|_| state::error("managed-frame-invalid"))?;
-                            if value["jsonrpc"] != "2.0"
-                                || (value.get("result").is_some() == value.get("error").is_some())
-                                || !value.is_object()
-                            {
-                                return Err(state::error("managed-frame-invalid"));
-                            }
-                            let pos = pending
-                                .iter()
-                                .position(|p| p.token == token)
-                                .ok_or_else(|| state::error("managed-frame-invalid"))?;
-                            let record = pending.swap_remove(pos);
-                            let response_id = value
-                                .get("id")
-                                .ok_or_else(|| state::error("managed-frame-invalid"))?;
-                            if !response_id.is_null() && canonical_id(response_id) != record.id {
-                                return Err(state::error("managed-frame-invalid"));
-                            }
-                            if response_id.is_null() && value.get("error").is_none() {
-                                return Err(state::error("managed-frame-invalid"));
-                            }
-                            if let Some((auth, origin, end, _profile)) = record.produced.as_ref() {
-                                #[cfg(test)]
-                                let _ = crate::desktop::catalog::managed_active::pause(
-                                    _profile,
-                                    "rpc-serialized",
-                                    *end,
-                                );
-                                if let Some(code) = egress.write_request_frame(
-                                    &bytes,
-                                    store,
-                                    auth,
-                                    (*end).min(record.end),
-                                    &cancel,
-                                    || super::active::live(origin),
-                                )? {
-                                    egress.write_frame(
-                                        &safe_error(&record, &value, code)?,
-                                        store,
-                                        &expected,
-                                        deadline(),
-                                        &cancel,
-                                    )?;
-                                }
-                                continue;
-                            }
-                            if Instant::now() >= record.end {
-                                egress.write_frame(
-                                    &safe_error(&record, &value, "timeout")?,
-                                    store,
-                                    &expected,
-                                    deadline(),
-                                    &cancel,
-                                )?;
-                            } else if let Some(code) = egress.write_request_frame(
-                                &bytes,
+                            deliver_client_frame(
+                                frame,
+                                token,
+                                &mut pending,
+                                &mut egress,
                                 store,
                                 &expected,
-                                record.end,
                                 &cancel,
-                                || true,
-                            )? {
-                                egress.write_frame(
-                                    &safe_error(&record, &value, code)?,
-                                    store,
-                                    &expected,
-                                    deadline(),
-                                    &cancel,
-                                )?;
-                            }
+                            )?;
                         }
                         ChildEnvelope::RequestSettled {
                             operation_token: token,
@@ -846,12 +915,11 @@ fn serve_inner(
                                     .end
                                     .min(Instant::now() + Duration::from_millis(remaining_ms));
                                 let read_end = end.min(Instant::now() + Duration::from_secs(2));
-                                match store.capture_active(&expected, _slot, end) {
-                                    Ok((auth, profile, pipe)) => {
+                                match store.capture_active(&expected, end) {
+                                    Ok((auth, pipe)) => {
                                         let signal = Arc::new(AtomicBool::new(false));
                                         let req = super::active::ActiveRequest {
                                             auth: auth.clone(),
-                                            profile: profile.clone(),
                                             pipe,
                                             token: request_id,
                                             request,
@@ -861,14 +929,20 @@ fn serve_inner(
                                         let (tx, rx) = mpsc::sync_channel(1);
                                         let cached = host
                                             .as_ref()
-                                            .filter(|(previous, _)| previous == &auth)
+                                            .filter(|(previous, h)| {
+                                                previous == &auth
+                                                    && !pending.iter().any(|p| {
+                                                        p.produced.as_ref().is_some_and(
+                                                            |(_, old, _)| Arc::ptr_eq(old, h),
+                                                        )
+                                                    })
+                                            })
                                             .map(|(_, h)| h.clone());
-                                        let lease = &lease;
+                                        let job_wake = wake.clone();
                                         scope.spawn(move || {
-                                            let result = super::active::read(
-                                                store, runtime, lease, &req, cached,
-                                            );
+                                            let result = super::active::read(store, &req, cached);
                                             let _ = tx.send(result);
+                                            let _ = job_wake.try_send(());
                                         });
                                         active_job = Some(Job {
                                             id: request_id,
@@ -876,7 +950,6 @@ fn serve_inner(
                                             rpc,
                                             auth,
                                             end,
-                                            profile,
                                             cancel: signal,
                                             rx,
                                         });
@@ -915,7 +988,28 @@ fn serve_inner(
                 Err(TryRecvError::Disconnected) => return Err(state::error("managed-child-exit")),
                 Err(TryRecvError::Empty) => {}
             }
-            thread::sleep(POLL);
+            // Drain all queued producer messages before sleeping; a coalesced
+            // wake token need not correspond one-to-one with frames.
+            if progressed {
+                continue;
+            }
+            let now = Instant::now();
+            if let Some(job) = active_job.as_ref().filter(|job| job.end <= now) {
+                job.cancel.store(true, Ordering::Release);
+            }
+            let wait = pending
+                .iter()
+                .map(|p| p.end.saturating_duration_since(now))
+                .chain(
+                    active_job
+                        .as_ref()
+                        .map(|job| job.end.saturating_duration_since(now)),
+                )
+                .filter(|duration| !duration.is_zero())
+                .min()
+                .unwrap_or(Duration::from_secs(1))
+                .min(Duration::from_secs(1));
+            let _ = events.recv_timeout(wait.max(Duration::from_millis(1)));
         }
     });
     cancel.store(true, Ordering::Release);

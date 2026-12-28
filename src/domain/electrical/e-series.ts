@@ -1,3 +1,4 @@
+import { ElectricalCalculationError } from './calculation-error'
 import { positive } from '@/shared/numbers'
 
 export type ESeriesName = 'E12' | 'E24' | 'E96'
@@ -5,8 +6,8 @@ export type ESeriesName = 'E12' | 'E24' | 'E96'
 export const E12: readonly number[] = [100, 120, 150, 180, 220, 270, 330, 390, 470, 560, 680, 820]
 
 export const E24: readonly number[] = [
-  100, 110, 120, 130, 150, 160, 180, 200, 220, 240, 270, 300,
-  330, 360, 390, 430, 470, 510, 560, 620, 680, 750, 820, 910
+  100, 110, 120, 130, 150, 160, 180, 200, 220, 240, 270, 300, 330, 360, 390, 430, 470, 510, 560,
+  620, 680, 750, 820, 910
 ]
 
 // IEC E96 nominal values in one decade (Vishay, https://www.vishay.com/docs/28372/e-series.pdf).
@@ -38,7 +39,12 @@ export interface ESeriesQuantization {
 export function quantizeESeries(value: number, series: ESeriesName = 'E24'): ESeriesQuantization {
   positive(value, '待量化标称值')
   const table = E_SERIES_TABLES[series]
-  if (!table) throw new Error('未知标准值序列：' + String(series))
+  if (!table)
+    throw new ElectricalCalculationError(
+      'unknown-standard-value-series',
+      '未知标准值序列：' + String(series),
+      { series: String(series) }
+    )
 
   const power = Math.floor(Math.log10(value))
   let best = NaN
@@ -60,7 +66,11 @@ export function quantizeESeries(value: number, series: ESeriesName = 'E24'): ESe
     }
   }
 
-  if (!Number.isFinite(best) || best <= 0) throw new Error('标准值量化结果不可表示')
+  if (!Number.isFinite(best) || best <= 0)
+    throw new ElectricalCalculationError(
+      'standard-value-rounding-result-cannot-be-represented',
+      '标准值量化结果不可表示'
+    )
   const errorPct = ((best - value) / value) * 100
   const exact = Math.abs(errorPct) < 1e-9
   return {
@@ -80,7 +90,10 @@ export const STANDARD_CAPACITOR_VOLTAGES_V: readonly number[] = [
 ]
 
 /** 按工作电压与裕量倍数向上推荐 MLCC 标准耐压档（超出 1000V 返回 null） */
-export function recommendCapacitorVoltageV(workingVoltageV: number, marginFactor = 1.5): number | null {
+export function recommendCapacitorVoltageV(
+  workingVoltageV: number,
+  marginFactor = 1.5
+): number | null {
   positive(workingVoltageV, '电容工作电压')
   positive(marginFactor, '电容耐压裕量系数')
   const required = workingVoltageV * marginFactor

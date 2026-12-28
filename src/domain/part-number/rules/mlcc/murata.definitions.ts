@@ -4,8 +4,9 @@
  * 系列：GRM（通用）/ GCM（车规）/ GRJ（软端）
  * 例：GRM188R71H104KA01 → 0603, 100nF, ±10%, 50V, X7R
  */
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
-import { fmtMlccSize } from '@/shared/units/component-units'
+import { fmtMlccSize } from '@/shared/units'
 import { MLCC_VOLT, MLCC_DIEL, MLCC_TOL, parseCapacitanceCode } from './shared'
 
 /**
@@ -18,22 +19,23 @@ function formatThickness(code: string): string {
 }
 
 const murataGrm: ManufacturerRule = {
-  id: 'murata-grm',
-  manufacturer: 'Murata (村田)',
-  category: 'mlcc',
-  series: 'GRM 通用MLCC',
+  ...describeRule('murata-grm'),
   patterns: [
     {
       // GRM188R71H104KA01 / GCM188R71H104KA01 / GRJ188R71H104KA01
       // 厚度位接受字母码（0805/1206 实际使用 B/C 等），不再限于数字
-      regex: /^(GRM|GCM|GRJ)(\d{2})([A-Z0-9])([A-Z0-9]{2,3})([0-9][A-Z])(\d{3}|[0-9]R[0-9])([BCDFGJKMZ])([A-Z0-9])(\d{2})$/i,
+      regex:
+        /^(GRM|GCM|GRJ)(\d{2})([A-Z0-9])([A-Z0-9]{2,3})([0-9][A-Z])(\d{3}|[0-9]R[0-9])([BCDFGJKMZ])([A-Z0-9])(\d{2})$/i,
       parse: (m): ParsedParam[] => [
         { name: '厂商', value: 'Murata (村田)', description: '' },
         {
           name: '系列',
-          value: m[1].toUpperCase() === 'GCM' ? 'GCM 车规MLCC'
-            : m[1].toUpperCase() === 'GRJ' ? 'GRJ 软端MLCC'
-            : 'GRM 通用MLCC',
+          value:
+            m[1].toUpperCase() === 'GCM'
+              ? 'GCM 车规MLCC'
+              : m[1].toUpperCase() === 'GRJ'
+                ? 'GRJ 软端MLCC'
+                : 'GRM 通用MLCC',
           description: 'Murata MLCC'
         },
         { name: '封装', value: fmtMlccSize(m[2]), description: 'EIA 封装' },

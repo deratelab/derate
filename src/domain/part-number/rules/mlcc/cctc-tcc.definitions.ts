@@ -33,8 +33,9 @@
  * 不在此规则内：特殊系列、车规/其它认证、B/W包装和没有联合矩阵证据的字段组合。
  */
 
+import { describeRule } from '../../rule-core/descriptions'
 import type { ManufacturerRule, ParsedParam } from '../../types'
-import { fmtMlccSize } from '@/shared/units/component-units'
+import { fmtMlccSize } from '@/shared/units'
 import { parseCapacitanceCode } from './shared'
 import {
   CCTC_TCC_PART_NUMBER_PATTERN,
@@ -60,9 +61,25 @@ function matrixSupplement(fact: CctcTccMatrixFact | null): ParsedParam[] {
   const packing = cctcTccPackingFor(fact.packageCode, fact.thicknessMm)
   if (!packing) return []
   return [
-    { name: '厚度', value: `${fact.thicknessMm}mm`, description: `原厂命名码 ${fact.thicknessCode}（物理页 7）；矩阵行 ${fact.source.row} / 列 ${fact.source.column}，原格 ${fact.source.rawCell}` },
-    { name: '包装', value: 'T（小盘编带）', description: `物理页 7 编码；页 45 ${packing.carrier === 'paper tape' ? '纸带' : '塑料带'} ${packing.quantity} pcs/reel` },
-    ...(fact.longLead ? [{ name: '交期提示', value: '慎选，交期较长', description: '原厂矩阵红字提示；不是匹配或推荐条件' }] : [])
+    {
+      name: '厚度',
+      value: `${fact.thicknessMm}mm`,
+      description: `原厂命名码 ${fact.thicknessCode}（物理页 7）；矩阵行 ${fact.source.row} / 列 ${fact.source.column}，原格 ${fact.source.rawCell}`
+    },
+    {
+      name: '包装',
+      value: 'T（小盘编带）',
+      description: `物理页 7 编码；页 45 ${packing.carrier === 'paper tape' ? '纸带' : '塑料带'} ${packing.quantity} pcs/reel`
+    },
+    ...(fact.longLead
+      ? [
+          {
+            name: '交期提示',
+            value: '慎选，交期较长',
+            description: '原厂矩阵红字提示；不是匹配或推荐条件'
+          }
+        ]
+      : [])
   ]
 }
 
@@ -76,39 +93,86 @@ const CCTC_VERIFIED_PNS: readonly {
   voltage: string
 }[] = [
   // reel-label example（物理页 48）
-  { partNumber: 'TCC0603X7R104K500CT', size: '0603', dielectric: 'X7R', capacitance: '104', tolerance: 'K', voltage: '500' },
+  {
+    partNumber: 'TCC0603X7R104K500CT',
+    size: '0603',
+    dielectric: 'X7R',
+    capacitance: '104',
+    tolerance: 'K',
+    voltage: '500'
+  },
   // curve example（物理页 56）
-  { partNumber: 'TCC0603X5R106M6R3CT', size: '0603', dielectric: 'X5R', capacitance: '106', tolerance: 'M', voltage: '6R3' },
-  { partNumber: 'TCC0603COG821J101CT', size: '0603', dielectric: 'C0G', capacitance: '821', tolerance: 'J', voltage: '101' },
-  { partNumber: 'TCC0603X5R106M250CT', size: '0603', dielectric: 'X5R', capacitance: '106', tolerance: 'M', voltage: '250' }
+  {
+    partNumber: 'TCC0603X5R106M6R3CT',
+    size: '0603',
+    dielectric: 'X5R',
+    capacitance: '106',
+    tolerance: 'M',
+    voltage: '6R3'
+  },
+  {
+    partNumber: 'TCC0603COG821J101CT',
+    size: '0603',
+    dielectric: 'C0G',
+    capacitance: '821',
+    tolerance: 'J',
+    voltage: '101'
+  },
+  {
+    partNumber: 'TCC0603X5R106M250CT',
+    size: '0603',
+    dielectric: 'X5R',
+    capacitance: '106',
+    tolerance: 'M',
+    voltage: '250'
+  }
 ]
 
 const cctcTcc: ManufacturerRule = {
-  id: 'cctc-mlcc',
-  manufacturer: 'CCTC (三环)',
-  category: 'mlcc',
-  series: 'TCC',
+  ...describeRule('cctc-mlcc'),
   patterns: [
     ...CCTC_VERIFIED_PNS.map((pn) => ({
-    // 字面量整体锚定：`^` … `$` 之间是已证实 PN 的精确文本，无任何可选择分段。
-    // PN 均只含字母数字，无正则元字符需要转义。
-    regex: new RegExp(`^${pn.partNumber}(?![\\s\\S])`),
-    parse: (m: RegExpMatchArray): ParsedParam[] => {
-      // 防御：锚定字面量理论上必然整体匹配；此处仅作一致性校验（宁可抛错也不臆测）
-      if (m[0] !== pn.partNumber) {
-        throw new Error(`CCTC TCC rule: 锚定字面量失配 expected=${pn.partNumber} actual=${m[0]}`)
+      // 字面量整体锚定：`^` … `$` 之间是已证实 PN 的精确文本，无任何可选择分段。
+      // PN 均只含字母数字，无正则元字符需要转义。
+      regex: new RegExp(`^${pn.partNumber}(?![\\s\\S])`),
+      parse: (m: RegExpMatchArray): ParsedParam[] => {
+        // 防御：锚定字面量理论上必然整体匹配；此处仅作一致性校验（宁可抛错也不臆测）
+        if (m[0] !== pn.partNumber) {
+          throw new Error(`CCTC TCC rule: 锚定字面量失配 expected=${pn.partNumber} actual=${m[0]}`)
+        }
+        return [
+          {
+            name: '厂商',
+            value: 'CCTC (三环)',
+            description: '承认书首页主体；页 48 注明 CCTC 为潮州三环简称'
+          },
+          { name: '系列', value: 'TCC', description: '陶瓷电容器代号（承认书页 7 ①）' },
+          {
+            name: '封装',
+            value: fmtMlccSize(pn.size),
+            description: 'EIA 封装（页 7 ②：0603=1.60×0.80mm）'
+          },
+          {
+            name: '容值',
+            value: parseCapacitanceCode(pn.capacitance),
+            description: '标称容值（页 7 ④）'
+          },
+          {
+            name: '耐压',
+            value: CCTC_VOLT[pn.voltage] ?? pn.voltage,
+            description: '额定电压（页 7 ⑥；CCTC 三位码）'
+          },
+          { name: '介质', value: pn.dielectric, description: '温度特性（页 7 ③）' },
+          {
+            name: '精度',
+            value:
+              CCTC_TCC_TOLERANCE_TEXT[pn.tolerance as keyof typeof CCTC_TCC_TOLERANCE_TEXT] ??
+              pn.tolerance,
+            description: '容量容差（页 7 ⑤）'
+          },
+          ...matrixSupplement(memberFromPartNumber(pn.partNumber))
+        ]
       }
-      return [
-        { name: '厂商', value: 'CCTC (三环)', description: '承认书首页主体；页 48 注明 CCTC 为潮州三环简称' },
-        { name: '系列', value: 'TCC', description: '陶瓷电容器代号（承认书页 7 ①）' },
-        { name: '封装', value: fmtMlccSize(pn.size), description: 'EIA 封装（页 7 ②：0603=1.60×0.80mm）' },
-        { name: '容值', value: parseCapacitanceCode(pn.capacitance), description: '标称容值（页 7 ④）' },
-        { name: '耐压', value: CCTC_VOLT[pn.voltage] ?? pn.voltage, description: '额定电压（页 7 ⑥；CCTC 三位码）' },
-        { name: '介质', value: pn.dielectric, description: '温度特性（页 7 ③）' },
-        { name: '精度', value: CCTC_TCC_TOLERANCE_TEXT[pn.tolerance as keyof typeof CCTC_TCC_TOLERANCE_TEXT] ?? pn.tolerance, description: '容量容差（页 7 ⑤）' },
-        ...matrixSupplement(memberFromPartNumber(pn.partNumber))
-      ]
-    }
     })),
     {
       // 有限厂家语法只负责拆段；每个完整 PN 还必须命中同一份稀疏联合事实。
@@ -120,11 +184,31 @@ const cctcTcc: ManufacturerRule = {
         return [
           { name: '厂商', value: 'CCTC (三环)', description: 'DRAAW108N/0 承认书主体' },
           { name: '系列', value: 'TCC', description: '陶瓷电容器代号（物理页 7）' },
-          { name: '封装', value: fmtMlccSize(fact.packageEia), description: `原厂封装码 ${fact.packageCode}（物理页 ${fact.source.page}）` },
-          { name: '容值', value: parseCapacitanceCode(fact.capacitanceCode), description: `行 ${fact.source.row}；原始联合矩阵单元格“${fact.source.rawCell}”` },
-          { name: '耐压', value: CCTC_VOLT[fact.voltageCode] ?? fact.voltage, description: `列 ${fact.source.column}；物理页 ${fact.source.page}` },
-          { name: '介质', value: fact.dielectric, description: `原厂介质码 ${fact.dielectricCode}（物理页 ${fact.source.page}）` },
-          { name: '精度', value: fact.tolerance, description: `容差 profile（物理页 33），编码 ${fact.toleranceCode}` },
+          {
+            name: '封装',
+            value: fmtMlccSize(fact.packageEia),
+            description: `原厂封装码 ${fact.packageCode}（物理页 ${fact.source.page}）`
+          },
+          {
+            name: '容值',
+            value: parseCapacitanceCode(fact.capacitanceCode),
+            description: `行 ${fact.source.row}；原始联合矩阵单元格“${fact.source.rawCell}”`
+          },
+          {
+            name: '耐压',
+            value: CCTC_VOLT[fact.voltageCode] ?? fact.voltage,
+            description: `列 ${fact.source.column}；物理页 ${fact.source.page}`
+          },
+          {
+            name: '介质',
+            value: fact.dielectric,
+            description: `原厂介质码 ${fact.dielectricCode}（物理页 ${fact.source.page}）`
+          },
+          {
+            name: '精度',
+            value: fact.tolerance,
+            description: `容差 profile（物理页 33），编码 ${fact.toleranceCode}`
+          },
           ...matrixSupplement(fact)
         ]
       }

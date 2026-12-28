@@ -31,14 +31,14 @@ impl FileGrants {
     pub fn grant(&mut self, file: File, name: String, window: &str) -> Result<String, String> {
         self.grant_import(file, name, window, false)
     }
-    pub(super) fn grant_import(
+    pub(in crate::desktop) fn grant_import(
         &mut self,
         file: File,
         name: String,
         window: &str,
         allow_tsv: bool,
     ) -> Result<String, String> {
-        if window != "main" {
+        if !crate::desktop::is_main_window(window) {
             return Err("file-window-denied".into());
         }
         self.grants
@@ -75,7 +75,7 @@ impl FileGrants {
     }
     pub fn take(&mut self, token: &str, window: &str) -> Result<(File, String), String> {
         let grant = self.grants.get(token).ok_or("file-grant-invalid")?;
-        if grant.window != window || window != "main" {
+        if grant.window != window || !crate::desktop::is_main_window(window) {
             return Err("file-window-denied".into());
         }
         let grant = self.grants.remove(token).ok_or("file-grant-invalid")?;
@@ -106,7 +106,7 @@ pub struct Preflight {
     pub cells: u64,
 }
 
-pub(super) fn extension(name: &str) -> Result<String, String> {
+pub(in crate::desktop) fn extension(name: &str) -> Result<String, String> {
     let ext = std::path::Path::new(name)
         .extension()
         .and_then(|v| v.to_str())
@@ -185,7 +185,10 @@ pub fn read_import(
     })
 }
 
-fn cell_address(address: &[u8]) -> Result<(u64, u64), String> {
+const MAX_SHEET_ROWS: u64 = 1_048_576;
+const MAX_SHEET_COLS: u64 = 16_384; // XFD
+
+fn parse_cell_address(address: &[u8]) -> Result<(u64, u64), String> {
     let mut column = 0u64;
     let mut row = 0u64;
     let mut numeric = false;
@@ -194,21 +197,28 @@ fn cell_address(address: &[u8]) -> Result<(u64, u64), String> {
             column = column
                 .checked_mul(26)
                 .and_then(|n| n.checked_add(byte.to_ascii_uppercase() as u64 - b'A' as u64 + 1))
-                .ok_or("xlsx-dimension-limit")?;
+                .ok_or("xlsx-cell-reference-invalid")?;
         } else if byte.is_ascii_digit() {
             numeric = true;
             row = row
                 .checked_mul(10)
                 .and_then(|n| n.checked_add((byte - b'0') as u64))
-                .ok_or("xlsx-dimension-limit")?;
+                .ok_or("xlsx-cell-reference-invalid")?;
         } else {
             return Err("xlsx-cell-reference-invalid".into());
         }
     }
-    if row == 0 || column == 0 || row > MAX_ROWS || column > MAX_COLS || row * column > MAX_CELLS {
-        return Err("xlsx-dimension-limit".into());
+    if row == 0 || column == 0 || row > MAX_SHEET_ROWS || column > MAX_SHEET_COLS {
+        return Err("xlsx-cell-reference-invalid".into());
     }
     Ok((row, column))
+}
+
+fn check_data_cell_bounds(row: u64, column: u64) -> Result<(), String> {
+    if row > MAX_ROWS || column > MAX_COLS || row * column > MAX_CELLS {
+        return Err("xlsx-dimension-limit".into());
+    }
+    Ok(())
 }
 
 fn inspect_xml(data: &[u8], worksheet: bool, cancel: &AtomicBool) -> Result<u64, String> {
@@ -220,6 +230,8 @@ fn inspect_xml(data: &[u8], worksheet: bool, cancel: &AtomicBool) -> Result<u64,
     let mut rows = 0u64;
     let mut row_cells = 0u64;
     let mut events = 0u64;
+    let mut active_cell_coord: Option<(u64, u64)> = None;
+    let mut active_cell_depth: usize = 0;
     loop {
         events += 1;
         if events.is_multiple_of(512) {
@@ -260,7 +272,13 @@ fn inspect_xml(data: &[u8], worksheet: bool, cancel: &AtomicBool) -> Result<u64,
                         return Err("xlsx-cell-limit".into());
                     }
                 }
+                if let Some((r, c)) =
+                    active_cell_coord.take_if(|_| worksheet && matches!(local, b"v" | b"f" | b"is"))
+                {
+                    check_data_cell_bounds(r, c)?;
+                }
                 let mut attributes = 0;
+                let mut cell_coord = None;
                 for attribute in element.attributes() {
                     attributes += 1;
                     if attributes > 64 {
@@ -271,11 +289,16 @@ fn inspect_xml(data: &[u8], worksheet: bool, cancel: &AtomicBool) -> Result<u64,
                         return Err("xlsx-text-limit".into());
                     }
                     if worksheet && attribute.key.as_ref() == b"r" && local == b"c" {
-                        cell_address(&attribute.value)?;
+                        cell_coord = Some(parse_cell_address(&attribute.value)?);
                     }
                     if worksheet && local == b"dimension" && attribute.key.as_ref() == b"ref" {
+                        let mut endpoints = 0usize;
                         for endpoint in attribute.value.split(|b| *b == b':') {
-                            cell_address(endpoint)?;
+                            endpoints += 1;
+                            if endpoints > 2 {
+                                return Err("xlsx-cell-reference-invalid".into());
+                            }
+                            parse_cell_address(endpoint)?;
                         }
                     }
                 }
@@ -284,9 +307,16 @@ fn inspect_xml(data: &[u8], worksheet: bool, cancel: &AtomicBool) -> Result<u64,
                     if depth > 128 {
                         return Err("xlsx-depth-limit".into());
                     }
+                    if worksheet && local == b"c" {
+                        active_cell_coord = cell_coord;
+                        active_cell_depth = depth;
+                    }
                 }
             }
             Event::End(_) => {
+                if active_cell_coord.is_some() && depth == active_cell_depth {
+                    active_cell_coord = None;
+                }
                 depth = depth.saturating_sub(1);
             }
             Event::Text(value) => {
@@ -311,11 +341,16 @@ pub fn preflight_xlsx(bytes: &[u8], cancel: &AtomicBool) -> Result<Preflight, St
     if bytes.len() > MAX_FILE_BYTES {
         return Err("file-limit".into());
     }
+    // Validate central-directory bounds and entry count before ZipArchive allocates metadata.
+    let Some((declared, actual)) = super::zip_safety::xlsx_central_entry_counts(bytes, 512) else {
+        return Err("xlsx-members-invalid".into());
+    };
+    if declared != actual || declared > 512 {
+        return Err("xlsx-members-invalid".into());
+    }
     let mut archive =
         zip::ZipArchive::new(Cursor::new(bytes)).map_err(|_| "xlsx-container-invalid")?;
-    if archive.len() > 512
-        || super::zip_safety::declared_entry_count(bytes) != Some(archive.len() as u64)
-    {
+    if archive.len() as u64 != actual {
         return Err("xlsx-members-invalid".into());
     }
     let mut names = HashSet::new();
@@ -401,18 +436,65 @@ mod tests {
     #[test]
     fn archive_bounds_and_dtd_are_rejected_before_js() {
         let cancel = AtomicBool::new(false);
-        assert!(preflight_xlsx(&workbook("<worksheet><dimension ref=\"A1:B3\"/><row><c r=\"A1\"><v>1</v></c></row></worksheet>"),&cancel).is_ok());
+        // Valid sheets including whole-row styling dimension refs (A1:XFD50, A1:XFD1048576) pass.
+        for valid in [
+            "<worksheet><dimension ref=\"A1:B3\"/><row><c r=\"A1\"><v>1</v></c></row></worksheet>",
+            "<worksheet><dimension ref=\"A1:XFD50\"/><row r=\"1\"><c r=\"A1\"><v>1</v></c><c r=\"XFD1\" s=\"1\"/></row></worksheet>",
+            "<worksheet><dimension ref=\"A1:XFD1048576\"/><row r=\"1\"><c r=\"A1\"><v>1</v></c></row></worksheet>",
+        ] {
+            assert!(
+                preflight_xlsx(&workbook(valid), &cancel).is_ok(),
+                "{valid}"
+            );
+        }
+        // Invalid syntax, DTD, far-out populated cells, and actual cell-limit violations fail closed.
         for sheet in [
-            "<worksheet><dimension ref=\"A1:XFD1048576\"/></worksheet>",
+            "<worksheet><dimension ref=\"A1:ZZZ999999\"/></worksheet>",
             "<!DOCTYPE x [<!ENTITY y SYSTEM 'file:///etc/passwd'>]><worksheet/>",
             "<worksheet><row><c r=\"ZZZ999999\"/></row></worksheet>",
+            "<worksheet><row r=\"1\"><c r=\"XFD1\"><v>1</v></c></row></worksheet>",
         ] {
-            assert!(preflight_xlsx(&workbook(sheet), &cancel).is_err());
+            assert!(
+                preflight_xlsx(&workbook(sheet), &cancel).is_err(),
+                "{sheet}"
+            );
         }
         assert_eq!(
             preflight_xlsx(&workbook("<worksheet/>"), &AtomicBool::new(true)).unwrap_err(),
             "cancelled"
         );
+    }
+    #[test]
+    fn bogus_eocd_count_is_rejected_and_single_disk_zip64_is_accepted() {
+        let cancel = AtomicBool::new(false);
+        let mut bogus = workbook("<worksheet><row><c r=\"A1\"><v>1</v></c></row></worksheet>");
+        let eocd = bogus
+            .windows(4)
+            .rposition(|w| w == b"PK\x05\x06")
+            .expect("eocd");
+        // Forge declared entry count in EOCD (entries_disk & entries = 999) before opening ZipArchive.
+        bogus[eocd + 8..eocd + 10].copy_from_slice(&999u16.to_le_bytes());
+        bogus[eocd + 10..eocd + 12].copy_from_slice(&999u16.to_le_bytes());
+        assert_eq!(
+            preflight_xlsx(&bogus, &cancel).unwrap_err(),
+            "xlsx-members-invalid"
+        );
+
+        let mut zip64 = zip::ZipWriter::new(Cursor::new(Vec::new()));
+        let opts = zip::write::SimpleFileOptions::default().large_file(true);
+        for (name, value) in [
+            ("[Content_Types].xml", "<Types/>"),
+            ("xl/workbook.xml", "<workbook/>"),
+            (
+                "xl/worksheets/sheet1.xml",
+                "<worksheet><row><c r=\"A1\"><v>1</v></c></row></worksheet>",
+            ),
+        ] {
+            zip64.start_file(name, opts).unwrap();
+            zip64.write_all(value.as_bytes()).unwrap();
+        }
+        let zip64_bytes = zip64.finish().unwrap().into_inner();
+        assert!(preflight_xlsx(&zip64_bytes, &cancel).is_ok());
     }
     #[test]
     fn legacy_xls_is_rejected_before_grant_or_workbook_preflight() {

@@ -16,7 +16,7 @@ import type { PartCategory, PartDatabaseEntry } from '../../types'
 import { extractResistorSpec } from './spec'
 import { resolveManufacturerId } from '../../manufacturer-policy'
 import { GR_TOLERANCE_RUNTIME } from '../../rules/resistor/gr-tolerance'
-import { normalizeSize, parsePower } from '@/shared/units/component-units'
+import { normalizeSize, parsePower } from '@/shared/units'
 import { parseBusinessPartNumber } from '../../rule-core/business-parser'
 import { resolveGiantohmResistorSeries } from '../../rule-core/capabilities'
 
@@ -37,6 +37,7 @@ export interface GrVoltageScopeCandidate {
   manufacturer: string
   partNumber: string
   /** 候选登记的额定功率文本（普通档校验用；缺失视为无法确认） */
+  numeric?: PartDatabaseEntry['numeric']
   powerText?: string
   sizeText?: string
   resistanceText?: string
@@ -82,7 +83,11 @@ export function resolveGiantohmGrVoltageScope(
       return { ok: false, reason: '登记封装与 GR 料号冲突' }
     }
   }
-  if (candidate.resistanceText) {
+  if (candidate.numeric) {
+    if (candidate.numeric.resistanceOhm !== spec.resistance) {
+      return { ok: false, reason: '登记阻值与 GR 料号冲突或无法确认' }
+    }
+  } else if (candidate.resistanceText) {
     const registered = extractResistorSpec(candidate.resistanceText)
     if (!registered?.resistanceSpecified || registered.resistance !== spec.resistance) {
       return { ok: false, reason: '登记阻值与 GR 料号冲突或无法确认' }
@@ -115,9 +120,11 @@ export function resolveGiantohmGrVoltageScope(
     return { ok: false, reason: '阻值超出该封装/精度档的来源范围' }
   }
 
-  const powerText = (candidate.powerText ?? '').trim()
-  if (!powerText) return { ok: false, reason: '额定功率缺失，无法确认普通档' }
-  if (parsePower(powerText) !== parsePower(row.power)) {
+  const power = candidate.numeric
+    ? candidate.numeric.ratedPowerW
+    : parsePower(candidate.powerText ?? '')
+  if (!power) return { ok: false, reason: '额定功率缺失，无法确认普通档' }
+  if (power !== parsePower(row.power)) {
     return { ok: false, reason: '额定功率非受来源支持的普通档' }
   }
 
@@ -134,6 +141,7 @@ export function resolveEntryVoltageScope(entry: PartDatabaseEntry): GrVoltageSco
     category: entry.category,
     manufacturer: entry.manufacturer,
     partNumber: entry.partNumber,
+    numeric: entry.numeric,
     powerText: entry.specs?.power,
     sizeText: entry.specs?.size,
     resistanceText: entry.specs?.resistance,

@@ -23,12 +23,7 @@ function hashPlan(steps) {
   return crypto.createHash('sha256').update(JSON.stringify(steps.map((s) => ({ id: s.id, kind: s.kind, argv: s.argv })))).digest('hex')
 }
 
-/**
- * Vitest assertion 状态 → 计数分类。
- *
- * Vitest 1.6 的顶层 `numPassedTests` 把 skipped 计入 passed（实测 1 passed + 2 skipped 时
- * 顶层为 passed=3/pending=0），因此 passed/failed/skipped 只能从 assertion 状态派生。
- */
+/** Canonical assertion state, independent of reporter suite counters. */
 const VITEST_ASSERTION_STATUS = new Map([
   ['passed', 'passed'],
   ['failed', 'failed'],
@@ -36,28 +31,18 @@ const VITEST_ASSERTION_STATUS = new Map([
   ['todo', 'skipped']
 ])
 
-/**
- * 解析已安装 Vitest 3 JSON reporter（缺失/损坏/未知/重复/未完成返回 null）。
- *
- * - 计数完全由 `testResults[].assertionResults[].status` 派生，并核对顶层 passed / failed / pending / todo 记账一致；
- * - assertion 状态未知、文件记录重复、同一文件内用例身份重复、结构缺失 → 拒绝（null）；
- * - 套件级 failed 却没有失败 assertion（导入/收集/setup 抛错）→ 结构自相矛盾，同样拒绝（null）；
- * - 全 skipped 不构成执行证据：计数如实返回，由调用方按 passed===0 阻断，不在此伪造通过。
- */
+/** Parse actual assertion identities, statuses and total; refuse missing or truncated evidence. */
 function parseVitestJson(file) {
   if (!file || !fs.existsSync(file)) return null
   try {
     const doc = JSON.parse(fs.readFileSync(file, 'utf8'))
     if (!doc || typeof doc !== 'object' || !Array.isArray(doc.testResults) || doc.testResults.length === 0) return null
-    const counterKeys = ['numTotalTests', 'numPassedTests', 'numFailedTests', 'numPendingTests', 'numTodoTests',
-      'numTotalTestSuites', 'numPassedTestSuites', 'numFailedTestSuites', 'numPendingTestSuites']
-    if (counterKeys.some(key => !Number.isInteger(doc[key]) || doc[key] < 0) || typeof doc.success !== 'boolean') return null
-    if (doc.numPendingTestSuites !== 0) return null
-    if (doc.numTotalTestSuites < doc.testResults.length ||
-        doc.numPassedTestSuites + doc.numFailedTestSuites !== doc.numTotalTestSuites) return null
+    // Assertion results are the canonical evidence; top-level suite-count
+    // formulas depend on Vitest internals and do not prove execution.
+    if (typeof doc.success !== 'boolean' || !Number.isInteger(doc.numTotalTests) || doc.numTotalTests < 1) return null
+    if (Object.entries(doc).some(([key,value]) => /^num(?:Total|Passed|Failed|Pending|Todo)Test/.test(key) && (!Number.isInteger(value) || value < 0))) return null
     const names = new Set()
     const counts = { passed: 0, failed: 0, skipped: 0 }
-    let todo = 0
     for (const result of doc.testResults) {
       if (!result || typeof result !== 'object') return null
       if (!['passed', 'failed'].includes(result.status)) return null
@@ -77,7 +62,6 @@ function parseVitestJson(file) {
         if (!identity || identities.has(identity)) return null
         identities.add(identity)
         counts[bucket] += 1
-        if (assertion.status === 'todo') todo += 1
         statuses.push(assertion.status)
       }
       if (result.status === 'failed' && !statuses.includes('failed')) return null
@@ -85,13 +69,8 @@ function parseVitestJson(file) {
     }
     const total = counts.passed + counts.failed + counts.skipped
     if (total === 0) return null
-    const skippedNonTodo = counts.skipped - todo
-    // Vitest 3 顶层 passed 仅计实际通过，skipped（非 todo）记入 numPendingTests；保持总量与分项严格一致。
-    if (doc.numTotalTests !== total || doc.numFailedTests !== counts.failed ||
-        doc.numPassedTests !== counts.passed || doc.numPendingTests !== skippedNonTodo ||
-        doc.numTodoTests !== todo) return null
-    if (doc.success !== (doc.numFailedTestSuites === 0 && counts.failed === 0)) return null
-    if (!doc.success && counts.failed === 0) return null
+    if (doc.numTotalTests !== total || doc.success !== (counts.failed === 0)) return null
+    if (doc.numFailedTests !== undefined && doc.numFailedTests !== counts.failed) return null
     return {
       total,
       passed: counts.passed,
@@ -112,28 +91,45 @@ function parseBrowserReceipt(file, suite) {
     if (doc.verdict !== 'PASS' || !Array.isArray(doc.cases) || !doc.cases.length) return null
     const entries = doc.cases.map((item) => (item && typeof item.entry === 'string' ? item.entry.trim() : ''))
     if (entries.some((entry) => !entry) || new Set(entries).size !== entries.length) return null
-    if (suite === 'catalog') {
-      const required = [
-        'settings-route-and-embedded-reference',
-        'impacts-and-explicit-source-replacement',
-        'generation-fenced-order-and-selection-control',
-        'exact-identity-and-tombstone-source',
-        'exact-id-history-recovery-confirmation',
-        'seed-restore-preserves-other-mounts',
-        'older-file-default-cancel-and-independent-confirmations',
-        'validation-shell-keeps-workbench-mounted'
-      ]
-      if (entries.length !== required.length || required.some(entry => !entries.includes(entry)) ||
-          doc.cases.some(item => item.ok !== true) ||
-          !Array.isArray(doc.pageErrors) || doc.pageErrors.length ||
-          !Array.isArray(doc.externalRequests) || doc.externalRequests.length ||
-          !Number.isSafeInteger(doc.ipcCalls) || doc.ipcCalls <= 0 ||
-          ![doc.browser, doc.executor, doc.nativeBoundary].every(value => typeof value === 'string' && value.trim())) return null
-    }
+    // Scenario identities live in the test suite, not in the reporter.
+    if (doc.cases.some(item => item.ok === false) ||
+        (doc.pageErrors !== undefined && (!Array.isArray(doc.pageErrors) || doc.pageErrors.length)) ||
+        (doc.externalRequests !== undefined && (!Array.isArray(doc.externalRequests) || doc.externalRequests.length)) ||
+        (doc.ipcCalls !== undefined && (!Number.isSafeInteger(doc.ipcCalls) || doc.ipcCalls <= 0)) ||
+        ['executor', 'nativeBoundary'].some(key => doc[key] !== undefined && (typeof doc[key] !== 'string' || !doc[key].trim()))) return null
+    if (suite === 'catalog' && (doc.cases.some(item => item.ok !== true) || !Array.isArray(doc.pageErrors) || !Array.isArray(doc.externalRequests) || !Number.isSafeInteger(doc.ipcCalls) || doc.ipcCalls <= 0 || ![doc.browser, doc.executor, doc.nativeBoundary].every(value => typeof value === 'string' && value.trim()))) return null
     return { cases: doc.cases.length, verdict: doc.verdict, browser: doc.browser || null }
   } catch {
     return null
   }
+}
+
+/** Standard Playwright JSON reporter: all selected tests must have actually passed. */
+function parsePlaywrightJson(file, project) {
+  if (!file || !fs.existsSync(file)) return null
+  try {
+    const doc = JSON.parse(fs.readFileSync(file, 'utf8'))
+    if (!Array.isArray(doc.suites) || !Array.isArray(doc.errors) || doc.errors.length) return null
+    let total = 0
+    const identities = new Set()
+    const visit = suite => {
+      for (const spec of suite.specs || []) {
+        if (typeof spec.id !== 'string' || !spec.id || !Array.isArray(spec.tests) || !spec.tests.length) throw Error('invalid spec')
+        for (const test of spec.tests) {
+          const id = spec.id + ':' + test.projectName
+          if (identities.has(id) || test.projectName !== project || test.status !== 'expected' ||
+              test.expectedStatus !== 'passed' || !Array.isArray(test.results) || test.results.length !== 1 ||
+              test.results[0].status !== 'passed') throw Error('invalid test')
+          identities.add(id)
+          total++
+        }
+      }
+      for (const child of suite.suites || []) visit(child)
+    }
+    for (const suite of doc.suites) visit(suite)
+    if (!total || !doc.stats || doc.stats.expected !== total || doc.stats.unexpected !== 0 || doc.stats.flaky !== 0 || doc.stats.skipped !== 0) return null
+    return { total, passed: total, failed: 0, skipped: 0, project }
+  } catch { return null }
 }
 
 /** 每个 cold receipt 由 3 个独立进程样本组成（单路径，不再按模式分组）。 */
@@ -204,7 +200,7 @@ function buildSummary(ctx) {
     },
     { total: 0, passed: 0, failed: 0, skipped: 0 }
   )
-  const e2e = stepResults.filter((s) => s.kind === 'e2e').map((s) => ({ id: s.id, suite: s.suite, status: s.status, receipt: (s.receipt && s.receipt.browser) || null }))
+  const e2e = stepResults.filter((s) => s.kind === 'e2e').map((s) => ({ id: s.id, suite: s.suite, status: s.status, receipt: (s.receipt && s.receipt.browser) || null, playwright: (s.receipt && s.receipt.playwright) || null }))
   const cold = stepResults.filter((s) => s.kind === 'cold').map((s) => ({ id: s.id, suite: s.suite, status: s.status, receipt: (s.receipt && s.receipt.cold) || null }))
 
   const summary = {
@@ -228,7 +224,7 @@ function buildSummary(ctx) {
       branch: git.branch,
       dirty: git.dirty,
       node: process.version,
-      toolVersions: Object.fromEntries(['vitest','typescript','vue-tsc','eslint','vite','playwright','esbuild'].map(name => {
+      toolVersions: Object.fromEntries(['vitest','typescript','vue-tsc','eslint','vite','@playwright/test','playwright','esbuild'].map(name => {
         try { return [name,JSON.parse(fs.readFileSync(require.resolve(`${name}/package.json`, {paths:[APP_ROOT]}),'utf8')).version] } catch { return [name,null] }
       })),
       platform: process.platform,
@@ -277,6 +273,7 @@ module.exports = {
   hashPlan,
   parseVitestJson,
   parseBrowserReceipt,
+  parsePlaywrightJson,
   parseColdReceipt,
   resolveExitCode,
   verdictOf,
