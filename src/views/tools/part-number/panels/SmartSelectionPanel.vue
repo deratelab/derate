@@ -357,20 +357,15 @@ function addChecked(): void {
   <div class="smart-selection-panel" :data-smart-intent="intent">
     <section class="smart-auto" :aria-label="t('materials.smart-selection-input-and-query')">
       <div class="smart-input" :class="{ 'is-empty': isHeroEmpty }">
-        <div class="smart-input-main">
-          <el-input
-            v-model="input"
-            type="textarea"
-            :autosize="isHeroEmpty ? { minRows: 3, maxRows: 6 } : { minRows: 1, maxRows: 4 }"
-            resize="none"
-            :aria-label="t('materials.smart-selection-input')"
-            :placeholder="inputPlaceholder"
-            @keydown.enter="submitFromShortcut"
-          />
-          <el-button type="primary" class="smart-submit" :loading="busy" @click="submit">
-            {{ submitButtonLabel }}
-          </el-button>
-        </div>
+        <el-input
+          v-model="input"
+          type="textarea"
+          :autosize="isHeroEmpty ? { minRows: 3, maxRows: 6 } : { minRows: 1, maxRows: 4 }"
+          resize="none"
+          :aria-label="t('materials.smart-selection-input')"
+          :placeholder="inputPlaceholder"
+          @keydown.enter="submitFromShortcut"
+        />
 
         <div class="smart-input-toolbar">
           <div class="smart-toolbar-controls">
@@ -394,7 +389,7 @@ function addChecked(): void {
               </button>
             </div>
 
-            <div class="smart-scope-row">
+            <div v-if="intent !== 'auto'" class="smart-scope-row">
               <template v-if="intent === 'fuzzy'">
                 <div
                   key="fuzzy-scope"
@@ -442,7 +437,12 @@ function addChecked(): void {
               </template>
             </div>
           </div>
-          <span class="smart-shortcut-hint" aria-hidden="true">Ctrl+Enter</span>
+          <div class="smart-actions">
+            <kbd v-if="input" class="smart-shortcut-hint" aria-hidden="true">Ctrl+Enter</kbd>
+            <el-button type="primary" class="smart-submit" :loading="busy" @click="submit">
+              {{ submitButtonLabel }}
+            </el-button>
+          </div>
         </div>
       </div>
 
@@ -809,22 +809,15 @@ function addChecked(): void {
 
 .smart-input.is-empty {
   width: var(--smart-hero-width);
-  padding: 16px 18px 12px;
-  margin-top: max(24px, calc(50vh - 236px));
-  border-radius: var(--tool-radius-pill);
+  padding: 14px 16px;
+  margin-top: max(24px, calc(50vh - 212px));
   box-shadow:
     0 0 0 1px var(--tool-wb-border),
-    0 8px 32px rgb(0 0 0 / 9%);
+    var(--tool-wb-shadow-overlay);
 }
 
 .smart-input:focus-within {
   outline: 2px solid var(--tool-wb-accent);
-}
-
-.smart-input-main {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
 }
 
 .smart-input :deep(.el-textarea .el-textarea__inner:focus-visible) {
@@ -832,7 +825,7 @@ function addChecked(): void {
 }
 
 .smart-input :deep(.el-textarea .el-textarea__inner) {
-  padding: 5px 8px;
+  padding: 5px 2px;
   font-size: 15px;
   line-height: 22px;
   color: var(--tool-wb-text-primary);
@@ -845,8 +838,11 @@ function addChecked(): void {
   color: var(--tool-wb-text-muted);
 }
 
-.smart-submit {
-  flex-shrink: 0;
+.smart-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
 }
 
 .smart-input-toolbar {
@@ -855,13 +851,12 @@ function addChecked(): void {
   align-items: center;
   justify-content: space-between;
   gap: 6px 12px;
-  padding-top: 6px;
+  padding-top: 10px;
   border-top: 1px solid var(--tool-wb-border);
 }
 
 .smart-toolbar-controls {
   display: grid;
-  grid-template-rows: auto minmax(32px, auto);
   align-items: center;
   gap: 6px 8px;
   min-height: 32px;
@@ -869,7 +864,7 @@ function addChecked(): void {
 }
 
 .smart-scope-row {
-  min-height: 32px;
+  min-width: 0;
 }
 
 .smart-pill-group {
@@ -911,7 +906,10 @@ function addChecked(): void {
 
 .smart-shortcut-hint {
   font-family: var(--tool-font-mono);
-  font-size: 11.5px;
+  padding: 2px 6px;
+  font-size: 12px;
+  border: 1px solid var(--tool-wb-border);
+  border-radius: var(--tool-radius-sm);
   color: var(--tool-wb-text-muted, var(--el-text-color-placeholder));
 }
 
@@ -1037,6 +1035,11 @@ function addChecked(): void {
   flex: 0 0 auto;
   margin-left: auto;
   white-space: nowrap;
+}
+
+.guide-chip.recent-clear {
+  color: var(--tool-wb-text-secondary);
+  border-color: transparent;
 }
 
 .empty-guide {

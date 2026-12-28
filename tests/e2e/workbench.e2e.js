@@ -1388,6 +1388,20 @@ test('workbench: smart recent queries align with the hero card across geometry, 
           await setAppearance(language, theme)
           const context = `${scenario.name}/${viewport.width}x${viewport.height}/${language}/${theme}`
           const geometry = await collect()
+          const layout = await smart.locator('.smart-input').evaluate((card) => {
+            const bounds = (selector) => card.querySelector(selector).getBoundingClientRect()
+            const modes = bounds('[data-testid="smart-intent-group"]')
+            const submit = bounds('.smart-submit')
+            return {
+              radius: parseFloat(getComputedStyle(card).borderTopLeftRadius),
+              inset: bounds('textarea').left - card.getBoundingClientRect().left,
+              offset: Math.abs(modes.top + modes.height / 2 - submit.top - submit.height / 2),
+              bottomGap: card.getBoundingClientRect().bottom - submit.bottom
+            }
+          })
+          assert.ok(layout.radius <= layout.inset, context + ': input inside rounded corners')
+          assert.ok(layout.offset <= 1, context + ': modes and submit aligned')
+          assert.ok(layout.bottomGap <= 20, context + ': no unused row below submit')
           if (scenario.items.length === 0) {
             assert.ok(geometry.card, context + ': smart input card visible')
             assert.equal(geometry.recent, null, context + ': no recent queries block')
