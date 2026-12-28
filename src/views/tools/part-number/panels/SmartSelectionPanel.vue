@@ -183,12 +183,12 @@ const parseScopeLabel = computed(() =>
 const submitButtonLabel = computed(() => {
   if (props.intent === 'fuzzy') return t('materials.search')
   if (props.intent === 'parse') return t('materials.parse')
-  return t('materials.recognize-and-query')
+  return t('materials.query')
 })
 
 const inputPlaceholder = computed(() => {
   if (props.intent === 'fuzzy') {
-    return t('materials.enter-specifications-or-description-e-g-ctrl-enter-to-search', {
+    return t('materials.fuzzy-query-placeholder', {
       value: String(fuzzyCategoryLabel.value),
       value2: String(FUZZY_EXAMPLES[props.fuzzyCategory][0])
     })
@@ -198,12 +198,12 @@ const inputPlaceholder = computed(() => {
       props.parseCategory === 'auto'
         ? t('materials.any-category-suffix')
         : t('materials.in', { value: String(parseScopeLabel.value) })
-    return t('materials.enter-full-part-number-e-g-ctrl-enter-to-parse', {
+    return t('materials.parse-query-placeholder', {
       scopeHint: String(scopeHint),
       value: String(PARSE_EXAMPLES[props.parseCategory][0])
     })
   }
-  return t('materials.enter-full-part-number-specification-or-description-ctrl-enter-to')
+  return t('materials.smart-query-placeholder')
 })
 
 const activeExamples = computed<readonly string[]>(() => {
@@ -307,11 +307,11 @@ const canReportMissingSpec = computed(
 )
 
 function submit(): void {
-  if (!props.busy) emit('submit', input.value)
+  if (!props.busy && input.value.trim()) emit('submit', input.value)
 }
 
 function submitFromShortcut(event: Event): void {
-  if (acceptMaterialSubmitShortcut(event)) submit()
+  if (acceptMaterialSubmitShortcut(event, 'smart')) submit()
 }
 
 function runRecent(item: SmartRecentQuery): void {
@@ -438,7 +438,9 @@ function addChecked(): void {
             </div>
           </div>
           <div class="smart-actions">
-            <kbd v-if="input" class="smart-shortcut-hint" aria-hidden="true">Ctrl+Enter</kbd>
+            <span class="smart-shortcut-hint">
+              {{ t('materials.smart-shortcut', { action: submitButtonLabel }) }}
+            </span>
             <el-button type="primary" class="smart-submit" :loading="busy" @click="submit">
               {{ submitButtonLabel }}
             </el-button>
@@ -846,6 +848,7 @@ function addChecked(): void {
 }
 
 .smart-input-toolbar {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -905,12 +908,15 @@ function addChecked(): void {
 }
 
 .smart-shortcut-hint {
-  font-family: var(--tool-font-mono);
-  padding: 2px 6px;
   font-size: 12px;
-  border: 1px solid var(--tool-wb-border);
-  border-radius: var(--tool-radius-sm);
-  color: var(--tool-wb-text-muted, var(--el-text-color-placeholder));
+  color: var(--tool-wb-text-muted);
+  white-space: nowrap;
+}
+
+@container (width < 680px) {
+  .smart-shortcut-hint {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

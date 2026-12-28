@@ -195,12 +195,13 @@ export interface LocaleMessageValues {
   }
   'materials.copy-part-number-selection-result-panel': { value: string }
   'materials.copy-original-description': { value: string }
-  'materials.enter-specifications-or-description-e-g-ctrl-enter-to-search': {
+  'materials.smart-shortcut': { action: string }
+  'materials.fuzzy-query-placeholder': {
     value: string
     value2: string
   }
   'materials.in': { value: string }
-  'materials.enter-full-part-number-e-g-ctrl-enter-to-parse': { scopeHint: string; value: string }
+  'materials.parse-query-placeholder': { scopeHint: string; value: string }
   'materials.search-smart-selection-panel': { resolvedCategoryLabel: string }
   'materials.copy-submitted-input-smart-selection-panel': { submitted: string }
   'materials.keyword-search-smart-selection-panel': { fuzzyCategoryLabel: string }

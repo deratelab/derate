@@ -21,7 +21,7 @@ export function selectionModesCases(): void {
     }))
     const page = await mountPage()
     const smart = page.get('[data-testid="material-view-smart"]')
-    for (const label of ['辨识并查询', '解析']) {
+    for (const label of ['查询', '解析']) {
       if (label === '解析') await smart.get('[data-testid="smart-intent-parse"]').trigger('click')
       const input = smart.get('textarea[aria-label="智能选型输入"]')
       await input.setValue(pn)
@@ -54,7 +54,7 @@ export function selectionModesCases(): void {
     const smart = page.get('[data-testid="material-view-smart"]')
     const submit = async () => {
       await smart.get('textarea[aria-label="智能选型输入"]').setValue(pn)
-      await smart.findAll('button').find(b => b.text() === '辨识并查询')!.trigger('click')
+      await smart.findAll('button').find(b => b.text() === '查询')!.trigger('click')
     }
     const missing = '[data-testid="resistor-parse-missing"]'
     const copy = '[aria-label="复制标准描述"]'
@@ -74,7 +74,7 @@ export function selectionModesCases(): void {
     const view = materialSessionView(getMaterialService().workspace)
     const smart = page.get('[data-testid="material-view-smart"]')
     await smart.get('textarea[aria-label="智能选型输入"]').setValue('10kΩ')
-    await smart.findAll('button').find((button) => button.text() === '辨识并查询')!.trigger('click')
+    await smart.findAll('button').find((button) => button.text() === '查询')!.trigger('click')
     await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(1))
     view.smartMode.intent = 'parse'
     view.smartParseDraft.value = 'untouched'
@@ -91,7 +91,7 @@ export function selectionModesCases(): void {
     const page = await mountPage()
     const view = materialSessionView(getMaterialService().workspace)
     const smart = page.get('[data-testid="material-view-smart"]')
-    const submit = smart.findAll('button').find((button) => button.text() === '辨识并查询')!
+    const submit = smart.findAll('button').find((button) => button.text() === '查询')!
     for (const value of [1, 2, 3, 4, 5, 6, 3]) {
       await smart.get('textarea[aria-label="智能选型输入"]').setValue(value + 'kΩ')
       await submit.trigger('click')
@@ -170,7 +170,7 @@ export function selectionModesCases(): void {
 
     // 1. 智能选型自动识别 -> kind: 'smart'
     await textarea().setValue('0402 56kΩ ±5% 1/16W')
-    await smart.findAll('button').find((b) => b.text() === '辨识并查询')!.trigger('click')
+    await smart.findAll('button').find((b) => b.text() === '查询')!.trigger('click')
     await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(1))
     expect(mocks.computation.run.mock.calls[0][0].input).toEqual({
       kind: 'smart',
@@ -283,7 +283,7 @@ export function selectionModesCases(): void {
     mocks.computation.opaquePage.mockImplementation(async (_, offset, size) => facts.slice(offset, offset + size))
     const page = await mountPage()
     await page.get('textarea[aria-label="智能选型输入"]').setValue('MCU-PAGE')
-    await page.findAll('button').find(b => b.text() === '辨识并查询')!.trigger('click')
+    await page.findAll('button').find(b => b.text() === '查询')!.trigger('click')
     const items = () => page.findAll('[data-testid="opaque-catalog-item"]')
     await vi.waitFor(() => expect(items()).toHaveLength(20))
     await page.findAll('button').find(b => b.text() === '下一页参考资料')!.trigger('click')
@@ -339,7 +339,7 @@ export function selectionModesCases(): void {
     const smart = page.get('[data-testid="material-view-smart"]')
     const textarea = smart.get('textarea[aria-label="智能选型输入"]')
     await textarea.setValue('0402 1% 12k')
-    await smart.findAll('button').find((b) => b.text() === '辨识并查询')!.trigger('click')
+    await smart.findAll('button').find((b) => b.text() === '查询')!.trigger('click')
     await vi.waitFor(() => expect(smart.find('[data-testid="candidate-results"]').exists()).toBe(true))
 
     // 自动识别提交后输入框保留原文

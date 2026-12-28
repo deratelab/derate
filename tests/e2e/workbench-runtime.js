@@ -24,7 +24,7 @@ module.exports = async function verifyRuntime(page, receipt) {
     await query.fill(
       i === 0 ? '贴片电阻-1.1K/±1%/0201/1/20W' : '电阻,29.4Kohm,1%,0201,50mW,25V,RCO201FR-0729K4L'
     )
-    await smart.getByRole('button', { name: '辨识并查询', exact: true }).click()
+    await smart.getByRole('button', { name: '查询', exact: true }).click()
     if (i % 10 === 0) console.log('Runtime smart submission', i + 1)
     await page.waitForFunction(
       (count) =>
