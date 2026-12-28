@@ -217,11 +217,10 @@ fn verify_acl_entries(bytes: &[u8], count: u32, sid: &str) -> Result<()> {
                 // Copy to aligned fixed storage before calling the existing
                 // Windows SID conversion helper, including for byte fixtures.
                 let mut aligned_sid = [0u32; 17];
-                for (word, chunk) in aligned_sid
-                    .iter_mut()
-                    .zip(principal[..8 + 4 * count].chunks_exact(4))
-                {
-                    *word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                let (words, remainder) = principal[..8 + 4 * count].as_chunks::<4>();
+                debug_assert!(remainder.is_empty());
+                for (word, chunk) in aligned_sid.iter_mut().zip(words) {
+                    *word = u32::from_le_bytes(*chunk);
                 }
                 let principal = sid_string(aligned_sid.as_mut_ptr().cast())?;
                 if !acceptable_write_principal(&principal, sid, mask) {

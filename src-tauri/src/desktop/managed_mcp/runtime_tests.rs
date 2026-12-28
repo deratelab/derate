@@ -52,11 +52,13 @@ impl Drop for Scratch {
         ] {
             let file = self.root.join(name);
             if file.exists() {
-                fs::remove_file(file).unwrap();
+                super::super::tests::retry_fixture_removal(|| fs::remove_file(&file))
+                    .unwrap_or_else(|error| panic!("could not remove fixture {name}: {error}"));
             }
         }
-        fs::remove_dir(self.root.join("mcp")).unwrap();
-        fs::remove_dir(&self.root).unwrap();
+        super::super::tests::retry_fixture_removal(|| fs::remove_dir(self.root.join("mcp")))
+            .unwrap();
+        super::super::tests::retry_fixture_removal(|| fs::remove_dir(&self.root)).unwrap();
     }
 }
 fn error<T>(value: RuntimeResult<T>) -> &'static str {
@@ -298,6 +300,7 @@ fn exact_local_node_runs_bounded_real_protocol_without_grant() {
         .unwrap();
     assert!(major >= MIN_NODE_MAJOR, "{verified_version}");
     assert_eq!(fs::read(fixture.script()).unwrap(), script);
+    drop(runtime);
 }
 
 #[test]
