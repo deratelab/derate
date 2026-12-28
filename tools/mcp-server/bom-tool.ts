@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import { BusinessEngine, type BusinessRunView } from '@/features/materials/engine'
 import type { BusinessBomInput } from '@/features/materials/part-number/input-understanding'
 import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
+import { assemblyColumnRole, assessPlacement } from '@/features/materials/part-number/bom-placement'
 import { resolveBomFieldRole } from '@/features/materials/part-number/bom-field-roles'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
 import { createAllEnabledPolicySnapshot, resolveManufacturerId } from '@/domain/part-number/manufacturer-policy'
@@ -93,7 +94,7 @@ function recordView(view:BusinessRunView,input:BusinessBomInput,facts:BusinessFa
   const intent=typeof e.inputIntent==='object'&&e.inputIntent!==null?e.inputIntent as Dict:{}
   const category=view.request?.category??(typeof intent.category==='string'&&categories.includes(intent.category as PartCategory)?intent.category as PartCategory:null)
   const pns = new Set<string>()
-  for(const values of [e.sourcePartNumbers,intent.sourcePartNumbers]) {
+  for(const values of [e.explicitSourcePartNumbers]) {
     if(Array.isArray(values))for(const v of values)if(typeof v==='string'&&v.trim())pns.add(v)
   }
   if(view.request?.exactPartNumber)pns.add(view.request.exactPartNumber)
@@ -154,8 +155,23 @@ export async function bomTool(args:Dict,context:ToolContext,read:(request:Catalo
   const engine=new BusinessEngine(materialRules)
   const policy=createAllEnabledPolicySnapshot()
   const rows:Row[]=[]
-  for (const [index,source] of input.rows.entries()) {
+  for (const [index,original] of input.rows.entries()) {
     guard(context)
+    let source = original
+    if (original.context === 'STRUCTURED_BOM_FIELDS') {
+      const placementFields = original.fields.flatMap(field => {
+        const role = assemblyColumnRole(field.name)
+        return role ? [{role,value:field.value}] : []
+      })
+      const placement = assessPlacement(placementFields)
+      if (placement.excluded || placement.ambiguous) {
+        rows.push({rowNumber:index+1,view:{category:original.category??null,intent:null,blocked:true,
+          diagnostics:[placement.ambiguous?'PLACEMENT_STATE_AMBIGUOUS':'PLACEMENT_EXCLUDED'],total:0,checked:0,complete:true},
+          explicitKeys:[],explicitUnmapped:0,unidentified:false,candidates:[]})
+        continue
+      }
+      source = {...original,fields:original.fields.filter(field=>!assemblyColumnRole(field.name))}
+    }
     const id=randomUUID()
     try{
       const view=await engine.run({id,input:{kind:'bom',input:source},facts:[],policy,preferredManufacturers:[],

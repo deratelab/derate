@@ -4,6 +4,9 @@ import { shallowMount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { locale, setLocale } from '@/composables/useLocale'
 import { matchNotice, pendingReason, publicationNotice, stoppedNotice } from '@/views/tools/part-number/panels/bomMessages'
+import BomImportDialog from '@/views/tools/part-number/BomImportDialog.vue'
+import { previewBomColumns } from '@/features/materials/files/bom-columns'
+import { parseImport } from '@/features/materials/files/parser'
 import BomMatchPanel from '@/views/tools/part-number/panels/BomMatchPanel.vue'
 import SelectionResultPanel from '@/views/tools/part-number/panels/SelectionResultPanel.vue'
 import { emptyWorkbenchSnapshot } from '@/features/materials/workbench-session'
@@ -138,4 +141,23 @@ it('omits the hidden-column warning list when no selection carries a DCR warning
   try {
     expect(wrapper.find('.selection-warning').exists()).toBe(false)
   } finally { wrapper.unmount() }
+})
+
+
+it('keeps duplicate critical columns open and accepts visible Comment Notes without toggling', async () => {
+  const sheet = await parseImport(new TextEncoder().encode('MPN,MPN,Notes,Comment,Fitted\nA,B,first,second,DNP'), 'csv')
+  const wrapper = shallowMount(BomImportDialog, {
+    props: {request:{stage:'columns',columns:previewBomColumns(sheet),resolve:vi.fn()}},
+    global:{stubs:{ElDialog:{template:'<div><slot/><slot name="footer"/></div>'},ElButton:{template:'<button><slot/></button>'}}}
+  })
+  try {
+    expect(wrapper.get('[data-testid="bom-import-column-conflict"]').text()).toContain('MPN (#1)')
+    expect(wrapper.get('[data-testid="bom-import-column-conflict"]').text()).toContain('MPN (#2)')
+    await wrapper.get('[data-testid="bom-import-confirm"]').trigger('click')
+    expect(wrapper.emitted('columns')).toBeUndefined()
+    await wrapper.findAll('select')[1].setValue('unknown')
+    expect(wrapper.find('[data-testid="bom-import-column-conflict"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="bom-import-confirm"]').trigger('click')
+    expect(wrapper.emitted('columns')?.[0]?.[0]).toMatchObject({0:'manufacturerPartNumber',1:'unknown',2:'remark',3:'remark',4:'assemblyInclude'})
+  } finally {wrapper.unmount()}
 })

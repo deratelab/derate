@@ -1407,8 +1407,10 @@ it.each(['smart', 'text', 'bom'] as const)('respects source ownership before sup
     const view = await engine.run({ ...defaults, id: state, input, facts, catalogRules: projection.rules }, { aborted: false })
     expect(view.blocked).toBe(false)
     expect(view.request?.coreValue).toBe(10000)
-    expect(view.request?.capability.power, state).toBe(state === 'absent' || state === 'other-maker' ? 0.0625 : undefined)
-    if (state === 'tombstone' || state === 'conflict') {
+    expect(view.request?.capability.power, state).toBe(state === 'absent' ? 0.0625 : undefined)
+    // An other-maker tombstone does not globally suppress rules, but bare source identity
+    // is unresolved; do not supplement from a decoded vendor without explicit evidence.
+    if (state === 'tombstone' || state === 'conflict' || state === 'other-maker') {
       expect(view.request?.package).toBeUndefined()
       expect(view.request?.capability.tolerance).toBeUndefined()
       expect(view.diagnostics).toContainEqual(expect.objectContaining({ kind: 'UNVERIFIED_SOURCE_PN' }))

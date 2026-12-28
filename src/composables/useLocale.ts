@@ -34,6 +34,7 @@ export type LocaleMessageKey = {
 }[Namespace]
 
 export interface LocaleMessageValues {
+  'materials.import-duplicate-column-role': { columns: string }
   'calculator.adopt-standard-value': { series: string; value: string }
   'calculator.full-scale-sense-with-error': { value: string; error: string }
   'calculator.valid-field-required': { label: string }

@@ -63,6 +63,13 @@
     "return-to-part-selection": "返回物料选型"
   },
   "materials": {
+    "source-identity-review": "料号身份或规格待核验，请检查来源和候选。",
+    "footprint-review": "封装未能识别，请核对原始尺寸。",
+    "placement-review": "装配状态待确认，请核对装配列。",
+    "assembly-inclusion-column": "装配状态（是/否）",
+    "assembly-exclusion-column": "不装配标记（DNP/DNF）",
+    "comment-role-confirmation": "Comment 默认作为备注；确认当前映射或选择其他用途。",
+    "import-duplicate-column-role": "以下列映射到同一关键用途，请调整：{columns}",
     "linkage-unsupported-passive": "仅电阻、电容、电感候选支持带回计算器。",
     "linkage-slot-category-mismatch": "候选品类与计算器元件槽位不匹配。",
     "linkage-refresh-catalog": "器件库已变更，请刷新并重新匹配后再带回计算器。",

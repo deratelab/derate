@@ -63,6 +63,13 @@
     "return-to-part-selection": "Return to part selection"
   },
   "materials": {
+    "source-identity-review": "Review the part number identity or specifications against the source and candidates.",
+    "footprint-review": "Footprint unresolved. Check the original dimensions.",
+    "placement-review": "Review the assembly status in the placement columns.",
+    "assembly-inclusion-column": "Assembly status (fitted/not fitted)",
+    "assembly-exclusion-column": "Do-not-populate flag (DNP/DNF)",
+    "comment-role-confirmation": "Comment defaults to Notes. Confirm this mapping or choose another role.",
+    "import-duplicate-column-role": "These columns share a critical role. Adjust the mapping: {columns}",
     "linkage-unsupported-passive": "Only resistor, capacitor and inductor candidates can be brought back to the calculator.",
     "linkage-slot-category-mismatch": "The candidate category does not match the calculator component slot.",
     "linkage-refresh-catalog": "The component catalog changed. Refresh and match again before bringing the part back.",

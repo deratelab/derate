@@ -9,7 +9,7 @@ import {
   type PreparedBusinessInput
 } from './part-number/input-understanding'
 import { parsedBusinessCandidate, parsedBusinessFact } from './part-number/candidate-sources'
-import type { BusinessFact } from './part-number/candidate-evaluation'
+import { compareSubmittedSource, type BusinessFact } from './part-number/candidate-evaluation'
 import {
   sameInterpretation,
   type BusinessParseMatch,
@@ -17,6 +17,9 @@ import {
 } from '@/domain/part-number/rule-core'
 import {
   resolveManufacturerId,
+  isManufacturerEnabled,
+  type ManufacturerPolicySnapshot,
+  isComparisonCompatible,
   type CandidateRequest,
   type PartCategory,
   type RuleRegistry,
@@ -30,6 +33,7 @@ import type { SpecUnderstanding } from './part-number/spec-understanding-core'
 import type { BusinessRun } from './engine'
 import type { CatalogFactIndex } from './engine-pool-store'
 import { findCatalogTombstonesForMpn } from './engine-candidate-assembly'
+import { lifecycleAllowsAutoRecommendation } from '@/features/catalog-records/record-facts'
 import { localCatalogPartKey, trimCatalogMpn } from '@/features/catalog-records/local-catalog'
 import {
   localCatalogRuleConflict,
@@ -212,27 +216,76 @@ function resolveSource(
   rules: LocalCatalogRules | undefined,
   explicit: SpecUnderstanding['sourceManufacturer'],
   pn: string,
-  result: BusinessParseResult
+  result: BusinessParseResult,
+  submitted: CandidateRequest | null,
+  policy: ManufacturerPolicySnapshot
 ) {
-  if (explicit && !explicit.id) return null
-  if (result.status !== 'matched' && result.status !== 'unknown') return null
-  const match = result.matches[0]
-  const decoded = match && resolveManufacturerId(match.manufacturer, match.category)
-  if (match && (!decoded || (explicit && decoded !== explicit.id))) return null
-  const maker = explicit?.id ?? decoded
   const exact = trimCatalogMpn(pn)
-  const rows = (index.catalogParts.get(exact) ?? []).filter(
-    ({ fact }) => !maker || fact.entry.localCatalog?.manufacturerSlug === maker
-  )
+  const candidates = index.catalogParts.get(exact) ?? []
+  const tombstones = findCatalogTombstonesForMpn(rules, exact)
+  // An explicit spelling may identify a catalog vendor beyond the bundled rule providers.
+  const namedMakers =
+    explicit && !explicit.id
+      ? [
+          ...new Set(
+            candidates
+              .filter(
+                ({ fact }) =>
+                  fact.entry.manufacturer.toLowerCase() === explicit.raw.toLowerCase() ||
+                  fact.entry.localCatalog?.manufacturerSlug.toLowerCase() ===
+                    explicit.raw.toLowerCase()
+              )
+              .map(({ fact }) => fact.entry.localCatalog?.manufacturerSlug)
+          )
+        ]
+      : []
+  const inferredCategory = submitted?.category ?? result.matches[0]?.category
+  const explicitMaker =
+    explicit?.id ??
+    (explicit && inferredCategory ? resolveManufacturerId(explicit.raw, inferredCategory) : null) ??
+    (namedMakers.length === 1 ? namedMakers[0] : undefined)
+  if (explicit && !explicitMaker) return null
   if (
-    findCatalogTombstonesForMpn(rules, exact).some(
-      (item) => !maker || item.manufacturerSlug === maker
-    )
+    !explicitMaker &&
+    new Set([
+      ...candidates.map(({ fact }) => fact.entry.localCatalog?.manufacturerSlug),
+      ...tombstones.map((item) => item.manufacturerSlug)
+    ]).size > 1
   )
     return null
+  const matches = explicitMaker
+    ? result.matches.filter(
+        (item) => resolveManufacturerId(item.manufacturer, item.category) === explicitMaker
+      )
+    : result.matches
+  if (matches.some((item) => !sameInterpretation(matches[0], item))) return null
+  if (!explicitMaker && result.status !== 'matched' && result.status !== 'unknown') return null
+  const match = matches[0]
+  const decoded = match && resolveManufacturerId(match.manufacturer, match.category)
+  if (match && !decoded) return null
+  // A same-spelling record owned by another vendor must not be silently replaced by a
+  // decoded rule when the user did not identify the manufacturer.
+  if (
+    !explicitMaker &&
+    decoded &&
+    (candidates.some(({ fact }) => fact.entry.localCatalog?.manufacturerSlug !== decoded) ||
+      tombstones.some((item) => item.manufacturerSlug !== decoded))
+  )
+    return null
+  const maker = explicitMaker ?? decoded
+  const rows = candidates.filter(
+    ({ fact }) => !maker || fact.entry.localCatalog?.manufacturerSlug === maker
+  )
+  if (tombstones.some((item) => !maker || item.manufacturerSlug === maker)) return null
   if (!rows.length) {
-    if (!maker || !match || rules?.ownedKeys.includes(localCatalogPartKey(maker, exact)))
+    if (
+      !maker ||
+      !match ||
+      result.status !== 'matched' ||
+      rules?.ownedKeys.includes(localCatalogPartKey(maker, exact))
+    )
       return null
+    if (explicitMaker && decoded !== explicitMaker) return null
     return undefined
   }
   const { fact } = rows[0]
@@ -269,7 +322,23 @@ function resolveSource(
       voltage: category === 'mlcc' ? positive('ratedVoltageV') : undefined
     }
   }
-  return { request, catalogKey: localCatalog!.partKey }
+  const { comparison, conflicts } = compareSubmittedSource(submitted, fact)
+  const owner = fact.entry.catalogPreferenceId
+  const compatible =
+    (!owner || isManufacturerEnabled(policy, category, owner)) &&
+    lifecycleAllowsAutoRecommendation(fact.entry) &&
+    (!submitted ||
+      Boolean(
+        comparison &&
+          isComparisonCompatible(comparison) &&
+          (!comparison.voltageReference || comparison.voltageReference.status === 'satisfied')
+      ))
+  return {
+    request,
+    catalogKey: localCatalog!.partKey,
+    ...(compatible ? { identity: fact.identity } : {}),
+    conflicts
+  }
 }
 
 export function routeBusinessInput(
@@ -300,7 +369,9 @@ export function routeBusinessInput(
           run.catalogRules,
           initial.understanding.sourceManufacturer,
           pn,
-          result
+          result,
+          initial.request,
+          run.policy
         ),
       withinBudget
     )
@@ -392,15 +463,27 @@ export function routeBusinessInput(
     request = prepared.request
     explicitlySubmittedFields = submittedSpecFields(prepared.understanding.fieldOrigins)
     blocked = prepared.blocked
-    diagnostics = prepared.understanding.diagnostics
+    diagnostics = [
+      ...prepared.understanding.diagnostics,
+      ...(prepared.placement?.ambiguous
+        ? [{ kind: 'PLACEMENT_STATE_AMBIGUOUS' }]
+        : prepared.placement?.excluded
+          ? [{ kind: 'PLACEMENT_EXCLUDED' }]
+          : [])
+    ]
     ruleEvidence = [...prepared.ruleEvidence]
     inputEvidence = {
       ...understandingEvidence(prepared.understanding),
       supplementation,
+      explicitSourcePartNumbers: prepared.explicitSourcePns,
+      ...(prepared.footprintUnresolved ? { footprintUnresolved: true } : {}),
       inputIntent: prepared.intent,
       classification: prepared.classification,
       symbolRoles: prepared.symbolRoles,
-      requestVersion: prepared.requestVersion
+      requestVersion: prepared.requestVersion,
+      ...(prepared.automaticSourceIdentity !== undefined
+        ? { automaticSourceIdentity: prepared.automaticSourceIdentity }
+        : {})
     }
   } else if (input.kind === 'text' || input.kind === 'smart') {
     prepared = prepareBusinessText(input.text, { facts: run.facts, fixedCategory: input.category })
@@ -435,9 +518,13 @@ export function routeBusinessInput(
       inputEvidence = {
         ...understandingEvidence(prepared.understanding),
         inputIntent: prepared.intent,
+        explicitSourcePartNumbers: prepared.explicitSourcePns,
         classification: prepared.classification,
         symbolRoles: prepared.symbolRoles,
-        requestVersion: prepared.requestVersion
+        requestVersion: prepared.requestVersion,
+        ...(prepared.automaticSourceIdentity !== undefined
+          ? { automaticSourceIdentity: prepared.automaticSourceIdentity }
+          : {})
       }
       if (prepared.intent.kind === 'KeywordSearchIntent') {
         mode = 'text'

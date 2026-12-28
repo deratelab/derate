@@ -1,3 +1,5 @@
+import { bomRowReviewIssues } from '@/features/materials/bom-row-review'
+import { placementPreventsSelection } from '@/features/materials/part-number/bom-placement'
 import { categoryText } from './materialPresentation'
 import { t } from '@/composables/useLocale'
 import { edaReviewTable, type AuditedEdaRow } from '@/features/materials/files/eda-bom'
@@ -100,9 +102,10 @@ export function useBomSelection(
         const lastRun = row.lastRun
         const running = jobs.has(row.id)
         const eda = row.source.eda as { excluded: boolean; issues: readonly string[] } | undefined
+        const issues = bomRowReviewIssues(row)
         const status = eda?.excluded
           ? t('materials.bom-status-dnp')
-          : !lastRun && eda?.issues.length
+          : !running && (!lastRun || lastRun.state === 'completed') && issues.length
             ? t('materials.bom-status-review')
             : running
               ? t('materials.bom-status-running')
@@ -139,14 +142,19 @@ export function useBomSelection(
           : null
         const pending =
           !eda?.excluded &&
-          (selection?.trust !== 'catalog-verified' || hasRunWarning || Boolean(dcrWarning))
+          (selection?.trust !== 'catalog-verified' ||
+            hasRunWarning ||
+            issues.length > 0 ||
+            Boolean(dcrWarning))
         const recorded = bomRowReasons.value[row.id]
         const rowReason =
           recorded && recorded.runId === lastRun?.id
             ? recorded.issue
             : typeof lastRun?.summary.reason === 'string'
               ? { reason: lastRun.summary.reason }
-              : undefined
+              : issues.length
+                ? { reason: issues[0] }
+                : undefined
         return {
           id: row.id,
           ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
@@ -163,11 +171,12 @@ export function useBomSelection(
           selectionIdentity: selection?.fact.identity ?? '',
           selectionTrust: selection?.trust ?? null,
           trustTone:
-            !category || eda?.issues.length || hasRunWarning ? 'warning' : selectionTone(selection),
+            !category || issues.length || hasRunWarning ? 'warning' : selectionTone(selection),
           matchedDescription: selection ? buildEntrySummary(selection.fact.entry) : '',
           candidateCount: run && lastRun?.id === run.id ? run.availableCount : 0,
           hasSelection: Boolean(selection),
-          canRun: Boolean(row.source.input)
+          canRun: Boolean(row.source.input),
+          placementBlocked: placementPreventsSelection(row.source)
         }
       })
   })
@@ -354,10 +363,11 @@ export function useBomSelection(
             )
             return
           }
+          const columns = mapped ? undefined : previewBomColumns(result.sheet, layout?.preset)
           const needsReview =
-            mapped || previewBomColumns(result.sheet).some((column) => column.ambiguous)
+            mapped || columns?.some((column) => column.ambiguous || column.requiresConfirmation)
           const roles = needsReview
-            ? await confirmBomColumns(result.sheet, layout?.preset)
+            ? await confirmBomColumns(result.sheet, layout?.preset, columns)
             : undefined
           if (roles === null || !isSessionCurrent()) return
           const ids = await application.importSheet(
@@ -499,6 +509,7 @@ export function useBomSelection(
           return [
             {
               ...eda,
+              issues: bomRowReviewIssues(row),
               cells: row.source.cells as AuditedEdaRow['cells'],
               rowNumber: row.source.rowNumber,
               artifactId: row.source.artifactId,

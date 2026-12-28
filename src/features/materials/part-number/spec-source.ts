@@ -1,4 +1,5 @@
 import { normalizeLabelKey } from '@/shared/labels'
+import { resolveBomFieldRole } from './bom-field-roles'
 import {
   CATEGORY_SYNONYMS,
   isTcrLabel,
@@ -61,6 +62,44 @@ const SOURCE_NOTE_LABELS: ReadonlySet<string> = new Set(['创新料号', '厂商
 
 /** 注记内容：`标签 : 值`（分隔符 `:`／`：`，允许边界空白） */
 const NOTE_LABELED = /^\s*([^\s:：]+)\s*[:：]\s*(.+?)\s*$/
+
+const isSourceLabel = (label: string) =>
+  SOURCE_NOTE_LABELS.has(normalizeLabelKey(label)) ||
+  resolveBomFieldRole(label) === 'manufacturerPartNumber'
+
+/** Explicit source declarations, also outside brackets. A delimited list is not a single target. */
+export function declaredSourcePartNumbers(raw: string): string[] {
+  const found: string[] = []
+  for (const separator of raw.matchAll(/[:：=]/g)) {
+    const at = separator.index!
+    // Match a bounded suffix before the separator, allowing known multiword header aliases.
+    const preceding = raw
+      .slice(Math.max(0, at - 80), at)
+      .trimEnd()
+      .split(/[\s:：=(),;，；（）]+/)
+    const label = [3, 2, 1].some(
+      (words) => preceding.length >= words && isSourceLabel(preceding.slice(-words).join(' '))
+    )
+    if (!label) continue
+    let tail = raw.slice(at + 1).trimStart()
+    const first = /^[^\s,;，；、()（）:：=]+/.exec(tail)?.[0]
+    if (!first) continue
+    found.push(first)
+    tail = tail.slice(first.length)
+    while (tail) {
+      const next = /^\s*[,;，；、]\s*([^\s,;，；、()（）:：=]+)/.exec(tail)
+      if (
+        !next ||
+        (!isPnLikeAtom(next[1]) && !/^\d{6,}$/.test(next[1])) ||
+        /^\s*[:：=]/.test(tail.slice(next[0].length))
+      )
+        break
+      found.push(next[1])
+      tail = tail.slice(next[0].length)
+    }
+  }
+  return found
+}
 
 /**
  * 共享层括号来源注记分段。
@@ -166,11 +205,7 @@ export function extractSourceNotes(
     }
     const labeled = inner.match(NOTE_LABELED)
     if (labeled && isTcrLabel(labeled[1])) resistorTcrReplacements.set(start, ` ${inner} `)
-    if (
-      labeled &&
-      SOURCE_NOTE_LABELS.has(normalizeLabelKey(labeled[1])) &&
-      isPnLikeAtom(labeled[2].trim())
-    ) {
+    if (labeled && isSourceLabel(labeled[1]) && isPnLikeAtom(labeled[2].trim())) {
       const value = labeled[2].trim()
       const confirmed =
         parsePartNumber !== null &&
@@ -201,8 +236,7 @@ export function extractSourceNotes(
           parsePartNumber && (parsePartNumber(value) !== null || findEntry(entries, value) !== null)
       )
       const unknownPnTokens = pnTokens.filter((value) => !confirmedPnTokens.includes(value))
-      const explicitSourceLabel =
-        labeled !== null && SOURCE_NOTE_LABELS.has(normalizeLabelKey(labeled[1]))
+      const explicitSourceLabel = labeled !== null && isSourceLabel(labeled[1])
       segments.push({
         start,
         end,

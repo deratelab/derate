@@ -48,6 +48,7 @@ export interface BomRowView {
   candidateCount: number
   hasSelection: boolean
   canRun: boolean
+  placementBlocked?: boolean
 }
 
 export interface BomCandidateOption {

@@ -187,8 +187,11 @@ function selectedLabelOf(row: BomRowView): string {
   const found = optionsOf(row.id).find((item) => item.identity === row.selectionIdentity)
   return found?.label || row.matchedPartNumber || ''
 }
+const candidatePlacementBlocked = computed(() =>
+  props.rows.some((row) => row.id === props.candidateRowId && row.placementBlocked)
+)
 function onTargetChange(row: BomRowView, value: string): void {
-  if (!value) return
+  if (!value || row.placementBlocked || !row.canRun) return
   const option = optionsOf(row.id).find((item) => item.identity === value)
   if (option) emit('apply-candidate', row.id, option.identity)
   else emit('manual-apply', row.id, value)
@@ -417,6 +420,7 @@ function onTargetChange(row: BomRowView, value: string): void {
                 <div class="bom-target-select-wrap wb-tabular">
                   <el-select
                     :model-value="row.selectionIdentity || ''"
+                    :disabled="row.placementBlocked || !row.canRun"
                     popper-class="bom-target-popper"
                     filterable
                     allow-create
@@ -511,7 +515,7 @@ function onTargetChange(row: BomRowView, value: string): void {
               size="small"
               link
               type="primary"
-              :disabled="busy || !row.canRun"
+              :disabled="busy || !row.canRun || row.placementBlocked"
               @click="emit('auto-row', row.id)"
               >{{ t('materials.auto-select') }}</el-button
             >
@@ -548,7 +552,9 @@ function onTargetChange(row: BomRowView, value: string): void {
         </p>
         <CandidateResults
           :rows="candidateRun.rows"
-          @add="emit('add', $event)"
+          :selectable="!candidatePlacementBlocked"
+          :allow-add="!candidatePlacementBlocked"
+          @add="!candidatePlacementBlocked && emit('add', $event)"
           @detail="emit('detail', $event)"
           @toggle="emit('toggle', $event)"
         />

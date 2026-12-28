@@ -1,4 +1,5 @@
 import { equal } from '@/shared/immutable'
+import { normalizeSize, normalizeToleranceKey } from '@/shared/units'
 /** Raw evidence -> Intent -> controlled decode -> one staged request owner. */
 import {
   createLexicalSpecUnderstandingCore,
@@ -12,6 +13,8 @@ import { createCatalogContext } from './catalog-context'
 import {
   CATEGORY_SYNONYMS,
   normalizeQueryTokenSpans,
+  normalizeDielectricKey,
+  resolveManufacturerId,
   specFromInductorFormFields,
   specFromMlccFormFields,
   specFromResistorFormFields,
@@ -21,10 +24,13 @@ import {
   type PartCategory,
   type ResistorFormFields,
   type RuleRegistry,
-  type SpecScoreField
+  type SpecScoreField,
+  type ReferenceReason,
+  matchesCoreValue
 } from '@/domain/part-number'
 import type { BusinessParseResult } from '@/domain/part-number/rule-core'
-import type { BusinessFact } from './candidate-evaluation'
+import { compareSubmittedSource, type BusinessFact } from './candidate-evaluation'
+import { parsedBusinessFact } from './candidate-sources'
 import { projectResistorParams, projectResistorRequest } from './categories/resistor/projection'
 import { projectInductorParams, projectInductorRequest } from './categories/inductor/projection'
 import { projectMlccParams, projectMlccRequest } from './categories/mlcc/projection'
@@ -36,6 +42,10 @@ import {
 } from './input-context-core'
 import { collectCategorySignalsWithParser } from './category-signals'
 import { createBomInputAssembler } from './bom-input'
+import { resolveBomFieldRole } from './bom-field-roles'
+import { sizedFootprint } from './bom-footprint'
+import { assemblyColumnRole, assessPlacement } from './bom-placement'
+import { declaredSourcePartNumbers } from './spec-source'
 import { createRowTokens, categoryDelimitedValue, isPotentialSourcePnAtom } from './search-query'
 const core = createLexicalSpecUnderstandingCore()
 const bomAssembler = createBomInputAssembler(core.isKnownSourceWord, core.recognizeAttribute)
@@ -88,6 +98,12 @@ export interface PreparedBusinessInput {
   readonly classification: InputClassification | null
   readonly request: CandidateRequest | null
   readonly sourcePns: readonly string[]
+  readonly explicitSourcePns: readonly string[]
+  readonly footprintUnresolved?: boolean
+  readonly placement?: ReturnType<typeof assessPlacement>
+  readonly catalogSourcePns?: readonly string[]
+  /** Undefined: specification-only; null: source needs review; string: exact trusted fact. */
+  readonly automaticSourceIdentity?: string | null
   readonly ruleEvidence: readonly BusinessParseResult[]
   readonly blocked: boolean
   readonly identityAmbiguous?: boolean
@@ -123,7 +139,8 @@ function prepare(
   raw: string,
   options: SpecUnderstandingOptions,
   declaredSources: readonly string[] = [],
-  row = createRowTokens(options.catalog.entries)
+  row = createRowTokens(options.catalog.entries),
+  standaloneBomIdentity = false
 ): PreparedBusinessInput {
   let understanding = core.understandSpecInput(raw, options, row)
   const tokens = normalizeQueryTokenSpans(raw)
@@ -139,14 +156,29 @@ function prepare(
   )
   const sourceCandidate = (token: string) =>
     !invalidFieldTokens.has(token) && isPotentialSourcePnAtom(token, options.catalog.entries)
+  const explicitlyLabeled = declaredSourcePartNumbers(raw)
   const sourcePns = [
     ...new Set([
       ...declaredSources,
+      ...explicitlyLabeled,
       ...understanding.allSourcePartNumbers,
       ...tokens.map((token) => token.text).filter(sourceCandidate)
     ])
   ]
   const exact = trimCatalogMpn(raw)
+  const explicitSourcePns = [
+    ...new Set([
+      ...declaredSources,
+      ...explicitlyLabeled,
+      ...understanding.unverifiedSourcePns
+        .filter((note) => note.from === 'labeled-note' && note.label)
+        .map((note) => note.value),
+      // A standalone number in a BOM row is a target, not a remark embedded in a specification.
+      ...(standaloneBomIdentity && sourceCandidate(exact) && understanding.fieldOrigins.length === 0
+        ? [exact]
+        : [])
+    ])
+  ]
   const target =
     !options.bomContext &&
     (sourceCandidate(exact) || /^\d{6,}$/.test(exact)) &&
@@ -221,6 +253,11 @@ function prepare(
     classification: null,
     request: understanding.request,
     sourcePns,
+    explicitSourcePns,
+    catalogSourcePns: sourcePns.filter((pn) =>
+      options.catalog.byPartNumber(pn).some((entry) => entry.localCatalog !== undefined)
+    ),
+    ...(explicitSourcePns.length ? { automaticSourceIdentity: null } : {}),
     ruleEvidence: [],
     blocked: understanding.blocked,
     requestVersion: 1,
@@ -258,8 +295,34 @@ export function prepareBusinessBom(
       : input.text.length > 16384
   )
     throw new Error('input-limit')
+  let footprintUnresolved = false
+  const placement =
+    input.context === 'STRUCTURED_BOM_FIELDS'
+      ? assessPlacement(
+          input.fields.flatMap((field) => {
+            const role = assemblyColumnRole(field.name)
+            return role ? [{ role, value: field.value }] : []
+          })
+        )
+      : undefined
+  // Preserve original source fields in the returned intent/source. Only canonical footprint evidence
+  // may contribute a package constraint. The unresolved original remains available for review.
+  const normalized =
+    input.context === 'STRUCTURED_BOM_FIELDS'
+      ? {
+          ...input,
+          fields: input.fields.flatMap((field) => {
+            if (assemblyColumnRole(field.name)) return []
+            if (resolveBomFieldRole(field.name) !== 'package' || !field.value.trim()) return [field]
+            const size = sizedFootprint(field.value.trim())
+            if (size) return [{ ...field, value: size }]
+            footprintUnresolved = true
+            return []
+          })
+        }
+      : input
   const assembled = bomAssembler.prepareBomUnderstandingInput(
-    input.context === 'STRUCTURED_BOM_FIELDS' ? input.fields : undefined,
+    normalized.context === 'STRUCTURED_BOM_FIELDS' ? normalized.fields : undefined,
     input.context === 'FULL_BOM_ROW' ? input.text : ''
   )
   const catalog = entriesOf(options.facts)
@@ -272,12 +335,23 @@ export function prepareBusinessBom(
       bomContext: { ...assembled.input, fieldSpans: assembled.fieldSpans }
     },
     assembled.input.sourcePns,
-    row
+    row,
+    input.context === 'FULL_BOM_ROW'
   )
+  const noteOnly = new Set<string>()
+  if (input.context === 'STRUCTURED_BOM_FIELDS') {
+    const tokensOf = (role: 'remark' | 'description') =>
+      input.fields
+        .filter((field) => resolveBomFieldRole(field.name) === role)
+        .flatMap((field) => normalizeQueryTokenSpans(field.value).map((token) => token.text))
+    const otherSource = new Set([...tokensOf('description'), ...preliminary.explicitSourcePns])
+    for (const token of tokensOf('remark')) if (!otherSource.has(token)) noteOnly.add(token)
+  }
+  const sourcePns = preliminary.sourcePns.filter((pn) => !noteOnly.has(pn))
   const category = input.category ?? preliminary.intent.category
   const classification = category
     ? classifyInputWithResolver(
-        { ...input, category },
+        { ...normalized, category },
         catalog,
         (text, declared) => {
           const detected = collectCategorySignalsWithParser(text, () => null)[0]?.category ?? null
@@ -295,16 +369,46 @@ export function prepareBusinessBom(
   const request =
     preliminary.request ??
     (category && classification ? projectClassificationRequest(category, classification) : null)
+  const manufacturers =
+    input.context === 'STRUCTURED_BOM_FIELDS'
+      ? [
+          ...new Set(
+            input.fields
+              .filter(
+                (field) => resolveBomFieldRole(field.name) === 'manufacturer' && field.value.trim()
+              )
+              .map((field) => field.value.trim())
+          )
+        ]
+      : []
   return {
     ...preliminary,
+    sourcePns,
+    catalogSourcePns: preliminary.catalogSourcePns?.filter((pn) => !noteOnly.has(pn)),
+    ...(manufacturers.length
+      ? {
+          understanding: {
+            ...preliminary.understanding,
+            sourceManufacturer:
+              manufacturers.length === 1
+                ? {
+                    raw: manufacturers[0],
+                    id: category ? resolveManufacturerId(manufacturers[0], category) : null
+                  }
+                : { raw: manufacturers.join('; '), id: null }
+          }
+        }
+      : {}),
     source: input,
+    placement,
+    ...(footprintUnresolved ? { footprintUnresolved, automaticSourceIdentity: null } : {}),
     classification,
     request,
-    identityAmbiguous:
-      preliminary.sourcePns.length > 1 && preliminary.understanding.fieldOrigins.length === 0,
+    identityAmbiguous: sourcePns.length > 1 && preliminary.understanding.fieldOrigins.length === 0,
     blocked:
+      Boolean(placement?.excluded || placement?.ambiguous) ||
       !category ||
-      (preliminary.sourcePns.length > 1 && preliminary.understanding.fieldOrigins.length === 0) ||
+      (sourcePns.length > 1 && preliminary.understanding.fieldOrigins.length === 0) ||
       preliminary.blocked ||
       Boolean(
         classification &&
@@ -318,6 +422,8 @@ export function prepareBusinessBom(
 export function hasSupplementOpportunity(value: PreparedBusinessInput): boolean {
   const category = value.intent.category
   return (
+    !value.placement?.excluded &&
+    !value.placement?.ambiguous &&
     !value.identityAmbiguous &&
     value.understanding.requestErrors.length === 0 &&
     (!value.blocked ||
@@ -331,7 +437,10 @@ export function hasSupplementOpportunity(value: PreparedBusinessInput): boolean 
     ) &&
     value.intent.kind === 'SpecificationIntent' &&
     value.sourcePns.length > 0 &&
-    (!category || whitelist[category].some((field) => value.intent.fields[field] === 'missing')) &&
+    (value.explicitSourcePns.length > 0 ||
+      Boolean(value.catalogSourcePns?.length) ||
+      !category ||
+      whitelist[category].some((field) => value.intent.fields[field] === 'missing')) &&
     !value.understanding.diagnostics.some((d) =>
       [
         'INVALID_FIELD',
@@ -362,21 +471,39 @@ export function supplementBusinessInput(
   resolve?: (
     pn: string,
     result: BusinessParseResult
-  ) => { request: CandidateRequest; catalogKey: string } | null | undefined,
+  ) =>
+    | {
+        request: CandidateRequest
+        catalogKey: string
+        identity?: string
+        conflicts?: readonly ReferenceReason[]
+      }
+    | null
+    | undefined,
   withinBudget: () => boolean = () => true
 ): PreparedBusinessInput {
   if (!hasSupplementOpportunity(value)) return value
   const decoded = []
-  for (const partNumber of value.sourcePns) {
+  for (const partNumber of value.explicitSourcePns.length
+    ? value.explicitSourcePns
+    : value.sourcePns) {
     if (!withinBudget()) return value
     const result = registry.parse!({ kind: 'parse', partNumber })
     const catalog = resolve?.(partNumber, result)
     // Only absence allows rule fallback. Occupied but unavailable keys return null.
-    const source =
-      catalog === undefined && result.status === 'matched'
-        ? requestFromMatch(result.matches[0])
-        : catalog?.request
-    decoded.push({ partNumber, result, source, catalogKey: catalog?.catalogKey })
+    const match =
+      catalog === undefined && result.status === 'matched' ? result.matches[0] : undefined
+    const source = match ? requestFromMatch(match) : catalog?.request
+    decoded.push({
+      partNumber,
+      result,
+      source,
+      catalogKey: catalog?.catalogKey,
+      identity: catalog?.identity,
+      conflicts:
+        catalog?.conflicts ??
+        (match ? compareSubmittedSource(value.request, parsedBusinessFact(match)).conflicts : [])
+    })
   }
   const reliable = new Set(
     decoded.filter(({ source }) => source).map(({ partNumber }) => partNumber)
@@ -433,10 +560,74 @@ export function supplementBusinessInput(
     capability: { ...value.request?.capability }
   }
   const origins = [...value.understanding.fieldOrigins]
+  const mismatch = (field: SpecFieldName, required: unknown, actual: unknown): boolean => {
+    if (field === 'package')
+      return normalizeSize(String(required)) !== normalizeSize(String(actual))
+    if (field === 'tolerance')
+      return normalizeToleranceKey(String(required)) !== normalizeToleranceKey(String(actual))
+    if (field === 'dielectric')
+      return normalizeDielectricKey(String(required)) !== normalizeDielectricKey(String(actual))
+    if (field === 'power' || field === 'voltage') return Number(actual) < Number(required)
+    if (field === 'value' && typeof actual === 'number') return !matchesCoreValue(request, actual)
+    return !equal(actual, required)
+  }
+  const conflicting = new Set<string>()
+  for (const { partNumber, source, conflicts } of decoded) {
+    if (!source) continue
+    if (source.category !== category) {
+      conflicting.add(partNumber)
+      continue
+    }
+    for (const reason of conflicts) {
+      const field =
+        reason.field === 'ratedCurrent' ||
+        reason.field === 'rmsCurrent' ||
+        reason.field === 'saturationCurrent' ||
+        reason.field === 'current'
+          ? 'current'
+          : reason.field
+      if (
+        SCORE_FIELDS.includes(field as SpecScoreField) ||
+        field === 'tcr' ||
+        field === 'temperature'
+      ) {
+        conflicting.add(partNumber)
+        diagnostics.push({
+          kind: 'FIELD_SOURCE_DIFF',
+          field: field as SpecFieldName,
+          description: String(reason.required),
+          partNumber: String(reason.actual)
+        })
+      }
+    }
+    for (const field of whitelist[category]) {
+      const required = fieldValue(request, field)
+      const actual = fieldValue(source, field)
+      if (required !== undefined && actual !== undefined && mismatch(field, required, actual)) {
+        conflicting.add(partNumber)
+        diagnostics.push({
+          kind: 'FIELD_SOURCE_DIFF',
+          field,
+          description: String(required),
+          partNumber: String(actual)
+        })
+      }
+    }
+  }
+  const automaticSourceIdentity = value.footprintUnresolved
+    ? null
+    : value.explicitSourcePns.length
+      ? decoded.length === 1 && !conflicting.size
+        ? (decoded[0].identity ?? null)
+        : null
+      : conflicting.size
+        ? null
+        : undefined
   for (const field of whitelist[category]) {
+    if (field === 'package' && value.footprintUnresolved) continue
     const candidates = decoded
       .flatMap(({ partNumber, result, source, catalogKey }) =>
-        source?.category === category
+        source?.category === category && !conflicting.has(partNumber)
           ? [
               {
                 partNumber,
@@ -449,16 +640,7 @@ export function supplementBusinessInput(
       )
       .filter((candidate) => candidate.value !== undefined)
     const existing = fieldValue(request, field)
-    if (existing !== undefined) {
-      for (const difference of candidates.filter((item) => !equal(item.value, existing)))
-        diagnostics.push({
-          kind: 'FIELD_SOURCE_DIFF',
-          field,
-          description: String(existing),
-          partNumber: String(difference.value)
-        })
-      continue
-    }
+    if (existing !== undefined) continue
     if (value.intent.fields[field] && value.intent.fields[field] !== 'missing') continue
     if (candidates.some((item) => !equal(item.value, candidates[0].value))) {
       diagnostics.push({
@@ -522,6 +704,7 @@ export function supplementBusinessInput(
     understanding,
     request,
     ruleEvidence: decoded.map(({ result }) => result),
+    automaticSourceIdentity,
     blocked,
     requestVersion: changed ? 2 : 1
   }

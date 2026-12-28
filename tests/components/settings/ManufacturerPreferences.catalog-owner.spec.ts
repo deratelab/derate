@@ -44,3 +44,56 @@ it('retains the last valid recommendation preferences after a corrupt storage up
  expect(settings.recommendationConfig).toEqual(selected);expect(settings.recommendationRevision).toBe(revision)
  expect(localStorage.getItem(key)).toBe(bad);wrapper.unmount()
 })
+
+
+it('keeps an empty custom-to-all draft clean and deletes a touched old empty selected entry', async () => {
+  const store = useDesktopSettingsStoreWithOut()
+  store.initialize()
+  const wrapper = mount(ManufacturerPreferences, { global: { plugins: [ElementPlus] } })
+  await flushPromises()
+  const rule = wrapper.findAll('article').find(article => article.text().includes('本地规则') && article.text().includes('鼎声'))!
+  const mode = (value: string) => rule.get('input[value="' + value + '"]')
+  const save = () => wrapper.get('footer button')
+  const dirty = () => wrapper.find('[data-testid="recommendation-dirty"]').exists()
+  const revision = store.recommendationRevision
+  await mode('selected').setValue(true)
+  expect(dirty()).toBe(true)
+  await mode('all').setValue(true)
+  expect(dirty()).toBe(false)
+  expect(save().attributes('disabled')).toBeDefined()
+  expect(store.recommendationRevision).toBe(revision)
+
+  await mode('selected').setValue(true)
+  await save().trigger('click')
+  await flushPromises()
+  const key = '["resistor","rules","giantohm"]'
+  expect(store.recommendationConfig.resistor[key]).toEqual({mode:'selected',seriesKeys:[],seriesDielectricKeys:{}})
+  expect(store.recommendationRevision).toBe(revision + 1)
+  await mode('all').setValue(true)
+  await save().trigger('click')
+  await flushPromises()
+  expect(store.recommendationConfig.resistor).not.toHaveProperty(key)
+  expect(JSON.parse(localStorage.getItem(AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY)!).config.resistor).toEqual({})
+  expect(store.recommendationRevision).toBe(revision + 2)
+  wrapper.unmount()
+})
+
+it('assigns distinct selectors to rule and same-manufacturer Catalog options', async () => {
+  vi.stubGlobal('__TAURI_INTERNALS__', {})
+  const data = catalogNativeFixture('A')
+  native.invoke.mockImplementation(async(command:string) => {
+    if(command === 'catalog_local_summary') return data.summary
+    if(command === 'catalog_local_parts') return data.page
+    throw new Error('unexpected Catalog command: ' + command)
+  })
+  await getCatalogApplication().loadFacts()
+  const wrapper = mount(ManufacturerPreferences, { global: { plugins: [ElementPlus] } })
+  await flushPromises()
+  const options = wrapper.find('[data-category="resistor"]').findAll('article')
+  expect(options).toHaveLength(2)
+  const ids = options.map(option => option.attributes('data-testid'))
+  expect(new Set(ids).size).toBe(2)
+  expect(ids).toContain('manufacturer-preference-resistor-rules-giantohm')
+  expect(ids).toContain('manufacturer-preference-resistor-catalog-giantohm')
+  wrapper.unmount()
+})

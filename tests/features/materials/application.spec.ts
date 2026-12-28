@@ -17,6 +17,7 @@ vi.mock('@tauri-apps/api/core', () => ({
 }))
 
 import { MaterialApplication } from '@/features/materials/material-application'
+import { bomRowReviewIssues } from '@/features/materials/bom-row-review'
 import { WorkbenchSession } from '@/features/materials/workbench-session'
 import { BusinessEngine } from '@/features/materials/engine'
 import type { BusinessComputationPort } from '@/features/materials/worker-client'
@@ -71,9 +72,11 @@ function harness(
       if (signal) signal.aborted = true
     }
   }
+  let catalogRules: import('@/features/catalog-records/local-catalog-projection').LocalCatalogRules | undefined
   let recommendation = initial ?? { revision: 0, config: defaultAutoRecommendationConfig() }
   const application = new MaterialApplication(workspace, computation, () => ({
     facts,
+    catalogRules,
     policy: createManufacturerPolicySnapshot(
       workspace.current.settings.enabled,
       workspace.current.settings.revision
@@ -87,6 +90,7 @@ function harness(
     application,
     engine,
     computation,
+    setCatalogRules: (next: typeof catalogRules) => { catalogRules = next },
     setRecommendation: (next: AutoRecommendationSnapshot) => {
       recommendation = next
     }
@@ -1660,7 +1664,7 @@ it('reports per-row pending reasons from applyBomRows without mutating persisted
 
 describe('BOM source discrepancy and resistor TCR publication boundaries', () => {
   it.each(['rules-only', 'with-catalog'] as const)(
-    'records source-diff supplementation and enforces resulting power constraints across %s',
+    'retains explicit specifications and blocks automatic replacement when source evidence conflicts across %s',
     async (mode) => {
       const pair0603 = catalogPairFixture('resistor', 0, {
         mpn: 'CAT-2K-0603-F-16W',
@@ -1682,42 +1686,36 @@ describe('BOM source discrepancy and resistor TCR publication boundaries', () =>
         const { facts } = catalogFactsFromPairs(pairs)
         const h = harness(undefined, undefined, undefined, facts, materialRules)
 
-        // 1) 2kΩ 0603 + GR0402F10KTAG00 -> keeps explicit 2kΩ/0603, records value+package diffs, supplements ±1% + 1/16W.
+        // Conflicting source cannot fill fields or publish a replacement, even when a matching alternative exists.
         const [idDiffOk] = await h.application.submitBomText('2kΩ 0603 GR0402F10KTAG00', 'resistor')
         const viewDiffOk = h.application.view(idDiffOk)!
         expect(viewDiffOk.request?.coreValue).toBe(2000)
         expect(viewDiffOk.request?.package).toBe('0603')
-        expect(viewDiffOk.request?.capability.tolerance).toBe('±1%')
-        expect(viewDiffOk.request?.capability.power).toBe(0.0625)
+        expect(viewDiffOk.request?.capability.tolerance).toBeUndefined()
+        expect(viewDiffOk.request?.capability.power).toBeUndefined()
         expect(viewDiffOk.diagnostics).toEqual(expect.arrayContaining([
           expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' }),
           expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'package' })
         ]))
-        expect(viewDiffOk.inputEvidence.fieldOrigins).toEqual(expect.arrayContaining([
-          expect.objectContaining({ field: 'power', source: 'pn-fallback', partNumber: 'GR0402F10KTAG00' })
+        expect(viewDiffOk.inputEvidence.fieldOrigins).not.toEqual(expect.arrayContaining([
+          expect.objectContaining({ source: 'pn-fallback' })
         ]))
-        const resDiffOk = await h.application.autoApply(idDiffOk, 'bom-default')
-        expect(resDiffOk.outcome).toBe(mode === 'with-catalog' ? 'selected' : 'drafted')
-        expect(h.workspace.row(idDiffOk)?.selection).toMatchObject(
-          mode === 'with-catalog'
-            ? { trust: 'catalog-verified', recommended: true, fact: { entry: { partNumber: 'CAT-2K-0603-F-16W' } } }
-            : { trust: 'unverified', recommended: false, fact: { source: 'rule-generated', entry: { series: 'GR' } } }
-        )
+        expect(await h.application.autoApply(idDiffOk, 'bom-default')).toMatchObject({ outcome: 'blocked', reason: 'source-review-required' })
+        expect(h.workspace.row(idDiffOk)?.selection).toBeNull()
 
-        // 2) 2kΩ 0402 + GR0603F1KT5G00 -> supplements 1/10W, blocked (unmet power) when only 1/16W candidates exist.
+        // 2) Preserve the written value/package, not the conflicting source's power.
         const [idDiffUnmet] = await h.application.submitBomText('2kΩ 0402 GR0603F1KT5G00', 'resistor')
         const viewDiffUnmet = h.application.view(idDiffUnmet)!
         expect(viewDiffUnmet.request?.coreValue).toBe(2000)
         expect(viewDiffUnmet.request?.package).toBe('0402')
-        expect(viewDiffUnmet.request?.capability.power).toBe(0.1)
+        expect(viewDiffUnmet.request?.capability.power).toBeUndefined()
         expect(viewDiffUnmet.diagnostics).toEqual(expect.arrayContaining([
           expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' }),
           expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'package' })
         ]))
         expect(await h.application.autoApply(idDiffUnmet, 'bom-default')).toMatchObject({
           outcome: 'blocked',
-          reason: 'unmet',
-          field: 'power'
+          reason: 'source-review-required'
         })
         expect(h.workspace.row(idDiffUnmet)?.selection).toBeNull()
 
@@ -1810,4 +1808,67 @@ describe('BOM source discrepancy and resistor TCR publication boundaries', () =>
       }
     }
   )
+})
+
+describe('explicit BOM source authorization', () => {
+  it.each([
+    ['10kΩ', 'XYZ10000', 'selected'],
+    ['10000Ω', 'XYZ10000', 'selected'],
+    ['1kΩ', 'XYZ10000', 'blocked'],
+    ['10kΩ', 'UNKNOWN-1234', 'blocked'],
+    ['10kΩ', 'GR0603F10KT5G00', 'blocked']
+  ] as const)('applies the original explicit target only (%s / %s)', async (value, mpn, outcome) => {
+    const pairs = [
+      catalogPairFixture('resistor', 0, { mpn: 'XYZ10000', packageCode: '0603', specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 } }),
+      catalogPairFixture('resistor', 2, { mpn: 'XYZ1000', packageCode: '0603', specs: { resistanceOhm: 1000, tolerancePercent: 1, ratedPowerW: 0.25 } })
+    ]
+    const keys = pairs.map(pair => {
+      const key = `${pair.item.partKey}:${pair.item.packageId}:${pair.item.version}:${pair.item.archiveSha256}`
+      nativeDetails.set(key, pair.detail)
+      return key
+    })
+    try {
+      const { facts } = catalogFactsFromPairs(pairs)
+      const h = harness(undefined, undefined, undefined, facts, materialRules)
+      // Actual import adapter + application + real engine; native detail retrieval is synthetic.
+      const imported = await parseImport(new TextEncoder().encode(`MPN,Value,Package,Tolerance,Power\n${mpn},${value},0603,±1%,0.1W`), 'csv')
+      const [id] = await h.application.importSheet(source, imported, 'resistor')
+      expect(bomRowReviewIssues(h.workspace.row(id)!)).toContain('manufacturer-value-review-required')
+      await h.application.runRow(id)
+      expect(bomRowReviewIssues(h.workspace.row(id)!).includes('manufacturer-value-review-required')).toBe(outcome !== 'selected')
+      expect(await h.application.defaultIdentity(id)).toBe(outcome === 'selected' ? facts[0].identity : undefined)
+      expect(await h.application.autoApply(id, 'bom-default')).toMatchObject({ outcome })
+      if (outcome === 'selected')
+        expect(h.workspace.row(id)?.selection).toMatchObject({ trust: 'catalog-verified', manual: false, fact: { identity: facts[0].identity } })
+      else {
+        expect(h.workspace.row(id)?.selection).toBeNull()
+        expect(await h.application.autoApply(id)).toMatchObject({ outcome: 'blocked' })
+        expect(h.workspace.row(id)?.selection).toBeNull()
+      }
+    } finally { keys.forEach(key => nativeDetails.delete(key)) }
+  })
+
+  it('keeps a user-supplied MPN and an unresolved footprint independently reviewable', async () => {
+    const pair = catalogPairFixture('resistor', 0, { mpn: 'XYZ10000', packageCode: '0603', specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 } })
+    const h = harness(undefined, undefined, undefined, catalogFactsFromPairs([pair]).facts, materialRules)
+    const imported = await parseImport(new TextEncoder().encode('MPN,Value,Footprint\nXYZ10000,10kΩ,R_0603_1005Metric'), 'csv')
+    const [id] = await h.application.importSheet(source, imported, 'resistor', undefined, 'kicad')
+    const view = await h.application.runRow(id)
+    expect(view.blocked).toBe(false)
+    expect(view.availableCount).toBeGreaterThan(0)
+    expect(await h.application.defaultIdentity(id)).toBeUndefined()
+    expect(await h.application.autoApply(id, 'bom-default')).toMatchObject({ outcome: 'blocked', reason: 'footprint-unresolved' })
+    expect(h.workspace.row(id)?.source.cells).toEqual(expect.arrayContaining([expect.objectContaining({ display: 'R_0603_1005Metric' })]))
+  })
+})
+
+
+it('invalidates a candidate run when the Catalog changes from unmounted to mounted', async () => {
+  const h = harness()
+  const [id] = await h.application.submitBomText('10kΩ 0603 ±1%', 'resistor')
+  const { projection } = catalogFactsFromPairs([catalogPairFixture('resistor')])
+  h.setCatalogRules(projection.rules)
+  await expect(h.application.defaultIdentity(id)).rejects.toThrow('catalog-local-refresh-required')
+  await expect(h.application.autoApply(id, 'bom-default')).rejects.toThrow('catalog-local-refresh-required')
+  expect(h.workspace.row(id)?.selection).toBeNull()
 })

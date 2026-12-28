@@ -84,6 +84,107 @@ describe('auto recommendation preference identities', () => {
     })
   })
 
+  it.each([
+    ['resistor', 'GiantOhm (鼎声)', 'giantohm', 'GR'],
+    ['mlcc', 'CCTC', 'cctc', 'TCC'],
+    ['inductor', 'Scientic（三体微）', 'scientic', 'SKFB']
+  ] as const)('isolates rules, bundled and Catalog manufacturer preferences for %s', (category, manufacturer, id, series) => {
+    const source = entry({ category, manufacturer, series, specs: category === 'mlcc' ? { dielectric: 'X7R' } : {} })
+    const rules = autoRecommendationIdentityForEntry(source, { kind: 'rules' })
+    const bundled = autoRecommendationIdentityForEntry(source, { kind: 'bundled' })
+    const catalog = (slug: string, key: string | null = series) => autoRecommendationIdentityForEntry({
+      ...source,
+      localCatalog: {
+        partKey: slug + ':TEST', manufacturerSlug: slug, sourceId: 'fixture-source',
+        series: key, seriesName: key, manufacturerConflict: false
+      }
+    })
+    const own = catalog(id)
+    const another = catalog('test-other')
+    const unmarked = catalog(id, null)
+    const config = defaultAutoRecommendationConfig()
+    const selected = (seriesKeys: string[] = [], seriesDielectricKeys: Record<string, string[]> = {}) =>
+      ({ mode: 'selected' as const, seriesKeys, seriesDielectricKeys })
+    config[category][rules.manufacturerKey!] = selected(
+      [rules.seriesKey!],
+      category === 'mlcc' ? { [rules.seriesKey!]: ['X7R'] } : {}
+    )
+    config[category][bundled.manufacturerKey!] = selected()
+    const decide = (identity: ReturnType<typeof autoRecommendationIdentityForEntry>) =>
+      decideAutoRecommendation(identity, { revision: 1, config })
+    expect(decide(rules).allowed).toBe(true)
+    expect(decide(bundled).allowed).toBe(false)
+    expect(decide(own).allowed).toBe(true)
+    expect(decide(another).allowed).toBe(true)
+    expect(decide(unmarked).allowed).toBe(true)
+    config[category][another.manufacturerKey!] = { mode: 'all', seriesKeys: [], seriesDielectricKeys: {} }
+    config[category][own.manufacturerKey!] = selected([own.seriesKey!],
+      category === 'mlcc' ? { [own.seriesKey!]: ['X7R'] } : {})
+    expect(decide(own).allowed).toBe(true)
+    expect(decide(another).allowed).toBe(true)
+    expect(decide(unmarked).allowed).toBe(false)
+    config[category][own.manufacturerKey!] = selected([unmarked.seriesKey!],
+      category === 'mlcc' ? { [unmarked.seriesKey!]: ['X7R'] } : {})
+    expect(decide(unmarked).allowed).toBe(true)
+    expect(decide(own).allowed).toBe(false)
+    if (category === 'mlcc') {
+      const missing = autoRecommendationIdentityForEntry({
+        ...source, specs: {},
+        localCatalog: { partKey: id + ':TEST', manufacturerSlug: id, sourceId: 'fixture-source',
+          series: null, seriesName: null, manufacturerConflict: false }
+      })
+      expect(decide(missing)).toMatchObject({ allowed: false, reason: 'identity-unknown' })
+    }
+  })
+
+  it('recognizes rule and bundled scope even with noncanonical JSON spacing', () => {
+    const catalog = autoRecommendationIdentityForEntry(entry({
+      localCatalog: { partKey: 'giantohm:TEST', manufacturerSlug: 'giantohm', sourceId: 'fixture-source',
+        series: 'GR', seriesName: 'GR', manufacturerConflict: false }
+    }))
+    const config = defaultAutoRecommendationConfig()
+    config.resistor['[ "resistor", "rules", "giantohm" ]'] =
+      { mode: 'selected', seriesKeys: [], seriesDielectricKeys: {} }
+    config.resistor['[ "resistor", "bundled", "giantohm" ]'] =
+      { mode: 'selected', seriesKeys: [], seriesDielectricKeys: {} }
+    expect(decideAutoRecommendation(catalog, { revision: 1, config })).toMatchObject({ allowed: true, reason: 'included' })
+    // Whitespace changes the nested manufacturer/series identity for a Catalog
+    // key, so its selected scope cannot be proven without migration.
+    config.resistor['[ "resistor", "catalog", "giantohm" ]'] =
+      { mode: 'selected', seriesKeys: ['legacy-series'], seriesDielectricKeys: {} }
+    expect(decideAutoRecommendation(catalog, { revision: 2, config })).toMatchObject({ allowed: false, reason: 'identity-unknown' })
+  })
+
+  it.each([
+    'old-display-name', '42', '["resistor","lite","42"]',
+    '["resistor","rules"]', '["mlcc","rules","giantohm"]', '["resistor","unknown","42"]'
+  ])('keeps unresolved restrictive historical key %s fail-closed for Catalog', (legacy) => {
+    const catalog = autoRecommendationIdentityForEntry(entry({
+      localCatalog: { partKey: 'giantohm:TEST', manufacturerSlug: 'giantohm', sourceId: 'fixture-source',
+        series: 'GR', seriesName: 'GR', manufacturerConflict: false }
+    }))
+    const config = defaultAutoRecommendationConfig()
+    config.resistor[legacy] = { mode: 'selected', seriesKeys: ['legacy-series'], seriesDielectricKeys: {} }
+    expect(decideAutoRecommendation(catalog, { revision: 1, config })).toMatchObject({
+      allowed: false, reason: 'identity-unknown'
+    })
+  })
+
+  it('canonicalizes manufacturer order, empty defaults and empty dielectric residue while preserving history', () => {
+    const config = defaultAutoRecommendationConfig()
+    config.mlcc.z = { mode: 'all', seriesKeys: [], seriesDielectricKeys: { empty: [] } }
+    config.mlcc.b = { mode: 'selected', seriesKeys: ['hidden', 'visible', 'visible'],
+      seriesDielectricKeys: { visible: ['X7R', 'C0G', 'X7R'], hidden: ['X5R'], removed: [] } }
+    config.mlcc.a = { mode: 'all', seriesKeys: ['old'], seriesDielectricKeys: { old: ['C0G'] } }
+    const canonical = canonicalizeAutoRecommendationConfig(config)!
+    expect(Object.keys(canonical.mlcc)).toEqual(['a', 'b'])
+    expect(canonical.mlcc).toEqual({
+      a: { mode: 'all', seriesKeys: ['old'], seriesDielectricKeys: { old: ['C0G'] } },
+      b: { mode: 'selected', seriesKeys: ['hidden', 'visible'],
+        seriesDielectricKeys: { hidden: ['X5R'], visible: ['C0G', 'X7R'] } }
+    })
+  })
+
   it('uses only dielectric aliases for MLCC and never reads the PN', () => {
     const c0g = autoRecommendationIdentityForEntry(entry({ category: 'mlcc', manufacturer: 'CCTC', series: 'TCC', specs: { dielectric: 'C0G' } }))
     const aliases = ['NP0', 'NPO', 'C0G', 'COG'].map((dielectric) =>

@@ -2,7 +2,7 @@ import { it, expect, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { setLocale } from '@/composables/useLocale'
 import { getMaterialService } from '@/features/materials/application-service'
-import { parseImport, type ImportedSheet } from '@/features/materials/files/parser'
+import { exportTable, parseImport, type ImportedSheet } from '@/features/materials/files/parser'
 import { materialSessionView } from '@/views/tools/part-number/sessionView'
 import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { mocks, completedView, mountPage, deferred } from './workbench'
@@ -77,6 +77,56 @@ export function bomImportCases(): void {
     expect((await application.autoApply(ids[1], 'bom-default')).outcome).toBe('blocked')
     expect(workspace.current.rows.every((row) => row.selection === null)).toBe(true)
     expect(page.exists()).toBe(true)
+  })
+
+  it('retains ordinary DNP, conflicting placement and unknown footprint provenance and blocks manual application', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const { application, workspace } = getMaterialService()
+    const sheet = await parseImport(new TextEncoder().encode('Reference,Value,Footprint,Fitted,DNP,Notes,Remark\nR1,10k,0603,DNP,yes,first,second\nR2,1k,UNKNOWN,yes,yes,n1,n2\nR3,2k,0603,yes,no,a,b'), 'csv')
+    const ids = await application.importSheet({id:'place-generic',name:'fixture.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
+    const rows = ids.map(id => workspace.row(id)!)
+    expect(rows[0].source).toMatchObject({eda:{excluded:true,allowAutomatic:false}})
+    expect(rows[0].source.input).toBeUndefined()
+    expect(rows[1].source).toMatchObject({eda:{excluded:false,allowAutomatic:false,issues:['footprint-unresolved','placement-state-ambiguous']}})
+    expect(rows[1].source.cells).toEqual(sheet.rows[1].cells)
+    await expect(application.verifyAndApplySelection(ids[1],'TEST-PART','fixture')).rejects.toThrow('placement-state-ambiguous')
+    expect(rows[1].selection).toBeNull()
+    await flushPromises()
+    expect((bom.props('rows') as {placementBlocked?: boolean}[]).map(row => row.placementBlocked)).toEqual([true,true,false])
+    const targetControls = bom.findAll('.bom-target-select-wrap .el-select__wrapper')
+    expect(targetControls).toHaveLength(3)
+    expect(targetControls[0].classes()).toContain('is-disabled')
+    expect(targetControls[1].classes()).toContain('is-disabled')
+    expect(targetControls[2].classes()).not.toContain('is-disabled')
+    expect(rows[2].source.input).toMatchObject({input:{fields:expect.arrayContaining([{name:'remark',value:'a'},{name:'remark',value:'b'}])}})
+  })
+
+  it('projects only current resolved identity issues out of visible review and actual exported CSV', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const {application, workspace, files} = getMaterialService()
+    const sheet = await parseImport(new TextEncoder().encode('MPN,Value,Footprint\nM123,10k,R_0603_1005Metric\nM456,1k,0603'), 'csv')
+    const ids = await application.importSheet({id:'review-issues',name:'fixture.csv',sha256:'e'.repeat(64),format:'csv',evidence:{}},sheet,'resistor',{},'kicad')
+    const issues = () => (bom.props('rows') as {id:string;pendingReason?:string}[]).map(row => row.pendingReason)
+    await flushPromises()
+    expect(issues()[0]).toContain('封装')
+    expect(issues()[1]).toContain('料号')
+    mocks.computation.run.mockImplementation(async (run:{id:string})=>({...completedView(),id:run.id,inputEvidence:{automaticSourceIdentity:'synthetic:catalog:identity'}}))
+    await application.runRow(ids[0]); await application.runRow(ids[1]); await flushPromises()
+    expect(issues()[0]).toContain('封装')
+    expect(issues()[1]).not.toContain('料号')
+    expect(workspace.row(ids[0])?.source.eda).toMatchObject({issues:['footprint-unresolved','manufacturer-value-review-required']})
+    // jsdom has no real Worker; retain production CSV codec and only replace the Worker transport.
+    const codec = vi.spyOn(files, 'export').mockImplementation((header, rows, format) => exportTable(header, rows, format))
+    bom.vm.$emit('export-eda-review')
+    await vi.waitFor(()=>expect(mocks.save.mock.lastCall?.[0]).toBe('derate-bom-review.csv'))
+    codec.mockRestore()
+    const exported = await parseImport(mocks.save.mock.lastCall![1], 'csv')
+    const cell = (row:number,name:string)=>exported.rows[row].cells.find(item=>item.name===name)?.display
+    expect(cell(0,'Review Reasons')).toBe('footprint-unresolved')
+    expect(cell(1,'Review Reasons')).toBe('')
+    expect(JSON.parse(cell(0,'Source Cells')!)).toEqual(sheet.rows[0].cells)
   })
 
   it('does not create an unowned column dialog after leaving the page during an ambiguous import', async () => {
@@ -155,6 +205,7 @@ export function bomImportCases(): void {
     if (!first) throw new Error('missing column role control')
     first.value = 'unknown'
     first.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(buttons()?.[1].disabled).toBe(false))
     buttons()?.[1].click()
     await vi.waitFor(() => expect(service.workspace.current.rows).toHaveLength(1))
     const row = service.workspace.current.rows[0]
@@ -164,7 +215,8 @@ export function bomImportCases(): void {
         { column: 0, rawValue: 'A' },
         { column: 1, rawValue: 'B' }
       ],
-      input: { input: { fields: [{ name: 'MPN', value: 'B' }] } }
+      input: { input: { fields: [{ name: 'manufacturerPartNumber', value: 'B' }] } },
+      columnRoles: { 0: 'unknown', 1: 'manufacturerPartNumber' }
     })
     choose.mockRestore()
   })

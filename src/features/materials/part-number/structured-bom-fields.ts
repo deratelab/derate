@@ -224,7 +224,9 @@ export function applyStructuredField(
       classifySpecTokens(draft, value)
       break
     case 'remark':
-      draft.c.metadata.remark ??= value
+      draft.c.metadata.remark = draft.c.metadata.remark
+        ? `${draft.c.metadata.remark}\n${value}`
+        : value
       pushTextOnly(draft, value)
       break
     case 'unknown':

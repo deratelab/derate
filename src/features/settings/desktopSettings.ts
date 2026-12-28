@@ -35,6 +35,7 @@ import { store } from '@/app/pinia'
 import {
   AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY,
   canonicalizeAutoRecommendationConfig,
+  equivalentAutoRecommendationConfig,
   defaultAutoRecommendationConfig,
   type AutoRecommendationConfig,
   type AutoRecommendationSnapshot
@@ -294,12 +295,13 @@ export const useDesktopSettingsStore = defineStore('desktop-settings', {
     applyRecommendationConfig(input: unknown): { changed: boolean; persisted: boolean } {
       const canonical = canonicalizeAutoRecommendationConfig(input)
       if (!canonical) return { changed: false, persisted: false }
-      const changed = JSON.stringify(canonical) !== JSON.stringify(this.recommendationConfig)
-      if (changed) {
-        this.recommendationConfig = canonical
-        this.recommendationRevision += 1
+      const changed = !equivalentAutoRecommendationConfig(canonical, this.recommendationConfig)
+      if (!changed) {
+        return { changed: false, persisted: this.recommendationStorageStatus === 'persisted' }
       }
-      return { changed, persisted: this.persistRecommendationConfig() }
+      this.recommendationConfig = canonical
+      this.recommendationRevision += 1
+      return { changed: true, persisted: this.persistRecommendationConfig() }
     },
 
     persistRecommendationConfig(): boolean {
@@ -371,7 +373,7 @@ export const useDesktopSettingsStore = defineStore('desktop-settings', {
         this.recommendationRecoverySource = 'retained'
         if (event.newValue === null) {
           const defaults = defaultAutoRecommendationConfig()
-          const changed = JSON.stringify(defaults) !== JSON.stringify(this.recommendationConfig)
+          const changed = !equivalentAutoRecommendationConfig(defaults, this.recommendationConfig)
           if (changed) {
             this.recommendationConfig = defaults
             this.recommendationRevision += 1
@@ -388,7 +390,7 @@ export const useDesktopSettingsStore = defineStore('desktop-settings', {
             this.recommendationStorageStatus = 'recovered-invalid'
             return
           }
-          const changed = JSON.stringify(config) !== JSON.stringify(this.recommendationConfig)
+          const changed = !equivalentAutoRecommendationConfig(config, this.recommendationConfig)
           if (changed) {
             this.recommendationConfig = config
             this.recommendationRevision += 1

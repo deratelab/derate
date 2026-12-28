@@ -36,6 +36,7 @@ const props = withDefaults(
     selectable?: boolean
     showSourceNote?: boolean
     allowBringBack?: boolean
+    allowAdd?: boolean
     totalCount?: number
     availableCount?: number
     pageOffset?: number
@@ -46,6 +47,7 @@ const props = withDefaults(
     selectable: true,
     showSourceNote: true,
     allowBringBack: false,
+    allowAdd: true,
     pageOffset: 0,
     hasMore: false,
     hasPrevious: false
@@ -307,9 +309,14 @@ function scoreTitle(row: BusinessCandidateRow): string {
             @click="emit('detail', row)"
             >{{ t('materials.details-evidence') }}</el-button
           >
-          <el-button size="small" type="primary" link @click="emit('add', row)">{{
-            t('materials.add-to-results')
-          }}</el-button>
+          <el-button
+            size="small"
+            type="primary"
+            link
+            :disabled="!allowAdd"
+            @click="allowAdd && emit('add', row)"
+            >{{ t('materials.add-to-results') }}</el-button
+          >
         </template>
       </el-table-column>
     </el-table>

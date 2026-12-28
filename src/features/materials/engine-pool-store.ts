@@ -33,6 +33,7 @@ export interface RetainedRunContext {
   readonly mode: 'identity' | 'spec' | 'text'
   readonly blocked: boolean
   readonly explicitlySubmittedFields: ReadonlySet<SpecScoreField>
+  readonly automaticSourceIdentity?: string | null
   readonly parses: Map<string, BusinessParseResult>
 }
 
@@ -212,7 +213,11 @@ export class EnginePoolStore {
       request: existing.view.request,
       mode: existing.mode,
       blocked: false,
-      explicitlySubmittedFields: new Set(existing.explicitlySubmittedFields)
+      explicitlySubmittedFields: new Set(existing.explicitlySubmittedFields),
+      automaticSourceIdentity: existing.view.inputEvidence.automaticSourceIdentity as
+        | string
+        | null
+        | undefined
     })
     return { ...existing.view, id: run.id }
   }

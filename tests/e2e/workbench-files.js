@@ -337,6 +337,40 @@ module.exports = async function verifyFiles(page, receipt, out) {
   assert.deepEqual(roundtrip.map(row => row.slice(0,4)), [[true,'1','first','2'],[false,'1','second','3']])
   assert.ok(roundtrip.every(row => row[4]))
   receipt.cases.push({ entry: 'actual-eda-tsv-worker-layout-cancel-match-export-reimport', rows: roundtrip.length })
+  // W1: real file picker bridge, mapping dialog, file and business Worker, and batch publication.
+  await inspect('async (_settings,s) => s.application.clear()')
+  await page.evaluate(() => window.__filesProbe.addBytes('w1-place-match', new TextEncoder().encode(
+    'Reference,Value,Comment,Fitted,DNP,MPN,Package,Tolerance,Power\n' +
+    'R1,10kΩ,OK,DNP,,,0603,±1%,0.1W\n' +
+    'R2,10kΩ,OK,yes,yes,,0603,±1%,0.1W\n' +
+    'R3,10kΩ,LOT2026,yes,no,,0603,±1%,0.1W\n' +
+    'R4,10kΩ,OK,yes,no,UNKNOWN1234,0603,±1%,0.1W'
+  ), 'w1-synthetic.csv', 'csv'))
+  await choose('w1-place-match')
+  await clickImport()
+  const reviewDialog = page.getByRole('dialog', { name: '确认 BOM 列角色' })
+  await reviewDialog.getByText(/Comment 默认作为备注/).waitFor()
+  assert.equal(await reviewDialog.locator('select').nth(2).inputValue(), 'remark')
+  assert.equal(await reviewDialog.locator('select').nth(3).inputValue(), 'assemblyInclude')
+  assert.equal(await reviewDialog.locator('select').nth(4).inputValue(), 'assemblyExclude')
+  await reviewDialog.getByTestId('bom-import-confirm').click()
+  await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 4)
+  await bom().getByRole('button', { name: '批量匹配', exact: true }).click()
+  await page.waitForFunction(() => {
+    const rows = window.__wbGetService().workspace.current.rows
+    return rows.length === 4 && rows.slice(1).every(r => r.lastRun && r.lastRun.state !== 'running') &&
+      rows[2].selection !== null
+  })
+  const scopeRows = await inspect('(_settings,s) => s.workspace.current.rows.map(row => ({ excluded: row.source.eda?.excluded ?? false, issues: row.source.eda?.issues ?? [], trust: row.selection?.trust ?? null, input: Boolean(row.source.input), review: row.lastRun?.summary.inputEvidence?.automaticSourceIdentity ?? null, pn: row.selection?.fact.entry.partNumber ?? null }))')
+  assert.equal(scopeRows[0].excluded, true)
+  assert.equal(scopeRows[0].input, false)
+  assert(scopeRows[1].issues.includes('placement-state-ambiguous'))
+  assert.equal(scopeRows[1].trust, null)
+  assert.equal(scopeRows[2].trust, 'unverified')
+  assert.equal(scopeRows[3].trust, null)
+  assert(scopeRows[3].issues.includes('manufacturer-value-review-required'))
+  await page.screenshot({ path: path.join(out, 'w1-placement-and-source-review.png'), fullPage: true })
+  receipt.cases.push({ entry: 'ordinary-placement-comment-explicit-source-real-worker', rows: scopeRows })
   await page.evaluate(() => { Storage.prototype.setItem = window.__filesStorageWrite })
   await page.locator('.ws-sidebar .ws-settings').click()
   await page.getByRole('button', { name: '厂家偏好', exact: true }).click()

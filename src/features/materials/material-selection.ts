@@ -1,3 +1,5 @@
+import { bomRowReviewIssues } from './bom-row-review'
+import { placementPreventsSelection } from './part-number/bom-placement'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { hydrateCurrentCatalogFact } from '@/features/catalog/read'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
@@ -51,8 +53,7 @@ export abstract class MaterialSelection {
   private assertSelectionContext(rowId: string, view: BusinessRunView): void {
     this.pools.assertOwner(rowId, view)
     const key = this.pools.get(rowId)?.catalogKey
-    if (key !== undefined && this.context().catalogRules?.key !== key)
-      throw new Error('catalog-local-refresh-required')
+    if (this.context().catalogRules?.key !== key) throw new Error('catalog-local-refresh-required')
   }
   /** Manual, derived and automatic confirmations share one transaction. */
   private async confirm(
@@ -68,6 +69,8 @@ export abstract class MaterialSelection {
       throw new Error('candidate-confirmation-ineligible')
     const recommendation = this.recommendationFor(sourceId, decision)
     const current = () => {
+      if (placementPreventsSelection(this.workspace.row(sourceId)?.source ?? {}))
+        throw new Error('placement-state-ambiguous')
       if (automaticGuard) return automaticGuard()
       this.assertSelectionContext(sourceId, view)
       const live = this.context()
@@ -179,6 +182,8 @@ export abstract class MaterialSelection {
     recommendation?: BusinessRecommendation
   ): Promise<void> {
     if (!reason.trim()) throw new Error('manual-reason-required')
+    if (placementPreventsSelection(this.workspace.row(rowId)?.source ?? {}))
+      throw new Error('placement-state-ambiguous')
     const expectedSelection = this.workspace.row(rowId)?.selection ?? null
     const { view, found } = await this.resolveDecision(rowId, decision)
     return this.commitSelection(rowId, view, found, reason, recommendation, expectedSelection)
@@ -200,6 +205,7 @@ export abstract class MaterialSelection {
       const row = this.workspace.row(rowId, doc)
       if (!row || row.lastRun?.id !== view.id || row.selection !== expectedSelection)
         throw new Error('session-selection-superseded')
+      if (placementPreventsSelection(row.source)) throw new Error('placement-state-ambiguous')
       const selection = {
         ...this.selectionSnapshot(found, reason, recommendation, row.request),
         manual
@@ -234,6 +240,8 @@ export abstract class MaterialSelection {
     assertCurrentIntent?: () => void
   ): Promise<string> {
     if (!reason.trim()) throw new Error('manual-reason-required')
+    if (placementPreventsSelection(this.workspace.row(sourceRowId)?.source ?? {}))
+      throw new Error('placement-state-ambiguous')
     const { view, found } = await this.resolveDecision(sourceRowId, decision)
     this.assertSelectionContext(sourceRowId, view)
     assertCurrentIntent?.()
@@ -249,6 +257,7 @@ export abstract class MaterialSelection {
       this.assertSelectionContext(sourceRowId, view)
       const sourceRow = this.workspace.row(sourceRowId, doc)
       if (!sourceRow || sourceRow.lastRun?.id !== view.id) throw new Error('workspace-superseded')
+      if (placementPreventsSelection(sourceRow.source)) throw new Error('placement-state-ambiguous')
       // The caller can veto a superseded UI intent; this never grants candidate or trust eligibility.
       assertCurrentIntent?.()
       return {
@@ -291,6 +300,7 @@ export abstract class MaterialSelection {
   ): Promise<BusinessDecision> {
     if (!reason.trim()) throw new Error('manual-reason-required')
     const row = this.workspace.row(rowId)
+    if (placementPreventsSelection(row?.source ?? {})) throw new Error('placement-state-ambiguous')
     if (!row?.source.input) throw new Error('row-input-unsupported')
     const owner = this.pools.get(rowId)
     if (!owner || owner.view.id !== row.lastRun?.id || owner.view.blocked)
@@ -380,6 +390,8 @@ export abstract class MaterialSelection {
   async applyVerified(rowId: string, decision: BusinessDecision): Promise<void> {
     if (!decision.eligibleForVerifiedSelection || decision.fact.source !== 'catalog-local')
       throw new Error('candidate-confirmation-ineligible')
+    if (placementPreventsSelection(this.workspace.row(rowId)?.source ?? {}))
+      throw new Error('placement-state-ambiguous')
     const expected = this.workspace.row(rowId)?.selection ?? null
     const { view, found } = await this.resolveDecision(rowId, decision)
     return this.confirm(rowId, rowId, view, found, expected, view.request)
@@ -394,6 +406,7 @@ export abstract class MaterialSelection {
   async applyStoredVerifiedSelection(rowId: string): Promise<void> {
     const row = this.workspace.row(rowId)
     if (!row?.selection) throw new Error('selection-not-found')
+    if (placementPreventsSelection(row.source)) throw new Error('placement-state-ambiguous')
     if (row.selection.trust === 'catalog-verified') return
     // Source identity is already immutable on a derived selection; no parallel runtime link index.
     const sourceRowId = typeof row.source.selectionOf === 'string' ? row.source.selectionOf : rowId
@@ -423,6 +436,9 @@ export abstract class MaterialSelection {
       view.totalCount !== view.availableCount
     )
       return { judgment: { state: 'pending', reason: 'incomplete' } }
+    const sourceIdentity = view.inputEvidence.automaticSourceIdentity
+    if (sourceIdentity === null)
+      return { judgment: { state: 'pending', reason: 'source-review-required' } }
     if (this.computation.automaticChoice)
       return this.computation.automaticChoice(view.id, captured, allowDraft)
     const rows: BusinessDecision[] = []
@@ -448,7 +464,8 @@ export abstract class MaterialSelection {
       { aborted: false },
       (row) => {
         winner = row
-      }
+      },
+      view.inputEvidence.automaticSourceIdentity as string | null | undefined
     )
     return { judgment, winner }
   }
@@ -466,9 +483,8 @@ export abstract class MaterialSelection {
       row.lastRun?.summary.replacementOutcome
     )
       return
-    const eda = row.source.eda
-    if (eda && typeof eda === 'object' && 'allowAutomatic' in eda && eda.allowAutomatic !== true)
-      return
+    const eda = row.source.eda as { excluded?: boolean } | undefined
+    if (eda?.excluded || bomRowReviewIssues(row).length) return
     const current = () => this.assertSelectionContext(rowId, view)
     const { winner, judgment } = await this.choice(rowId, view, false, current)
     current()
@@ -484,6 +500,8 @@ export abstract class MaterialSelection {
       judgment.state !== 'pending' &&
       judgment.source === 'verified' &&
       judgment.identity === winner.fact.identity &&
+      (view.inputEvidence.automaticSourceIdentity === undefined ||
+        view.inputEvidence.automaticSourceIdentity === winner.fact.identity) &&
       !judgment.unresolvedTie &&
       winner.eligibleForVerifiedSelection &&
       mayAuthorizeLocalCatalog(winner.fact) &&
@@ -512,11 +530,12 @@ export abstract class MaterialSelection {
     }
     if (this.workspace.row(rowId)?.selection) return { outcome: 'retained', checked: 0 }
     const view = this.view(rowId)
-    if (!view || !view.complete || view.blocked) return { outcome: 'blocked', checked: 0 }
     const target = this.workspace.row(rowId)
-    const eda = target?.source.eda
-    if (eda && typeof eda === 'object' && 'allowAutomatic' in eda && eda.allowAutomatic !== true)
-      return { outcome: 'blocked', checked: 0 }
+    const eda = target?.source.eda as { excluded?: boolean } | undefined
+    const issue = target && bomRowReviewIssues(target)[0]
+    if (eda?.excluded || issue)
+      return { outcome: 'blocked', checked: 0, reason: issue ?? 'placement-state-ambiguous' }
+    if (!view || !view.complete || view.blocked) return { outcome: 'blocked', checked: 0 }
     const lastRun = target?.lastRun
     if (
       !target?.request ||
@@ -568,7 +587,13 @@ export abstract class MaterialSelection {
         return { outcome: 'blocked', checked, reason: judgment.reason, field: judgment.field }
       }
       if (judgment.unresolvedTie) return { outcome: 'blocked', checked, reason: 'equivalent' }
-      if (!winner || winner.fact.identity !== judgment.identity)
+      if (
+        !winner ||
+        winner.fact.identity !== judgment.identity ||
+        (view.inputEvidence.automaticSourceIdentity !== undefined &&
+          (winner.fact.identity !== view.inputEvidence.automaticSourceIdentity ||
+            judgment.source !== 'verified'))
+      )
         throw new Error('candidate-not-in-pool')
       const recommendation = this.recommendationFor(rowId, winner)
       const check = automaticAssessment(winner, target.request)

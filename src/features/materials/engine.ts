@@ -160,7 +160,8 @@ export class BusinessEngine {
       captured,
       mode === 'bom-default' && context.run.input.kind === 'bom',
       signal,
-      select
+      select,
+      context.automaticSourceIdentity
     )
   }
 
@@ -370,6 +371,7 @@ export class BusinessEngine {
       mode,
       blocked,
       explicitlySubmittedFields,
+      automaticSourceIdentity: routed.prepared?.automaticSourceIdentity,
       parses
     })
     const view: BusinessRunView = {

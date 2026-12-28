@@ -75,7 +75,7 @@ export const CURRENT_FIELD_BY_DIMENSION: Record<CurrentDimension, string> = {
 const CURRENT_LABELS: ReadonlyArray<[CurrentDimension, readonly string[]]> = [
   ['rated', ['irated', 'ratedcurrent', '额定电流']],
   ['saturation', ['isat', 'saturationcurrent', '饱和电流']],
-  ['rms', ['irms', 'heatratingcurrent', '温升电流']],
+  ['rms', ['irms', 'rmscurrent', 'heatratingcurrent', '温升电流', '热额定电流']],
   ['effective', ['current', '电流']]
 ]
 

@@ -15,6 +15,8 @@ describe('EDA BOM preset inputs retain provenance and fail closed', () => {
     expect(adapted.fields).toContainEqual({ name: 'package', value: '0603' })
     const mismatch = await prepare('Reference,Value,Footprint,Qty\nR1,0Ω,R_0603_1005Metric,1', 'kicad')
     expect(mismatch.adapted.issues).toContain('footprint-unresolved')
+    expect(mismatch.adapted.fields.some(field => field.value.includes('1005Metric'))).toBe(false)
+    expect(mismatch.row.cells[2].display).toBe('R_0603_1005Metric')
     expect(mismatch.adapted.allowAutomatic).toBe(false)
   })
   it('preserves Altium Comment ambiguity, accepts explicit mapping, and blocks unverified MPN/value pairs', async () => {
@@ -76,4 +78,45 @@ describe('EDA BOM preset inputs retain provenance and fail closed', () => {
     expect(unknown.adapted.issues).toContain('footprint-unresolved')
   })
 
+})
+
+
+describe('placement evidence is independent of preset and column order', () => {
+  it.each([undefined, 'kicad', 'altium', 'easyeda'] as const)('rejects contradictory controls and does not treat DNP as fitted (%s)', async preset => {
+    const sheet = await parseImport(new TextEncoder().encode('Reference,Value,Fitted,DNP\nR1,10k,DNP,yes\nR2,1k,Fitted,yes\nR3,2k,unknown,no\nR4,3k,,\nR5,4k,yes,no'), 'csv')
+    const result = sheet.rows.map(row => prepareEdaBomRow(row, preset))
+    expect(result.map(item => [item.excluded, item.issues, item.allowAutomatic])).toEqual([
+      [true, [], false], [false, ['placement-state-ambiguous'], false], [false, ['placement-state-ambiguous'], false], [false, [], true], [false, [], true]
+    ])
+  })
+  it('explicitly ignoring a placement column removes its authority; confirming Comment keeps original notes', async () => {
+    const sheet = await parseImport(new TextEncoder().encode('Reference,Value,Comment,Fitted\nR1,10k,OK,DNP'), 'csv')
+    expect(prepareEdaBomRow(sheet.rows[0], 'kicad').excluded).toBe(true)
+    const result = prepareEdaBomRow(sheet.rows[0], 'kicad', { 2: 'remark', 3: 'unknown' })
+    expect(result).toMatchObject({ excluded: false, issues: [], allowAutomatic: true })
+    expect(result.fields).toContainEqual({name:'remark',value:'OK'})
+  })
+})
+
+
+it('applies explicit placement words before column-polarity booleans and preserves review notes/physical cells', async () => {
+  for (const header of ['Fitted','Populate','DNP','DNF','Do Not Populate']) {
+    for (const value of ['DNP','DNF','Do Not Populate','Do Not Fit','Not Fitted','Not Populated']) {
+      const {adapted} = await prepare(`Reference,Value,${header}\nR1,10k,${value}`, 'kicad')
+      expect(adapted.excluded, `${header}:${value}`).toBe(true)
+    }
+    for (const value of ['Fitted','Populated','true','false','yes','no','1','0','y','n']) {
+      const {adapted} = await prepare(`Reference,Value,${header}\nR1,10k,${value}`, 'kicad')
+      const excludeRole = !['Fitted','Populate'].includes(header)
+      const excluded = ['Fitted','Populated'].includes(value) ? false : excludeRole === ['true','yes','1','y'].includes(value)
+      expect(adapted.excluded, `${header}:${value}`).toBe(excluded)
+      expect(adapted.issues).toEqual([])
+    }
+  }
+  const sheet = await parseImport(new TextEncoder().encode('MPN,Notes,Remark,Fitted,DNP\nM123,first,second,yes,yes'), 'csv')
+  const adapted = prepareEdaBomRow(sheet.rows[0], undefined)
+  const matrix = edaReviewTable([{rowNumber:2,artifactId:'fixture',cells:sheet.rows[0].cells,selectedPartNumber:'',...adapted}])
+  expect(matrix.rows[0][matrix.headers.indexOf('Notes')]).toBe('first\nsecond')
+  expect(matrix.rows[0][matrix.headers.indexOf('DNP')]).toBe('review')
+  expect(JSON.parse(matrix.rows[0][matrix.headers.indexOf('Source Cells')])).toEqual(sheet.rows[0].cells)
 })

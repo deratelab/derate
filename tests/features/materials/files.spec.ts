@@ -350,3 +350,11 @@ describe('portable import layout', () => {
   })
 
 })
+
+
+it('allows duplicate descriptive notes while marking assembly columns explicitly', async () => {
+  const sheet = await parseImport(new TextEncoder().encode('MPN,Notes,Remark,Fitted,DNP,Comment\nA,first,second,yes,no,OK'), 'csv')
+  expect(previewBomColumns(sheet).map(column => column.role)).toEqual(['manufacturerPartNumber','remark','remark','assemblyInclude','assemblyExclude','remark'])
+  expect(() => validateBomOverrides(sheet, {})).not.toThrow()
+  expect(previewBomColumns(sheet)[5].requiresConfirmation).toBe(true)
+})

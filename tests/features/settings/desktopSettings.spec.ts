@@ -243,6 +243,43 @@ describe('B 自动推荐偏好存储与窗口同步', () => {
     expect(window.localStorage.getItem(AUTO_KEY)).toBe(bad)
   })
 
+  it('等价保存不覆盖 recovered-invalid 原始偏好或递增 revision', () => {
+    const bad = '{bad recommendation'
+    localStorage.setItem(AUTO_KEY, bad)
+    store.initialize()
+    expect(store.applyRecommendationConfig(defaultAutoRecommendationConfig())).toEqual({ changed: false, persisted: false })
+    expect(localStorage.getItem(AUTO_KEY)).toBe(bad)
+    const config = defaultAutoRecommendationConfig()
+    config.mlcc['["mlcc","rules","cctc"]'] = { mode: 'all', seriesKeys: [], seriesDielectricKeys: { residue: [] } }
+    expect(store.applyRecommendationConfig(config)).toEqual({ changed: false, persisted: false })
+    expect(store.recommendationRevision).toBe(0)
+    expect(store.recommendationStorageStatus).toBe('recovered-invalid')
+    expect(store.recommendationRecoverySource).toBe('defaults')
+    expect(localStorage.getItem(AUTO_KEY)).toBe(bad)
+  })
+
+  it('保存、外部同步共用等价规整，字段和厂商乱序不递增也不回写', () => {
+    store.initialize()
+    const config = defaultAutoRecommendationConfig()
+    const one = '["mlcc","rules","cctc"]'
+    const two = '["mlcc","catalog","cctc"]'
+    config.mlcc[one] = { mode: 'selected', seriesKeys: ['b', 'a'], seriesDielectricKeys: { a: ['X7R', 'C0G'], b: [] } }
+    config.mlcc[two] = { mode: 'selected', seriesKeys: ['c'], seriesDielectricKeys: { c: ['X5R'] } }
+    expect(store.applyRecommendationConfig(config)).toEqual({ changed: true, persisted: true })
+    expect(store.recommendationRevision).toBe(1)
+    const raw = localStorage.getItem(AUTO_KEY)
+    const reordered = defaultAutoRecommendationConfig()
+    reordered.mlcc[two] = config.mlcc[two]
+    reordered.mlcc[one] = { mode: 'selected', seriesKeys: ['a','b','a'], seriesDielectricKeys: { a: ['C0G','X7R'] } }
+    reordered.mlcc['["mlcc","bundled","cctc"]'] = { mode: 'all', seriesKeys: [], seriesDielectricKeys: {} }
+    expect(store.applyRecommendationConfig(reordered)).toEqual({ changed: false, persisted: true })
+    expect(store.recommendationRevision).toBe(1)
+    expect(localStorage.getItem(AUTO_KEY)).toBe(raw)
+    window.dispatchEvent(new StorageEvent('storage', { key: AUTO_KEY, newValue: JSON.stringify({schemaVersion:3, config:reordered}) }))
+    expect(store.recommendationRevision).toBe(1)
+    expect(localStorage.getItem(AUTO_KEY)).toBe(raw)
+  })
+
   it('偏好快照冻结系列映射及映射中的介质数组', () => {
     const config = defaultAutoRecommendationConfig()
     config.mlcc.catalog = { mode: 'selected', seriesKeys: ['series'], seriesDielectricKeys: { series: ['X7R'] } }

@@ -9,6 +9,8 @@ import {
 } from '@/domain/part-number'
 import {
   canonicalizeAutoRecommendationConfig,
+  equivalentAutoRecommendationConfig,
+  parseAutoRecommendationManufacturerKey,
   defaultAutoRecommendationConfig,
   defaultAutoRecommendationManufacturerConfig,
   type AutoRecommendationConfig,
@@ -76,7 +78,7 @@ const draftRevision = ref(settingsStore.recommendationRevision)
 const touched = ref(new Set<string>())
 const conflict = computed(() => draftRevision.value !== settingsStore.recommendationRevision)
 const dirty = computed(
-  () => JSON.stringify(draft.value) !== JSON.stringify(settingsStore.recommendationConfig)
+  () => !equivalentAutoRecommendationConfig(draft.value, settingsStore.recommendationConfig)
 )
 
 defineExpose({ hasUnsavedChanges: () => dirty.value })
@@ -86,6 +88,14 @@ function touchedKey(
   manufacturerKey: string
 ): string {
   return JSON.stringify([category, manufacturerKey])
+}
+
+function preferenceTestId(option: ManufacturerPreferenceOption): string {
+  const key = parseAutoRecommendationManufacturerKey(option.category, option.manufacturerKey)
+  // The underlying scoped identity, not the display manufacturer, is unique.
+  return key
+    ? 'manufacturer-preference-' + option.category + '-' + key.source + '-' + key.id
+    : 'manufacturer-preference-' + option.manufacturerKey
 }
 
 function configFor(option: ManufacturerPreferenceOption): AutoRecommendationManufacturerConfig {
@@ -184,10 +194,12 @@ function cancel(): void {
 
 function save(): void {
   const next = cloneConfig(settingsStore.recommendationConfig)
+  const canonicalDraft = cloneConfig(draft.value)
   for (const key of touched.value) {
     const [category, manufacturerKey] = JSON.parse(key) as [Category, string]
-    const config = draft.value[category][manufacturerKey]
+    const config = canonicalDraft[category][manufacturerKey]
     if (config) next[category][manufacturerKey] = config
+    else delete next[category][manufacturerKey]
   }
   const result = settingsStore.applyRecommendationConfig(next)
   resetDraft()
@@ -281,7 +293,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
           v-for="option in target.options"
           :key="option.manufacturerKey"
           class="mp-manufacturer"
-          :data-testid="`manufacturer-preference-${category}-${option.manufacturerId}`"
+          :data-testid="preferenceTestId(option)"
         >
           <div class="mp-manufacturer-title">
             <strong>{{ option.label }}</strong>
