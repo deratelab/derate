@@ -1053,3 +1053,409 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
   }
 })
 }
+
+const LONG_RECENT_QUERIES = [
+  '10kΩ 0603 ±1% 1/10W thick film chip resistor',
+  '100nF 0603 X7R 50V ±10% multilayer ceramic capacitor with long engineering description and tolerance detail',
+  '10uH 3225 ±20% 1A 240mΩ shielded power inductor long history entry',
+  'GR0603F10KT5G00 0603 10kΩ ±1% 1/10W long part number parse history entry',
+  'RC0603FR-0710KL 0603 10kΩ ±1% 1/10W long part number parse history entry five'
+]
+
+test('workbench: smart recent queries align with the hero card across geometry, history and appearance', async ({ page, baseURL, tauriMock }, testInfo) => {
+  await page.setViewportSize({ width: 1440, height: 900 })
+  page.setDefaultTimeout(120000)
+  page.setDefaultNavigationTimeout(120000)
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await tauriMock(() => {
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    return {
+      transformCallback: () => 1,
+      unregisterCallback() {},
+      invoke: async (cmd) => {
+        if (cmd === 'plugin:app|version') return 'browser-bridge'
+        if (cmd === 'diagnostics_status') return true
+        if (cmd === 'catalog_local_hold') return 'fixture-empty-lease'
+        if (cmd === 'catalog_local_release') return null
+        if (cmd === 'catalog_local_summary') {
+          return {
+            protocolVersion: 'derate.catalog/1.0',
+            generation: 0,
+            snapshotKey: 'fixture-empty',
+            mounts: [],
+            history: [],
+            counts: { draft: 0, verified: 0, tombstone: 0 }
+          }
+        }
+        if (cmd === 'plugin:event|listen') return 1
+        if (cmd === 'plugin:event|unlisten') return null
+        if (cmd === 'plugin:window|is_maximized') return false
+        return null
+      }
+    }
+  })
+  const SMART_URL =
+    baseURL +
+    '/tools/part-number-routing/workbench.html?route=' +
+    encodeURIComponent('/tools/part-number/selector?view=smart')
+  const smart = page.getByTestId('material-view-smart')
+  const settleFrames = async () => {
+    await page.evaluate(
+      () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))
+    )
+  }
+  const settle = async () => {
+    await settleFrames()
+    await page.waitForTimeout(300)
+  }
+  const setAppearance = async (language, mode) => {
+    await page.evaluate(async ({ language, mode }) => {
+      const { setLocale } = await import('/src/composables/useLocale.ts')
+      const { setTheme } = await import('/src/composables/useDesktopTheme.ts')
+      setLocale(language)
+      setTheme(mode)
+    }, { language, mode })
+    await page.waitForFunction(
+      ({ language, mode }) =>
+        document.documentElement.lang === language &&
+        document.documentElement.classList.contains('dark') === (mode === 'dark'),
+      { language, mode }
+    )
+    await settleFrames()
+  }
+  const seedHistory = async (items) => {
+    await page.evaluate((items) => {
+      const key = 'derate-recent-inputs:v1'
+      if (!items.length) {
+        localStorage.removeItem(key)
+        return
+      }
+      localStorage.setItem(
+        key,
+        JSON.stringify({ auto: items, 'parse/auto': items, 'fuzzy/resistor': items })
+      )
+    }, items)
+    await page.goto(SMART_URL, { waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    await smart.locator('.smart-input.is-empty').waitFor()
+    await settleFrames()
+  }
+  const collect = () =>
+    page.evaluate(() => {
+      const rect = (element) => {
+        const bounds = element.getBoundingClientRect()
+        return {
+          left: bounds.left,
+          right: bounds.right,
+          top: bounds.top,
+          bottom: bounds.bottom,
+          width: bounds.width,
+          height: bounds.height
+        }
+      }
+      const host = document.querySelector('.tool-content-scroll')
+      const documentMetrics = {
+        document: {
+          scrollWidth: document.documentElement.scrollWidth,
+          clientWidth: document.documentElement.clientWidth
+        },
+        canvas: null,
+        host: host ? { scrollWidth: host.scrollWidth, clientWidth: host.clientWidth } : null
+      }
+      const canvas = document.querySelector('.part-selection')
+      if (canvas) {
+        documentMetrics.canvas = {
+          scrollWidth: canvas.scrollWidth,
+          clientWidth: canvas.clientWidth
+        }
+      }
+      const view = document.querySelector('[data-testid="material-view-smart"]')
+      const card = view?.querySelector('.smart-input')
+      if (!card) return { card: null, recent: null, overflow: documentMetrics }
+      const cardRect = rect(card)
+      const recent = view.querySelector('[data-testid="smart-recent-queries"]')
+      if (!recent) {
+        return {
+          card: { ...cardRect, scrollWidth: card.scrollWidth, clientWidth: card.clientWidth },
+          recent: null,
+          overflow: documentMetrics
+        }
+      }
+      const main = recent.querySelector('.recent-queries-main')
+      const label = recent.querySelector('.recent-label')
+      const list = recent.querySelector('.recent-query-list')
+      const clear = recent.querySelector('[data-testid="smart-clear-recent"]')
+      const chips = [...recent.querySelectorAll('.recent-query-chip')]
+      const style = (element) => getComputedStyle(element)
+      return {
+        card: { ...cardRect, scrollWidth: card.scrollWidth, clientWidth: card.clientWidth },
+        recent: { ...rect(recent), scrollWidth: recent.scrollWidth, clientWidth: recent.clientWidth },
+        main: rect(main),
+        label: { ...rect(label), scrollWidth: label.scrollWidth, clientWidth: label.clientWidth },
+        list: rect(list),
+        clear: {
+          ...rect(clear),
+          scrollWidth: clear.scrollWidth,
+          clientWidth: clear.clientWidth,
+          text: clear.textContent.trim()
+        },
+        chips: chips.map((chip) => ({
+          ...rect(chip),
+          top: chip.getBoundingClientRect().top,
+          scrollWidth: chip.scrollWidth,
+          clientWidth: chip.clientWidth,
+          text: chip.textContent.trim()
+        })),
+        childClasses: [...recent.children].map((child) => child.className),
+        chipInsideMain: chips.every((chip) => main.contains(chip)),
+        colors: {
+          label: style(label).color,
+          canvas: style(canvas).backgroundColor,
+          chipFg: style(chips[0]).color,
+          chipBg: style(chips[0]).backgroundColor,
+          clearFg: style(clear).color,
+          clearBg: style(clear).backgroundColor
+        },
+        overflow: documentMetrics
+      }
+    })
+  const parseRgb = (value) => {
+    const channels = value.match(/[\d.]+/g)?.slice(0, 3).map(Number)
+    if (!channels || channels.length !== 3) throw new Error('Unable to parse color: ' + value)
+    return channels
+  }
+  const luminance = (color) => {
+    const channels = parseRgb(color).map((value) => {
+      const channel = value / 255
+      return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    })
+    return channels[0] * 0.2126 + channels[1] * 0.7152 + channels[2] * 0.0722
+  }
+  const contrastRatio = (foreground, background) => {
+    const foregroundLuminance = luminance(foreground)
+    const backgroundLuminance = luminance(background)
+    return (
+      (Math.max(foregroundLuminance, backgroundLuminance) + 0.05) /
+      (Math.min(foregroundLuminance, backgroundLuminance) + 0.05)
+    )
+  }
+  const assertNoHorizontalOverflow = (geometry, context) => {
+    for (const [name, metrics] of Object.entries(geometry.overflow)) {
+      if (!metrics) continue
+      assert.ok(
+        metrics.scrollWidth <= metrics.clientWidth + 1,
+        `${context}: ${name} horizontal overflow ${metrics.scrollWidth} > ${metrics.clientWidth}`
+      )
+    }
+  }
+  const assertRecentGeometry = (geometry, context) => {
+    assert.ok(geometry.card, context + ': smart input card visible')
+    assert.ok(geometry.recent, context + ': recent queries visible')
+    assert.ok(geometry.main && geometry.label && geometry.list && geometry.clear, context + ': recent structure')
+    assert.ok(
+      Math.abs(geometry.recent.left - geometry.card.left) <= 1,
+      `${context}: recent left ${geometry.recent.left} vs card ${geometry.card.left}`
+    )
+    assert.ok(
+      Math.abs(geometry.recent.width - geometry.card.width) <= 1,
+      `${context}: recent width ${geometry.recent.width} vs card ${geometry.card.width}`
+    )
+    assert.ok(
+      Math.abs(geometry.clear.right - geometry.card.right) <= 1,
+      `${context}: clear right ${geometry.clear.right} vs card right ${geometry.card.right}`
+    )
+    assert.ok(
+      Math.abs(geometry.clear.right - geometry.recent.right) <= 1,
+      `${context}: clear right ${geometry.clear.right} vs recent right ${geometry.recent.right}`
+    )
+    assert.ok(geometry.main.right <= geometry.clear.left + 1, context + ': main and clear separated')
+    assert.ok(
+      geometry.childClasses.length === 2 &&
+        geometry.childClasses[0].includes('recent-queries-main') &&
+        geometry.childClasses[1].includes('recent-clear') &&
+        geometry.chipInsideMain,
+      context + ': clear button follows label and history chips'
+    )
+    assert.ok(
+      geometry.label.left >= geometry.recent.left - 1 &&
+        geometry.label.right <= geometry.main.right + 1,
+      context + ': recent label inside left group'
+    )
+    for (const chip of geometry.chips) {
+      assert.ok(
+        chip.left >= geometry.recent.left - 1 && chip.right <= geometry.clear.left + 1,
+        `${context}: chip outside left group: ${chip.text}`
+      )
+      assert.ok(
+        chip.scrollWidth <= chip.clientWidth + 1,
+        `${context}: chip text clipped (${chip.scrollWidth} > ${chip.clientWidth}): ${chip.text}`
+      )
+    }
+    assert.ok(
+      geometry.clear.scrollWidth <= geometry.clear.clientWidth + 1,
+      context + ': clear button text clipped'
+    )
+    assert.ok(
+      geometry.label.scrollWidth <= geometry.label.clientWidth + 1,
+      context + ': recent label text clipped'
+    )
+    assert.ok(
+      geometry.recent.scrollWidth <= geometry.recent.clientWidth + 1,
+      context + ': recent container horizontal overflow'
+    )
+    assertNoHorizontalOverflow(geometry, context)
+    const ratios = {}
+    for (const [name, foreground, background] of [
+      ['label', geometry.colors.label, geometry.colors.canvas],
+      ['chip', geometry.colors.chipFg, geometry.colors.chipBg],
+      ['clear', geometry.colors.clearFg, geometry.colors.clearBg]
+    ]) {
+      const ratio = contrastRatio(foreground, background)
+      assert.ok(ratio >= 4.5, `${context}: ${name} contrast ${ratio.toFixed(2)} < 4.5`)
+      ratios[name] = Number(ratio.toFixed(2))
+    }
+    return ratios
+  }
+  const round = (value) => Number(value.toFixed(2))
+  const summarize = (geometry) => ({
+    card: {
+      left: round(geometry.card.left),
+      width: round(geometry.card.width),
+      right: round(geometry.card.right)
+    },
+    recent: {
+      left: round(geometry.recent.left),
+      width: round(geometry.recent.width),
+      right: round(geometry.recent.right),
+      height: round(geometry.recent.height)
+    },
+    clear: {
+      left: round(geometry.clear.left),
+      right: round(geometry.clear.right),
+      width: round(geometry.clear.width)
+    },
+    leftDelta: round(Math.abs(geometry.recent.left - geometry.card.left)),
+    widthDelta: round(Math.abs(geometry.recent.width - geometry.card.width)),
+    clearRightDelta: round(Math.abs(geometry.clear.right - geometry.card.right)),
+    chipCount: geometry.chips.length,
+    chipRows: new Set(geometry.chips.map((chip) => Math.round(chip.top))).size,
+    maxChipHeight: round(Math.max(...geometry.chips.map((chip) => chip.height))),
+    maxChipScrollDelta: round(
+      Math.max(...geometry.chips.map((chip) => chip.scrollWidth - chip.clientWidth))
+    ),
+    maxHorizontalOverflow: round(
+      Math.max(
+        ...Object.values(geometry.overflow)
+          .filter(Boolean)
+          .map((metrics) => metrics.scrollWidth - metrics.clientWidth)
+      )
+    )
+  })
+  const receipt = {
+    verdict: 'PASS',
+    target: 'Workbench smart recent query geometry',
+    viewportCases: [],
+    resultStateCases: [],
+    pageErrors: errors
+  }
+  try {
+    await page.goto(SMART_URL, { waitUntil: 'commit' })
+    await page.waitForFunction(() => window.__wbReady === true)
+    await smart.locator('.smart-input.is-empty').waitFor()
+    await settleFrames()
+
+    const viewports = [
+      { width: 1440, height: 900 },
+      { width: 1080, height: 720 }
+    ]
+    const appearances = [
+      ['zh-CN', 'light'],
+      ['zh-CN', 'dark'],
+      ['en-US', 'light'],
+      ['en-US', 'dark']
+    ]
+    const historyScenarios = [
+      { name: 'zero', items: [] },
+      { name: 'one', items: ['10kΩ 0603 ±1% 1/10W'] },
+      { name: 'many-long', items: LONG_RECENT_QUERIES }
+    ]
+    for (const scenario of historyScenarios) {
+      await seedHistory(scenario.items)
+      for (const viewport of viewports) {
+        await page.setViewportSize(viewport)
+        for (const [language, theme] of appearances) {
+          await setAppearance(language, theme)
+          const context = `${scenario.name}/${viewport.width}x${viewport.height}/${language}/${theme}`
+          const geometry = await collect()
+          if (scenario.items.length === 0) {
+            assert.ok(geometry.card, context + ': smart input card visible')
+            assert.equal(geometry.recent, null, context + ': no recent queries block')
+            assert.equal(await smart.getByTestId('smart-recent-queries').count(), 0, context)
+            assertNoHorizontalOverflow(geometry, context)
+            receipt.viewportCases.push({ context, history: scenario.name, viewport, language, theme, recentVisible: false })
+            continue
+          }
+          const ratios = assertRecentGeometry(geometry, context)
+          const summary = summarize(geometry)
+          if (scenario.name === 'many-long') {
+            assert.ok(summary.chipRows >= 2, context + ': long history chips must wrap onto multiple rows')
+            assert.ok(summary.maxChipHeight > 34, context + ': long history chip text must wrap naturally')
+          }
+          receipt.viewportCases.push({ context, history: scenario.name, viewport, language, theme, ...summary, contrast: ratios })
+        }
+      }
+    }
+
+    for (const viewport of viewports) {
+      await page.setViewportSize(viewport)
+      await seedHistory(LONG_RECENT_QUERIES)
+      await setAppearance('zh-CN', 'light')
+      const modeGeometry = {}
+      for (const intent of ['auto', 'fuzzy', 'parse']) {
+        await smart.getByTestId('smart-intent-' + intent).click()
+        await settle()
+        const geometry = await collect()
+        const ratios = assertRecentGeometry(geometry, `${viewport.width} mode=${intent}`)
+        modeGeometry[intent] = { ...summarize(geometry), contrast: ratios }
+      }
+      await smart.getByTestId('smart-intent-auto').click()
+      await settle()
+      const input = smart.getByRole('textbox').first()
+      await input.fill('10kΩ 0603 ±1%')
+      await input.press('Control+Enter')
+      await smart.getByTestId('smart-outcome').waitFor()
+      await smart.getByTestId('candidate-results').locator('tbody tr').first().waitFor()
+      await settle()
+      assert.equal(await smart.locator('.smart-input.is-empty').count(), 0, 'result state is not hero')
+      const resultGeometry = await collect()
+      const resultRatios = assertRecentGeometry(resultGeometry, `${viewport.width} auto results`)
+      for (const intent of ['fuzzy', 'parse', 'auto']) {
+        await smart.getByTestId('smart-intent-' + intent).click()
+        await settle()
+        if (intent === 'auto') await smart.getByTestId('smart-outcome').waitFor()
+        assertRecentGeometry(await collect(), `${viewport.width} result switch=${intent}`)
+      }
+      receipt.resultStateCases.push({
+        viewport,
+        modes: modeGeometry,
+        autoResult: { ...summarize(resultGeometry), contrast: resultRatios }
+      })
+    }
+    assert.deepEqual(errors, [], 'No page errors during smart recent geometry test')
+    fs.writeFileSync(
+      path.join(receiptDirectory(testInfo), 'browser-workbench-recent-queries-receipt.json'),
+      JSON.stringify(receipt, null, 2)
+    )
+    console.log('PASS smart recent query geometry, wrapping, modes, locale and theme matrix')
+  } catch (error) {
+    receipt.verdict = 'FAIL'
+    receipt.error = error.message
+    receipt.pageErrors = errors
+    fs.writeFileSync(
+      path.join(receiptDirectory(testInfo), 'browser-workbench-recent-queries-receipt.json'),
+      JSON.stringify(receipt, null, 2)
+    )
+    throw error
+  }
+})

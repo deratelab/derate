@@ -449,33 +449,36 @@ function addChecked(): void {
       <div
         v-if="recentQueries.length"
         class="recent-queries"
+        :class="{ 'is-empty': isHeroEmpty }"
         data-testid="smart-recent-queries"
         :aria-label="t('materials.recent-queries')"
       >
-        <span class="recent-label">{{
-          intent === 'parse' ? t('materials.recent-parses') : t('materials.recent-queries')
-        }}</span>
+        <div class="recent-queries-main">
+          <span class="recent-label">{{
+            intent === 'parse' ? t('materials.recent-parses') : t('materials.recent-queries')
+          }}</span>
+          <div class="guide-chips recent-query-list">
+            <button
+              v-for="item in recentQueries"
+              :key="item.label"
+              type="button"
+              class="guide-chip recent-query-chip"
+              :title="item.label"
+              :disabled="busy"
+              @click="runRecent(item)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
         <button
-          class="guide-chip"
+          class="guide-chip recent-clear"
           type="button"
           data-testid="smart-clear-recent"
           :disabled="busy"
           @click="emit('clear-recent')"
           >{{ t('materials.clear-search-history') }}</button
         >
-        <div class="guide-chips">
-          <button
-            v-for="item in recentQueries"
-            :key="item.label"
-            type="button"
-            class="guide-chip recent-query-chip"
-            :title="item.label"
-            :disabled="busy"
-            @click="runRecent(item)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
       </div>
 
       <p v-if="error" class="smart-error" data-testid="smart-error" role="alert">
@@ -779,6 +782,8 @@ function addChecked(): void {
 }
 
 .smart-auto {
+  --smart-hero-width: min(720px, 94%);
+
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
@@ -803,7 +808,7 @@ function addChecked(): void {
 }
 
 .smart-input.is-empty {
-  width: min(720px, 94%);
+  width: var(--smart-hero-width);
   padding: 16px 18px 12px;
   margin-top: max(24px, calc(50vh - 236px));
   border-radius: var(--tool-radius-pill);
@@ -911,7 +916,8 @@ function addChecked(): void {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .smart-input {
+  .smart-input,
+  .recent-queries {
     transition: none;
   }
 }
@@ -989,16 +995,48 @@ function addChecked(): void {
 
 .recent-queries {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 12px;
+  transition: width 220ms ease-out;
+}
+
+.recent-queries.is-empty {
+  width: var(--smart-hero-width);
+  justify-self: center;
+}
+
+.recent-queries-main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
   gap: 6px 10px;
   min-width: 0;
 }
 
 .recent-label {
+  flex: 0 0 auto;
+  padding: 5px 0;
   font-size: 12px;
   font-weight: 600;
+  line-height: 18px;
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
+  white-space: nowrap;
+}
+
+.recent-query-list {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.recent-clear {
+  flex: 0 0 auto;
+  margin-left: auto;
+  white-space: nowrap;
 }
 
 .empty-guide {
@@ -1055,9 +1093,11 @@ function addChecked(): void {
 
 .recent-query-chip {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .recent-query-chip:hover:not(:disabled),
