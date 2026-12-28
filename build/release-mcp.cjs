@@ -21,8 +21,9 @@ function buildManagedMcp() {
   // Audit the same in-memory result that supplies the staged bytes.
   const bundle = buildMcpBundle()
   const inputs = Object.keys(bundle.metafile.inputs).map(name => name.replace(/\\/g, '/')).sort()
-  // M6 shares the reviewed native parameter catalogue, not the rest of the
-  // native resource tree (which can contain unrelated release inputs).
+  // The managed MCP bundle shares the reviewed native parameter catalogue with
+  // the desktop release, not the rest of the native resource tree (which can
+  // contain unrelated release inputs).
   const catalogParameters = 'src-tauri/catalog/parameters.json'
   if (!inputs.includes(catalogParameters) || inputs.some(name => name.includes('node_modules/') ||
       (!name.startsWith('src/') && !name.startsWith('tools/') && name !== catalogParameters))) {

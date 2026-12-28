@@ -68,7 +68,7 @@ export const toolLayoutRoute: RouteRecordRaw = {
   }
 }
 
-/** 工具台专用路由实例（方案 B：不引入共享后台路由，避免打包后台页面） */
+/** 工具台专用路由实例：不引入共享后台路由，避免打包后台页面 */
 export const toolRouter: Router = createRouter({
   history: createWebHistory(import.meta.env.VITE_BASE_PATH),
   strict: true,

@@ -170,7 +170,7 @@ function extractPackageToken(raw: string): string {
 }
 
 /**
- * M1（Owner 追加）：电阻封装别名 token（`R0402`／`r0603`／`R0100`）。
+ * 电阻封装别名 token（`R0402`／`r0603`／`R0100`）。
  *
  * 仅**整 token** 命中「R/r + 合法封装码」才归一化为标准封装码；不是别名返回 null。
  * 合法封装码唯一来源仍是 `package-config.PACKAGE_SIZES`，不新增封装形态，
@@ -187,7 +187,7 @@ export function resistorPackageAliasOf(token: string): string | null {
 }
 
 /**
- * M1 §5.1-3：整 token 是否为 GR/AG 编码料号（正式 PN 语法形态）。
+ * 整 token 是否为 GR/AG 编码料号（正式 PN 语法形态）。
  *
  * 用于「未知型号污染防护」的豁免判定：正式 GR/AG 料号是可识别规格形式，
  * 不按未知型号降级；不新增 PN 语法，也不确认任何身份（身份仍由 parser/Catalog 路径负责）。
@@ -248,11 +248,11 @@ function parseGenericResistance(raw: string): number {
  * 单字母码仅在「独立 token」时生效（前后不紧邻其它字母/数字），
  * 避免把厂商名等普通词里的字母当作精度码（YAGEO 的 G 曾被识别为 ±2%）。
  *
- * M1 §5.1-1：容差表达内的全角数字与全角百分号等价（`±５％` → `±5%`）；
+ * 容差表达内的全角数字与全角百分号等价（`±５％` → `±5%`）；
  * 只转换容差片段，不做全局 NFKC，不影响 PN/编号。
  */
 function extractToleranceText(raw: string): string {
-  // M1：全角容差表达（±５％ / ±5％ / ±５%）优先归一为 ASCII 投影
+  // 全角容差表达（±５％ / ±5％ / ±５%）优先归一为 ASCII 投影
   const expressions =
     raw.match(/[±+]?\s*[\uFF10-\uFF19\d]+(?:\.[\uFF10-\uFF19\d]+)?\s*[%\uFF05]/g) ?? []
   for (const expression of expressions) {
@@ -314,7 +314,7 @@ function parseUnitlessOhm(raw: string | readonly string[], package_: string): nu
       if (package_) {
         rest = rest.replace(new RegExp(`(^|\\s)${package_}(?=\\s|$)`, 'g'), '$1')
       }
-      // 去掉精度 token（'±1%' / '1%' / '0.1%' 等；M1：容差内全角数字与全角百分号等价）
+      // 去掉精度 token（'±1%' / '1%' / '0.1%' 等；容差内全角数字与全角百分号等价）
       rest = rest.replace(
         /\s*[±+]?\s*[\uFF10-\uFF19\d]+(?:\.[\uFF10-\uFF19\d]+)?\s*[%\uFF05]/g,
         ' '

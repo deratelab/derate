@@ -120,7 +120,7 @@ describe('V2 完整文本候选检索', () => {
 // ═══════════════════════════════════════════
 // 以下为 GR/AG 维度展开/0Ω/功率/系列的真实 V2 BusinessEngine 覆盖。
 // 旧 evaluateSearch/evaluateSpec 生成断言已按冻结 V2 契约迁到 RuleCore/BusinessEngine；
-// 每个能力/反例的旧块映射见 .agents/package-b-retirement/implementation.md。
+// 每个能力/反例均按当前 RuleCore/BusinessEngine 契约覆盖。
 // ═══════════════════════════════════════════
 
 const libraryFacts = bundledBusinessFacts(partDatabase, {

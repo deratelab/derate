@@ -95,7 +95,7 @@ export const resistorSemantics: CategoryEvaluation = {
     }
     const temperature = temperatureReason(request, entry)
     if (temperature) reasons.push(temperature)
-    // M2 §6.3：电阻 TCR 不参与匹配资格（不产生原因）
+    // 电阻 TCR 不参与匹配资格（不产生原因）
     return reasons
   },
   weights: [
