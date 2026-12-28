@@ -1,7 +1,7 @@
 import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
 import { frequencyUnits, voltageUnits } from './calculator-units'
 import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { calculatorError } from './calculator-error'
 import { computed, nextTick, reactive, ref, unref, watch } from 'vue'
 import { useRoute } from 'vue-router'
@@ -66,7 +66,8 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
   const route = useRoute()
 
   const currentNavigator = useCalculatorLinkage()
-  const title = boost ? 'Boost 升压转换器计算' : 'Buck 降压转换器计算'
+  const title = () =>
+    boost ? t('calculator.boost-converter-calculator') : t('calculator.buck-converter-calculator')
   const designDraftKey: CalculatorDraftKey = boost
     ? 'boost-calculator:design'
     : 'buck-calculator:design'
@@ -244,7 +245,7 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
     cout: { basis: 'nominal', esrKnown: false }
   })
   const boundParts = reactive<Partial<Record<ConverterPartKey, BoundCalculatorPart>>>({})
-  const decoupledNotes = reactive<Partial<Record<ConverterPartKey, string>>>({})
+  const decoupledNotes = reactive<Partial<Record<ConverterPartKey, PlainLocaleMessageKey>>>({})
   const activePart = ref<ConverterPartKey | null>(null)
   let opener: SVGElement | undefined
 
@@ -301,7 +302,7 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
         drafts[companion] = String(next[companion] / scales[companion])
         decoupleSlot(
           companion,
-          t('calculator.automatic-feedback-pairing-updated-the-resistance-and-cleared-its-original')
+          'calculator.automatic-feedback-pairing-updated-the-resistance-and-cleared-its-original'
         )
       }
     } catch {
@@ -696,10 +697,7 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
       return
     }
     drafts[key] = String(displayed)
-    decoupleSlot(
-      key,
-      t('calculator.applied-theoretical-reference-and-cleared-original-part-binding')
-    )
+    decoupleSlot(key, 'calculator.applied-theoretical-reference-and-cleared-original-part-binding')
   }
   function useQuickValue(key: ConverterPartKey, value: number) {
     scales[key] = 1e-6
@@ -755,7 +753,7 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
       ElMessage.warning(t('calculator.correct-the-current-input-before-opening-part-selection'))
       return
     }
-    const slotLabel = converterParts[key].label
+    const slotLabel = () => converterParts[key].label
     if (key === 'l') {
       const indStr = formatSpecFormValue(data.parts.l, 'inductance')
       const currentTokens: string[] = []
@@ -777,7 +775,11 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
           ...(currentTokens.length ? { current: currentTokens.join(' ') } : {})
         },
         expectedReverseFields: ['inductance', 'dcr', 'isat', 'irms'],
-        summaryNote: `${slotLabel}：感值 ${indStr}${currentTokens.length ? ` · 电流需求 ${currentTokens.join(' / ')}` : ''}`,
+        summaryNote: () =>
+          t('calculator.linkage-inductance', { label: slotLabel(), value: indStr }) +
+          (currentTokens.length
+            ? t('calculator.linkage-current-requirement', { value: currentTokens.join(' / ') })
+            : ''),
         snapshot: buildSnapshot(),
         navigator: currentNavigator()
       })
@@ -790,12 +792,14 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
       const recV = recommendCapacitorVoltageV(workingV, 1.5)
       const basisNote =
         capacitors[key].basis === 'effective'
-          ? t(
-              'calculator.this-input-uses-effective-capacitance-at-operating-conditions-selection-searches'
-            )
-          : t(
-              'calculator.selection-matches-nominal-capacitance-mlcc-effective-capacitance-falls-under-dc'
-            )
+          ? () =>
+              t(
+                'calculator.this-input-uses-effective-capacitance-at-operating-conditions-selection-searches'
+              )
+          : () =>
+              t(
+                'calculator.selection-matches-nominal-capacitance-mlcc-effective-capacitance-falls-under-dc'
+              )
       await startCalculatorToSelectionLinkage({
         calculatorId,
         calculatorName: title,
@@ -810,7 +814,9 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
           ...(recV ? { voltage: formatSpecFormValue(recV, 'voltage') } : {})
         },
         expectedReverseFields: ['capacitance', 'esr', 'voltage'],
-        summaryNote: `${slotLabel}：容值 ${capStr}${recV ? ` · 建议耐压 ≥ ${recV}V` : ''}`,
+        summaryNote: () =>
+          t('calculator.linkage-capacitance', { label: slotLabel(), value: capStr }) +
+          (recV ? t('calculator.linkage-voltage-recommendation', { voltage: String(recV) }) : ''),
         advisoryNote: basisNote,
         snapshot: buildSnapshot(),
         navigator: currentNavigator()
@@ -836,7 +842,10 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
         ...(tier ? { power: tier.standardPower } : {})
       },
       expectedReverseFields: ['resistance', 'tolerance', 'power'],
-      summaryNote: `${slotLabel}：阻值 ${rStr} · ±1%${tier ? ` · 2×降额功率档 ${tier.standardPower}` : ''}`,
+      summaryNote: () =>
+        t('calculator.linkage-resistance', { label: slotLabel(), value: rStr }) +
+        ' · ±1%' +
+        (tier ? t('calculator.linkage-derated-power-tier', { value: tier.standardPower }) : ''),
       snapshot: buildSnapshot(),
       navigator: currentNavigator()
     })
@@ -849,7 +858,7 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
     linked: boolean
     anchor: FeedbackAnchor
     boundParts: Partial<Record<ConverterPartKey, BoundCalculatorPart>>
-    decoupledNotes: Partial<Record<ConverterPartKey, string>>
+    decoupledNotes: Partial<Record<ConverterPartKey, PlainLocaleMessageKey>>
   }
 
   const draftSession = useCalculatorSessionDraft<ConverterDesignDraft>(

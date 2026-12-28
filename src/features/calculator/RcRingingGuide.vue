@@ -11,7 +11,7 @@ function formatPeriod(frequency: number): string {
   const seconds = 1 / frequency
   return Number.isFinite(seconds)
     ? String(numericItem('', seconds, 's', 2).value).replace(' us', ' μs')
-    : '超出显示范围'
+    : t('calculator.outside-display-range')
 }
 
 const readouts = computed(() => {

@@ -21,7 +21,7 @@ function reading(value: number, unit: string): string {
   return String(numericItem('', value, unit).value).replace(' u', ' μ')
 }
 function label(key: LcKey) {
-  const role = key === solved.value ? '求解' : '已知'
+  const role = key === solved.value ? t('calculator.solve-target') : t('calculator.known')
   const value = props.result?.[key]
   return role + ' · ' + (value === undefined ? '—' : reading(value, units[key]))
 }

@@ -1,3 +1,4 @@
+import { t } from '@/composables/useLocale'
 /**
  * 电路计算器公共模块
  *
@@ -135,7 +136,7 @@ export function checkedGroups(groups: CalcResultGroup[]): CalcResultGroup[] {
         !Number.isFinite(value) ||
         (item.numericPolicy === 'nonnegative' ? value < 0 : value <= 0)
       ) {
-        throw new Error('计算结果不可表示：' + item.label + '显示值非有限或归零')
+        throw new Error(t('calculator.result-display-not-representable', { label: item.label }))
       }
     }
   return groups

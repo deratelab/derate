@@ -2,7 +2,7 @@
 import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
 import { capacitanceUnits, frequencyUnits, inductanceUnits } from './calculator-units'
 import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { calculatorError } from './calculator-error'
 /**
  * 开关电源快速纹波验算（保留独立纹波估算模型与逻辑计算器身份）
@@ -69,9 +69,13 @@ const CALCULATOR_ID = 'ripple-estimator' as const
 const currentNavigator = useCalculatorLinkage()
 
 const hostTopology = computed<Topology>(() => props.topology)
-const hostLabel = computed(() => (hostTopology.value === 'boost' ? 'Boost (升压)' : 'Buck (降压)'))
+const hostLabel = computed(() =>
+  hostTopology.value === 'boost' ? t('calculator.boost-step-up') : t('calculator.buck-step-down')
+)
 const calculatorName = computed(() =>
-  hostTopology.value === 'boost' ? 'Boost 快速纹波验算' : 'Buck 快速纹波验算'
+  hostTopology.value === 'boost'
+    ? t('calculator.boost-ripple-check')
+    : t('calculator.buck-ripple-check')
 )
 const calculatorRoute = computed(() => converterSubmodeRoute(hostTopology.value, 'ripple'))
 
@@ -153,7 +157,9 @@ const fields = computed<InputField[]>(() => [
     get label() {
       return t('calculator.parallel-count')
     },
-    unit: '个',
+    get unit() {
+      return t('calculator.part-count-unit')
+    },
     hint: '1'
   }
 ])
@@ -191,7 +197,7 @@ interface RippleSessionDraft extends PanelDraft {
   boundParts: Partial<
     Record<'l' | 'cout', import('@/features/materials/calculator-linkage').BoundCalculatorPart>
   >
-  decoupledNotes: Partial<Record<'l' | 'cout', string>>
+  decoupledNotes: Partial<Record<'l' | 'cout', PlainLocaleMessageKey>>
 }
 
 const {
@@ -256,16 +262,17 @@ function validateModelNumbers(): void {
     const raw = ui[field.key]
     const n = Number(raw)
     if (raw === '' || raw === null || raw === undefined || !Number.isFinite(n)) {
-      throw new Error(`请输入有效的${field.label}`)
+      throw new Error(t('calculator.valid-field-required', { label: field.label }))
     }
     const scale = unitScales[field.key] ?? 1
     const scaleValid = field.unitOptions
       ? field.unitOptions.some((option) => option.scale === scale)
       : scale === 1
-    if (!scaleValid) throw new Error(`${field.label}单位倍率非法`)
+    if (!scaleValid)
+      throw new Error(t('calculator.field-unit-scale-invalid', { label: field.label }))
     const siVal = n * scale
     if (!Number.isFinite(siVal) || (n !== 0 && siVal === 0)) {
-      throw new Error(`${field.label}超出可表示范围`)
+      throw new Error(t('calculator.field-out-of-range', { label: field.label }))
     }
   }
 }
@@ -285,7 +292,9 @@ function assembleInput(): RippleInput {
 }
 
 function buildBasis(): string {
-  const parts = [`拓扑：${hostLabel.value}`]
+  const parts = [
+    t('calculator.linkage-label-value', { label: t('calculator.topology'), value: hostLabel.value })
+  ]
   for (const field of fields.value) {
     const unit =
       field.unitOptions?.find((item) => item.scale === (unitScales[field.key] ?? 1))?.label ??
@@ -365,7 +374,7 @@ const effectiveSummary = computed(() => {
 
 const { decoupleSlot } = calculatorBindingActions(boundParts, decoupledNotes)
 
-function clearAllBindings(reason?: string) {
+function clearAllBindings(reason?: PlainLocaleMessageKey) {
   for (const slot of ['l', 'cout'] as const) {
     if (reason && boundParts[slot]) {
       decoupleSlot(slot, reason)
@@ -386,7 +395,7 @@ function applyModelUpdate(next: Record<string, number | string>) {
 }
 
 function onPresetRestored() {
-  clearAllBindings(t('calculator.restore-preset-unbound'))
+  clearAllBindings('calculator.restore-preset-unbound')
   persistRippleDraft()
 }
 
@@ -404,11 +413,11 @@ async function handleBeforeRestorePreset(payload: CalcPresetPayload): Promise<bo
   const targetName = presetTopology === 'boost' ? 'Boost' : 'Buck'
   try {
     await ElMessageBox.confirm(
-      `已保存的纹波预设属于 ${targetName} 拓扑，是否切换至 ${targetName} 快速纹波验算并恢复该预设？取消将保留当前输入。`,
+      t('calculator.switch-ripple-preset-confirm', { topology: targetName }),
       t('calculator.switch-topology-and-restore'),
       {
-        confirmButtonText: '切换并恢复',
-        cancelButtonText: '取消',
+        confirmButtonText: t('calculator.switch-and-restore'),
+        cancelButtonText: t('materials.cancel'),
         type: 'warning'
       }
     )
@@ -445,8 +454,11 @@ async function linkSlot(slot: 'l' | 'cout') {
   const snap = current.snapshot
   if (!snap) return
 
+  const topology = hostTopology.value
+  const name = () =>
+    topology === 'boost' ? t('calculator.boost-ripple-check') : t('calculator.buck-ripple-check')
   const linkageContext = {
-    sourceTopology: hostTopology.value,
+    sourceTopology: topology,
     sourceSubmode: 'ripple' as const
   }
   const commonSnapshot = {
@@ -463,15 +475,21 @@ async function linkSlot(slot: 'l' | 'cout') {
     const indStr = formatSpecFormValue(snap.input.l, 'inductance')
     await startCalculatorToSelectionLinkage({
       calculatorId: CALCULATOR_ID,
-      calculatorName: calculatorName.value,
+      calculatorName: name,
       calculatorRoute: calculatorRoute.value,
       ...linkageContext,
       slotKey: 'l',
-      slotLabel: '功率电感 L',
+      slotLabel: () => t('calculator.linkage-power-inductor'),
       category: 'inductor',
       formFields: { inductance: indStr },
       expectedReverseFields: ['inductance', 'dcr', 'isat', 'irms'],
-      summaryNote: `${calculatorName.value} · 功率电感 L：${indStr}`,
+      summaryNote: () =>
+        name() +
+        ' · ' +
+        t('calculator.linkage-label-value', {
+          label: t('calculator.linkage-power-inductor'),
+          value: indStr
+        }),
       snapshot: commonSnapshot,
       navigator: currentNavigator()
     })
@@ -482,19 +500,26 @@ async function linkSlot(slot: 'l' | 'cout') {
   const recV = recommendCapacitorVoltageV(snap.input.vout, 1.5)
   await startCalculatorToSelectionLinkage({
     calculatorId: CALCULATOR_ID,
-    calculatorName: calculatorName.value,
+    calculatorName: name,
     calculatorRoute: calculatorRoute.value,
     ...linkageContext,
     slotKey: 'cout',
-    slotLabel: '输出电容 Cout',
+    slotLabel: () => t('calculator.output-capacitor-cout'),
     category: 'mlcc',
     formFields: {
       capacitance: capStr,
       ...(recV ? { voltage: formatSpecFormValue(recV, 'voltage') } : {})
     },
     expectedReverseFields: ['capacitance', 'esr', 'voltage'],
-    summaryNote: `${calculatorName.value} · 输出电容 Cout：${capStr}${recV ? ` · 建议耐压 ≥ ${recV}V` : ''}`,
-    advisoryNote: '规格匹配按标称容值精确查找；MLCC 直流偏置下的有效容值低于标称值，请留足裕量。',
+    summaryNote: () =>
+      name() +
+      ' · ' +
+      t('calculator.linkage-label-value', {
+        label: t('calculator.output-capacitor-cout'),
+        value: capStr
+      }) +
+      (recV ? t('calculator.linkage-voltage-recommendation', { voltage: String(recV) }) : ''),
+    advisoryNote: () => t('calculator.linkage-ripple-cap-advice'),
     snapshot: commonSnapshot,
     navigator: currentNavigator()
   })
@@ -503,7 +528,7 @@ async function linkSlot(slot: 'l' | 'cout') {
 function restorePendingContexts() {
   const stagedPreset = consumeCrossTopologyRipplePreset(hostTopology.value)
   if (stagedPreset) {
-    clearAllBindings(t('calculator.restore-preset-unbound'))
+    clearAllBindings('calculator.restore-preset-unbound')
     const normalized: CalcPresetPayload = {
       values: { ...stagedPreset.values, topology: hostTopology.value },
       unitScales: { ...stagedPreset.unitScales }
@@ -515,7 +540,9 @@ function restorePendingContexts() {
       applyModelUpdate(normalized.values)
     }
     ElMessage.success(
-      `已切换至 ${hostTopology.value === 'boost' ? 'Boost' : 'Buck'} 快速纹波验算并恢复参数预设`
+      t('calculator.ripple-preset-restored', {
+        topology: hostTopology.value === 'boost' ? 'Boost' : 'Buck'
+      })
     )
     return
   }

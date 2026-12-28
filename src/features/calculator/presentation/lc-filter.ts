@@ -69,12 +69,12 @@ export function formatLcResult(r: LcResult): CalcResultGroup[] {
       items: [
         {
           label: t('calculator.period-t-1-f0'),
-          value: `${positive(positive(1 / r.fc, '周期') * 1e6, '显示周期').toFixed(2)}`,
+          value: `${positive(positive(1 / r.fc, t('calculator.period-t-1-f0')) * 1e6, t('calculator.period-t-1-f0')).toFixed(2)}`,
           unit: 'μs'
         },
         {
           label: t('calculator.angular-frequency-0'),
-          value: `${(positive(2 * Math.PI * r.fc, '角频率') / 1e3).toFixed(2)}`,
+          value: `${(positive(2 * Math.PI * r.fc, t('calculator.angular-frequency-0')) / 1e3).toFixed(2)}`,
           unit: 'k rad/s'
         }
       ]

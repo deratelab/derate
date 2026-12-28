@@ -1,4 +1,4 @@
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
 import { capacitanceUnits, currentUnits, resistanceUnits } from './calculator-units'
 import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
@@ -183,7 +183,7 @@ export function useLdoCalculator() {
   const fbAnchor = ref<FeedbackAnchor>('rb')
   const fbStatus = ref<FeedbackPairStatus>('matched')
   const boundParts = reactive<Partial<Record<LdoSlotKey, BoundCalculatorPart>>>({})
-  const decoupledNotes = reactive<Partial<Record<LdoSlotKey, string>>>({})
+  const decoupledNotes = reactive<Partial<Record<LdoSlotKey, PlainLocaleMessageKey>>>({})
 
   const { decoupleSlot, clearBinding } = calculatorBindingActions(boundParts, decoupledNotes)
 
@@ -222,7 +222,9 @@ export function useLdoCalculator() {
       const companion = fixed === 'rb' ? 'rt' : 'rb'
       const fixedVal = readNum(
         parts[fixed],
-        fixed === 'rt' ? '上端电阻 Rt' : '下端电阻 Rb',
+        fixed === 'rt'
+          ? t('calculator.upper-feedback-resistor-rt')
+          : t('calculator.lower-feedback-resistor-rb'),
         scales[fixed],
         fixed === 'rt'
       )
@@ -238,7 +240,7 @@ export function useLdoCalculator() {
           scales[companion] = 1
         }
         parts[companion] = String(Number((next[companion] / scales[companion]).toPrecision(4)))
-        decoupleSlot(companion, t('calculator.feedback-recalculation-unbound'))
+        decoupleSlot(companion, 'calculator.feedback-recalculation-unbound')
       }
     } catch {
       // 校验错误由 live 计算结果统一展示
@@ -440,10 +442,11 @@ export function useLdoCalculator() {
     if (slot === 'cin' || slot === 'cout') {
       const capVal = slot === 'cin' ? input.parts.cin : input.parts.cout
       const recV = slot === 'cin' ? result.cinRecommendedVoltageV : result.coutRecommendedVoltageV
-      const label = slot === 'cin' ? '输入电容 Cin' : '输出电容 Cout'
+      const label = () =>
+        slot === 'cin' ? t('calculator.input-capacitor-cin') : t('calculator.output-capacitor-cout')
       await startCalculatorToSelectionLinkage({
         calculatorId: CALCULATOR_ID,
-        calculatorName: 'LDO 功耗与热耗散',
+        calculatorName: () => t('calculator.linkage-ldo-name'),
         calculatorRoute: CALCULATOR_ROUTE,
         slotKey: slot,
         slotLabel: label,
@@ -453,9 +456,13 @@ export function useLdoCalculator() {
           ...(recV ? { voltage: formatSpecFormValue(recV, 'voltage') } : {})
         },
         expectedReverseFields: ['capacitance', 'esr', 'voltage'],
-        summaryNote: `${label}：容值 ${formatSpecFormValue(capVal, 'capacitance')}${recV ? ` · 建议耐压 ≥ ${recV}V` : ''}`,
-        advisoryNote:
-          '电容规格匹配按标称容值精确查找；MLCC 直流偏置下的有效容值低于标称值，请结合耐压与介质留足余量。',
+        summaryNote: () =>
+          t('calculator.linkage-capacitance', {
+            label: label(),
+            value: formatSpecFormValue(capVal, 'capacitance')
+          }) +
+          (recV ? t('calculator.linkage-voltage-recommendation', { voltage: String(recV) }) : ''),
+        advisoryNote: () => t('calculator.linkage-ldo-cap-advice'),
         snapshot: buildSnapshot(),
         navigator: currentNavigator()
       })
@@ -465,10 +472,13 @@ export function useLdoCalculator() {
     if (chip.mode !== 'adjustable' || !result.feedback) return
     const rVal = slot === 'rt' ? input.parts.rt : input.parts.rb
     const tier = slot === 'rt' ? result.rtPowerTier : result.rbPowerTier
-    const label = slot === 'rt' ? '反馈上端电阻 Rt' : '反馈下端电阻 Rb'
+    const label = () =>
+      slot === 'rt'
+        ? t('calculator.upper-feedback-resistor-rt')
+        : t('calculator.lower-feedback-resistor-rb')
     await startCalculatorToSelectionLinkage({
       calculatorId: CALCULATOR_ID,
-      calculatorName: 'LDO 功耗与热耗散',
+      calculatorName: () => t('calculator.linkage-ldo-name'),
       calculatorRoute: CALCULATOR_ROUTE,
       slotKey: slot,
       slotLabel: label,
@@ -479,7 +489,13 @@ export function useLdoCalculator() {
         ...(tier ? { power: tier.standardPower } : {})
       },
       expectedReverseFields: ['resistance', 'tolerance', 'power'],
-      summaryNote: `${label}：阻值 ${formatSpecFormValue(rVal, 'resistance')} · ±1%${tier ? ` · 功率档 ${tier.standardPower}` : ''}`,
+      summaryNote: () =>
+        t('calculator.linkage-resistance', {
+          label: label(),
+          value: formatSpecFormValue(rVal, 'resistance')
+        }) +
+        ' · ±1%' +
+        (tier ? t('calculator.linkage-power-tier', { value: tier.standardPower }) : ''),
       snapshot: buildSnapshot(),
       navigator: currentNavigator()
     })
@@ -493,7 +509,7 @@ export function useLdoCalculator() {
     linkedFb: boolean
     fbAnchor: FeedbackAnchor
     boundParts: Partial<Record<LdoSlotKey, BoundCalculatorPart>>
-    decoupledNotes: Partial<Record<LdoSlotKey, string>>
+    decoupledNotes: Partial<Record<LdoSlotKey, PlainLocaleMessageKey>>
   }
 
   const draftSession = useCalculatorSessionDraft<LdoSessionDraft>(

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { computed, onMounted, ref, useId } from 'vue'
 import BoundPartBadge from './BoundPartBadge.vue'
 import CalcLinkButton from './CalcLinkButton.vue'
@@ -25,7 +25,7 @@ const props = defineProps<{
   referenceError: string
   canLinkSelection?: boolean
   boundPart?: BoundCalculatorPart | null
-  decoupledNote?: string
+  decoupledNote?: PlainLocaleMessageKey
 }>()
 const emit = defineEmits<{
   value: [value: string]

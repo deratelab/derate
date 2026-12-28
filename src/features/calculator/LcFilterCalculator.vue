@@ -2,7 +2,7 @@
 import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
 import { capacitanceUnits, frequencyUnits, inductanceUnits } from './calculator-units'
 import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { calculatorError } from './calculator-error'
 import { computed, onMounted, reactive } from 'vue'
 import {
@@ -152,7 +152,7 @@ const fields = computed(() => [
   ...(loaded.value ? [loadField] : [])
 ])
 const boundParts = reactive<Partial<Record<'l' | 'c', BoundCalculatorPart>>>({})
-const decoupledNotes = reactive<Partial<Record<'l' | 'c', string>>>({})
+const decoupledNotes = reactive<Partial<Record<'l' | 'c', PlainLocaleMessageKey>>>({})
 
 const { decoupleSlot } = calculatorBindingActions(boundParts, decoupledNotes)
 
@@ -162,7 +162,7 @@ function onFieldEdit(key: string) {
 
 interface LcSessionDraft extends PanelDraft {
   boundParts: Partial<Record<'l' | 'c', BoundCalculatorPart>>
-  decoupledNotes: Partial<Record<'l' | 'c', string>>
+  decoupledNotes: Partial<Record<'l' | 'c', PlainLocaleMessageKey>>
 }
 
 const {
@@ -221,22 +221,29 @@ async function linkSlot(slot: 'l' | 'c') {
   const rawFormatted = formatSpecFormValue(rawVal, slot === 'l' ? 'inductance' : 'capacitance')
   await startCalculatorToSelectionLinkage({
     calculatorId: CALCULATOR_ID,
-    calculatorName: 'LC 滤波器计算',
+    calculatorName: () => t('calculator.lc-filter-calculator'),
     calculatorRoute: CALCULATOR_ROUTE,
     slotKey: slot,
-    slotLabel: slot === 'l' ? '滤波电感 L' : '滤波电容 C',
+    slotLabel: () =>
+      slot === 'l'
+        ? t('calculator.linkage-filter-inductor')
+        : t('calculator.linkage-filter-capacitor'),
     category: slot === 'l' ? 'inductor' : 'mlcc',
     formFields: slot === 'l' ? { inductance: formatted } : { capacitance: formatted },
     expectedReverseFields:
       slot === 'l' ? ['inductance', 'dcr', 'isat', 'irms'] : ['capacitance', 'esr', 'voltage'],
-    summaryNote:
+    summaryNote: () =>
       isComputedTarget && !quantized.exact
-        ? `理论计算 ${rawFormatted}，已按 E24 量化为标准值 ${formatted}（偏差 ${quantized.errorPct.toFixed(2)}%）`
-        : `${slot === 'l' ? '电感 L' : '电容 C'}：${formatted}`,
-    advisoryNote:
-      slot === 'c'
-        ? '规格匹配按标称容值精确查找；实际高频/直流偏置下的有效容值请结合介质与耐压复核。'
-        : undefined,
+        ? t('calculator.linkage-quantized-lc', {
+            original: rawFormatted,
+            value: formatted,
+            error: quantized.errorPct.toFixed(2)
+          })
+        : t('calculator.linkage-label-value', {
+            label: slot === 'l' ? t('calculator.inductor-l') : t('calculator.capacitor-c'),
+            value: formatted
+          }),
+    advisoryNote: slot === 'c' ? () => t('calculator.linkage-lc-cap-advice') : undefined,
     snapshot: {
       calculatorId: CALCULATOR_ID,
       savedAt: Date.now(),

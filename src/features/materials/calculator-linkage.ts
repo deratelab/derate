@@ -51,6 +51,13 @@ export type CalculatorId =
   | 'ldo-calculator'
   | 'resistor-network-calculator'
 
+export type CalculatorLinkageErrorCode = 'unsupported-passive-candidate' | 'slot-category-mismatch'
+export class CalculatorLinkageError extends Error {
+  constructor(readonly code: CalculatorLinkageErrorCode) {
+    super(code)
+  }
+}
+
 export type LinkagePassiveCategory = 'resistor' | 'mlcc' | 'inductor'
 export type LinkageTrustState = 'catalog-verified' | 'unverified' | 'history-only'
 export type LinkageTopology = 'buck' | 'boost'
@@ -259,19 +266,25 @@ export function peekCalculatorSnapshot<T extends CalculatorContextSnapshot>(
   return existing as T
 }
 
+type LinkagePresentationText = string | (() => string)
+
+function present(text: LinkagePresentationText): string {
+  return typeof text === 'function' ? text() : text
+}
+
 export interface StartLinkageOptions {
   calculatorId: CalculatorId
-  calculatorName: string
+  calculatorName: LinkagePresentationText
   calculatorRoute: string
   sourceTopology?: LinkageTopology
   sourceSubmode?: LinkageSubmode
   slotKey: string
-  slotLabel: string
+  slotLabel: LinkagePresentationText
   category: LinkagePassiveCategory
   formFields: Partial<CalculatorLinkageFormFields>
   expectedReverseFields: readonly ReverseSlotFieldKey[]
-  summaryNote: string
-  advisoryNote?: string
+  summaryNote: LinkagePresentationText
+  advisoryNote?: LinkagePresentationText
   snapshot: CalculatorContextSnapshot
   navigator?: LinkageNavigator | null
 }
@@ -287,20 +300,31 @@ export async function startCalculatorToSelectionLinkage(
   }
   saveCalculatorSnapshot(snapshotWithContext)
   pendingReturnRef.value = null
+  // Retain only presentation descriptors over immutable handoff values, not the options
+  // object (which also owns the navigation callback and source context snapshot).
+  const { calculatorName, slotLabel, summaryNote, advisoryNote } = options
   const session: CalculatorLinkageSession = {
     id: crypto.randomUUID(),
     calculatorId: options.calculatorId,
-    calculatorName: options.calculatorName,
+    get calculatorName() {
+      return present(calculatorName)
+    },
     calculatorRoute: options.calculatorRoute,
     ...(options.sourceTopology !== undefined ? { sourceTopology: options.sourceTopology } : {}),
     ...(options.sourceSubmode !== undefined ? { sourceSubmode: options.sourceSubmode } : {}),
     slotKey: options.slotKey,
-    slotLabel: options.slotLabel,
+    get slotLabel() {
+      return present(slotLabel)
+    },
     category: options.category,
     formFields: { ...options.formFields },
     expectedReverseFields: [...options.expectedReverseFields],
-    summaryNote: options.summaryNote,
-    advisoryNote: options.advisoryNote,
+    get summaryNote() {
+      return present(summaryNote)
+    },
+    get advisoryNote() {
+      return advisoryNote === undefined ? undefined : present(advisoryNote)
+    },
     consumed: false
   }
   activeSessionRef.value = session
@@ -422,7 +446,7 @@ export function extractReversePassiveData(
   const fact = decision.fact
   const category = fact.entry.category
   if (!supportsPassiveLinkage(category)) {
-    throw new Error('仅阻/容/感无源候选支持反向回填计算器')
+    throw new CalculatorLinkageError('unsupported-passive-candidate')
   }
 
   const specs = fact.entry.specs ?? {}
@@ -694,7 +718,7 @@ export async function commitCandidateBackToCalculator(
   const session = activeSessionRef.value
   if (!session) return null
   if (decision.fact.entry.category !== session.category) {
-    throw new Error('候选品类与目标计算器元件槽位不匹配')
+    throw new CalculatorLinkageError('slot-category-mismatch')
   }
   let effectiveDecision = decision
   if (hasNativeCatalog()) {

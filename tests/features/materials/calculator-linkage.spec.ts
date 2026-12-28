@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { locale, setLocale, t } from '@/composables/useLocale'
 import {
   clearCalculatorLinkage,
   commitCandidateBackToCalculator,
@@ -73,6 +74,68 @@ afterEach(() => {
 })
 
 describe('计算器 ↔ 选型页 双向内存联动服务', () => {
+  it('keeps one-way handoff identity, canonical facts and snapshot while presentation follows locale', async () => {
+    const prior = locale.value
+    try {
+      setLocale('zh-CN')
+      const snapshot = {
+        calculatorId: 'buck-calculator' as const,
+        savedAt: 1,
+        conditions: { vin: '24' },
+        chip: {},
+        parts: { l: '10' },
+        boundParts: {}
+      }
+      const formFields = { inductance: '10uH', current: 'Isat 2.3A Irms 2A' }
+      const session = await startCalculatorToSelectionLinkage({
+        calculatorId: 'buck-calculator',
+        calculatorName: () => t('calculator.buck-converter-calculator'),
+        calculatorRoute: '/tools/circuit-calc/buck',
+        slotKey: 'l',
+        slotLabel: () => t('calculator.inductor-l'),
+        category: 'inductor',
+        formFields,
+        expectedReverseFields: ['inductance', 'isat', 'irms'],
+        summaryNote: () =>
+          t('calculator.linkage-inductance', { label: t('calculator.inductor-l'), value: '10uH' }),
+        advisoryNote: () => t('calculator.linkage-ripple-cap-advice'),
+        snapshot,
+        navigator: vi.fn()
+      })
+      const id = session.id
+      const chinese = [
+        session.calculatorName,
+        session.slotLabel,
+        session.summaryNote,
+        session.advisoryNote
+      ]
+      expect(consumePendingForwardHandoff()).toBe(session)
+      for (const language of ['en-US', 'zh-CN'] as const) {
+        setLocale(language)
+        expect(getActiveCalculatorLinkage()).toBe(session)
+        expect(session.id).toBe(id)
+        expect(session.formFields).toEqual(formFields)
+        expect(session.consumed).toBe(true)
+        expect(session.summaryNote).toContain('10uH')
+        const copy = [
+          session.calculatorName,
+          session.slotLabel,
+          session.summaryNote,
+          session.advisoryNote
+        ]
+        if (language === 'en-US') {
+          copy.forEach((value, index) => expect(value).not.toBe(chinese[index]))
+        } else {
+          expect(copy).toEqual(chinese)
+        }
+      }
+      expect(consumePendingForwardHandoff()).toBeNull()
+      expect(consumeCalculatorSnapshot('buck-calculator')).toEqual(snapshot)
+    } finally {
+      setLocale(prior)
+    }
+  })
+
   it('正向交接令牌仅消费一次，切页/返回设置不重复触发，离开非选型/设置路由自动清理', async () => {
     const nav = vi.fn()
     await startCalculatorToSelectionLinkage({

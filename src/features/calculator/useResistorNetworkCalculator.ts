@@ -1,4 +1,4 @@
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
 import { currentUnits, resistanceUnits, voltageUnits } from './calculator-units'
 import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
@@ -83,7 +83,7 @@ export function useResistorNetworkCalculator() {
   const dividerLocked = ref(true)
   const dividerAnchor = ref<'r1' | 'r2'>('r2')
   const boundParts = reactive<Partial<Record<ResistorSlotKey, BoundCalculatorPart>>>({})
-  const decoupledNotes = reactive<Partial<Record<ResistorSlotKey, string>>>({})
+  const decoupledNotes = reactive<Partial<Record<ResistorSlotKey, PlainLocaleMessageKey>>>({})
 
   const { decoupleSlot, clearBinding } = calculatorBindingActions(boundParts, decoupledNotes)
 
@@ -116,7 +116,7 @@ export function useResistorNetworkCalculator() {
       const companion = anchor === 'r2' ? 'r1' : 'r2'
       const anchorVal = readNum(
         parts[anchor],
-        anchor === 'r1' ? '上端电阻 R1' : '下端电阻 R2',
+        anchor === 'r1' ? t('calculator.upper-resistor-r1') : t('calculator.lower-resistor-r2'),
         scales[anchor]
       )
       const paired = pairDividerResistor(vin, vout, anchor, anchorVal, series.value)
@@ -126,7 +126,7 @@ export function useResistorNetworkCalculator() {
         scales[companion] = 1
       }
       parts[companion] = String(Number((nextVal / scales[companion]).toPrecision(4)))
-      decoupleSlot(companion, t('calculator.divider-pair-unbound'))
+      decoupleSlot(companion, 'calculator.divider-pair-unbound')
     } catch {
       // 校验错误由 live 结果区展示
     }
@@ -149,7 +149,7 @@ export function useResistorNetworkCalculator() {
   function adoptStandardResistance(slot: 'rLimit' | 'rSense', nominalOhm: number): void {
     scales[slot] = nominalOhm >= 1e6 ? 1e6 : nominalOhm >= 1e3 ? 1e3 : nominalOhm >= 1 ? 1 : 1e-3
     parts[slot] = String(Number((nominalOhm / scales[slot]).toPrecision(4)))
-    decoupleSlot(slot, t('calculator.standard-resistance-unbound'))
+    decoupleSlot(slot, 'calculator.standard-resistance-unbound')
   }
 
   function changeScale(target: Record<string, string>, key: string, nextScale: number): void {
@@ -247,7 +247,14 @@ export function useResistorNetworkCalculator() {
       },
       unit: 'A'
     },
-    { key: 'vSenseTarget', label: '采样压降 Vsense', unit: 'mV', unitOptions: senseVoltUnits }
+    {
+      key: 'vSenseTarget',
+      get label() {
+        return t('calculator.sense-voltage-vsense')
+      },
+      unit: 'mV',
+      unitOptions: senseVoltUnits
+    }
   ]
 
   const presetNamespace = computed(() => resolveCalcPresetNamespace(route, CALCULATOR_ROUTE))
@@ -440,7 +447,7 @@ export function useResistorNetworkCalculator() {
 
   async function copyFullSummary(): Promise<void> {
     if (!copyableSummaryText.value) return
-    await copyCalcResult(copyableSummaryText.value, '已复制完整计算结果（含功耗与耐压参考）')
+    await copyCalcResult(copyableSummaryText.value, t('calculator.linkage-copy-full-result'))
   }
 
   function buildSnapshot(): CalculatorContextSnapshot {
@@ -471,7 +478,7 @@ export function useResistorNetworkCalculator() {
     let tolerance = series.value === 'E96' ? '±1%' : '±5%'
     let power = ''
     let voltage = ''
-    let slotLabel = ''
+    let slotLabel: () => string
 
     if (slot === 'r1' || slot === 'r2') {
       const d = live.value.divider
@@ -481,7 +488,10 @@ export function useResistorNetworkCalculator() {
       power = tier?.standardPower ?? ''
       const vAcross = slot === 'r1' ? d.r1VoltageV : d.r2VoltageV
       if (vAcross > 0) voltage = formatSpecFormValue(Math.ceil(vAcross), 'voltage')
-      slotLabel = slot === 'r1' ? '分压上端电阻 R1' : '分压下端电阻 R2'
+      slotLabel = () =>
+        slot === 'r1'
+          ? t('calculator.linkage-divider-upper')
+          : t('calculator.linkage-divider-lower')
     } else if (slot === 'rLimit') {
       const l = live.value.limit
       if (!l) return
@@ -489,20 +499,20 @@ export function useResistorNetworkCalculator() {
       power = l.powerTier?.standardPower ?? ''
       if (l.voltageAcrossV > 0)
         voltage = formatSpecFormValue(Math.ceil(l.voltageAcrossV), 'voltage')
-      slotLabel = '限流电阻 R'
+      slotLabel = () => t('calculator.current-limiting-resistor-r')
     } else {
       const s = live.value.sense
       if (!s) return
       resistanceOhm = s.rActual
       tolerance = '±1%'
       power = s.powerTier?.standardPower ?? ''
-      slotLabel = '电流采样电阻 Rsense'
+      slotLabel = () => t('calculator.current-sense-resistor-rsense')
     }
 
     const resStr = formatSpecFormValue(resistanceOhm, 'resistance')
     await startCalculatorToSelectionLinkage({
       calculatorId: CALCULATOR_ID,
-      calculatorName: '分压 / 限流 / 采样电阻',
+      calculatorName: () => t('calculator.linkage-resistor-network-name'),
       calculatorRoute: CALCULATOR_ROUTE,
       slotKey: slot,
       slotLabel,
@@ -514,10 +524,13 @@ export function useResistorNetworkCalculator() {
         ...(voltage ? { voltage } : {})
       },
       expectedReverseFields: ['resistance', 'tolerance', 'power'],
-      summaryNote: `${slotLabel}：${resStr} · ${tolerance}${power ? ` · 功率档 ${power}` : ''}${voltage ? ` · 跨压参考 ${voltage}` : ''}`,
-      advisoryNote: voltage
-        ? '电阻电压字段仅核对封装最大工作电压（MWV）参考，不代表安全耐压选型。'
-        : undefined,
+      summaryNote: () =>
+        t('calculator.linkage-label-value', { label: slotLabel(), value: resStr }) +
+        ' · ' +
+        tolerance +
+        (power ? t('calculator.linkage-power-tier', { value: power }) : '') +
+        (voltage ? t('calculator.linkage-voltage-reference', { voltage }) : ''),
+      advisoryNote: voltage ? () => t('calculator.linkage-resistor-voltage-advice') : undefined,
       snapshot: buildSnapshot(),
       navigator: currentNavigator()
     })
@@ -535,7 +548,7 @@ export function useResistorNetworkCalculator() {
     dividerLocked: boolean
     dividerAnchor: 'r1' | 'r2'
     boundParts: Partial<Record<ResistorSlotKey, BoundCalculatorPart>>
-    decoupledNotes: Partial<Record<ResistorSlotKey, string>>
+    decoupledNotes: Partial<Record<ResistorSlotKey, PlainLocaleMessageKey>>
   }
 
   const draftSession = useCalculatorSessionDraft<ResistorNetworkSessionDraft>(

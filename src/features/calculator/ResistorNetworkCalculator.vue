@@ -425,8 +425,12 @@ const {
                 data-testid="rn-adopt-limit"
                 @click="adoptStandardResistance('rLimit', live.limit.standard.nominal)"
               >
-                采用 {{ live.limit.standard.series }}{{ t('calculator.standard-value')
-                }}{{ formatResistance(live.limit.standard.nominal) }})
+                {{
+                  t('calculator.adopt-standard-value', {
+                    series: live.limit.standard.series,
+                    value: formatResistance(live.limit.standard.nominal)
+                  })
+                }}
               </button>
               <CalcLinkButton
                 variant="slot"
@@ -501,8 +505,12 @@ const {
                 data-testid="rn-adopt-sense"
                 @click="adoptStandardResistance('rSense', live.sense.standard.nominal)"
               >
-                采用 {{ live.sense.standard.series }}{{ t('calculator.standard-value')
-                }}{{ formatResistance(live.sense.standard.nominal) }})
+                {{
+                  t('calculator.adopt-standard-value', {
+                    series: live.sense.standard.series,
+                    value: formatResistance(live.sense.standard.nominal)
+                  })
+                }}
               </button>
               <CalcLinkButton
                 variant="slot"
@@ -540,11 +548,12 @@ const {
               </span>
             </label>
             <div v-if="live.sense" class="slot-meta">
-              <span
-                >{{ t('calculator.full-scale-drop')
-                }}{{ (live.sense.vSenseActualV * 1000).toFixed(2) }} mV（偏差
-                {{ formatFeedbackDeviation(live.sense.voltageErrorPct) }}）</span
-              >
+              <span>{{
+                t('calculator.full-scale-sense-with-error', {
+                  value: (live.sense.vSenseActualV * 1000).toFixed(2),
+                  error: formatFeedbackDeviation(live.sense.voltageErrorPct)
+                })
+              }}</span>
               <span
                 >{{ t('calculator.full-load-power') }}{{ formatPower(live.sense.powerW) }} ·
                 {{

@@ -1,4 +1,5 @@
 import type { CalcPresetPayload } from '@/features/calculator/calcPreset'
+import type { PlainLocaleMessageKey } from '@/composables/useLocale'
 import type { Topology } from '@/features/calculator/presentation/ripple'
 import type { BoundCalculatorPart } from '@/features/materials/calculator-linkage'
 
@@ -27,7 +28,7 @@ export interface RippleSessionState {
   ui: Record<string, number | string>
   unitScales: Record<string, number>
   boundParts: Partial<Record<'l' | 'cout', BoundCalculatorPart>>
-  decoupledNotes: Partial<Record<'l' | 'cout', string>>
+  decoupledNotes: Partial<Record<'l' | 'cout', PlainLocaleMessageKey>>
 }
 
 export function defaultRippleDraftForTopology(topology: Topology): CalcPresetPayload {

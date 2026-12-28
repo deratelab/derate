@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
 import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { calculatorError } from './calculator-error'
 import { computed, getCurrentInstance, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
@@ -48,7 +48,7 @@ const currentNavigator = useCalculatorLinkage()
 
 type ClassDSlotKey = 'l' | 'cbtl' | 'cg'
 const boundParts = reactive<Partial<Record<ClassDSlotKey, BoundCalculatorPart>>>({})
-const decoupledNotes = reactive<Partial<Record<ClassDSlotKey, string>>>({})
+const decoupledNotes = reactive<Partial<Record<ClassDSlotKey, PlainLocaleMessageKey>>>({})
 
 const { decoupleSlot } = calculatorBindingActions(boundParts, decoupledNotes)
 
@@ -153,7 +153,7 @@ interface ClassDSessionDraft {
   parts: typeof defaultParts
   loads: string[]
   boundParts: Partial<Record<ClassDSlotKey, BoundCalculatorPart>>
-  decoupledNotes: Partial<Record<ClassDSlotKey, string>>
+  decoupledNotes: Partial<Record<ClassDSlotKey, PlainLocaleMessageKey>>
 }
 
 const draftSession = useCalculatorSessionDraft<ClassDSessionDraft>(
@@ -206,7 +206,7 @@ function resetDefaults(): void {
 function number(raw: string, label: string, scale = 1) {
   const value = Number(raw) * scale
   if (classifyNumber(raw) !== 'complete' || !Number.isFinite(value) || value <= 0)
-    throw new Error(label + '须为可表示的正数')
+    throw new Error(t('calculator.positive-field-required', { label }))
   return value
 }
 function evaluate<T>(fn: () => T) {
@@ -230,9 +230,9 @@ const reference = computed(() =>
   evaluate(() => {
     const r = referenceClassDParts(
       topology.value,
-      number(design.load, '设计负载'),
-      number(design.frequency, '目标频率', 1000),
-      number(design.q, '目标 Q')
+      number(design.load, t('calculator.design-load')),
+      number(design.frequency, t('calculator.target-characteristic-frequency'), 1000),
+      number(design.q, t('calculator.target-q'))
     )
     return {
       l: micro(r.l),
@@ -245,14 +245,14 @@ function adopt() {
   const r = reference.value.result
   if (!r) return
   parts.l = String(r.l)
-  decoupleSlot('l', t('calculator.reference-values-unbound'))
+  decoupleSlot('l', 'calculator.reference-values-unbound')
   if (r.cg !== null) {
     parts.cg = String(r.cg)
-    decoupleSlot('cg', t('calculator.reference-values-unbound'))
+    decoupleSlot('cg', 'calculator.reference-values-unbound')
   }
   if (r.cbtl !== null) {
     parts.cbtl = String(r.cbtl)
-    decoupleSlot('cbtl', t('calculator.reference-values-unbound'))
+    decoupleSlot('cbtl', 'calculator.reference-values-unbound')
   }
 }
 
@@ -266,10 +266,15 @@ async function linkSlot(slot: ClassDSlotKey) {
         : Number(parts.cg) * 1e-6
   if (!Number.isFinite(valSi) || valSi <= 0) return
   const formatted = formatSpecFormValue(valSi, slot === 'l' ? 'inductance' : 'capacitance')
-  const label = slot === 'l' ? '输出滤波电感 L' : slot === 'cbtl' ? '跨线电容 C_BTL' : '对地电容 Cg'
+  const label = () =>
+    slot === 'l'
+      ? t('calculator.inductor-l')
+      : slot === 'cbtl'
+        ? t('calculator.differential-capacitance-c-btl')
+        : t('calculator.shunt-capacitance-cg')
   await startCalculatorToSelectionLinkage({
     calculatorId: CALCULATOR_ID,
-    calculatorName: 'Class-D 音频 LC',
+    calculatorName: () => t('calculator.linkage-class-d-name'),
     calculatorRoute: CALCULATOR_ROUTE,
     slotKey: slot,
     slotLabel: label,
@@ -277,11 +282,8 @@ async function linkSlot(slot: ClassDSlotKey) {
     formFields: slot === 'l' ? { inductance: formatted } : { capacitance: formatted },
     expectedReverseFields:
       slot === 'l' ? ['inductance', 'dcr', 'isat', 'irms'] : ['capacitance', 'esr', 'voltage'],
-    summaryNote: `${label}：${formatted}`,
-    advisoryNote:
-      slot !== 'l'
-        ? '音频滤波电容建议关注介质失真（C0G/薄膜）与直流偏置效应；规格匹配按标称容值查找。'
-        : undefined,
+    summaryNote: () => t('calculator.linkage-label-value', { label: label(), value: formatted }),
+    advisoryNote: slot !== 'l' ? () => t('calculator.linkage-class-d-cap-advice') : undefined,
     snapshot: {
       calculatorId: CALCULATOR_ID,
       savedAt: Date.now(),
@@ -338,17 +340,21 @@ draftSession.activate()
 function response(load: number) {
   return classDResponse(
     topology.value,
-    number(parts.l, '每臂电感', 1e-6),
-    mode.value.cg ? number(parts.cg, '每只 Cg', 1e-6) : 0,
-    mode.value.cbtl ? number(parts.cbtl, '跨线电容', 1e-6) : 0,
+    number(parts.l, t('calculator.inductance-per-arm-l'), 1e-6),
+    mode.value.cg ? number(parts.cg, t('calculator.each-shunt-capacitor-cg'), 1e-6) : 0,
+    mode.value.cbtl ? number(parts.cbtl, t('calculator.differential-capacitance-c-btl'), 1e-6) : 0,
     load
   )
 }
-const actual = computed(() => evaluate(() => response(number(design.load, '设计负载'))))
+const actual = computed(() =>
+  evaluate(() => response(number(design.load, t('calculator.design-load'))))
+)
 const comparison = computed(() =>
   evaluate(() => {
     const unique = new Set(
-      loads.value.flatMap((v, i) => (v.trim() ? [number(v, '比较负载 ' + (i + 1))] : []))
+      loads.value.flatMap((v, i) =>
+        v.trim() ? [number(v, t('calculator.comparison-load') + (i + 1))] : []
+      )
     )
     return [...unique].map(response)
   })

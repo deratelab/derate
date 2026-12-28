@@ -2,7 +2,7 @@
 import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
 import { capacitanceUnits, frequencyUnits } from './calculator-units'
 import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { calculatorError } from './calculator-error'
 /**
  * RC 吸收电路 (Snubber) 计算器
@@ -109,16 +109,17 @@ function validateModelNumbers(): void {
     const raw = ui[field.key]
     const n = Number(raw)
     if (raw === '' || raw === null || raw === undefined || !Number.isFinite(n)) {
-      throw new Error(`请输入有效的${field.label}`)
+      throw new Error(t('calculator.valid-field-required', { label: field.label }))
     }
     const scale = unitScales[field.key] ?? 1
     const scaleValid = field.unitOptions
       ? field.unitOptions.some((option) => option.scale === scale)
       : scale === 1
-    if (!scaleValid) throw new Error(`${field.label}单位倍率非法`)
+    if (!scaleValid)
+      throw new Error(t('calculator.field-unit-scale-invalid', { label: field.label }))
     const siVal = n * scale
     if (!Number.isFinite(siVal) || (n !== 0 && siVal === 0)) {
-      throw new Error(`${field.label}超出可表示范围`)
+      throw new Error(t('calculator.field-out-of-range', { label: field.label }))
     }
   }
 }
@@ -154,11 +155,11 @@ interface SnubberSnapshot {
 const boundParts = reactive<
   Partial<Record<'cs' | 'rs', BoundCalculatorPart & { selectedValue?: number }>>
 >({})
-const decoupledNotes = reactive<Partial<Record<'cs' | 'rs', string>>>({})
+const decoupledNotes = reactive<Partial<Record<'cs' | 'rs', PlainLocaleMessageKey>>>({})
 
 interface RcSnubberSessionDraft extends PanelDraft {
   boundParts: Partial<Record<'cs' | 'rs', BoundCalculatorPart & { selectedValue?: number }>>
-  decoupledNotes: Partial<Record<'cs' | 'rs', string>>
+  decoupledNotes: Partial<Record<'cs' | 'rs', PlainLocaleMessageKey>>
 }
 
 const {
@@ -194,7 +195,7 @@ function persistSnubberDraft(): void {
 }
 
 function onPresetRestored(): void {
-  decoupleAll(t('calculator.restore-preset-unbound'))
+  decoupleAll('calculator.restore-preset-unbound')
   persistSnubberDraft()
 }
 
@@ -253,7 +254,7 @@ function clearSelected(slot: 'cs' | 'rs') {
 }
 
 const { decoupleSlot, clearBinding } = calculatorBindingActions(boundParts, decoupledNotes)
-function decoupleAll(reason = t('calculator.manual-input-unbound')) {
+function decoupleAll(reason: PlainLocaleMessageKey = 'calculator.manual-input-unbound') {
   for (const key of ['cs', 'rs'] as const) {
     decoupleSlot(key, reason)
   }
@@ -271,7 +272,7 @@ function adoptEstimate(capacitance: number): void {
     ElMessage.error(t('calculator.cp-estimate-not-representable'))
     return
   }
-  decoupleAll(t('calculator.cp-estimate-unbound'))
+  decoupleAll('calculator.cp-estimate-unbound')
   ElMessage.success(t('calculator.cp-estimate-applied'))
 }
 
@@ -300,10 +301,10 @@ async function linkSlot(slot: 'cs' | 'rs') {
     const recV = snap.input.vpeak > 0 ? recommendCapacitorVoltageV(snap.input.vpeak, 1.5) : null
     await startCalculatorToSelectionLinkage({
       calculatorId: CALCULATOR_ID,
-      calculatorName: 'RC 吸收电路 (Snubber)',
+      calculatorName: () => t('calculator.rc-snubber'),
       calculatorRoute: CALCULATOR_ROUTE,
       slotKey: 'cs',
-      slotLabel: '吸收电容 Cs',
+      slotLabel: () => t('calculator.snubber-capacitor-cs'),
       category: 'mlcc',
       formFields: {
         capacitance: capStr,
@@ -311,8 +312,14 @@ async function linkSlot(slot: 'cs' | 'rs') {
         ...(recV ? { voltage: formatSpecFormValue(recV, 'voltage') } : {})
       },
       expectedReverseFields: ['capacitance', 'esr', 'voltage'],
-      summaryNote: `吸收电容 Cs：${q.series} 标准值 ${capStr} · C0G${recV ? ` · 建议耐压 ≥ ${recV}V` : ''}`,
-      advisoryNote: '吸收电容需承受高 dv/dt 与开关峰值电压；请核对标称耐压与介质温漂。',
+      summaryNote: () =>
+        t('calculator.linkage-snubber-cap', {
+          label: t('calculator.snubber-capacitor-cs'),
+          series: q.series,
+          value: capStr
+        }) +
+        (recV ? t('calculator.linkage-voltage-recommendation', { voltage: String(recV) }) : ''),
+      advisoryNote: () => t('calculator.linkage-snubber-cap-advice'),
       snapshot: commonSnapshot,
       navigator: currentNavigator()
     })
@@ -322,20 +329,26 @@ async function linkSlot(slot: 'cs' | 'rs') {
   // 红线：严禁将 RC Snubber 的 ΔV 能量功率估算映射为电阻额定功率（power 必须保持为空）
   const q = quantizeESeries(snap.result.rs, 'E24')
   const resStr = formatSpecFormValue(q.nominal, 'resistance')
+  const originalResistance = formatSpecFormValue(snap.result.rs, 'resistance')
   await startCalculatorToSelectionLinkage({
     calculatorId: CALCULATOR_ID,
-    calculatorName: 'RC 吸收电路 (Snubber)',
+    calculatorName: () => t('calculator.rc-snubber'),
     calculatorRoute: CALCULATOR_ROUTE,
     slotKey: 'rs',
-    slotLabel: '吸收电阻 Rs',
+    slotLabel: () => t('calculator.snubber-resistor-rs'),
     category: 'resistor',
     formFields: {
       resistance: resStr
     },
     expectedReverseFields: ['resistance', 'tolerance', 'power'],
-    summaryNote: `吸收电阻 Rs：理论 ${formatSpecFormValue(snap.result.rs, 'resistance')}，按 ${q.series} 量化为 ${resStr}`,
-    advisoryNote:
-      'RC Snubber 能量功率估算不代表实际总损耗，已刻意留空额定功率字段，请结合脉冲耐受手工核对。',
+    summaryNote: () =>
+      t('calculator.linkage-snubber-resistor', {
+        label: t('calculator.snubber-resistor-rs'),
+        original: originalResistance,
+        series: q.series,
+        value: resStr
+      }),
+    advisoryNote: () => t('calculator.linkage-snubber-res-advice'),
     snapshot: commonSnapshot,
     navigator: currentNavigator()
   })

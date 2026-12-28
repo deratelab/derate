@@ -34,6 +34,32 @@ export type LocaleMessageKey = {
 }[Namespace]
 
 export interface LocaleMessageValues {
+  'calculator.adopt-standard-value': { series: string; value: string }
+  'calculator.full-scale-sense-with-error': { value: string; error: string }
+  'calculator.valid-field-required': { label: string }
+  'calculator.field-unit-scale-invalid': { label: string }
+  'calculator.field-out-of-range': { label: string }
+  'calculator.positive-field-required': { label: string }
+  'calculator.result-display-not-representable': { label: string }
+  'calculator.switch-ripple-preset-confirm': { topology: string }
+  'calculator.ripple-preset-restored': { topology: string }
+  'calculator.linkage-label-value': { label: string; value: string }
+  'calculator.linkage-inductance': { label: string; value: string }
+  'calculator.linkage-capacitance': { label: string; value: string }
+  'calculator.linkage-resistance': { label: string; value: string }
+  'calculator.linkage-current-requirement': { value: string }
+  'calculator.linkage-voltage-recommendation': { voltage: string }
+  'calculator.linkage-power-tier': { value: string }
+  'calculator.linkage-derated-power-tier': { value: string }
+  'calculator.linkage-voltage-reference': { voltage: string }
+  'calculator.linkage-quantized-lc': { original: string; value: string; error: string }
+  'calculator.linkage-snubber-cap': { label: string; series: string; value: string }
+  'calculator.linkage-snubber-resistor': {
+    label: string
+    original: string
+    series: string
+    value: string
+  }
   'calculator.ldo-maximum-power': { power: string; thermal: string }
   'calculator.ldo-over-temperature': { limit: string }
   'calculator.ldo-low-temperature-margin': { margin: string }

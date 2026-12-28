@@ -1,5 +1,10 @@
 import { categoryText } from './materialPresentation'
 import { t } from '@/composables/useLocale'
+import {
+  catalogErrorCode,
+  formatCatalogUserError,
+  isCatalogErrorMessage
+} from '@/features/catalog-records/read'
 import { nextTick, onActivated, watch } from 'vue'
 import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -8,6 +13,7 @@ import type { SpecFormState } from './panels/spec-form-state'
 import { type RuleCategory as PartCategory } from '@/domain/part-number'
 import type { MaterialWorkspaceTarget } from './materialWorkspaceNavigation'
 import {
+  CalculatorLinkageError,
   clearCalculatorLinkage,
   commitCandidateBackToCalculator,
   consumePendingForwardHandoff,
@@ -97,7 +103,22 @@ export function useSelectionHandoff({
     try {
       await commitCandidateBackToCalculator(row.decision, (to) => router.push(to))
     } catch (reason) {
-      ElMessage.error(reason instanceof Error ? reason.message : String(reason))
+      if (reason instanceof CalculatorLinkageError) {
+        ElMessage.error(
+          reason.code === 'unsupported-passive-candidate'
+            ? t('materials.linkage-unsupported-passive')
+            : t('materials.linkage-slot-category-mismatch')
+        )
+      } else {
+        const code = catalogErrorCode(reason)
+        ElMessage.error(
+          code === 'catalog-local-refresh-required'
+            ? t('materials.linkage-refresh-catalog')
+            : isCatalogErrorMessage(code)
+              ? formatCatalogUserError(reason)
+              : t('materials.linkage-return-failed')
+        )
+      }
     }
   }
 

@@ -1,4 +1,5 @@
 import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
+import { FiniteNumberError } from '@/shared/numbers'
 import { ElectricalCalculationError, type ElectricalErrorCode } from '@/domain/electrical'
 
 const errorKeys: Record<
@@ -73,6 +74,7 @@ const errorKeys: Record<
   'voltages-must-satisfy-0-vdc-vpeak': 'calculator.voltages-must-satisfy-0-vdc-vpeak'
 }
 export function calculatorError(error: unknown): string {
+  if (error instanceof FiniteNumberError) return t('calculator.numeric-result-not-representable')
   if (!(error instanceof ElectricalCalculationError))
     return error instanceof Error ? error.message : String(error)
   if (error.code === 'unknown-standard-value-series')

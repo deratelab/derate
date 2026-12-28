@@ -17,7 +17,7 @@ defineProps<{
   slotKey: string
   slotLabel?: string
   binding: BoundCalculatorPart | null | undefined
-  decoupledNote?: string
+  decoupledNote?: PlainLocaleMessageKey
 }>()
 
 const bindingSourceKeys: Readonly<Record<BoundCalculatorSourceKind, PlainLocaleMessageKey>> = {
@@ -126,7 +126,7 @@ const emit = defineEmits<{
     role="status"
     :data-testid="`bound-part-decoupled-${slotKey}`"
   >
-    <span v-if="slotLabel" class="bound-part-slot">{{ slotLabel }}：</span>{{ decoupledNote }}
+    <span v-if="slotLabel" class="bound-part-slot">{{ slotLabel }}：</span>{{ t(decoupledNote) }}
   </p>
 </template>
 

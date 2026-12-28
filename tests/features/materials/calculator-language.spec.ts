@@ -1,8 +1,13 @@
 import { afterEach, describe, expect, it } from 'vitest'
 import { setLocale, t } from '@/composables/useLocale'
 import { calculatorError } from '@/features/calculator/calculator-error'
-import { calculateRipple, ElectricalCalculationError } from '@/domain/electrical'
+import {
+  calculateRipple,
+  ElectricalCalculationError,
+  referenceClassDParts
+} from '@/domain/electrical'
 import { defaultRippleInput, formatRippleResult } from '@/features/calculator/presentation/ripple'
+import { FiniteNumberError } from '@/shared/numbers'
 import { converterParts } from '@/features/calculator/converter-parts'
 
 afterEach(() => setLocale('zh-CN'))
@@ -32,6 +37,25 @@ describe('calculator display language', () => {
     expect(calculatorError(new Error(error.message))).toBe(error.message)
     setLocale('zh-CN')
     expect(calculatorError(error)).toBe(error.message)
+  })
+  it('blocks underflow at the numeric boundary and presents the same failure in either locale', () => {
+    const evaluate = () => referenceClassDParts('differential', Number.MIN_VALUE, 1000, 1)
+    expect(evaluate).toThrow(FiniteNumberError)
+    let caught: unknown
+    try {
+      evaluate()
+    } catch (reason) {
+      caught = reason
+    }
+    expect(caught).toBeInstanceOf(FiniteNumberError)
+    expect((caught as Error).message).toContain('等效设计负载')
+    setLocale('en-US')
+    expect(calculatorError(caught)).toBe(
+      'The calculated value cannot be represented. Adjust the parameters and try again.'
+    )
+    setLocale('zh-CN')
+    expect(calculatorError(caught)).toBe('计算数值不可表示，请调整参数后重试。')
+    expect((caught as Error).message).toContain('等效设计负载')
   })
   it('keeps numerical result and zero ESR acceptance across mounted locales', () => {
     const result = calculateRipple({ ...defaultRippleInput(), esr: 0 })
