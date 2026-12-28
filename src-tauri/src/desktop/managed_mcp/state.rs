@@ -84,7 +84,8 @@ extern "system" {
         descriptor: *mut *mut c_void,
     ) -> u32;
     fn GetAclInformation(acl: *mut c_void, info: *mut c_void, size: u32, class: u32) -> i32;
-    fn GetAce(acl: *mut c_void, index: u32, ace: *mut *mut c_void) -> i32;
+    fn GetSecurityDescriptorLength(descriptor: *mut c_void) -> u32;
+    fn IsValidAcl(acl: *mut c_void) -> i32;
 }
 #[link(name = "shell32")]
 extern "system" {
@@ -112,7 +113,8 @@ unsafe fn utf16_string(ptr: *const u16) -> Result<String> {
     Err(error("managed-unavailable"))
 }
 fn sid_string(sid: *mut c_void) -> Result<String> {
-    // SAFETY: caller obtained a live SID from GetSecurityInfo/GetAce.
+    // SAFETY: caller obtained a live SID from GetSecurityInfo or checked,
+    // aligned SID storage.
     unsafe { win32::sid_string(sid) }.map_err(|_| error("managed-unavailable"))
 }
 pub(super) fn current_sid() -> Result<String> {
@@ -145,6 +147,10 @@ fn verify_acl(file: &File, sid: &str) -> Result<()> {
     if rc != 0 || descriptor.is_null() || acl.is_null() || sid_string(owner)? != sid {
         return Err(error("managed-unavailable"));
     }
+    // SAFETY: acl is a live, non-null Windows DACL returned by GetSecurityInfo.
+    if unsafe { IsValidAcl(acl) } == 0 {
+        return Err(error("managed-unavailable"));
+    }
     let mut info = AclInfo::default();
     if unsafe {
         GetAclInformation(
@@ -157,40 +163,76 @@ fn verify_acl(file: &File, sid: &str) -> Result<()> {
     {
         return Err(error("managed-unavailable"));
     }
-    for i in 0..info.count {
-        let mut ace = null_mut();
-        if unsafe { GetAce(acl, i, &mut ace) } == 0 || ace.is_null() {
-            return Err(error("managed-unavailable"));
+    // GetSecurityInfo owns a self-relative security descriptor until LocalFree.
+    // Bound the ACL to that allocation before interpreting any of its bytes.
+    let descriptor_length = unsafe { GetSecurityDescriptorLength(descriptor) } as usize;
+    let acl_offset = (acl as usize)
+        .checked_sub(descriptor as usize)
+        .ok_or_else(|| error("managed-unavailable"))?;
+    let used = info.used as usize;
+    let allocated = used
+        .checked_add(info.free as usize)
+        .ok_or_else(|| error("managed-unavailable"))?;
+    if used < 8
+        || used > u16::MAX as usize
+        || acl_offset > descriptor_length
+        || allocated > descriptor_length - acl_offset
+    {
+        return Err(error("managed-unavailable"));
+    }
+    // SAFETY: the Windows-owned DACL is live and its used byte range is
+    // contained in the security descriptor. No typed ACE reference is formed.
+    let bytes = unsafe { std::slice::from_raw_parts(acl.cast::<u8>(), used) };
+    verify_acl_entries(bytes, info.count, sid)
+}
+
+fn verify_acl_entries(bytes: &[u8], count: u32, sid: &str) -> Result<()> {
+    let unavailable = || error("managed-unavailable");
+    let header = bytes.get(..8).ok_or_else(unavailable)?;
+    let acl_size = usize::from(u16::from_le_bytes([header[2], header[3]]));
+    let ace_count = u32::from(u16::from_le_bytes([header[4], header[5]]));
+    if acl_size < bytes.len() || count != ace_count {
+        return Err(unavailable());
+    }
+    let mut rest = &bytes[8..];
+    for _ in 0..count {
+        let header = rest.get(..4).ok_or_else(unavailable)?;
+        let size = usize::from(u16::from_le_bytes([header[2], header[3]]));
+        if size < 16 || !size.is_multiple_of(4) {
+            return Err(unavailable());
         }
-        #[repr(C)]
-        struct AceHeader {
-            kind: u8,
-            flags: u8,
-            size: u16,
-        }
-        #[repr(C)]
-        struct AccessAce {
-            header: AceHeader,
-            mask: u32,
-            sid_start: u32,
-        }
-        // SAFETY: GetAce returned a pointer within the validated live DACL.
-        let header = unsafe { &*ace.cast::<AceHeader>() };
-        if header.size < 16 {
-            return Err(error("managed-unavailable"));
-        }
-        match header.kind {
+        let (ace, tail) = rest.split_at_checked(size).ok_or_else(unavailable)?;
+        rest = tail;
+        match ace[0] {
             1 => continue, // deny entries cannot grant modification rights
             0 => {
-                // SAFETY: ACCESS_ALLOWED_ACE contains the mask and embedded SID.
-                let entry = unsafe { &*ace.cast::<AccessAce>() };
-                let principal = sid_string(std::ptr::addr_of!(entry.sid_start).cast_mut().cast())?;
-                if !acceptable_write_principal(&principal, sid, entry.mask) {
-                    return Err(error("managed-unavailable"));
+                let mask = u32::from_le_bytes([ace[4], ace[5], ace[6], ace[7]]);
+                let principal = &ace[8..];
+                // A SID contains an 8-byte header followed by at most 15
+                // 32-bit subauthorities. Check its entire range before FFI.
+                let count = usize::from(principal[1]);
+                if principal[0] != 1 || count > 15 || principal.len() < 8 + 4 * count {
+                    return Err(unavailable());
+                }
+                // Copy to aligned fixed storage before calling the existing
+                // Windows SID conversion helper, including for byte fixtures.
+                let mut aligned_sid = [0u32; 17];
+                for (word, chunk) in aligned_sid
+                    .iter_mut()
+                    .zip(principal[..8 + 4 * count].chunks_exact(4))
+                {
+                    *word = u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                }
+                let principal = sid_string(aligned_sid.as_mut_ptr().cast())?;
+                if !acceptable_write_principal(&principal, sid, mask) {
+                    return Err(unavailable());
                 }
             }
-            _ => return Err(error("managed-unavailable")),
+            _ => return Err(unavailable()),
         }
+    }
+    if !rest.is_empty() {
+        return Err(unavailable());
     }
     Ok(())
 }
@@ -1399,6 +1441,24 @@ mod job_receipt_tests {
             owner,
             0x0004_0000
         ));
+    }
+
+    #[test]
+    fn acl_entries_reject_inconsistent_lengths_and_truncated_sid() {
+        // ACL header + one ACCESS_ALLOWED_ACE for S-1-5-18.
+        let valid = [
+            2, 0, 28, 0, 1, 0, 0, 0, // ACL
+            0, 0, 20, 0, 255, 1, 31, 0, // ACE header and mask
+            1, 1, 0, 0, 0, 0, 0, 5, 18, 0, 0, 0, // SID
+        ];
+        assert!(verify_acl_entries(&valid, 1, "S-1-5-21-1-2-3-1000").is_ok());
+        assert!(verify_acl_entries(&valid[..27], 1, SYSTEM_SID).is_err());
+        assert!(verify_acl_entries(&valid, 2, SYSTEM_SID).is_err());
+        for (index, value) in [(2, 27), (10, 24), (17, 2), (16, 2), (8, 2)] {
+            let mut invalid = valid;
+            invalid[index] = value;
+            assert!(verify_acl_entries(&invalid, 1, SYSTEM_SID).is_err());
+        }
     }
 
     #[test]
