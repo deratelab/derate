@@ -23,6 +23,8 @@ import type { PartCategory, PartDatabaseEntry } from '../../../src/domain/part-n
 import type { CandidateRequest } from '../../../src/domain/part-number/request'
 import { createAllEnabledPolicySnapshot } from '../../../src/domain/part-number/manufacturer-policy'
 import { buildCatalogProposal } from '../catalog-proposal'
+import { loadSupplement, type SupplementalSource } from '../field-defaults-override'
+import { buildScienticCatalogProposal } from '../scientic-catalog-proposal'
 import { readReplayFile } from '../evidence-paths'
 import { prepareSeriesImport, readManifestFile } from '../prepare'
 import { sourceBatchAdapterByProfile } from '../source-batch'
@@ -202,6 +204,7 @@ const IMPLEMENTATION_FILES: readonly string[] = [
   'tools/part-number-series-import/field-defaults-override.ts',
   'tools/part-number-series-import/scientic-catalog-proposal.ts',
   'tools/part-number-series-import/types.ts',
+  'tools/part-number-series-import/cli/runtime.ts',
   'tools/part-number-series-import/cli/series-import.cjs',
   'tools/shared/cli-bundle.cjs',
   'tools/part-number-series-import/workflow/recipe.ts',
@@ -612,34 +615,14 @@ export function runWorkflow(input: WorkflowRunInput): WorkflowReport {
     if (profile !== SCIENTIC_BATCH_PROFILE) {
       throw new WorkflowError(`batch profile ${profile} 尚无 proposal 能力：统一入口不得静默缺失该环节`)
     }
-    // Same ordinary esbuild loader, scoped to this isolated worktree.
-    const { loadToolModule } = require(path.join(frontendRoot, 'tools', 'shared', 'cli-bundle.cjs'))
-    const scienticProposal = loadToolModule(
-      frontendRoot, path.join(frontendRoot, 'tools', 'part-number-series-import', 'scientic-catalog-proposal.ts')
-    ) as {
-      buildScienticCatalogProposal: (
-        root: string,
-        entries: unknown[],
-        options?: { supplements?: unknown[] }
-      ) => {
-        counts: Record<string, number>
-        applied: false
-        resolutionFingerprint?: string
-        entries?: unknown[]
-      }
-    }
+    // Static sibling imports share the CLI's single module graph and supplement verifier instance.
     const catalogEntries = input.catalogEntries
-    let supplements: unknown[] = []
+    let supplements: SupplementalSource[] = []
     if (recipe.supplements && recipe.supplements.length > 0) {
-      const fieldDefaultsOverride = loadToolModule(
-        frontendRoot, path.join(frontendRoot, 'tools', 'part-number-series-import', 'field-defaults-override.ts')
-      ) as { loadSupplement: (root: string, file: string) => unknown }
-      supplements = recipe.supplements.map((file) =>
-        fieldDefaultsOverride.loadSupplement(frontendRoot, resolveFromRecipe(file))
-      )
+      supplements = recipe.supplements.map((file) => loadSupplement(frontendRoot, resolveFromRecipe(file)))
       gaps.push('batch 路径显式传入 supplements：沿用 SC-4 消费路径')
     }
-    const proposal = scienticProposal.buildScienticCatalogProposal(frontendRoot, [...catalogEntries], {
+    const proposal = buildScienticCatalogProposal(frontendRoot, [...catalogEntries], {
       supplements
     })
     write('catalog-proposal.json', proposal)
@@ -649,7 +632,7 @@ export function runWorkflow(input: WorkflowRunInput): WorkflowReport {
     resolutionFingerprint = proposal.resolutionFingerprint ?? null
     inMemoryEntries = buildInMemoryEntries(
       catalogEntries,
-      (proposal.entries ?? []) as Array<Record<string, unknown>>
+      (proposal.entries ?? []) as unknown as Array<Record<string, unknown>>
     )
     // batch：只检查提案中确实进入 catalog 的条目，类别取自条目自身（不硬编码 mlcc）
     const inMemory = inMemoryEntries
