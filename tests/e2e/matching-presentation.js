@@ -73,11 +73,17 @@ module.exports = async function verifyMatchingPresentation(page, receipt, out) {
   }
   const relations = await smart.locator('.candidate-relation').allTextContents()
   await smart.getByTestId('candidate-detail').first().click()
-  const details = page.getByTestId('candidate-relation-details')
+  const drawer = page.locator('.el-drawer[aria-label="Candidate details"]')
+  await drawer.waitFor({state:'visible',timeout:5000})
+  const details = drawer.getByTestId('candidate-relation-details')
+  await details.waitFor({state:'visible',timeout:5000})
   const detailRelationsVisible = await details.isVisible()
-  if (detailRelationsVisible) await page.screenshot({path:path.join(out,'candidate-relations-details.png')})
-  const close = page.locator('.el-drawer:visible .el-drawer__close-btn').first()
-  if (await close.count()) await close.click({timeout:5000})
+  assert.ok(detailRelationsVisible, 'candidate relation details must be visible')
+  await page.screenshot({path:path.join(out,'candidate-relations-details.png')})
+  const close = drawer.locator('.el-drawer__close-btn')
+  await close.waitFor({state:'visible',timeout:5000})
+  await close.click({timeout:5000})
+  await drawer.waitFor({state:'hidden',timeout:5000})
   await page.getByTestId('material-tab-bom').click({timeout:5000})
   const popups=[]
   for(const theme of ['light','dark']) {
