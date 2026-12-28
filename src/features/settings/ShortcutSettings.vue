@@ -40,6 +40,8 @@ const searchKey = TOOL_SEARCH_KEY.toUpperCase()
         <dd>{{ t('settings.submit-smart-selection-or-bom-multiline-input') }}</dd>
         <dt><kbd>Enter</kbd></dt>
         <dd>{{ t('settings.submit-category-query-or-part-number-parsing') }}</dd>
+        <dt><kbd>Shift+Enter</kbd></dt>
+        <dd>{{ t('settings.smart-new-line') }}</dd>
       </dl>
     </section>
     <section :aria-label="t('settings.circuit-calculation')">

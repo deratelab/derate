@@ -243,7 +243,9 @@ export function bomImportCases(): void {
   })
 
   it.each([
+    { label: '智能选型输入', isBom: false, chord: {} },
     { label: '智能选型输入', isBom: false, chord: { ctrlKey: true } },
+    { label: '智能选型输入', isBom: false, chord: { metaKey: true } },
     { label: 'BOM 文本输入', isBom: true, chord: { metaKey: true } }
   ])(
     'submits $label once via the textarea shortcut and respects IME and active work',
@@ -270,7 +272,9 @@ export function bomImportCases(): void {
         textarea.element.dispatchEvent(event)
         return event
       }
-      expect(enter().defaultPrevented).toBe(false)
+      if (isBom) expect(enter().defaultPrevented).toBe(false)
+      expect(enter({ shiftKey: true }).defaultPrevented).toBe(false)
+      expect(enter({ altKey: true }).defaultPrevented).toBe(false)
       expect(enter({ ...chord, isComposing: true }).defaultPrevented).toBe(false)
       enter({ ...chord, repeat: true })
       await flushPromises()

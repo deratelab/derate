@@ -183,12 +183,12 @@ const parseScopeLabel = computed(() =>
 const submitButtonLabel = computed(() => {
   if (props.intent === 'fuzzy') return t('materials.search')
   if (props.intent === 'parse') return t('materials.parse')
-  return t('materials.recognize-and-query')
+  return t('materials.query')
 })
 
 const inputPlaceholder = computed(() => {
   if (props.intent === 'fuzzy') {
-    return t('materials.enter-specifications-or-description-e-g-ctrl-enter-to-search', {
+    return t('materials.fuzzy-query-placeholder', {
       value: String(fuzzyCategoryLabel.value),
       value2: String(FUZZY_EXAMPLES[props.fuzzyCategory][0])
     })
@@ -198,12 +198,12 @@ const inputPlaceholder = computed(() => {
       props.parseCategory === 'auto'
         ? t('materials.any-category-suffix')
         : t('materials.in', { value: String(parseScopeLabel.value) })
-    return t('materials.enter-full-part-number-e-g-ctrl-enter-to-parse', {
+    return t('materials.parse-query-placeholder', {
       scopeHint: String(scopeHint),
       value: String(PARSE_EXAMPLES[props.parseCategory][0])
     })
   }
-  return t('materials.enter-full-part-number-specification-or-description-ctrl-enter-to')
+  return t('materials.smart-query-placeholder')
 })
 
 const activeExamples = computed<readonly string[]>(() => {
@@ -307,11 +307,11 @@ const canReportMissingSpec = computed(
 )
 
 function submit(): void {
-  if (!props.busy) emit('submit', input.value)
+  if (!props.busy && input.value.trim()) emit('submit', input.value)
 }
 
 function submitFromShortcut(event: Event): void {
-  if (acceptMaterialSubmitShortcut(event)) submit()
+  if (acceptMaterialSubmitShortcut(event, 'smart')) submit()
 }
 
 function runRecent(item: SmartRecentQuery): void {
@@ -357,20 +357,15 @@ function addChecked(): void {
   <div class="smart-selection-panel" :data-smart-intent="intent">
     <section class="smart-auto" :aria-label="t('materials.smart-selection-input-and-query')">
       <div class="smart-input" :class="{ 'is-empty': isHeroEmpty }">
-        <div class="smart-input-main">
-          <el-input
-            v-model="input"
-            type="textarea"
-            :autosize="isHeroEmpty ? { minRows: 3, maxRows: 6 } : { minRows: 1, maxRows: 4 }"
-            resize="none"
-            :aria-label="t('materials.smart-selection-input')"
-            :placeholder="inputPlaceholder"
-            @keydown.enter="submitFromShortcut"
-          />
-          <el-button type="primary" class="smart-submit" :loading="busy" @click="submit">
-            {{ submitButtonLabel }}
-          </el-button>
-        </div>
+        <el-input
+          v-model="input"
+          type="textarea"
+          :autosize="isHeroEmpty ? { minRows: 3, maxRows: 6 } : { minRows: 1, maxRows: 4 }"
+          resize="none"
+          :aria-label="t('materials.smart-selection-input')"
+          :placeholder="inputPlaceholder"
+          @keydown.enter="submitFromShortcut"
+        />
 
         <div class="smart-input-toolbar">
           <div class="smart-toolbar-controls">
@@ -394,7 +389,7 @@ function addChecked(): void {
               </button>
             </div>
 
-            <div class="smart-scope-row">
+            <div v-if="intent !== 'auto'" class="smart-scope-row">
               <template v-if="intent === 'fuzzy'">
                 <div
                   key="fuzzy-scope"
@@ -442,40 +437,50 @@ function addChecked(): void {
               </template>
             </div>
           </div>
-          <span class="smart-shortcut-hint" aria-hidden="true">Ctrl+Enter</span>
+          <div class="smart-actions">
+            <span class="smart-shortcut-hint">
+              {{ t('materials.smart-shortcut', { action: submitButtonLabel }) }}
+            </span>
+            <el-button type="primary" class="smart-submit" :loading="busy" @click="submit">
+              {{ submitButtonLabel }}
+            </el-button>
+          </div>
         </div>
       </div>
 
       <div
         v-if="recentQueries.length"
         class="recent-queries"
+        :class="{ 'is-empty': isHeroEmpty }"
         data-testid="smart-recent-queries"
         :aria-label="t('materials.recent-queries')"
       >
-        <span class="recent-label">{{
-          intent === 'parse' ? t('materials.recent-parses') : t('materials.recent-queries')
-        }}</span>
+        <div class="recent-queries-main">
+          <span class="recent-label">{{
+            intent === 'parse' ? t('materials.recent-parses') : t('materials.recent-queries')
+          }}</span>
+          <div class="guide-chips recent-query-list">
+            <button
+              v-for="item in recentQueries"
+              :key="item.label"
+              type="button"
+              class="guide-chip recent-query-chip"
+              :title="item.label"
+              :disabled="busy"
+              @click="runRecent(item)"
+            >
+              {{ item.label }}
+            </button>
+          </div>
+        </div>
         <button
-          class="guide-chip"
+          class="guide-chip recent-clear"
           type="button"
           data-testid="smart-clear-recent"
           :disabled="busy"
           @click="emit('clear-recent')"
           >{{ t('materials.clear-search-history') }}</button
         >
-        <div class="guide-chips">
-          <button
-            v-for="item in recentQueries"
-            :key="item.label"
-            type="button"
-            class="guide-chip recent-query-chip"
-            :title="item.label"
-            :disabled="busy"
-            @click="runRecent(item)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
       </div>
 
       <p v-if="error" class="smart-error" data-testid="smart-error" role="alert">
@@ -779,6 +784,8 @@ function addChecked(): void {
 }
 
 .smart-auto {
+  --smart-hero-width: min(720px, 94%);
+
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
@@ -803,23 +810,16 @@ function addChecked(): void {
 }
 
 .smart-input.is-empty {
-  width: min(720px, 94%);
-  padding: 16px 18px 12px;
-  margin-top: max(24px, calc(50vh - 236px));
-  border-radius: var(--tool-radius-pill);
+  width: var(--smart-hero-width);
+  padding: 14px 16px;
+  margin-top: max(24px, calc(50vh - 212px));
   box-shadow:
     0 0 0 1px var(--tool-wb-border),
-    0 8px 32px rgb(0 0 0 / 9%);
+    var(--tool-wb-shadow-overlay);
 }
 
 .smart-input:focus-within {
   outline: 2px solid var(--tool-wb-accent);
-}
-
-.smart-input-main {
-  display: flex;
-  align-items: flex-end;
-  gap: 12px;
 }
 
 .smart-input :deep(.el-textarea .el-textarea__inner:focus-visible) {
@@ -827,7 +827,7 @@ function addChecked(): void {
 }
 
 .smart-input :deep(.el-textarea .el-textarea__inner) {
-  padding: 5px 8px;
+  padding: 5px 2px;
   font-size: 15px;
   line-height: 22px;
   color: var(--tool-wb-text-primary);
@@ -840,23 +840,26 @@ function addChecked(): void {
   color: var(--tool-wb-text-muted);
 }
 
-.smart-submit {
-  flex-shrink: 0;
+.smart-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
 }
 
 .smart-input-toolbar {
+  container-type: inline-size;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 6px 12px;
-  padding-top: 6px;
+  padding-top: 10px;
   border-top: 1px solid var(--tool-wb-border);
 }
 
 .smart-toolbar-controls {
   display: grid;
-  grid-template-rows: auto minmax(32px, auto);
   align-items: center;
   gap: 6px 8px;
   min-height: 32px;
@@ -864,7 +867,7 @@ function addChecked(): void {
 }
 
 .smart-scope-row {
-  min-height: 32px;
+  min-width: 0;
 }
 
 .smart-pill-group {
@@ -905,13 +908,20 @@ function addChecked(): void {
 }
 
 .smart-shortcut-hint {
-  font-family: var(--tool-font-mono);
-  font-size: 11.5px;
-  color: var(--tool-wb-text-muted, var(--el-text-color-placeholder));
+  font-size: 12px;
+  color: var(--tool-wb-text-muted);
+  white-space: nowrap;
+}
+
+@container (width < 680px) {
+  .smart-shortcut-hint {
+    display: none;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .smart-input {
+  .smart-input,
+  .recent-queries {
     transition: none;
   }
 }
@@ -989,16 +999,53 @@ function addChecked(): void {
 
 .recent-queries {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  flex-wrap: nowrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 6px 12px;
+  transition: width 220ms ease-out;
+}
+
+.recent-queries.is-empty {
+  width: var(--smart-hero-width);
+  justify-self: center;
+}
+
+.recent-queries-main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: flex-start;
   gap: 6px 10px;
   min-width: 0;
 }
 
 .recent-label {
+  flex: 0 0 auto;
+  padding: 5px 0;
   font-size: 12px;
   font-weight: 600;
+  line-height: 18px;
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
+  white-space: nowrap;
+}
+
+.recent-query-list {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.recent-clear {
+  flex: 0 0 auto;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.guide-chip.recent-clear {
+  color: var(--tool-wb-text-secondary);
+  border-color: transparent;
 }
 
 .empty-guide {
@@ -1055,9 +1102,11 @@ function addChecked(): void {
 
 .recent-query-chip {
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  min-width: 0;
+  line-height: 1.35;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .recent-query-chip:hover:not(:disabled),

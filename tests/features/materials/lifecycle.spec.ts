@@ -96,7 +96,7 @@ describe('candidate-selection', () => {
     await smart.get('[data-testid="smart-intent-auto"]').trigger('click')
     await flushPromises()
     await smart.find('textarea[aria-label="智能选型输入"]').setValue('100nF 0603')
-    await smart.findAll('button').find((button) => button.text() === '辨识并查询')!.trigger('click')
+    await smart.findAll('button').find((button) => button.text() === '查询')!.trigger('click')
     await vi.waitFor(() => expect(smart.find('[data-testid="candidate-results"]').exists()).toBe(true))
     const smartAddBtn = () => smart.find('.smart-results-header button')
     expect(smartAddBtn().attributes('disabled')).toBeDefined()

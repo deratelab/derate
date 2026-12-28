@@ -623,7 +623,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     })
     await openSmartIntent('auto')
     await smartView.getByRole('textbox', { name: '智能选型输入' }).fill('LQH32PN100MGR0')
-    await smartView.getByRole('button', { name: '辨识并查询', exact: true }).click()
+    await smartView.getByRole('button', { name: '查询', exact: true }).click()
     await smartView.getByText('解析存在歧义；保留原料号，未形成可选身份', { exact: true }).waitFor()
     assert.equal(await smartView.locator('.parse-result').count(), 0)
     assert.equal(await smartView.getByTestId('candidate-results').count(), 0)

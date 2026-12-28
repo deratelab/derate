@@ -1,5 +1,4 @@
-/** The two multiline material inputs share the same explicit submit gesture. */
-export function acceptMaterialSubmitShortcut(event: Event): boolean {
+export function acceptMaterialSubmitShortcut(event: Event, target: 'smart' | 'bom'): boolean {
   if (
     !(event instanceof KeyboardEvent) ||
     event.defaultPrevented ||
@@ -7,7 +6,8 @@ export function acceptMaterialSubmitShortcut(event: Event): boolean {
     event.keyCode === 229
   )
     return false
-  if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return false
+  if (event.altKey || event.shiftKey) return false
+  if (target === 'bom' && !event.ctrlKey && !event.metaKey) return false
   event.preventDefault()
   return !event.repeat
 }

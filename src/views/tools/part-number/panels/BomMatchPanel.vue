@@ -159,7 +159,7 @@ function batchMatch(): void {
 }
 
 function batchFromShortcut(event: Event): void {
-  if (acceptMaterialSubmitShortcut(event)) batchMatch()
+  if (acceptMaterialSubmitShortcut(event, 'bom')) batchMatch()
 }
 function importFile(): void {
   if (props.importing) return

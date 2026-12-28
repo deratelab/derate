@@ -86,7 +86,7 @@ export function sessionNavigationCases(): void {
     await first.find('textarea[aria-label="智能选型输入"]').setValue('10kΩ 0603')
     await first
       .findAll('button')
-      .find((button) => button.text() === '辨识并查询')!
+      .find((button) => button.text() === '查询')!
       .trigger('click')
     await flushPromises()
     expect(mocks.computation.run).toHaveBeenCalledTimes(1)
@@ -161,7 +161,7 @@ export function sessionNavigationCases(): void {
     await first.find('textarea[aria-label="智能选型输入"]').setValue('10kΩ 0603')
     await first
       .findAll('button')
-      .find((button) => button.text() === '辨识并查询')!
+      .find((button) => button.text() === '查询')!
       .trigger('click')
     await vi.waitFor(() =>
       expect(first.find('[data-testid="candidate-results"]').exists()).toBe(true)
@@ -224,7 +224,7 @@ export function sessionNavigationCases(): void {
     await page.find('textarea[aria-label="智能选型输入"]').setValue('10kΩ 0603')
     await page
       .findAll('button')
-      .find((button) => button.text() === '辨识并查询')!
+      .find((button) => button.text() === '查询')!
       .trigger('click')
     await vi.waitFor(() => expect(mocks.computation.page).toHaveBeenCalledTimes(1))
     await getMaterialService().application.clear()
