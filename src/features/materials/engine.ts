@@ -129,17 +129,19 @@ export class BusinessEngine {
   }
 
   automaticChoice(id: string, captured: PreferenceCapture, allowDraft: boolean) {
-    let winner: BusinessDecision | undefined
-    const judgment = this.assessPool(
-      id,
-      captured,
-      allowDraft ? 'bom-default' : 'verified',
-      { aborted: false },
-      (row) => {
-        winner = row
-      }
-    )
-    return { judgment, winner }
+    return this.store.automaticChoice(id, captured, allowDraft, () => {
+      let winner: BusinessDecision | undefined
+      const judgment = this.assessPool(
+        id,
+        captured,
+        allowDraft ? 'bom-default' : 'verified',
+        { aborted: false },
+        (row) => {
+          winner = row
+        }
+      )
+      return { judgment, winner }
+    })
   }
 
   assessPool(

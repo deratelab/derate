@@ -11,6 +11,7 @@ import {
   buildCandidateDisplayIndex,
   readCandidateDisplayPage,
   type PreferenceCapture,
+  type AutomaticChoice,
   type CandidateGroupOffsets,
   type CandidateGroupKey
 } from './candidate-display'
@@ -108,6 +109,12 @@ export class EnginePoolStore {
       details: DetailContext
       context?: RetainedRunContext
       sharedKey?: string
+      automaticChoices?: {
+        capture: PreferenceCapture
+        bytes: number
+        verified?: AutomaticChoice
+        draft?: AutomaticChoice
+      }
     }
   >()
   private readonly active = new Set<string>()
@@ -300,6 +307,48 @@ export class EnginePoolStore {
 
   getPool(id: string): EvaluatedPool | undefined {
     return this.retained.get(id)?.pool
+  }
+
+  /** A retained run owns at most one immutable preference capture and two permission-specific judgments. */
+  automaticChoice(
+    id: string,
+    captured: PreferenceCapture,
+    allowDraft: boolean,
+    evaluate: () => AutomaticChoice
+  ): AutomaticChoice {
+    const retained = this.retained.get(id)
+    const previous = retained?.automaticChoices
+    const sameCapture = previous && equal(previous.capture, captured)
+    const key = allowDraft ? 'draft' : 'verified'
+    const cached = sameCapture ? previous[key] : undefined
+    if (cached) return cached
+
+    const choice = evaluate()
+    if (
+      !retained ||
+      (choice.judgment.state === 'pending' &&
+        ['unavailable', 'incomplete', 'cancelled'].includes(choice.judgment.reason))
+    )
+      return choice
+
+    // Store only a reference to the retained winning decision, not another candidate payload.
+    // A different capture replaces both slots; never accumulate snapshots across calls.
+    const capture = sameCapture ? previous.capture : freeze(structuredClone(captured))
+    const updated = {
+      ...(sameCapture ? previous : { capture, bytes: 0 }),
+      [key]: freeze(choice)
+    }
+    const bytes =
+      serializedBytes(capture, new WeakMap()) +
+      (updated.verified ? serializedBytes(updated.verified.judgment, new WeakMap()) + 64 : 0) +
+      (updated.draft ? serializedBytes(updated.draft.judgment, new WeakMap()) + 64 : 0)
+    const delta = bytes - (previous?.bytes ?? 0)
+    if (this.usage.bytes + delta <= this.limits.bytes) {
+      retained.automaticChoices = { ...updated, bytes }
+      retained.bytes += delta
+      this.usage.bytes += delta
+    }
+    return choice
   }
 
   getDetailContext(id: string): DetailContext | undefined {

@@ -16,6 +16,7 @@ import CandidatePoolPaging from './CandidatePoolPaging.vue'
 import type { BusinessCandidateRow } from './businessCandidateDisplay'
 import {
   candidatePoolSummary,
+  canSelectBomRow,
   type BomCandidateOption,
   type BomRowView,
   type UiRun
@@ -31,7 +32,7 @@ const props = withDefaults(
     draft?: BomInputDraft
     candidateRun: UiRun | null
     candidateRowId?: string
-    candidateOptions?: Record<string, BomCandidateOption[]>
+    candidateOptions?: (rowId: string) => readonly BomCandidateOption[]
     active?: boolean
     edaReviewAvailable?: boolean
     busy?: boolean
@@ -43,7 +44,7 @@ const props = withDefaults(
   {
     draft: () => ({ typeMode: 'auto', text: '', inputCollapsed: false, selected: [] }),
     candidateRowId: '',
-    candidateOptions: () => ({}),
+    candidateOptions: () => [],
     active: true,
     edaReviewAvailable: false,
     busy: false,
@@ -56,6 +57,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'visible-rows', ids: readonly string[]): void
+  (e: 'open-options', id: string): void
   (e: 'batch-match', text: string, category: PartCategory | null): void
   (e: 'export-eda-review'): void
   (e: 'import-mapped', category: PartCategory | null): void
@@ -65,6 +67,7 @@ const emit = defineEmits<{
   (e: 'auto-row', id: string): void
   (e: 'auto-selected', ids: string[]): void
   (e: 'manual-apply', id: string, partNumber: string): void
+  (e: 'clear-target', id: string): void
   (e: 'apply-candidate', id: string, identity: string): void
   (e: 'open-candidates', id: string): void
   (e: 'add', row: BusinessCandidateRow): void
@@ -131,12 +134,17 @@ async function nextPending(): Promise<void> {
 const visibleRows = computed(() =>
   filteredRows.value.slice((page.value - 1) * pageSize, page.value * pageSize)
 )
-const visibleIds = computed(() =>
-  JSON.stringify(props.active ? visibleRows.value.map((row) => row.id) : [])
-)
+const visibleIds = computed(() => (props.active ? visibleRows.value.map((row) => row.id) : []))
 watch(
   visibleIds,
-  () => emit('visible-rows', props.active ? visibleRows.value.map((row) => row.id) : []),
+  (ids, previous) => {
+    if (
+      !previous ||
+      ids.length !== previous.length ||
+      ids.some((id, index) => id !== previous[index])
+    )
+      emit('visible-rows', ids)
+  },
   { immediate: true }
 )
 const selectedIds = computed(() => new Set(selected.value))
@@ -150,8 +158,29 @@ const verifiedCount = computed(
 const draftedCount = computed(
   () => props.rows.filter((row) => row.selectionTrust === 'unverified').length
 )
+const selectableRows = computed(() => props.rows.filter(canSelectBomRow))
+const selectableIds = computed(() => new Set(selectableRows.value.map((row) => row.id)))
+const filteredSelectable = computed(() => filteredRows.value.filter(canSelectBomRow))
+const visibleSelectable = computed(() => visibleRows.value.filter(canSelectBomRow))
+const filteredSelectableIds = computed(() => new Set(filteredSelectable.value.map((row) => row.id)))
+const outsideFilter = computed(
+  () => selected.value.filter((id) => !filteredSelectableIds.value.has(id)).length
+)
+const selectedOnPage = computed(
+  () => visibleSelectable.value.filter((row) => selectedIds.value.has(row.id)).length
+)
 const allSelected = computed(
-  () => props.rows.length > 0 && selected.value.length === props.rows.length
+  () =>
+    visibleSelectable.value.length > 0 && selectedOnPage.value === visibleSelectable.value.length
+)
+const partiallySelected = computed(() => selectedOnPage.value > 0 && !allSelected.value)
+watch(
+  selectableIds,
+  (ids) => {
+    const next = selected.value.filter((id) => ids.has(id))
+    if (next.length !== selected.value.length) selected.value = next
+  },
+  { immediate: true }
 )
 
 function batchMatch(): void {
@@ -166,35 +195,66 @@ function importFile(): void {
   emit('import-file', category.value)
 }
 function toggleRow(id: string): void {
+  if (props.busy || !selectableIds.value.has(id)) return
   selected.value = selectedIds.value.has(id)
     ? selected.value.filter((item) => item !== id)
     : [...selected.value, id]
 }
-function toggleAll(): void {
-  selected.value = allSelected.value ? [] : props.rows.map((row) => row.id)
+function togglePage(): void {
+  if (props.busy) return
+  const ids = new Set(visibleSelectable.value.map((row) => row.id))
+  selected.value = allSelected.value
+    ? selected.value.filter((id) => !ids.has(id))
+    : [...new Set([...selected.value, ...ids])]
+}
+function selectFiltered(): void {
+  if (props.busy) return
+  selected.value = [...new Set([...selected.value, ...filteredSelectableIds.value])]
 }
 function autoSelected(): void {
-  if (selected.value.length) emit('auto-selected', [...selected.value])
+  if (props.busy) return
+  const ids = selected.value.filter((id) => selectableIds.value.has(id))
+  if (ids.length) emit('auto-selected', ids)
+}
+function clearTarget(row: BomRowView): void {
+  if (!props.busy && canSelectBomRow(row) && row.hasSelection) emit('clear-target', row.id)
 }
 function closeCandidateDialog(value: boolean): void {
   if (!value) emit('close-candidates')
 }
-function optionsOf(id: string): BomCandidateOption[] {
-  return props.candidateOptions[id] ?? []
+function optionsOf(row: BomRowView): readonly BomCandidateOption[] {
+  const options = props.candidateOptions(row.id)
+  // The displayed current target needs its fallback even outside the first
+  // candidate page; reserve one of the eight choices rather than growing it.
+  return row.selectionIdentity &&
+    !options.some((option) => option.identity === row.selectionIdentity)
+    ? options.slice(0, 7)
+    : options
 }
 function selectedLabelOf(row: BomRowView): string {
   if (!row.selectionIdentity) return ''
-  const found = optionsOf(row.id).find((item) => item.identity === row.selectionIdentity)
+  const found = optionsOf(row).find((item) => item.identity === row.selectionIdentity)
   return found?.label || row.matchedPartNumber || ''
 }
 const candidatePlacementBlocked = computed(() =>
   props.rows.some((row) => row.id === props.candidateRowId && row.placementBlocked)
 )
-function onTargetChange(row: BomRowView, value: string): void {
-  if (!value || row.placementBlocked || !row.canRun) return
-  const option = optionsOf(row.id).find((item) => item.identity === value)
-  if (option) emit('apply-candidate', row.id, option.identity)
-  else emit('manual-apply', row.id, value)
+type CandidateTarget = { identity: string }
+function onTargetChange(row: BomRowView, value: string | CandidateTarget): void {
+  if (!value || props.busy || !canSelectBomRow(row)) return
+  // Element Plus allow-create emits typed strings. Real options (including
+  // the selected fallback) are objects keyed by stable candidate identity.
+  // A stale object is never reinterpreted as a manually entered MPN.
+  if (typeof value === 'string') {
+    if (value.trim()) emit('manual-apply', row.id, value)
+    return
+  }
+  if (value.identity === row.selectionIdentity) return
+  if (optionsOf(row).some((option) => option.identity === value.identity))
+    emit('apply-candidate', row.id, value.identity)
+}
+function onOptionsVisible(row: BomRowView, open: boolean): void {
+  if (open && !props.busy && canSelectBomRow(row)) emit('open-options', row.id)
 }
 </script>
 
@@ -345,12 +405,20 @@ function onTargetChange(row: BomRowView, value: string): void {
             @click="nextPending"
             >{{ t('materials.next-issue') }}</el-button
           >
-          <span class="results-selected">{{
-            t('materials.rows-selected', { length: String(selected.length) })
-          }}</span>
-          <el-button size="small" :disabled="busy || rows.length === 0" @click="toggleAll">{{
-            t('materials.select-entire-batch')
-          }}</el-button>
+          <span class="results-selected"
+            >{{ t('materials.rows-selected', { length: String(selected.length) }) }} ·
+            {{
+              t('materials.rows-selected-outside-filter', { length: String(outsideFilter) })
+            }}</span
+          >
+          <el-button
+            size="small"
+            :disabled="busy || !filteredSelectable.length"
+            @click="selectFiltered"
+            >{{
+              t('materials.select-entire-batch', { count: String(filteredSelectable.length) })
+            }}</el-button
+          >
           <el-button size="small" :disabled="busy || !selected.length" @click="selected = []">{{
             t('materials.clear-selection')
           }}</el-button>
@@ -380,13 +448,16 @@ function onTargetChange(row: BomRowView, value: string): void {
           <template #header>
             <el-checkbox
               :model-value="allSelected"
+              :indeterminate="partiallySelected"
+              :disabled="busy || !visibleSelectable.length"
               :aria-label="t('materials.select-all-bom-rows')"
-              @change="toggleAll"
+              @change="togglePage"
             />
           </template>
           <template #default="{ row }">
             <el-checkbox
               :model-value="selectedIds.has(row.id)"
+              :disabled="busy || !canSelectBomRow(row)"
               :aria-label="t('materials.select-source-row', { ordinal: String(row.ordinal) })"
               @change="toggleRow(row.id)"
             />
@@ -396,6 +467,13 @@ function onTargetChange(row: BomRowView, value: string): void {
           <template #default="{ row }"
             ><span class="wb-tabular">{{ row.ordinal }}</span></template
           >
+        </el-table-column>
+        <el-table-column
+          :label="t('materials.reference-designator')"
+          width="100"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">{{ row.designator || '—' }}</template>
         </el-table-column>
         <el-table-column :label="t('materials.category')" width="100">
           <template #default="{ row }">
@@ -419,42 +497,50 @@ function onTargetChange(row: BomRowView, value: string): void {
               >
                 <div class="bom-target-select-wrap wb-tabular">
                   <el-select
-                    :model-value="row.selectionIdentity || ''"
-                    :disabled="row.placementBlocked || !row.canRun"
+                    :model-value="row.selectionIdentity ? { identity: row.selectionIdentity } : ''"
+                    value-key="identity"
+                    :disabled="busy || !canSelectBomRow(row)"
                     popper-class="bom-target-popper"
                     filterable
                     allow-create
                     default-first-option
-                    clearable
                     size="small"
                     :placeholder="
-                      optionsOf(row.id).length
+                      optionsOf(row).length
                         ? t('materials.choose-candidate-or-enter-part-number')
                         : t('materials.enter-a-part-number-to-verify')
                     "
-                    @change="(value: string) => onTargetChange(row, value)"
+                    @change="(value: string | CandidateTarget) => onTargetChange(row, value)"
+                    @visible-change="(open: boolean) => onOptionsVisible(row, open)"
                   >
                     <el-option
-                      v-for="option in optionsOf(row.id)"
+                      v-for="option in optionsOf(row)"
                       :key="option.identity"
                       :label="option.label"
-                      :value="option.identity"
+                      :value="{ identity: option.identity }"
                     >
                       <span class="bom-option-label" :title="option.label">{{ option.label }}</span>
                     </el-option>
                     <el-option
                       v-if="
                         row.selectionIdentity &&
-                        !optionsOf(row.id).some(
-                          (option) => option.identity === row.selectionIdentity
-                        )
+                        !optionsOf(row).some((option) => option.identity === row.selectionIdentity)
                       "
                       :label="row.matchedPartNumber"
-                      :value="row.selectionIdentity"
+                      :value="{ identity: row.selectionIdentity }"
                     />
                   </el-select>
                 </div>
               </el-tooltip>
+              <el-button
+                v-if="row.hasSelection"
+                :data-testid="'bom-clear-target-' + row.id"
+                :disabled="busy || !canSelectBomRow(row)"
+                size="small"
+                text
+                @click="clearTarget(row)"
+                >{{ t('materials.clear-bom-target') }}</el-button
+              >
               <el-tag
                 v-if="row.hasSelection"
                 size="small"
@@ -481,8 +567,10 @@ function onTargetChange(row: BomRowView, value: string): void {
             <span
               :data-bom-issue-id="row.id"
               tabindex="-1"
+              @focus="focusedIssue = row.id"
               class="bom-status wb-trust-badge"
               :data-trust-tone="row.trustTone"
+              :data-bom-abnormal="row.abnormal"
               >{{ row.status }}</span
             >
             <div v-if="row.pendingReason && row.pendingReason !== row.status" class="bom-warning">{{
@@ -499,7 +587,7 @@ function onTargetChange(row: BomRowView, value: string): void {
               size="small"
               link
               type="primary"
-              :disabled="busy || !row.canRun"
+              :disabled="busy || !canSelectBomRow(row)"
               @click="emit('run-row', row.id)"
               >{{ t('materials.re-evaluate') }}</el-button
             >
@@ -507,7 +595,7 @@ function onTargetChange(row: BomRowView, value: string): void {
               size="small"
               link
               type="primary"
-              :disabled="busy || !row.canRun"
+              :disabled="busy || !canSelectBomRow(row)"
               @click="emit('open-candidates', row.id)"
               >{{ t('materials.view-candidates') }}</el-button
             >
@@ -552,11 +640,11 @@ function onTargetChange(row: BomRowView, value: string): void {
         </p>
         <CandidateResults
           :rows="candidateRun.rows"
-          :selectable="!candidatePlacementBlocked"
-          :allow-add="!candidatePlacementBlocked"
-          @add="!candidatePlacementBlocked && emit('add', $event)"
+          :selectable="!candidatePlacementBlocked && !busy"
+          :allow-add="!candidatePlacementBlocked && !busy"
+          @add="!busy && !candidatePlacementBlocked && emit('add', $event)"
           @detail="emit('detail', $event)"
-          @toggle="emit('toggle', $event)"
+          @toggle="!busy && emit('toggle', $event)"
         />
         <CandidatePoolPaging
           v-if="candidateRun.hasMore || candidateRun.hasPrevious"
@@ -737,7 +825,7 @@ function onTargetChange(row: BomRowView, value: string): void {
 
 .bom-target-select-wrap {
   flex: 1;
-  min-width: 240px;
+  min-width: 180px;
 }
 
 .bom-target-select-wrap .el-select {

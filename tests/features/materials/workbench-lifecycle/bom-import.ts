@@ -7,6 +7,7 @@ import { materialSessionView } from '@/views/tools/part-number/sessionView'
 import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { mocks, completedView, mountPage, deferred } from './workbench'
 import { importHistoryForOutput, openOutput } from './output-drawer'
+import { catalogFactFixture } from '../../catalog/record-fixture'
 
 export function bomImportCases(): void {
   it('keeps BOM table inputs stable across row updates and prunes only deleted rows', async () => {
@@ -26,15 +27,17 @@ export function bomImportCases(): void {
     expect(ids).toHaveLength(2)
     const view = materialSessionView(workspace)
     view.bomDraft.selected = [...ids]
-    view.bomCandidateOptions.value = { [ids[0]]: [], [ids[1]]: [] }
+    view.bomDraft.text = "unchanged source draft"
+    view.bomDraft.typeMode = "resistor"
     const selected = view.bomDraft.selected
-    const options = view.bomCandidateOptions.value
+    const draft = view.bomDraft
     await workspace.update((doc) => ({ ...doc, rows: doc.rows.map((row) => ({ ...row })) }))
     expect(view.bomDraft.selected).toBe(selected)
-    expect(view.bomCandidateOptions.value).toBe(options)
+    expect(view.bomDraft).toBe(draft)
+    expect(view.bomDraft.text).toBe("unchanged source draft")
     await workspace.update((doc) => ({ ...doc, rows: doc.rows.slice(1) }))
     expect(view.bomDraft.selected).toEqual([ids[1]])
-    expect(view.bomCandidateOptions.value).toEqual({ [ids[1]]: [] })
+    expect(view.bomDraft.typeMode).toBe("resistor")
   })
 
   it('keeps EDA exclusions in the source but does not send them to the matcher or auto-select disputed rows', async () => {
@@ -100,6 +103,95 @@ export function bomImportCases(): void {
     expect(targetControls[1].classes()).toContain('is-disabled')
     expect(targetControls[2].classes()).not.toContain('is-disabled')
     expect(rows[2].source.input).toMatchObject({input:{fields:expect.arrayContaining([{name:'remark',value:'a'},{name:'remark',value:'b'}])}})
+  })
+
+  it('projects effective designators and placement, guides unmatched rows, and rechecks exact selected IDs before application', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const {application} = getMaterialService()
+    const sheet = await parseImport(new TextEncoder().encode('Reference,Value,Fitted,DNP\nR1,10k,DNP,yes\nR2,1k,yes,yes\nR3,2k,yes,no\nR4,3k,yes,no'), 'csv')
+    const ids = await application.importSheet({id:'row-projection',name:'fixture.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
+    await flushPromises()
+    expect(bom.props('rows')).toEqual(expect.arrayContaining([
+      expect.objectContaining({id:ids[0],designator:'R1',excluded:true,canRun:false,hasRun:false}),
+      expect.objectContaining({id:ids[1],designator:'R2',excluded:false,placementBlocked:true,abnormal:true}),
+      expect.objectContaining({id:ids[2],designator:'R3',excluded:false,hasRun:false})
+    ]))
+    const auto = vi.spyOn(application,'autoApply')
+    bom.vm.$emit('open-candidates',ids[2]); await flushPromises()
+    expect(bom.text()).toContain('请先执行批量匹配')
+    expect(bom.text()).not.toContain('row-pool-not-loaded')
+    bom.vm.$emit('auto-row',ids[2]); await flushPromises()
+    expect(auto).not.toHaveBeenCalled()
+    expect(bom.text()).toContain('请先执行批量匹配')
+    bom.vm.$emit('run-row',ids[1]); await flushPromises()
+    expect(mocks.computation.run).not.toHaveBeenCalled()
+    mocks.computation.run.mockImplementation(async (run:{id:string})=>({...completedView(),id:run.id}))
+    await application.runRow(ids[3]); await flushPromises()
+    expect((bom.props('rows') as {id:string;hasRun:boolean}[]).find(r=>r.id===ids[3])?.hasRun).toBe(true)
+    const applied = vi.spyOn(application,'applyBomRows')
+    bom.vm.$emit('auto-selected',[ids[0],ids[1],ids[2],ids[3],ids[3]])
+    await vi.waitFor(()=>expect(applied).toHaveBeenCalledWith([ids[3]]))
+    await flushPromises()
+    expect(bom.text()).toContain('已跳过 1 行尚未匹配的目标')
+    applied.mockRestore(); auto.mockRestore()
+  })
+
+  it('clears exactly one active target with preserved source/history and checked IDs; rejected clear remains retryable',async()=>{
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const {application,workspace}=getMaterialService()
+    const sheet=await parseImport(new TextEncoder().encode('Reference,Value\nR1,10k\nR2,1k'),'csv')
+    const ids=await application.importSheet({id:'row-clear',name:'fixture.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
+    const {fact}=catalogFactFixture('resistor',0,{overrides:{mpn:'TARGET-001'}})
+    const selection = {
+      userSelection:'selected' as const,trust:'unverified' as const,manual:true,reason:'synthetic',
+      fact, comparison:{hardMatched:true,capabilityReasons:[],specMatch:null}
+    }
+    mocks.computation.run.mockImplementation(async (run:{id:string})=>({...completedView(),id:run.id}))
+    for (const id of ids) {
+      const run=await application.runRow(id)
+      await workspace.applyVerified({rowId:id,automatic:false,factIdentity:fact.identity,runId:run.id},selection)
+    }
+    const before=workspace.row(ids[0])!
+    const second=workspace.row(ids[1])!
+    const view=materialSessionView(workspace); view.bomDraft.selected=[...ids]
+    await flushPromises()
+    const clear=()=>bom.get('[data-testid="bom-clear-target-'+ids[0]+'"]')
+    const remove=vi.spyOn(application,'removeSelection').mockRejectedValueOnce(new Error('workspace-selection-superseded'))
+    await clear().trigger('click'); await flushPromises()
+    expect(workspace.row(ids[0])?.selection).toEqual(before.selection)
+    expect(bom.text()).toContain('目标已更新，请核对当前目标后重试清除')
+    expect(bom.text()).not.toContain('workspace-selection-superseded')
+    expect(view.bomDraft.selected).toEqual(ids)
+    await clear().trigger('click')
+    await vi.waitFor(()=>expect(workspace.row(ids[0])?.selection).toBeNull())
+    expect(workspace.row(ids[0])?.source).toEqual(before.source)
+    expect(workspace.row(ids[0])?.selectionHistory).toEqual([before.selection])
+    expect(workspace.row(ids[1])).toEqual(second)
+    expect(view.bomDraft.selected).toEqual(ids)
+    expect(remove.mock.calls).toEqual([[ids[0]],[ids[0]]])
+    remove.mockRestore()
+  })
+
+  it('does not reopen a candidate dialog from a held old run after the session is cleared', async () => {
+    const page=await mountPage()
+    const bom=await openBomFiles(page)
+    const {application}=getMaterialService()
+    const sheet=await parseImport(new TextEncoder().encode('Reference,Value\nR1,10k'),'csv')
+    const [id]=await application.importSheet({id:'row-late',name:'fixture.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
+    mocks.computation.run.mockImplementation(async (run:{id:string})=>({...completedView(),id:run.id,totalCount:1,availableCount:1,evaluatedCount:1}))
+    await application.runRow(id); await flushPromises()
+    const held=deferred<string|undefined>()
+    const lookup=vi.spyOn(application,'defaultIdentity').mockImplementationOnce(()=>held.promise)
+    bom.vm.$emit('open-candidates',id)
+    await vi.waitFor(()=>expect(lookup).toHaveBeenCalledWith(id))
+    await application.clear()
+    held.resolve(undefined)
+    await flushPromises()
+    expect(bom.props('candidateRun')).toBeNull()
+    expect(bom.props('candidateRowId')).toBe('')
+    lookup.mockRestore()
   })
 
   it('projects only current resolved identity issues out of visible review and actual exported CSV', async () => {
@@ -221,55 +313,134 @@ export function bomImportCases(): void {
     choose.mockRestore()
   })
 
-  it('loads only the current BOM page, discards late reads, and retains cross-page selected IDs', async () => {
+  it('loads only opened BOM options, deduplicates concurrent opens, fences old pages and retains checked IDs', async () => {
     mocks.computation.run.mockImplementation(async (run: { id: string }) => ({
-      ...completedView(),
-      id: run.id,
-      availableCount: 1,
-      totalCount: 1
+      ...completedView(), id: run.id, availableCount: 1, totalCount: 1
     }))
-    const firstRead = deferred<[]>()
-    mocks.computation.page.mockImplementationOnce(() => firstRead.promise)
+    const fact = catalogFactFixture('resistor').fact
+    const decision = {
+      fact, comparison: {hardMatched:true,capabilityReasons:[],specMatch:null,matchedItems:[]},
+      compatible:true,relevance:'strong' as const,textScore:1,eligibleForVerifiedSelection:false,automaticApplication:false as const
+    }
+    const firstRead = deferred<(typeof decision)[]>()
+    mocks.computation.page.mockImplementationOnce(() => firstRead.promise).mockResolvedValue([decision])
     const page = await mountPage()
     const service = getMaterialService()
-    const auto = vi
-      .spyOn(service.application, 'autoApply')
-      .mockResolvedValue({ outcome: 'exhausted', checked: 0 })
-    await page.get('[data-testid="material-tab-bom"]').trigger('click')
-    await flushPromises()
-    await page
-      .get('[data-testid="material-view-bom"] textarea')
-      .setValue(Array.from({ length: 2 }, (_, i) => `R${i + 1} 10k 0603 1%`).join('\n'))
-    await page
-      .get('[data-testid="material-view-bom"] textarea')
-      .trigger('keydown', { key: 'Enter', ctrlKey: true })
+    const auto = vi.spyOn(service.application, 'autoApply').mockResolvedValue({ outcome: 'exhausted', checked: 0 })
+    const bom = await openBomFiles(page)
+    await bom.get('textarea').setValue('R1 10k 0603 1%\nR2 10k 0603 1%')
+    await bom.get('textarea').trigger('keydown', { key: 'Enter', ctrlKey: true })
     await vi.waitFor(() => expect(auto).toHaveBeenCalledTimes(2), { timeout: 10000 })
+    await flushPromises()
     const rows = service.workspace.current.rows
     const draft = materialSessionView(service.workspace).bomDraft
-    const markVisible = async () => {
-      await page
-        .get('[data-testid="bom-results"] .el-table__body input[type="checkbox"]')
-        .setValue(true)
-    }
-    expect(mocks.computation.page).toHaveBeenCalledTimes(1)
-    await markVisible()
-    page.findComponent({ name: 'BomMatchPanel' }).vm.$emit('visible-rows', [rows[1].id])
-    await vi.waitFor(() =>
-      expect(mocks.computation.page).toHaveBeenLastCalledWith(rows[1].lastRun?.id, 0, 8)
-    )
-    await page
-      .get('[data-testid="bom-results"] .el-table__body')
-      .findAll('input[type="checkbox"]')[1]
-      .setValue(true)
-    expect(draft.selected).toEqual([rows[0].id, rows[1].id])
-    firstRead.resolve([])
+    const controls = bom.findAll('.bom-target-select-wrap input[role="combobox"]')
+    expect(controls).toHaveLength(2)
+    expect(mocks.computation.page).not.toHaveBeenCalled()
+    expect(controls[0].element).toBeInstanceOf(HTMLInputElement)
+    ;(controls[0].element as HTMLInputElement).focus()
+    await controls[0].trigger('keydown', {key:'Tab'})
+    expect(mocks.computation.page).not.toHaveBeenCalled()
+    await bom.get('[data-testid="bom-results"] .el-table__body input[type="checkbox"]').setValue(true)
+    const open = (id: string) => bom.vm.$emit('open-options', id)
+    open(rows[0].id);open(rows[0].id)
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenCalledTimes(1))
+    bom.vm.$emit('visible-rows',[rows[1].id]);open(rows[1].id)
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenCalledTimes(2))
+    firstRead.resolve([decision]); await flushPromises()
+    const options = (id:string) => (bom.props('candidateOptions') as (id:string)=>readonly {identity:string}[])(id)
+    expect(options(rows[0].id)).toEqual([])
+    expect(options(rows[1].id).map(option=>option.identity)).toEqual([fact.identity])
+    // Reopening cached row is free; changing page discards the old cache and in-flight result.
+    open(rows[1].id);await flushPromises()
+    expect(mocks.computation.page).toHaveBeenCalledTimes(2)
+    bom.vm.$emit('visible-rows',[rows[0].id]);open(rows[0].id)
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenCalledTimes(3))
     await flushPromises()
+    expect(options(rows[0].id).map(option=>option.identity)).toEqual([fact.identity])
+    expect(options(rows[1].id)).toEqual([])
+    await bom.get('[data-testid="bom-results"] .el-table__body').findAll('input[type="checkbox"]')[1].setValue(true)
+    expect(draft.selected).toEqual(rows.map(r=>r.id))
     expect(mocks.computation.page.mock.calls).toEqual([
-      [rows[0].lastRun?.id, 0, 8],
-      [rows[1].lastRun?.id, 0, 8]
+      [rows[0].lastRun?.id,0,8],[rows[1].lastRun?.id,0,8],[rows[0].lastRun?.id,0,8]
     ])
+    // Re-run the same row. Old loaded options must not be used for the new run.
+    await service.application.runRow(rows[0].id);await flushPromises()
+    const current = service.workspace.row(rows[0].id)?.lastRun?.id
+    open(rows[0].id)
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenLastCalledWith(current,0,8))
+    expect(mocks.computation.page).toHaveBeenCalledTimes(4)
+    mocks.computation.run.mockRejectedValueOnce(new Error('synthetic-rerun-failure'))
+    await expect(service.application.runRow(rows[0].id)).rejects.toThrow('synthetic-rerun-failure')
+    await flushPromises()
+    expect(service.workspace.row(rows[0].id)?.lastRun?.id).toBe(current)
+    // A single-row failure retains its old run; a new open may read it, but cannot reuse pre-rerun cache.
+    open(rows[0].id)
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenCalledTimes(5))
+    await service.workspace.update(doc=>({...doc,rows:doc.rows.map(row=>row.id===rows[0].id&&row.lastRun?
+      {...row,lastRun:{...row.lastRun,summary:{...row.lastRun.summary,replacementOutcome:'failed'}}}:row)}))
+    await flushPromises()
+    open(rows[0].id);await flushPromises()
+    expect(mocks.computation.page).toHaveBeenCalledTimes(5)
+    expect(options(rows[0].id)).toEqual([])
     auto.mockRestore()
   }, 15000)
+
+  it('does not read empty BOM pools and fences an opened row response when the session clears',async()=>{
+    const page=await mountPage()
+    const bom=await openBomFiles(page)
+    const service=getMaterialService()
+    const sheet=await parseImport(new TextEncoder().encode('Reference,Value\nR1,10k\nR2,1k'),'csv')
+    const ids=await service.application.importSheet({id:'options-empty-late',name:'fixture.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
+    mocks.computation.run.mockImplementationOnce(async (run:{id:string})=>({...completedView(),id:run.id})).mockImplementationOnce(async (run:{id:string})=>({...completedView(),id:run.id,availableCount:1,totalCount:1}))
+    await service.application.runRow(ids[0]); await service.application.runRow(ids[1]); await flushPromises()
+    expect(mocks.computation.page).not.toHaveBeenCalled()
+    bom.vm.$emit('open-options',ids[0]);await flushPromises()
+    expect(mocks.computation.page).not.toHaveBeenCalled()
+    const held=deferred<[]>()
+    mocks.computation.page.mockImplementationOnce(()=>held.promise)
+    bom.vm.$emit('open-options',ids[1])
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenCalledTimes(1))
+    await service.application.clear(); held.resolve([]); await flushPromises()
+    expect(bom.props('rows')).toEqual([])
+    expect(bom.text()).not.toContain('session-view-superseded')
+  })
+
+  it('invalidates a held old dropdown at rerun start, not only on replacement publication', async()=>{
+    const page=await mountPage()
+    const bom=await openBomFiles(page)
+    const service=getMaterialService()
+    const sheet=await parseImport(new TextEncoder().encode('Reference,Value\nR1,10k'),'csv')
+    const [id]=await service.application.importSheet({id:'options-rerun',name:'fixture.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
+    mocks.computation.run.mockImplementation(async (run:{id:string})=>({...completedView(),id:run.id,availableCount:1,totalCount:1}))
+    const first=await service.application.runRow(id)
+    await flushPromises()
+    const fact=catalogFactFixture('resistor').fact
+    const decision={fact,comparison:{hardMatched:true,capabilityReasons:[],specMatch:null,matchedItems:[]},compatible:true,relevance:'strong' as const,textScore:1,eligibleForVerifiedSelection:false,automaticApplication:false as const}
+    const heldPage=deferred<(typeof decision)[]>()
+    mocks.computation.page.mockImplementationOnce(()=>heldPage.promise).mockResolvedValue([decision])
+    bom.vm.$emit('open-options',id)
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenCalledTimes(1))
+    const heldRun=deferred<ReturnType<typeof completedView>>()
+    mocks.computation.run.mockImplementationOnce(()=>heldRun.promise)
+    const rerun=service.application.runRow(id)
+    const rejected=expect(rerun).rejects.toThrow('synthetic-retained-run')
+    await vi.waitFor(()=>expect(service.workspace.runningJobs(id)).toHaveLength(1))
+    expect(service.application.view(id)?.id).toBe(first.id)
+    heldPage.resolve([decision])
+    await flushPromises()
+    const options=()=> (bom.props('candidateOptions') as (id:string)=>readonly unknown[])(id)
+    expect(options()).toEqual([])
+    bom.vm.$emit('open-options',id); await flushPromises()
+    expect(mocks.computation.page).toHaveBeenCalledTimes(1)
+    heldRun.reject(new Error('synthetic-retained-run'))
+    await rejected; await flushPromises()
+    expect(service.application.view(id)?.id).toBe(first.id)
+    bom.vm.$emit('open-options',id)
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenCalledTimes(2))
+    await flushPromises()
+    expect(options()).toHaveLength(1)
+  })
 
   it('BOM paste submits each non-empty physical line verbatim with its original line number', async () => {
     mocks.computation.run.mockImplementation(async (run: { id: string }) => ({

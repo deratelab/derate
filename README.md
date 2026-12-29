@@ -10,6 +10,8 @@ Verified recommendations require an external Catalog 1.0 package that you explic
 
 BOM import and selection import/export support **.xlsx** and **.csv**; BOM import also accepts **.tsv**. Convert legacy **.xls** files before importing them. Use custom import to specify the separator and physical header row if automatic detection is ambiguous. XLSX import applies the business limits to the selected sheet's used data range and decoded text, not to empty formatting or encoded XML text. Delimited export prefixes formula-like text with an apostrophe and import preserves that safe literal text.
 
+In the BOM results table, the header checkbox selects only eligible rows on the current page. Use the toolbar to select all eligible filtered rows, with total and outside-filter counts shown separately. Uninstalled and disputed-placement rows cannot be selected. Clear an individual target independently of checked rows; the source and confirmation history remain. Open a candidate dropdown to load its options; focus alone does not load them.
+
 LDO, resistor network, and Class-D calculator presets require valid active fields. Switching modes keeps the original hidden drafts; saving repairs invalid hidden fields only in the saved preset. Restoring explicitly loads the validated saved values.
 
 Public builds do not check for updates in the background. Use [GitHub Releases](https://github.com/deratelab/derate/releases) to check manually. Feedback stays local by default.

@@ -33,6 +33,10 @@ export type CategoryRunKind = 'match' | 'fuzzy' | 'parse'
 export interface BomRowView {
   id: string
   ordinal: number
+  designator: string
+  excluded: boolean
+  hasRun: boolean
+  abnormal: boolean
   raw: string
   category: string
   recognized?: boolean
@@ -49,6 +53,11 @@ export interface BomRowView {
   hasSelection: boolean
   canRun: boolean
   placementBlocked?: boolean
+}
+
+/** User actions may never select non-assembly or otherwise non-runnable rows. */
+export function canSelectBomRow(row: BomRowView): boolean {
+  return row.canRun && !row.excluded && !row.placementBlocked
 }
 
 export interface BomCandidateOption {

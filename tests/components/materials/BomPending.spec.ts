@@ -39,7 +39,7 @@ describe('BOM pending navigation', () => {
 
   it('filters and focuses the next issue across pages without changing selected row IDs', async () => {
     const rows: BomRowView[] = Array.from({ length: 102 }, (_, index) => ({
-      id: 'row-' + index, ordinal: index + 1, raw: 'synthetic', category: 'resistor',
+      id: 'row-' + index, ordinal: index + 1, designator: '', excluded: false, abnormal: false, hasRun: true, raw: 'synthetic', category: 'resistor',
       status: index === 101 ? 'pending' : 'verified', matchedPartNumber: '', selectionIdentity: '',
       selectionTrust: index === 101 ? null : 'catalog-verified', matchedDescription: '',
       candidateCount: 0, hasSelection: index !== 101, canRun: true, pending: index === 101

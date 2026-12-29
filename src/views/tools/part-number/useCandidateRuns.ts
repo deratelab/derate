@@ -88,7 +88,9 @@ export function useCandidateRuns({
     const decisions =
       !grouped && view.availableCount ? await application.page(rowId, offset, limit) : []
     const opaqueOffset = previous?.opaqueOffset ?? 0
-    const opaqueFacts = view.opaqueCount ? await application.opaquePage(rowId, opaqueOffset) : []
+    const opaqueFacts = view.opaqueCount
+      ? (previous?.opaqueFacts ?? (await application.opaquePage(rowId, opaqueOffset)))
+      : []
     if (
       workspace.current.rows.find((row) => row.id === rowId)?.lastRun?.id !== view.id ||
       application.view(rowId)?.id !== view.id

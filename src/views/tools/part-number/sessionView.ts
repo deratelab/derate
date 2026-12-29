@@ -4,7 +4,6 @@ import { reactive, ref, shallowRef } from 'vue'
 import type { WorkbenchSession } from '@/features/materials/workbench-session'
 import type { PartCategory } from '@/domain/part-number'
 import type { SpecFormState } from './panels/spec-form-state'
-import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import type { CategoryRunKind, UiRun } from './panels/ui-run'
 import type { MaterialMainMode, PassiveWorkspaceCategory } from './materialWorkspaceNavigation'
 
@@ -132,7 +131,6 @@ function createSessionView(session: WorkbenchSession) {
   const smartParseError = ref('')
   const smartParseRecentQueries = ref<SmartRecentQuery[]>(queries(recent['parse/auto']))
 
-  const bomCandidateOptions = shallowRef<Record<string, BusinessCandidateRow[]>>({})
   const bomCandidateRun = shallowRef<UiRun | null>(null)
   const bomCandidateRowId = ref('')
   const bomError = ref('')
@@ -183,7 +181,6 @@ function createSessionView(session: WorkbenchSession) {
     smartParseRecentQueries,
     categoryDrafts,
     bomDraft,
-    bomCandidateOptions,
     bomCandidateRun,
     bomCandidateRowId,
     bomError,
@@ -220,12 +217,6 @@ export function syncMaterialSessionView(
     for (const kind of ['match', 'fuzzy', 'parse'] as const)
       if (!current(view.categoryRuns[category][kind])) view.categoryRuns[category][kind] = null
   }
-  // Keep the paged table stable while draft publication updates individual rows.
-  const options = view.bomCandidateOptions.value
-  if (Object.keys(options).some((id) => !runs.has(id)))
-    view.bomCandidateOptions.value = Object.fromEntries(
-      Object.entries(options).filter(([id]) => runs.has(id))
-    )
   const selected = view.bomDraft.selected
   if (selected.some((id) => !runs.has(id)))
     view.bomDraft.selected = selected.filter((id) => runs.has(id))

@@ -472,29 +472,29 @@ export abstract class MaterialSelection {
 
   async defaultIdentity(rowId: string): Promise<string | undefined> {
     const view = this.view(rowId)
-    const row = this.workspace.row(rowId)
     const captured = this.pools.get(rowId)?.preference
-    if (
-      !view?.complete ||
-      !view.request ||
-      view.blocked ||
-      !row ||
-      !captured ||
-      row.lastRun?.summary.replacementOutcome
-    )
-      return
-    const eda = row.source.eda as { excluded?: boolean } | undefined
-    if (eda?.excluded || bomRowReviewIssues(row).length) return
+    if (!view?.complete || !view.request || view.blocked || !captured) return
     const current = () => this.assertSelectionContext(rowId, view)
-    const { winner, judgment } = await this.choice(rowId, view, false, current)
+    const eligible = () => {
+      const row = this.workspace.row(rowId)
+      const live = this.context()
+      return (
+        row?.lastRun?.id === view.id &&
+        row.lastRun.state === 'completed' &&
+        !row.lastRun.summary.replacementOutcome &&
+        !placementPreventsSelection(row.source) &&
+        !bomRowReviewIssues(row).length &&
+        captured.revision === live.recommendation.revision &&
+        (row.lastRun.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision ===
+          live.policy.revision
+      )
+    }
     current()
-    if (
-      this.workspace.row(rowId)?.lastRun?.id !== view.id ||
-      captured.revision !== this.context().recommendation.revision ||
-      (row.lastRun?.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision !==
-        this.context().policy.revision
-    )
-      return
+    if (!eligible()) return
+    const { winner, judgment } = await this.choice(rowId, view, false, current)
+    // The Worker can reuse a completed scan, never the live application authorization.
+    current()
+    if (!eligible()) return
     if (
       winner &&
       judgment.state !== 'pending' &&

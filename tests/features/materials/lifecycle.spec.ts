@@ -62,6 +62,41 @@ describe('candidate-selection', () => {
     )
   }
 
+
+  it('retains the opaque page on ordinary candidate paging while rechecking the current run', async () => {
+    const decisions = installPagedCandidates(true)
+    const original = mocks.computation.run.getMockImplementation()!
+    mocks.computation.run.mockImplementation(async (run) => ({
+      ...await original(run), opaqueCount: decisions.length
+    }))
+    mocks.computation.opaquePage.mockImplementation(async (_id, offset, limit) =>
+      decisions.slice(offset, offset + limit).map(({fact}) => fact)
+    )
+    const page = await mountPage()
+    const category = await openMlccQuery(page)
+    const service = getMaterialService()
+    const session = materialSessionView(service.workspace)
+    const current = () => session.categoryRuns.mlcc.fuzzy!
+    expect(current().opaqueFacts).toHaveLength(20)
+    const initial = current().opaqueFacts
+    expect(mocks.computation.opaquePage).toHaveBeenCalledTimes(1)
+    await groupPage(category, 'next', '9–16')
+    await groupPage(category, 'previous', '1–8')
+    expect(current().opaqueFacts).toEqual(initial)
+    expect(mocks.computation.opaquePage).toHaveBeenCalledTimes(1)
+    const firstId = current().view.id
+    await category.findAll('button').find(button => button.text() === '搜索')!.trigger('click')
+    await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => {
+      expect(current().view.id).not.toBe(firstId)
+      expect(current().opaqueFacts).toHaveLength(20)
+    })
+    expect(mocks.computation.opaquePage).toHaveBeenCalledTimes(2)
+    await service.application.clear()
+    await flushPromises()
+    expect(session.categoryRuns.mlcc.fuzzy).toBeNull()
+  })
+
   it('disables 加入选型结果 when there are zero candidates or no checked rows across smart and category panels', async () => {
     mocks.computation.run.mockImplementationOnce(async (run: { id: string }) => ({
       ...completedView(),

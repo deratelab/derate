@@ -183,6 +183,7 @@ export function usePartSelectionWorkspace() {
     bomRows,
     bomOptionsView,
     setVisibleBomRows,
+    openBomOptions,
     bomImportDialogs,
     importing,
     hasEdaRows,
@@ -197,6 +198,7 @@ export function usePartSelectionWorkspace() {
     closeBomCandidates,
     autoBomRow,
     autoBomSelected,
+    clearBomTarget,
     applyBomCandidate,
     manualApplyBom
   } = useBomSelection(actions, { files, saveSelectionExport, candidateRowsOf })
@@ -627,6 +629,7 @@ export function usePartSelectionWorkspace() {
     bomRows,
     bomOptionsView,
     setVisibleBomRows,
+    openBomOptions,
     bomImportDialogs,
     importing,
     hasEdaRows,
@@ -640,6 +643,7 @@ export function usePartSelectionWorkspace() {
     closeBomCandidates,
     autoBomRow,
     autoBomSelected,
+    clearBomTarget,
     applyBomCandidate,
     manualApplyBom,
     activeLinkageSession,

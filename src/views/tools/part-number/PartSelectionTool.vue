@@ -61,6 +61,7 @@ const {
   bomRows,
   bomOptionsView,
   setVisibleBomRows,
+  openBomOptions,
   bomImportDialogs,
   importing,
   hasEdaRows,
@@ -74,6 +75,7 @@ const {
   closeBomCandidates,
   autoBomRow,
   autoBomSelected,
+  clearBomTarget,
   applyBomCandidate,
   manualApplyBom,
   activeLinkageSession,
@@ -476,6 +478,7 @@ const detailPanelProps = computed(() => ({
             :error="displayActionError(bomError)"
             :notice="bomNotice"
             @visible-rows="setVisibleBomRows"
+            @open-options="openBomOptions"
             @batch-match="batchBom"
             @import-file="importBomFile"
             @import-mapped="importBomMapped"
@@ -486,6 +489,7 @@ const detailPanelProps = computed(() => ({
             @auto-selected="autoBomSelected"
             @open-candidates="openBomCandidates"
             @manual-apply="manualApplyBom"
+            @clear-target="clearBomTarget"
             @apply-candidate="applyBomCandidate"
             @add="addBomCandidate"
             @detail="openDetail"

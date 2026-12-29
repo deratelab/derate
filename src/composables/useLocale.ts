@@ -174,6 +174,9 @@ export interface LocaleMessageValues {
   'settings.dielectric-preference': { label: string }
   'settings.series-preference': { label: string }
   'materials.rows-selected': { length: string }
+  'materials.rows-selected-outside-filter': { length: string }
+  'materials.bom-unmatched-skipped': { count: string }
+  'materials.select-entire-batch': { count: string }
   'materials.apply-verified': { length: string }
   'materials.select-source-row': { ordinal: string }
   'materials.candidates': { candidateCount: string }

@@ -1872,3 +1872,46 @@ it('invalidates a candidate run when the Catalog changes from unmounted to mount
   await expect(h.application.autoApply(id, 'bom-default')).rejects.toThrow('catalog-local-refresh-required')
   expect(h.workspace.row(id)?.selection).toBeNull()
 })
+
+it('rechecks live context and replacement state even after a successful cached default choice', async () => {
+  const { fact } = catalogFactFixture('resistor', 0, { overrides: {
+    mpn: 'CACHE-VERIFIED', packageCode: '0603',
+    specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 }
+  } })
+  const h = harness(undefined, undefined, undefined, [fact])
+  h.computation.automaticChoice = async (...args) => h.engine.automaticChoice(...args)
+  const [id] = await h.application.submitBomText('10kΩ 0603 ±1%', 'resistor')
+  expect(await h.application.defaultIdentity(id)).toBe(fact.identity)
+  const evaluate = vi.spyOn(h.engine, 'assessPool')
+  expect(await h.application.defaultIdentity(id)).toBe(fact.identity)
+  expect(evaluate).not.toHaveBeenCalled()
+
+  h.setRecommendation({ revision: 1, config: defaultAutoRecommendationConfig() })
+  expect(await h.application.defaultIdentity(id)).toBeUndefined()
+  await expect(h.application.autoApply(id)).rejects.toThrow('preference-changed-rerun-required')
+  expect(h.workspace.row(id)?.selection).toBeNull()
+
+  await h.application.runRow(id)
+  expect(await h.application.defaultIdentity(id)).toBe(fact.identity)
+  const choose = h.computation.automaticChoice
+  let release!: () => void
+  let reached!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  const started = new Promise<void>(resolve => { reached = resolve })
+  h.computation.automaticChoice = async (...args) => {
+    const result = await choose(...args)
+    reached()
+    await gate
+    return result
+  }
+  const pending = h.application.defaultIdentity(id)
+  await started
+  await h.workspace.update(doc => ({ ...doc, rows: doc.rows.map(row => row.id === id && row.lastRun
+    ? { ...row, lastRun: { ...row.lastRun, summary: { ...row.lastRun.summary, replacementOutcome: 'failed' } } }
+    : row)
+  }))
+  release()
+  expect(await pending).toBeUndefined()
+  expect(await h.application.autoApply(id)).toMatchObject({ outcome: 'blocked' })
+  expect(h.workspace.row(id)?.selection).toBeNull()
+})
