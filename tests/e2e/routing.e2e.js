@@ -720,7 +720,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
         .map(row => row.selection)
     })
     const initialImportedSelections = await readImportedSelections()
-    // W1 MATCH: without a trusted Catalog identity, an explicit manufacturer PN
+    // Without a trusted Catalog identity, an explicit manufacturer PN
     // (even if decodable by rules) is review-required. A 10kΩ source conflicting
     // with explicitly written 2kΩ must not automatically publish a replacement.
     assert.equal(initialImportedSelections.length, 11)

@@ -437,7 +437,7 @@ it('suggests a package only for a completed empty capacitance-only MLCC query wi
   wrapper.unmount()
 })
 
-describe('SMART stable input and keyboard selection groups', () => {
+describe('Smart selection stable input and keyboard groups', () => {
   it('exposes one tab stop per Smart radio group and follows keyboard selection without mixing intents', async () => {
     const wrapper = mount(SmartSelectionPanel, {
       attachTo: document.body,

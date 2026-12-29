@@ -375,9 +375,9 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
         generatedAt:'2025-04-02T08:00:00Z', partCount:3
       }
       const record = (mfr, schemaKey, series, specs) => ({
-        partKey:mfr + ':PREF-SYNTHETIC', packageId:mount.packageId, version:mount.version,
+        partKey:mfr + ':SYNTHETIC-PREFERENCE', packageId:mount.packageId, version:mount.version,
         archiveSha256:sha, usage:mount.usage, origin:mount.origin,
-        record:{mfr, mpn:'PREF-SYNTHETIC', schemaKey, status:'verified',
+        record:{mfr, mpn:'SYNTHETIC-PREFERENCE', schemaKey, status:'verified',
           series, seriesName:series.toUpperCase(), packageCode:'0603', specs}
       })
       const parts = [

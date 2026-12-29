@@ -1539,7 +1539,7 @@ test('workbench: smart recent queries align with the hero card across geometry, 
 })
 
 
-test('workbench: ROW page and filter selection scope, target clear and late run fencing', async ({ page, browser, baseURL, tauriMock }, testInfo) => {
+test('workbench: BOM row page and filter selection scope, target clear and late run fencing', async ({ page, browser, baseURL, tauriMock }, testInfo) => {
   const cases = []
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
@@ -1573,7 +1573,7 @@ test('workbench: ROW page and filter selection scope, target clear and late run 
     const { catalogPairFixture } = await import('/tests/features/catalog/record-fixture.ts')
     const { syntheticCatalogSnapshot } = await import('/tests/features/catalog/native-fixture.ts')
     const fixture = syntheticCatalogSnapshot([catalogPairFixture('resistor', 0, {
-      mpn: 'ROW-VERIFIED-100', specs: { resistanceOhm: 100, tolerancePercent: 1, ratedPowerW: 0.1, tcrPpmPerC: 100 }
+      mpn: 'SYNTHETIC-RESISTOR-100', specs: { resistanceOhm: 100, tolerancePercent: 1, ratedPowerW: 0.1, tcrPpmPerC: 100 }
     })], { generation: 3, snapshotKey: 'row-browser' })
     const prior = window.__TAURI_INTERNALS__.invoke
     window.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd.startsWith('catalog_local_') ? fixture.call(cmd,args) : prior(cmd,args)
@@ -1582,7 +1582,7 @@ test('workbench: ROW page and filter selection scope, target clear and late run 
     const { parseImport } = await import('/src/features/materials/files/parser.ts')
     const text = 'Reference,Value,MPN,Package,Tolerance,Power,Fitted,DNP\n' +
       Array.from({ length: 102 }, (_,i) => [
-        'R'+(i+1), i===0 ? '100Ω' : '10kΩ', i===0 ? 'ROW-VERIFIED-100' : '', '0603', '±1%', '0.1W',
+        'R'+(i+1), i===0 ? '100Ω' : '10kΩ', i===0 ? 'SYNTHETIC-RESISTOR-100' : '', '0603', '±1%', '0.1W',
         i===1 ? 'DNP' : 'yes', i===1 || i===2 ? 'yes' : 'no'
       ].join(',')).join('\n')
     const sheet=await parseImport(new TextEncoder().encode(text),'csv')
@@ -1608,7 +1608,7 @@ test('workbench: ROW page and filter selection scope, target clear and late run 
   await test.step('102 source rows, explicit eligibility and cross-page checks',async()=>{
     assert.equal(ids.length,102)
     await checkbox(0).waitFor()
-    assert.equal(await target(0),'ROW-VERIFIED-100')
+    assert.equal(await target(0),'SYNTHETIC-RESISTOR-100')
     assert.equal(await checkbox(1).locator('input').isDisabled(),true)
     assert.equal(await checkbox(2).locator('input').isDisabled(),true)
     assert.match(await row(1).innerText(),/R2/)
@@ -1642,7 +1642,7 @@ test('workbench: ROW page and filter selection scope, target clear and late run 
     assert.deepEqual(await page.evaluate(()=>window.__rowApplyIds.at(-1)),[ids[0],ids[3]])
     await bom.getByRole('button',{name:'清除勾选',exact:true}).click()
     assert.deepEqual(await selected(),[])
-    assert.equal(await target(0),'ROW-VERIFIED-100')
+    assert.equal(await target(0),'SYNTHETIC-RESISTOR-100')
     await bom.getByTestId('bom-filter-all').click()
     cases.push({entry:'filter-outsiders-runnable-id-fence-and-clear-checks',submitted:[ids[0],ids[3]],skipped:98})
   })
@@ -1663,13 +1663,13 @@ test('workbench: ROW page and filter selection scope, target clear and late run 
     const clear=bom.getByTestId('bom-clear-target-'+ids[0])
     await clear.click()
     await bom.getByRole('alert').filter({hasText:'目标已更新，请核对当前目标后重试清除'}).waitFor()
-    assert.equal(await target(0),'ROW-VERIFIED-100')
+    assert.equal(await target(0),'SYNTHETIC-RESISTOR-100')
     assert.deepEqual(await selected(),[ids[0]])
     await clear.click()
     await page.waitForFunction(id=>window.__wbGetService().workspace.row(id)?.selection===null,ids[0])
     const after=await page.evaluate(id=>window.__wbGetService().workspace.row(id),ids[0])
     assert.deepEqual(after.source,before)
-    assert.equal(after.selectionHistory.at(-1).fact.entry.partNumber,'ROW-VERIFIED-100')
+    assert.equal(after.selectionHistory.at(-1).fact.entry.partNumber,'SYNTHETIC-RESISTOR-100')
     assert.deepEqual(await selected(),[ids[0]])
     cases.push({entry:'clear-target-retry-preserves-source-history-and-checks',id:ids[0]})
   })
@@ -1705,7 +1705,7 @@ test('workbench: ROW page and filter selection scope, target clear and late run 
 })
 
 
-test('workbench: PAGE lazy BOM dropdowns and typed target identities', async ({ page, browser, baseURL, tauriMock }, testInfo) => {
+test('workbench: lazy BOM dropdowns and typed target identities', async ({ page, browser, baseURL, tauriMock }, testInfo) => {
   const errors = []
   const cases = []
   page.on('pageerror', e => errors.push(e.message))
@@ -1733,7 +1733,7 @@ test('workbench: PAGE lazy BOM dropdowns and typed target identities', async ({ 
     const {catalogPairFixture}=await import('/tests/features/catalog/record-fixture.ts')
     const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
     const fixture=syntheticCatalogSnapshot([catalogPairFixture('resistor',0,{
-      mpn:'PAGE-VERIFIED-100',specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
+      mpn:'SYNTHETIC-RESISTOR-100',specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
     })],{generation:4,snapshotKey:'page-ui-fixture'})
     const prior=window.__TAURI_INTERNALS__.invoke
     window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
@@ -1754,7 +1754,7 @@ test('workbench: PAGE lazy BOM dropdowns and typed target identities', async ({ 
     const {parseImport}=await import('/src/features/materials/files/parser.ts')
     const input='Reference,Value,MPN,Package,Tolerance,Power\n'+Array.from({length:102},(_,i)=>
       i===3 ? ['R4','','UNKNOWN-NO-FACTS','','',''].join(',') :
-      ['R'+(i+1),i<2?'100Ω':'10kΩ',i===0?'PAGE-VERIFIED-100':'','0603','±1%','0.1W'].join(',')
+      ['R'+(i+1),i<2?'100Ω':'10kΩ',i===0?'SYNTHETIC-RESISTOR-100':'','0603','±1%','0.1W'].join(',')
     ).join('\n')
     const sheet=await parseImport(new TextEncoder().encode(input),'csv')
     const ids=await app.importSheet({id:'page-ui',name:'synthetic.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
@@ -1787,10 +1787,10 @@ test('workbench: PAGE lazy BOM dropdowns and typed target identities', async ({ 
     assert.deepEqual(await calls(),[])
     await wrapper(0).click()
     await page.waitForFunction(()=>typeof window.__pageOptionProbe.held==='function')
-    const fallback=popper().getByRole('option',{name:'PAGE-VERIFIED-100',exact:true})
+    const fallback=popper().getByRole('option',{name:'SYNTHETIC-RESISTOR-100',exact:true})
     await fallback.waitFor()
     await fallback.click()
-    assert.equal(await target(0),'PAGE-VERIFIED-100')
+    assert.equal(await target(0),'SYNTHETIC-RESISTOR-100')
     assert.deepEqual(await page.evaluate(()=>window.__pageOptionProbe.manual),[])
     await page.evaluate(()=>{const done=window.__pageOptionProbe.held;window.__pageOptionProbe.held=null;done()})
     await settle()
@@ -1806,15 +1806,15 @@ test('workbench: PAGE lazy BOM dropdowns and typed target identities', async ({ 
     await page.keyboard.press('ArrowDown')
     await popper().getByRole('option').first().waitFor()
     await page.waitForFunction(id=>window.__pageOptionProbe.pages.some(c=>c[0]===id),ids[1])
-    const picked=popper().getByRole('option').filter({hasText:'PAGE-VERIFIED-100'}).first()
+    const picked=popper().getByRole('option').filter({hasText:'SYNTHETIC-RESISTOR-100'}).first()
     await picked.waitFor()
     await picked.click()
     await waitIdle()
-    assert.equal(await target(1),'PAGE-VERIFIED-100')
+    assert.equal(await target(1),'SYNTHETIC-RESISTOR-100')
     const recorded=await page.evaluate(()=>window.__pageOptionProbe.drafts)
     assert.equal(recorded.length,1)
     assert.equal(recorded[0][0],ids[1])
-    assert.notEqual(recorded[0][1],'PAGE-VERIFIED-100')
+    assert.notEqual(recorded[0][1],'SYNTHETIC-RESISTOR-100')
     assert.deepEqual(await page.evaluate(()=>window.__pageOptionProbe.manual),[])
     await wrapper(2).click()
     await popper().getByRole('option').first().waitFor()

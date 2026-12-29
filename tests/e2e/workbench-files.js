@@ -360,16 +360,16 @@ module.exports = async function verifyFiles(page, receipt, out) {
   assert.deepEqual(roundtrip.map(row => row.slice(0,4)), [[true,'1','first','2'],[false,'1','second','3']])
   assert.ok(roundtrip.every(row => row[4]))
   receipt.cases.push({ entry: 'actual-eda-tsv-worker-layout-cancel-match-export-reimport', rows: roundtrip.length })
-  // W1: real file picker bridge, mapping dialog, file and business Worker, and batch publication.
+  // Real file picker bridge, mapping dialog, file and business Worker, and batch publication.
   await inspect('async (_settings,s) => s.application.clear()')
-  await page.evaluate(() => window.__filesProbe.addBytes('w1-place-match', new TextEncoder().encode(
+  await page.evaluate(() => window.__filesProbe.addBytes('placement-and-source-review', new TextEncoder().encode(
     'Reference,Value,Comment,Fitted,DNP,MPN,Package,Tolerance,Power\n' +
     'R1,10kΩ,OK,DNP,,,0603,±1%,0.1W\n' +
     'R2,10kΩ,OK,yes,yes,,0603,±1%,0.1W\n' +
     'R3,10kΩ,LOT2026,yes,no,,0603,±1%,0.1W\n' +
     'R4,10kΩ,OK,yes,no,UNKNOWN1234,0603,±1%,0.1W'
-  ), 'w1-synthetic.csv', 'csv'))
-  await choose('w1-place-match')
+  ), 'placement-review-synthetic.csv', 'csv'))
+  await choose('placement-and-source-review')
   await clickImport()
   const reviewDialog = page.getByRole('dialog', { name: '确认 BOM 列角色' })
   await reviewDialog.getByText(/Comment 默认作为备注/).waitFor()
@@ -392,7 +392,7 @@ module.exports = async function verifyFiles(page, receipt, out) {
   assert.equal(scopeRows[2].trust, 'unverified')
   assert.equal(scopeRows[3].trust, null)
   assert(scopeRows[3].issues.includes('manufacturer-value-review-required'))
-  await page.screenshot({ path: path.join(out, 'w1-placement-and-source-review.png'), fullPage: true })
+  await page.screenshot({ path: path.join(out, 'placement-and-source-review.png'), fullPage: true })
   receipt.cases.push({ entry: 'ordinary-placement-comment-explicit-source-real-worker', rows: scopeRows })
   await inspect('async (_settings,s) => s.application.clear()')
   await page.evaluate(() => window.__filesProbe.addBytes('qualified-headers', new TextEncoder().encode(
@@ -409,24 +409,24 @@ module.exports = async function verifyFiles(page, receipt, out) {
   assert.deepEqual(source.eda?.issues ?? [], [])
   assert(source.input.input.fields.some(field => field.name === 'remark' && field.value === 'OK'))
   receipt.cases.push({ entry: 'qualified-placement-and-comment-confirmation', ok: true })
-  // W2 CSV: the real layout dialog and FileService Worker choose the physical header, isolate
+  // CSV layout: the real layout dialog and FileService Worker choose the physical header, isolate
   // failed delimiter probes, and leave the workspace unchanged on a truly oversized table.
   await inspect('async (_settings,s) => s.application.clear()')
   await page.evaluate(async () => {
     const p = window.__filesProbe
-    await p.add('w2-repeated-header', 'Board\nReference,Value\nR1,10k\nReference,Value\nR2,1k')
-    await p.add('w2-long-description', 'MPN,Description\nR123,' + 'a;'.repeat(256))
-    await p.add('w2-oversized-real-semicolon', ['MPN', 'Description', ...Array.from({length:255}, (_,i) => 'H' + i)].join(';') + '\n' + Array(257).fill('x').join(';'))
+    await p.add('csv-repeated-header', 'Board\nReference,Value\nR1,10k\nReference,Value\nR2,1k')
+    await p.add('csv-long-description', 'MPN,Description\nR123,' + 'a;'.repeat(256))
+    await p.add('csv-oversized-real-semicolon', ['MPN', 'Description', ...Array.from({length:255}, (_,i) => 'H' + i)].join(';') + '\n' + Array(257).fill('x').join(';'))
     const formula = '=' + 'a'.repeat(16383)
     const exported = await window.__wbGetService().files.export(['Notes'], [[formula]], 'csv')
     if (!exported.diagnostics.includes('formula-like-text-prefixed')) throw Error('missing formula protection diagnostic')
-    await p.addBytes('w2-max-formula', exported.bytes, 'w2-max-formula.csv', 'csv')
+    await p.addBytes('csv-max-formula', exported.bytes, 'csv-max-formula.csv', 'csv')
   })
-  await choose('w2-repeated-header')
+  await choose('csv-repeated-header')
   await clickImport()
   await bom().getByText(/表头不明确/).waitFor()
   assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 0)
-  await choose('w2-repeated-header')
+  await choose('csv-repeated-header')
   await bom().getByRole('button', { name: '自定义导入', exact: true }).click()
   const physicalLayout = page.getByRole('dialog', { name: '读取文件布局' })
   await physicalLayout.getByLabel(/物理表头行/).fill('2')
@@ -437,28 +437,28 @@ module.exports = async function verifyFiles(page, receipt, out) {
   await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 3)
   const admitted = await inspect('(_settings,s) => s.workspace.current.rows.map(row => [row.source.rowNumber, ...row.source.cells.map(c => c.display)])')
   assert.deepEqual(admitted, [[3,'R1','10k'],[4,'Reference','Value'],[5,'R2','1k']])
-  await choose('w2-long-description')
+  await choose('csv-long-description')
   await clickImport()
   await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 4)
   const exact = await inspect('(_settings,s) => s.workspace.current.rows.at(-1).source.cells.map(c => c.display)')
   assert.deepEqual(exact, ['R123', 'a;'.repeat(256)])
-  await choose('w2-oversized-real-semicolon')
+  await choose('csv-oversized-real-semicolon')
   await clickImport()
   await bom().getByText(/表格超过 256 列/).waitFor()
   assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 4)
-  await choose('w2-max-formula')
+  await choose('csv-max-formula')
   await clickImport()
   await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 5)
   const formula = await inspect('(_settings,s) => s.workspace.current.rows.at(-1).source.cells[0].display')
   assert.equal(formula, "'=" + 'a'.repeat(16383))
   receipt.cases.push({ entry: 'csv-manual-physical-header-independent-probe-and-formula-roundtrip', physicalRows: admitted.map(r => r[0]), descriptionUnits: exact[1].length, protectedUnits: formula.length, oversizedShapeRejected: true })
-  // W2 XLSX: same real browser FileService export/parse Workers with maximum legal decoded
+  // XLSX: same real browser FileService export/parse Workers with maximum legal decoded
   // text and a SpreadsheetML literal that has a larger encoded representation.
   await page.evaluate(async () => {
     const exported = await window.__wbGetService().files.export(['Description','Notes'], [['电'.repeat(16384), '_x0041_'.repeat(2340)]], 'xlsx')
-    await window.__filesProbe.addBytes('w2-xlsx-text', exported.bytes, 'w2-xlsx-text.xlsx', 'xlsx')
+    await window.__filesProbe.addBytes('xlsx-max-text', exported.bytes, 'xlsx-max-text.xlsx', 'xlsx')
   })
-  await choose('w2-xlsx-text')
+  await choose('xlsx-max-text')
   await clickImport()
   await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 6)
   const decodedXlsx = await inspect('(_settings,s) => s.workspace.current.rows.at(-1).source.cells.map(c => c.display)')

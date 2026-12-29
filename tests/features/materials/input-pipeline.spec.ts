@@ -1137,7 +1137,7 @@ describe('explicit BOM identity and independent specification evidence', () => {
   })
 })
 
-describe('W1 source disambiguation and placement at the shared engine entry', () => {
+describe('source disambiguation and placement at the shared engine entry', () => {
   it.each([undefined, 'Yageo', 'giantohm'])('does not guess a manufacturer for shared MPN (%s)', async (maker) => {
     const mpn = 'XYZ-SHARED-10000'
     const { facts, projection } = catalogFactsFromPairs([
