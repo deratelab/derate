@@ -55,6 +55,14 @@ pub(crate) struct FileInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct FileIdentity(u64, [u8; 16]);
 
+#[cfg(all(test, not(feature = "workbench-validation")))]
+impl FileIdentity {
+    /// Synthetic FILE_ID_INFO observations for runtime collision tests.
+    pub(crate) const fn test_from_parts(volume: u64, file_id: [u8; 16]) -> Self {
+        Self(volume, file_id)
+    }
+}
+
 #[link(name = "kernel32")]
 extern "system" {
     fn GetDriveTypeW(root: *const u16) -> u32;

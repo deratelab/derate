@@ -6,6 +6,7 @@ import {
   type LocalCatalogOrigin,
   type LocalCatalogCounts,
   type LocalCatalogMount,
+  type LocalCatalogHistory,
   type LocalCatalogSummary
 } from '@/shared/catalog'
 export {
@@ -26,6 +27,8 @@ const MAX_PROJECTION_BYTES = 16 * 1024 * 1024
 const PAGE_SIZE = 200
 const HASH = /^[a-f0-9]{64}$/
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,63}$/
+const VERSION = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/
+const PREVIEW_TOKEN = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/
 const SCHEMAS = ['resistor', 'mlcc', 'inductor', 'mcu', 'dcdc', 'ldo', 'charger'] as const
 export type CatalogSchemaKey = (typeof SCHEMAS)[number]
 type JsonObject = Readonly<Record<string, unknown>>
@@ -175,6 +178,43 @@ function hash(value: unknown): value is string {
   return typeof value === 'string' && HASH.test(value)
 }
 
+function slug(value: unknown): value is string {
+  return typeof value === 'string' && SLUG.test(value)
+}
+function versionId(value: unknown): value is string {
+  return typeof value === 'string' && VERSION.test(value)
+}
+/** Match Catalog native calendar validation and compare up to nine fractional digits,
+ * without Date's rollover or millisecond truncation changing older-version consent. */
+function timestampOrder(value: unknown): string | null {
+  if (typeof value !== 'string') return null
+  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?Z$/.exec(value)
+  if (!match) return null
+  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number)
+  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+  if (
+    !year ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > days[month - 1] ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  )
+    return null
+  return value.slice(0, 19) + '.' + (match[7] ?? '').padEnd(9, '0') + 'Z'
+}
+function versions(value: unknown): value is string[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every(versionId) &&
+    new Set(value).size === value.length
+  )
+}
+
 export function trimCatalogMpn(mpn: string): string {
   // Rust str::trim follows Unicode White_Space; ECMAScript trim additionally
   // strips U+FEFF, which is valid inside an MPN and must not alias another key.
@@ -214,8 +254,8 @@ export function localCatalogSummary(raw: unknown): LocalCatalogSummary {
       partCount
     } = row
     invariant(
-      text(packageId) &&
-        text(version) &&
+      slug(packageId) &&
+        versionId(version) &&
         origin(source) &&
         hash(archiveSha256) &&
         text(sourceId) &&
@@ -224,23 +264,28 @@ export function localCatalogSummary(raw: unknown): LocalCatalogSummary {
         (packageId !== 'legacy-lite-file' || grant === 'reference') &&
         typeof enabled === 'boolean' &&
         nonnegative(priority) &&
-        text(generatedAt) &&
+        timestampOrder(generatedAt) !== null &&
         nonnegative(partCount) &&
-        partCount > 0
+        partCount > 0 &&
+        (row.shadowedCount === undefined ||
+          (nonnegative(row.shadowedCount) && row.shadowedCount <= partCount))
     )
     invariant(!keys.has(packageId) && !ranks.has(priority))
     keys.add(packageId)
     ranks.add(priority)
   }
   for (const value of summary.history as unknown[]) {
-    const { packageId, sourceId, generatedAt, versions } = object(value)
+    const { packageId, sourceId, generatedAt, versions: size, versionIds } = object(value)
     invariant(
-      text(packageId) &&
+      slug(packageId) &&
         text(sourceId) &&
-        text(generatedAt) &&
-        nonnegative(versions) &&
-        versions > 0
+        timestampOrder(generatedAt) !== null &&
+        nonnegative(size) &&
+        size > 0 &&
+        (versionIds === undefined || (versions(versionIds) && versionIds.length === size)) &&
+        !keys.has(packageId)
     )
+    keys.add(packageId)
   }
   count(summary.counts)
   return summary as unknown as LocalCatalogSummary
@@ -276,6 +321,227 @@ function item(raw: unknown, detail = false): LocalCatalogItem {
   if (status === 'tombstone') invariant(Object.keys(record).length === 4)
   return value as unknown as LocalCatalogItem
 }
+interface LocalCatalogVersionPoint {
+  readonly version: string
+  readonly generatedAt: string
+  readonly archiveSha256: string
+}
+type OlderDirection = 'backward' | 'forward' | 'same-time' | 'unmounted'
+export interface LocalCatalogImportPreview extends LocalCatalogVersionPoint {
+  readonly token: string
+  readonly expectedGeneration: number
+  readonly packageId: string
+  readonly partCount: number
+  readonly sourceChanged: boolean
+  readonly canReauthorizeSelection: boolean
+  readonly current: LocalCatalogVersionPoint | null
+  readonly highest: LocalCatalogVersionPoint | null
+  readonly olderDirection: OlderDirection | null
+  readonly impact: Readonly<
+    Record<'added' | 'overridden' | 'shadowed' | 'draft' | 'tombstone' | 'retiredWinners', number>
+  >
+}
+export interface LocalCatalogHistoryPreview {
+  readonly token: string
+  readonly expectedGeneration: number
+  readonly packageId: string
+  readonly sourceId: string
+  readonly generatedAt: string
+  readonly versions: readonly string[]
+}
+export type LocalCatalogLookup = LocalCatalogItem & {
+  readonly record: LocalCatalogRecord & {
+    readonly series?: string | null
+    readonly seriesName?: string | null
+  }
+}
+
+/** Extract only a real v4 native token, even from an otherwise malformed response,
+ * so the caller can release it without fabricating a discard request. */
+export function localCatalogPreviewToken(raw: unknown): string | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const token = (raw as JsonObject).token
+  return typeof token === 'string' && PREVIEW_TOKEN.test(token) ? token : null
+}
+function versionPoint(raw: unknown): LocalCatalogVersionPoint | null {
+  if (raw === null) return null
+  const row = object(raw)
+  invariant(
+    versionId(row.version) && hash(row.archiveSha256) && timestampOrder(row.generatedAt) !== null,
+    'preview-invalid'
+  )
+  return row as unknown as LocalCatalogVersionPoint
+}
+
+export function decodeLocalCatalogImportPreview(
+  raw: unknown,
+  summary: LocalCatalogSummary
+): LocalCatalogImportPreview {
+  const value = object(raw)
+  const {
+    token,
+    expectedGeneration,
+    packageId,
+    version,
+    archiveSha256,
+    generatedAt,
+    partCount,
+    sourceChanged,
+    canReauthorizeSelection,
+    olderDirection
+  } = value
+  const order = timestampOrder(generatedAt)
+  invariant(
+    token === localCatalogPreviewToken(raw) &&
+      token !== null &&
+      nonnegative(expectedGeneration) &&
+      slug(packageId) &&
+      packageId !== 'legacy-lite-file' &&
+      packageId !== 'deratereference-seed' &&
+      !packageId.startsWith('deratereference-seed-') &&
+      versionId(version) &&
+      hash(archiveSha256) &&
+      order !== null &&
+      nonnegative(partCount) &&
+      partCount > 0 &&
+      typeof sourceChanged === 'boolean' &&
+      typeof canReauthorizeSelection === 'boolean',
+    'preview-invalid'
+  )
+  const current = versionPoint(value.current)
+  const highest = versionPoint(value.highest)
+  const currentOrder = current && timestampOrder(current.generatedAt)!
+  const highestOrder = highest && timestampOrder(highest.generatedAt)!
+  invariant(!current || (highestOrder !== null && currentOrder! <= highestOrder), 'preview-invalid')
+  const sameVersion = (a: LocalCatalogVersionPoint, b: LocalCatalogVersionPoint) =>
+    a.version !== b.version ||
+    (a.generatedAt === b.generatedAt && a.archiveSha256 === b.archiveSha256)
+  const incoming = { version, generatedAt: generatedAt as string, archiveSha256 }
+  invariant(
+    (!current || sameVersion(current, incoming)) &&
+      (!highest || sameVersion(highest, incoming)) &&
+      (!current || !highest || sameVersion(current, highest)),
+    'preview-invalid'
+  )
+  const mount = summary.mounts.find((row) => row.packageId === packageId)
+  const history = summary.history.find((row) => row.packageId === packageId)
+  invariant(
+    (mount
+      ? current?.version === mount.version &&
+        current.archiveSha256 === mount.archiveSha256 &&
+        current.generatedAt === mount.generatedAt
+      : current === null) &&
+      (history
+        ? highest?.generatedAt === history.generatedAt &&
+          (history.versionIds === undefined || highest.version === history.versionIds[0])
+        : !!mount || highest === null),
+    'preview-invalid'
+  )
+  invariant(
+    history?.versionIds === undefined ||
+      order !== highestOrder ||
+      history.versionIds.includes(version),
+    'preview-invalid'
+  )
+  const binding = mount?.sourceId ?? history?.sourceId
+  invariant(
+    sourceChanged === (binding !== undefined && binding !== `external:archive:${archiveSha256}`),
+    'preview-invalid'
+  )
+  const noOp =
+    !sourceChanged && current?.version === version && current.archiveSha256 === archiveSha256
+  const older = !noOp && highestOrder !== null && order < highestOrder
+  const direction = !older
+    ? null
+    : currentOrder === null
+      ? 'unmounted'
+      : order < currentOrder
+        ? 'backward'
+        : order > currentOrder
+          ? 'forward'
+          : 'same-time'
+  invariant(olderDirection === direction, 'preview-invalid')
+  invariant(
+    !canReauthorizeSelection ||
+      (sourceChanged &&
+        current !== null &&
+        !older &&
+        order > currentOrder! &&
+        current.archiveSha256 !== archiveSha256 &&
+        mount?.enabled === true &&
+        mount.origin === 'external' &&
+        mount.usage === 'selection'),
+    'preview-invalid'
+  )
+  const impact = object(value.impact)
+  invariant(
+    ['added', 'overridden', 'shadowed', 'draft', 'tombstone', 'retiredWinners'].every((key) =>
+      nonnegative(impact[key])
+    ),
+    'preview-invalid'
+  )
+  const totals = impact as Record<string, number>
+  const classified = totals.added + totals.overridden + totals.shadowed
+  invariant(
+    (current?.version === version
+      ? totals.added === 0 && totals.overridden === 0 && classified <= partCount
+      : classified === partCount) &&
+      totals.draft + totals.tombstone <= partCount &&
+      totals.retiredWinners <= (mount?.enabled ? mount.partCount : 0),
+    'preview-invalid'
+  )
+  return value as unknown as LocalCatalogImportPreview
+}
+
+export function decodeLocalCatalogHistoryPreview(
+  raw: unknown,
+  expected: LocalCatalogHistory
+): LocalCatalogHistoryPreview {
+  const value = object(raw)
+  invariant(
+    localCatalogPreviewToken(raw) !== null &&
+      nonnegative(value.expectedGeneration) &&
+      value.packageId === expected.packageId &&
+      value.sourceId === expected.sourceId &&
+      timestampOrder(value.generatedAt) !== null &&
+      value.generatedAt === expected.generatedAt &&
+      versions(value.versions) &&
+      value.versions.length === expected.versions &&
+      (expected.versionIds === undefined || equal(value.versions, expected.versionIds)),
+    'preview-invalid'
+  )
+  return value as unknown as LocalCatalogHistoryPreview
+}
+
+export function decodeLocalCatalogLookup(
+  raw: unknown,
+  partKey: string,
+  summary: LocalCatalogSummary
+): LocalCatalogLookup | null {
+  if (raw === null) return null
+  const value = item(raw)
+  const optionalSeries = (textValue: unknown) =>
+    textValue === undefined ||
+    textValue === null ||
+    (typeof textValue === 'string' &&
+      !!trimCatalogMpn(textValue) &&
+      !/\p{Cc}/u.test(textValue) &&
+      new TextEncoder().encode(textValue).length <= 4096)
+  invariant(
+    value.partKey === partKey &&
+      slug(value.packageId) &&
+      versionId(value.version) &&
+      sameMount(
+        value,
+        summary.mounts.find((mount) => mount.packageId === value.packageId)
+      ) &&
+      optionalSeries(value.record.series) &&
+      optionalSeries(value.record.seriesName),
+    'catalog-identity-conflict'
+  )
+  return value as LocalCatalogLookup
+}
+
 function sameMount(value: LocalCatalogItem, mount: LocalCatalogMount | undefined): boolean {
   return (
     !!mount?.enabled &&

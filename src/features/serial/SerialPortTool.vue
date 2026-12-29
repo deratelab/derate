@@ -4,7 +4,8 @@ import { computed, onMounted } from 'vue'
 import { useSerialToolStoreWithOut } from './serialTool'
 import { useSerialLog } from './useSerialLog'
 import { useSerialSendHistory } from './useSerialSendHistory'
-import { MAX_SEND_BYTES, useSerialToolSession } from './useSerialToolSession'
+import { useSerialToolSession } from './useSerialToolSession'
+import { MAX_SEND_BYTES } from './serial-helper'
 
 defineOptions({ name: 'SerialPortTool' })
 

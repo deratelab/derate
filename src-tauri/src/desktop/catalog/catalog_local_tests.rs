@@ -99,6 +99,40 @@ fn isolated_import_replays_and_expires_once_and_matches_preview() {
 }
 
 #[test]
+fn four_pending_preview_slots_release_immediately_and_consume_stale_tokens() {
+    let scratch = Scratch::new();
+    let p = scratch.open();
+    let time = Instant::now();
+    let mut archive = input("test", "v1", "2024-12-01T00:00:00Z", "draft");
+    let previews: Vec<_> = (0..4)
+        .map(|_| p.preview(&mut archive, 0, NOW, time).unwrap())
+        .collect();
+    assert_eq!(
+        p.preview(&mut archive, 0, NOW, time).unwrap_err().code,
+        "preview-unavailable"
+    );
+    p.discard(&previews[0].token).unwrap();
+    let replacement = p.preview(&mut archive, 0, NOW, time).unwrap();
+    assert_eq!(p.confirm(&replacement.token, false, NOW, time).unwrap(), 1);
+    assert_eq!(
+        p.confirm(&previews[1].token, false, NOW, time)
+            .unwrap_err()
+            .code,
+        "stale-generation"
+    );
+    for token in [&previews[0].token, &previews[1].token, &replacement.token] {
+        assert_eq!(
+            p.confirm(token, false, NOW, time).unwrap_err().code,
+            "preview-invalid"
+        );
+    }
+    p.discard(&previews[2].token).unwrap();
+    p.discard(&previews[3].token).unwrap();
+    assert!(p.preview(&mut archive, 1, NOW, time).is_ok());
+    assert_eq!(p.database.generation().unwrap(), 1);
+}
+
+#[test]
 fn preview_confirmation_rechecks_generation_and_uses_fresh_clock() {
     let scratch = Scratch::new();
     let p = scratch.open();

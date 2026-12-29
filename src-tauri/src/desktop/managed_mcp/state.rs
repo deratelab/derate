@@ -46,9 +46,6 @@ fn now_ms() -> Result<u64> {
         .and_then(|n| u64::try_from(n.as_millis()).ok())
         .ok_or_else(|| error("managed-unavailable"))
 }
-fn wide(text: &std::ffi::OsStr) -> Vec<u16> {
-    win32::wide(text)
-}
 #[repr(C)]
 #[derive(Default)]
 struct AclInfo {
@@ -267,7 +264,7 @@ fn open_file(path: &Path, sid: &str, dir: bool) -> Result<File> {
 fn create_file(path: &Path, sid: &str) -> Result<File> {
     let descriptor = protected_descriptor(sid)?;
     let attrs = SecurityAttributes::new(descriptor.0, false);
-    let path = wide(path.as_os_str());
+    let path = win32::wide(path.as_os_str());
     let raw = unsafe {
         CreateFileW(
             path.as_ptr(),
@@ -294,7 +291,7 @@ pub(super) fn create_private_fixture_dir(path: &Path, sid: &str) -> Result<()> {
     )))
     .map_err(|_| error("managed-unavailable"))?;
     let attributes = SecurityAttributes::new(descriptor.0, false);
-    let path = wide(path.as_os_str());
+    let path = win32::wide(path.as_os_str());
     if unsafe { CreateDirectoryW(path.as_ptr(), &attributes) } == 0 {
         return Err(error("managed-unavailable"));
     }
@@ -303,7 +300,7 @@ pub(super) fn create_private_fixture_dir(path: &Path, sid: &str) -> Result<()> {
 fn create_dir(path: &Path, sid: &str) -> Result<()> {
     let descriptor = protected_descriptor(sid)?;
     let attrs = SecurityAttributes::new(descriptor.0, false);
-    let path = wide(path.as_os_str());
+    let path = win32::wide(path.as_os_str());
     if unsafe { CreateDirectoryW(path.as_ptr(), &attrs) } == 0 {
         return Err(error("managed-unavailable"));
     }
@@ -345,8 +342,8 @@ fn write_atomic<T: Serialize>(
         file.write_all(&bytes)?;
         file.sync_all()?;
         drop(file);
-        let src = wide(temp.as_os_str());
-        let dst = wide(dest.as_os_str());
+        let src = win32::wide(temp.as_os_str());
+        let dst = win32::wide(dest.as_os_str());
         if unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), 1 | 8) } == 0 {
             return Err(error("managed-unavailable"));
         }
@@ -541,7 +538,7 @@ impl JobTicket {
         )))
         .map_err(|_| error("managed-unavailable"))?;
         let attributes = SecurityAttributes::new(descriptor.0, false);
-        let name = wide(std::ffi::OsStr::new(&job_name(self.id)));
+        let name = win32::wide(std::ffi::OsStr::new(&job_name(self.id)));
         let handle = unsafe {
             SetLastError(0);
             CreateJobObjectW(
@@ -850,8 +847,8 @@ impl StateStore {
             let check = Self::open(&stage, install_id)?;
             check.snapshot(Instant::now() + Duration::from_secs(1))?;
             drop(check);
-            let src = wide(stage.as_os_str());
-            let dst = wide(root.as_os_str());
+            let src = win32::wide(stage.as_os_str());
+            let dst = win32::wide(root.as_os_str());
             if unsafe { MoveFileExW(src.as_ptr(), dst.as_ptr(), 8) } == 0 {
                 if let Some(existing) = Self::find_at(root, install_id)? {
                     existing.desktop_snapshot(Instant::now() + Duration::from_secs(1))?;
@@ -1360,7 +1357,7 @@ impl StateStore {
                 }
                 // Launcher is retired before opening a query handle: an
                 // observer must not delay the launcher's KILL_ON_JOB_CLOSE.
-                let name = wide(std::ffi::OsStr::new(&job_name(id)));
+                let name = win32::wide(std::ffi::OsStr::new(&job_name(id)));
                 let job = unsafe { OpenJobObjectW(4, 0, name.as_ptr()) };
                 if job.is_null() {
                     if std::io::Error::last_os_error().raw_os_error() != Some(2) {
@@ -1478,7 +1475,7 @@ mod job_receipt_tests {
             let attrs = SecurityAttributes::new(descriptor.0, false);
             // SAFETY: unique synthetic fixture path, live descriptor and attrs.
             assert_ne!(
-                unsafe { CreateDirectoryW(wide(path.as_os_str()).as_ptr(), &attrs) },
+                unsafe { CreateDirectoryW(win32::wide(path.as_os_str()).as_ptr(), &attrs) },
                 0
             );
         }

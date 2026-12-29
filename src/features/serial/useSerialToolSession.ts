@@ -1,7 +1,8 @@
 import { t } from '@/composables/useLocale'
 import { ref, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { countHexBytes, validateLoopConfig } from './serial-helper'
+import { countHexBytes, validateLoopConfig, MAX_SEND_BYTES } from './serial-helper'
+import { serialErrorCode, serialErrorMessage } from './serial-error'
 import type { useSerialToolStoreWithOut, SerialLineEnding, SerialRecordItem } from './serialTool'
 import {
   scanSerialPorts,
@@ -16,8 +17,6 @@ import {
   type SerialSession
 } from './useSerialPort'
 
-/** 与 Rust 侧 MAX_SEND_BYTES 对齐的单次发送上限（字节数） */
-export const MAX_SEND_BYTES = 4096
 /** 溢出提示节流间隔（避免高频溢出时弹窗刷屏） */
 const OVERFLOW_WARN_INTERVAL = 5000
 
@@ -42,6 +41,10 @@ export function useSerialToolSession(
   interface ToolSession extends SerialSession {
     unlistenData?: () => void
     unlistenError?: () => void
+    /** Serial drain with one coalesced pending notification, scoped to this connection. */
+    draining?: boolean
+    pendingDrain?: boolean
+    closing?: boolean
   }
   let currentSession: ToolSession = createSerialSession()
 
@@ -52,6 +55,7 @@ export function useSerialToolSession(
 
   /** 组件是否已卸载（卸载后抑制 UI 发布；卸载同时失效会话）。 */
   let unmounted = false
+  let scanSequence = 0
 
   const lineEndings: Record<SerialLineEnding, string> = {
     none: '',
@@ -59,10 +63,6 @@ export function useSerialToolSession(
     cr: '\r',
     crlf: '\r\n'
   }
-  /** drain 串行化标志：避免多个 serial-data 事件并发 invoke 导致 pushRecord 乱序 */
-  let draining = false
-  /** 合并标志：drain 进行中又有新事件时置位，当前 drain 结束后补一次拉取，避免数据滞留 */
-  let pendingDrain = false
   /** 上次溢出提示时间（节流用） */
   let lastOverflowWarnAt = 0
 
@@ -111,15 +111,18 @@ export function useSerialToolSession(
 
   /** 扫描可用串口 */
   async function scanPorts() {
+    const scan = ++scanSequence
     isScanning.value = true
     try {
       const ports: SerialPortInfo[] = await scanSerialPorts()
-      availablePorts.value = ports.map((p) => p.port_name)
+      if (!unmounted && scan === scanSequence) availablePorts.value = ports.map((p) => p.port_name)
     } catch (error) {
-      ElMessage.warning(t('serial.port-scan-failed') + (error as Error).message)
-      availablePorts.value = []
+      if (!unmounted && scan === scanSequence) {
+        ElMessage.warning(serialErrorMessage('serial.port-scan-failed', error))
+        availablePorts.value = []
+      }
     } finally {
-      isScanning.value = false
+      if (!unmounted && scan === scanSequence) isScanning.value = false
     }
   }
 
@@ -132,12 +135,18 @@ export function useSerialToolSession(
       if (result && typeof (result as PromiseLike<unknown>).then === 'function') {
         void (result as Promise<unknown>).catch((error) => {
           // eslint-disable-next-line no-console
-          console.error(`串口监听取消失败(${label})`, error)
+          console.error(
+            `Serial listener release failed (${label})`,
+            serialErrorCode(error) ?? 'unknown'
+          )
         })
       }
     } catch (error) {
       // eslint-disable-next-line no-console
-      console.error(`串口监听取消失败(${label})`, error)
+      console.error(
+        `Serial listener release failed (${label})`,
+        serialErrorCode(error) ?? 'unknown'
+      )
     }
   }
 
@@ -157,14 +166,14 @@ export function useSerialToolSession(
       await releaseSerialConnection(session)
     } catch (error) {
       // eslint-disable-next-line no-console
-      console.error('串口关闭失败', error)
+      console.error('Serial close failed', serialErrorCode(error) ?? 'unknown')
       // 活着的实例补偿释放失败：保留真实连接的关闭入口，但旧回调不再有发布资格。
       if (!unmounted && session === currentSession) {
         session.disposed = true
         stopListening(session)
         stopLoopSend()
         isConnected.value = true
-        ElMessage.error(t('serial.failed-to-close-port') + (error as Error).message)
+        ElMessage.error(serialErrorMessage('serial.failed-to-close-port', error))
       }
     }
   }
@@ -195,12 +204,13 @@ export function useSerialToolSession(
 
     let dataUnlisten: (() => void) | undefined
     try {
-      dataUnlisten = await onSerialData(() => {
+      dataUnlisten = await onSerialData(session.id, () => {
         if (!sessionAlive(session)) return
         void drainReceived(session)
       })
     } catch {
-      // data 注册失败：释放本会话连接
+      // data 注册失败：撤销资格并释放本会话连接
+      session.disposed = true
       await releaseConnectionQuietly(session)
       return false
     }
@@ -214,12 +224,13 @@ export function useSerialToolSession(
 
     let errorUnlisten: (() => void) | undefined
     try {
-      errorUnlisten = await onSerialError((message) => {
+      errorUnlisten = await onSerialError(session.id, (message) => {
         if (!sessionAlive(session)) return
-        void failConnection(session, t('serial.serial-error') + message)
+        void failConnection(session, serialErrorMessage('serial.serial-error', message))
       })
     } catch {
-      // error 注册失败：清理已取得的 data 句柄并释放本会话连接
+      // error 注册失败：即使旧 data 回调已经排队，也立即撤销资格
+      session.disposed = true
       stopListening(session)
       await releaseConnectionQuietly(session)
       return false
@@ -238,7 +249,7 @@ export function useSerialToolSession(
   /** 单次拉取环形缓冲中的全部数据，返回是否成功（失败说明连接已断开） */
   async function drainOnce(session: ToolSession): Promise<boolean> {
     try {
-      const result = await readSerialData()
+      const result = await readSerialData(session.id)
       // 关键 await 后核对会话：失效结果不写记录/统计、不 toast
       if (!sessionAlive(session)) return false
       if (result.overflow > 0) {
@@ -259,27 +270,24 @@ export function useSerialToolSession(
     } catch (error) {
       // 读取失败通常意味着连接已断开；失效会话不发布错误
       if (!sessionAlive(session)) return false
-      await failConnection(
-        session,
-        t('serial.read-failed-port-disconnected') + (error as Error).message
-      )
+      await failConnection(session, serialErrorMessage('serial.read-failed', error))
       return false
     }
   }
 
   /** 拉取环形缓冲中的全部数据（串行化 + 事件合并，避免并发 invoke 乱序与数据滞留） */
   async function drainReceived(session: ToolSession) {
-    if (draining) {
-      pendingDrain = true
+    if (session.draining) {
+      session.pendingDrain = true
       return
     }
-    draining = true
+    session.draining = true
     try {
       do {
-        pendingDrain = false
-      } while ((await drainOnce(session)) && pendingDrain && sessionAlive(session))
+        session.pendingDrain = false
+      } while ((await drainOnce(session)) && session.pendingDrain && sessionAlive(session))
     } finally {
-      draining = false
+      session.draining = false
     }
   }
 
@@ -313,9 +321,12 @@ export function useSerialToolSession(
       const listening = await startListening(session)
       if (!listening) {
         // startListening 已清理句柄并释放本会话连接
-        if (sessionAlive(session)) {
+        if (!unmounted && session === currentSession && !isConnected.value) {
           isConnected.value = false
           ElMessage.error(t('serial.failed-to-open-port-listener-registration-failed'))
+          session.disposed = true
+          currentSession = createSerialSession()
+          isConnecting.value = false
         }
         return
       }
@@ -325,9 +336,9 @@ export function useSerialToolSession(
       await drainReceived(session)
     } catch (error) {
       if (!sessionAlive(session)) return
-      ElMessage.error(t('serial.failed-to-open-port') + (error as Error).message)
+      ElMessage.error(serialErrorMessage('serial.failed-to-open-port', error))
     } finally {
-      isConnecting.value = false
+      if (session === currentSession) isConnecting.value = false
     }
   }
 
@@ -351,7 +362,8 @@ export function useSerialToolSession(
     }
     // 确认框期间会话可能已失效（卸载/重挂）：失效确认不得再操作
     // 关闭失败后只允许重试同一连接的释放，不能恢复旧异步结果的发布资格。
-    if (unmounted || session !== currentSession) return
+    if (unmounted || session !== currentSession || session.closing) return
+    session.closing = true
     stopLoopSend()
     session.disposed = true
     stopListening(session)
@@ -360,16 +372,20 @@ export function useSerialToolSession(
     } catch (error) {
       if (unmounted) {
         // eslint-disable-next-line no-console
-        console.error('串口关闭失败', error)
+        console.error('Serial close failed', serialErrorCode(error) ?? 'unknown')
         return
       }
-      ElMessage.error(t('serial.failed-to-close-port') + (error as Error).message)
+      if (session === currentSession)
+        ElMessage.error(serialErrorMessage('serial.failed-to-close-port', error))
       return
+    } finally {
+      session.closing = false
     }
-    if (unmounted) return
+    if (unmounted || session !== currentSession) return
     // 关闭成功：释放监听并保留 config/记录 owner；后续 connect 使用新资格
     stopListening(session)
     currentSession = createSerialSession()
+    isConnecting.value = false
     isConnected.value = false
     resetSendHistoryCursor()
     ElMessage.info(t('serial.port-disconnected'))
@@ -388,7 +404,7 @@ export function useSerialToolSession(
       return false
     }
     try {
-      await invokeSendSerialData(payload, hex)
+      await invokeSendSerialData(session.id, payload, hex)
       // 关键 await 后核对会话：失效会话不写记录/统计、不 toast
       if (!sessionAlive(session)) return false
       serialStore.addSentBytes(bytes.length)
@@ -409,7 +425,7 @@ export function useSerialToolSession(
       return true
     } catch (error) {
       if (!sessionAlive(session)) return false
-      ElMessage.error(t('serial.send-failed') + (error as Error).message)
+      ElMessage.error(serialErrorMessage('serial.send-failed', error))
       return false
     }
   }
@@ -508,7 +524,7 @@ export function useSerialToolSession(
     // 卸载路径无 UI：关闭失败保留诊断与 owner（可补偿/重试），不伪报已释放
     void releaseSerialConnection(session).catch((error) => {
       // eslint-disable-next-line no-console
-      console.error('串口关闭失败（组件卸载）', error)
+      console.error('Serial close failed on unmount', serialErrorCode(error) ?? 'unknown')
     })
   })
   return {

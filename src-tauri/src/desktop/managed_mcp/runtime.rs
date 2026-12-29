@@ -42,12 +42,8 @@ fn local_root(path: &Path) -> RuntimeResult<&Path> {
     Ok(root)
 }
 
-fn local_drive(root: &Path) -> bool {
-    win32::local_drive(root)
-}
-
 fn local_ancestors(path: &Path) -> RuntimeResult<Vec<File>> {
-    if !local_drive(local_root(path)?) {
+    if !win32::local_drive(local_root(path)?) {
         return Err("runtime-path-invalid");
     }
     let mut ancestors: Vec<_> = path
@@ -487,6 +483,20 @@ fn entry_name(entry: &Path) -> RuntimeResult<()> {
     }
     Ok(())
 }
+fn verify_entry_launcher(entry: &PinnedFile, launcher: &PinnedFile) -> RuntimeResult<()> {
+    if entry
+        .path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| n.eq_ignore_ascii_case("derate-catalog.exe"))
+        // The legacy volume/index pair is an on-disk observation, not a
+        // complete identity (notably on ReFS). Compare the pinned handles' IDs.
+        && launcher.full_identity != entry.full_identity
+    {
+        return Err("managed-materials-integrity-invalid");
+    }
+    Ok(())
+}
 fn bound_identity(
     entry: &PinnedFile,
     launcher: &PinnedFile,
@@ -645,15 +655,7 @@ impl VerifiedRuntime {
             .ok_or("runtime-path-invalid")?
             .to_owned();
         let launcher = PinnedFile::open(&root.join("derate-catalog.exe"))?;
-        if entry
-            .path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| n.eq_ignore_ascii_case("derate-catalog.exe"))
-            && launcher.identity != entry.identity
-        {
-            return Err("managed-materials-integrity-invalid");
-        }
+        verify_entry_launcher(&entry, &launcher)?;
         let identity = bound_identity(&entry, &launcher, anchor)?;
         let manifest = PinnedFile::open(&root.join("mcp/manifest.json"))?;
         if manifest.bytes(4096)? != anchor {
