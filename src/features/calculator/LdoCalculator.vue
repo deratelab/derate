@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { currentUnits } from './calculator-units'
 import { t } from '@/composables/useLocale'
+import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
@@ -150,11 +151,17 @@ const {
       >
         <div class="card-head">
           <h3>{{ t('calculator.2-ic-parameters') }}</h3>
-          <div class="mode-switch" role="tablist" :aria-label="t('calculator.ldo-output-mode')">
+          <div
+            class="mode-switch"
+            role="radiogroup"
+            @keydown="navigateRadioGroup"
+            :aria-label="t('calculator.ldo-output-mode')"
+          >
             <button
               type="button"
-              role="tab"
-              :aria-selected="chip.mode === 'fixed'"
+              role="radio"
+              :aria-checked="chip.mode === 'fixed'"
+              :tabindex="chip.mode === 'fixed' ? 0 : -1"
               data-testid="ldo-mode-fixed"
               @click="setMode('fixed')"
             >
@@ -162,8 +169,9 @@ const {
             </button>
             <button
               type="button"
-              role="tab"
-              :aria-selected="chip.mode === 'adjustable'"
+              role="radio"
+              :aria-checked="chip.mode === 'adjustable'"
+              :tabindex="chip.mode === 'adjustable' ? 0 : -1"
               data-testid="ldo-mode-adjustable"
               @click="setMode('adjustable')"
             >

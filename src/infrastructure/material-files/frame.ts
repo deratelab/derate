@@ -1,12 +1,14 @@
-const MAX_FILE = 24 * 1024 * 1024,
-  MAX_META = 8192
+import { MAX_FILE_BYTES } from '@/shared/spreadsheet'
+
+const MAX_META = 8192
 const magic = [80, 66, 70, 49]
 export function encodeFileFrame(
   metadata: Readonly<Record<string, unknown>>,
   bytes: Uint8Array
 ): Uint8Array {
   const meta = new TextEncoder().encode(JSON.stringify(metadata))
-  if (meta.byteLength > MAX_META || bytes.byteLength > MAX_FILE) throw new Error('file-frame-limit')
+  if (meta.byteLength > MAX_META || bytes.byteLength > MAX_FILE_BYTES)
+    throw new Error('file-frame-limit')
   const frame = new Uint8Array(8 + meta.byteLength + bytes.byteLength)
   frame.set(magic)
   new DataView(frame.buffer).setUint32(4, meta.byteLength, true)
@@ -21,7 +23,7 @@ export function decodeFileFrame(buffer: ArrayBuffer): {
   const frame = new Uint8Array(buffer)
   if (
     frame.byteLength < 8 ||
-    frame.byteLength > MAX_FILE + MAX_META + 8 ||
+    frame.byteLength > MAX_FILE_BYTES + MAX_META + 8 ||
     magic.some((value, index) => frame[index] !== value)
   )
     throw new Error('file-frame-invalid')
@@ -29,7 +31,7 @@ export function decodeFileFrame(buffer: ArrayBuffer): {
   if (
     length > MAX_META ||
     8 + length > frame.byteLength ||
-    frame.byteLength - 8 - length > MAX_FILE
+    frame.byteLength - 8 - length > MAX_FILE_BYTES
   )
     throw new Error('file-frame-limit')
   const metadata: unknown = JSON.parse(

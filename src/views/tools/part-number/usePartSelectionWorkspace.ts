@@ -146,7 +146,6 @@ export function usePartSelectionWorkspace() {
   } = sessionView
   const busy = computed(() => activeActions.value > 0)
   const {
-    checkRevision,
     candidateRowsOf,
     loadRun,
     currentRun,
@@ -275,10 +274,7 @@ export function usePartSelectionWorkspace() {
     return smartMode.parseCategory
   })
 
-  const activeSmartHasChecked = computed(() => {
-    void checkRevision.value
-    return hasCheckedCandidates(activeSmartRun.value)
-  })
+  const activeSmartHasChecked = computed(() => hasCheckedCandidates(activeSmartRun.value))
 
   const activeSpecRun = computed<UiRun | null>(
     () => categoryRuns[activeSpecCategory.value].match ?? null

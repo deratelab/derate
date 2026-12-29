@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
 import { CopyDocument } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
+import { copyMaterialText } from './materialCopy'
 
 const props = defineProps<{
   submitted: string
@@ -11,10 +10,8 @@ const props = defineProps<{
   scope?: string
 }>()
 
-async function copy() {
-  const result = await writeTextToClipboard(props.submitted)
-  if (result.ok) ElMessage.success(t('materials.copied-submitted-input'))
-  else ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
+function copy() {
+  return copyMaterialText(props.submitted, () => t('materials.copied-submitted-input'))
 }
 </script>
 <template>

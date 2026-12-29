@@ -512,3 +512,224 @@ test('locales: preset active-field gates, hidden drafts and native unit rollback
   assert.deepEqual(errors, [])
   fs.writeFileSync(path.join(receiptDirectory(testInfo), 'browser-preset-receipt.json'), JSON.stringify({ verdict: 'PASS', cases, pageErrors: errors }, null, 2))
 })
+
+test('locales: radio modes and manual material tabs preserve drafts with keyboard and visible focus', async ({
+  page,
+  baseURL: base,
+  tauriMock
+}, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const errors = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await tauriMock(() => {
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    return {
+      transformCallback: () => 1,
+      unregisterCallback() {},
+      invoke: async (command) => {
+        if (command === 'plugin:app|version') return 'browser-bridge'
+        if (command === 'catalog_local_summary')
+          return {
+            protocolVersion: 'derate.catalog/1.0',
+            generation: 0,
+            snapshotKey: 'fixture-empty',
+            mounts: [],
+            history: [],
+            counts: { draft: 0, verified: 0, tombstone: 0 }
+          }
+        if (command === 'catalog_local_hold') return 'fixture-empty-lease'
+        return null
+      }
+    }
+  })
+  const open = async (route) => {
+    await page.goto(
+      base + '/tools/part-number-routing/workbench.html?route=' + encodeURIComponent(route),
+      { waitUntil: 'commit' }
+    )
+    await page.waitForFunction(() => window.__wbReady === true)
+  }
+  const appearance = async (language, mode) => {
+    await page.evaluate(
+      async ({ language, mode }) => {
+        const { setLocale } = await import('/src/composables/useLocale.ts')
+        const { setTheme } = await import('/src/composables/useDesktopTheme.ts')
+        setLocale(language)
+        setTheme(mode)
+      },
+      { language, mode }
+    )
+    assert.equal(await page.locator('html').getAttribute('lang'), language)
+    assert.equal(
+      await page.locator('html').evaluate((el) => el.classList.contains('dark')),
+      mode === 'dark'
+    )
+  }
+  const focusVisible = async (button, inset = false) => {
+    const style = await button.evaluate((el, inside) => {
+      const s = getComputedStyle(el)
+      const rgb = (color) => (color.match(/[\d.]+/g) ?? []).map(Number)
+      let ancestor = inside ? el : el.parentElement
+      let background = 'rgb(255, 255, 255)'
+      while (ancestor) {
+        const color = getComputedStyle(ancestor).backgroundColor
+        if ((rgb(color)[3] ?? 1) > 0) {
+          background = color
+          break
+        }
+        ancestor = ancestor.parentElement
+      }
+      const luminance = (color) =>
+        rgb(color)
+          .slice(0, 3)
+          .map((c) => c / 255)
+          .map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+          .reduce((sum, channel, i) => sum + channel * [0.2126, 0.7152, 0.0722][i], 0)
+      const contrast = (first, second) => {
+        const levels = [luminance(first), luminance(second)].sort((a, b) => a - b)
+        return (levels[1] + 0.05) / (levels[0] + 0.05)
+      }
+      return {
+        focus: document.activeElement === el && el.matches(':focus-visible'),
+        outline: s.outlineStyle,
+        width: parseFloat(s.outlineWidth),
+        offset: parseFloat(s.outlineOffset),
+        color: s.outlineColor,
+        background,
+        contrast: contrast(s.outlineColor, background),
+        textContrast: contrast(s.color, background)
+      }
+    }, inset)
+    assert.equal(style.focus, true)
+    assert.equal(style.outline, 'solid')
+    assert.ok(style.width >= 2)
+    assert.ok(style.contrast >= 3, 'actual keyboard focus contrast: ' + JSON.stringify(style))
+    if (inset) {
+      assert.ok(style.offset < 0, 'clipped radio group needs inset focus')
+      assert.ok(style.textContrast >= 4.5, 'selected mode label contrast: ' + JSON.stringify(style))
+    }
+    return style
+  }
+  const oneEntry = async (group, attribute, index) => {
+    const buttons = await group
+      .locator('button')
+      .evaluateAll(
+        (elements, attr) =>
+          elements.map((el) => ({ tab: el.tabIndex, selected: el.getAttribute(attr) })),
+        attribute
+      )
+    assert.deepEqual(
+      buttons.map((b) => b.tab),
+      buttons.map((_, i) => (i === index ? 0 : -1))
+    )
+    return buttons.map((b) => b.selected)
+  }
+  const cases = []
+  for (const language of ['zh-CN', 'en-US'])
+    for (const mode of ['light', 'dark']) {
+      await open('/tools/circuit-calc/ldo')
+      await appearance(language, mode)
+      const ldo = page.locator('.mode-switch[role="radiogroup"]')
+      const ldoLabels =
+        language === 'zh-CN'
+          ? ['固定输出', '可调输出（FB）']
+          : ['Fixed output', 'Adjustable output (FB)']
+      assert.deepEqual(await ldo.getByRole('radio').allInnerTexts(), ldoLabels)
+      const adjustable = ldo.getByRole('radio', { name: ldoLabels[1], exact: true })
+      const fixed = ldo.getByRole('radio', { name: ldoLabels[0], exact: true })
+      await adjustable.click()
+      await page.locator('input[data-field="vfb"]').fill('1.25')
+      await adjustable.focus()
+      await adjustable.press('ArrowRight')
+      assert.deepEqual(await oneEntry(ldo, 'aria-checked', 0), ['true', 'false'])
+      const ldoFocus = await focusVisible(fixed, true)
+      await fixed.press('Control+ArrowRight')
+      assert.deepEqual(await oneEntry(ldo, 'aria-checked', 0), ['true', 'false'])
+      await fixed.press('Tab')
+      assert.equal(await ldo.evaluate((el) => el.contains(document.activeElement)), false)
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await fixed.evaluate((el) => el === document.activeElement), true)
+      await fixed.press('End')
+      assert.deepEqual(await oneEntry(ldo, 'aria-checked', 1), ['false', 'true'])
+      assert.equal(await page.locator('input[data-field="vfb"]').inputValue(), '1.25')
+
+      await open('/tools/circuit-calc/resistor-network')
+      await appearance(language, mode)
+      const resistor = page.locator('.mode-switch[role="radiogroup"]')
+      const rLabels =
+        language === 'zh-CN'
+          ? ['分压网络', '限流电阻', '电流采样']
+          : ['Voltage divider', 'Current-limiting resistor', 'Current sensing']
+      assert.deepEqual(await resistor.getByRole('radio').allInnerTexts(), rLabels)
+      const divider = resistor.getByRole('radio', { name: rLabels[0], exact: true })
+      const sense = resistor.getByRole('radio', { name: rLabels[2], exact: true })
+      await divider.click()
+      await page.locator('input[data-field="vin"]').fill('9')
+      await divider.focus()
+      await divider.press('ArrowLeft')
+      assert.deepEqual(await oneEntry(resistor, 'aria-checked', 2), ['false', 'false', 'true'])
+      const resistorFocus = await focusVisible(sense, true)
+      await sense.press('Home')
+      assert.deepEqual(await oneEntry(resistor, 'aria-checked', 0), ['true', 'false', 'false'])
+      assert.equal(await page.locator('input[data-field="vin"]').inputValue(), '9')
+      await divider.press('ArrowRight')
+      assert.deepEqual(await oneEntry(resistor, 'aria-checked', 1), ['false', 'true', 'false'])
+
+      await open('/tools/part-number/selector?view=smart')
+      await appearance(language, mode)
+      const nav = page.locator('.ps-workspace-nav')
+      const navLabels =
+        language === 'zh-CN'
+          ? ['智能选型', '规格匹配', 'BOM 批量匹配']
+          : ['Smart selection', 'Specification matching', 'BOM batch matching']
+      assert.deepEqual(await nav.getByRole('tab').allInnerTexts(), navLabels)
+      const smart = nav.getByRole('tab', { name: navLabels[0], exact: true })
+      const bom = nav.getByRole('tab', { name: navLabels[2], exact: true })
+      const draft = page.getByTestId('material-view-smart').getByRole('textbox').first()
+      await draft.fill('keyboard draft 10kΩ')
+      const original = await page.evaluate(() => location.search)
+      await smart.focus()
+      await smart.press('ArrowLeft')
+      assert.deepEqual(await oneEntry(nav, 'aria-selected', 2), ['true', 'false', 'false'])
+      const materialFocus = await focusVisible(bom)
+      assert.equal(await page.evaluate(() => location.search), original)
+      assert.equal(await page.getByTestId('material-view-bom').count(), 0)
+      await bom.press('Enter')
+      await page.getByTestId('material-view-bom').waitFor()
+      assert.equal(await bom.getAttribute('aria-selected'), 'true')
+      assert.notEqual(await page.evaluate(() => location.search), original)
+      await bom.press('ArrowRight')
+      assert.deepEqual(await oneEntry(nav, 'aria-selected', 0), ['false', 'false', 'true'])
+      await smart.press('Space')
+      await draft.waitFor()
+      assert.equal(await smart.getAttribute('aria-selected'), 'true')
+      assert.equal(await draft.inputValue(), 'keyboard draft 10kΩ')
+      assert.deepEqual(await oneEntry(nav, 'aria-selected', 0), ['true', 'false', 'false'])
+      cases.push({
+        entry: 'keyboard-modes-' + language + '-' + mode,
+        ok: true,
+        ldoFocus,
+        resistorFocus,
+        materialFocus
+      })
+    }
+  await open('/tools/settings')
+  const theme = page.locator('#desktop-theme')
+  await theme.waitFor()
+  await theme.selectOption('dark')
+  assert.equal(await page.evaluate(() => localStorage.getItem('isDark')), 'true')
+  await theme.selectOption('light')
+  assert.equal(await page.evaluate(() => localStorage.getItem('isDark')), 'false')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await theme.selectOption('system')
+  assert.equal(await page.evaluate(() => localStorage.getItem('isDark')), null)
+  await page.waitForFunction(() => document.documentElement.classList.contains('dark'))
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.waitForFunction(() => !document.documentElement.classList.contains('dark'))
+  cases.push({ entry: 'system-theme-native-media-and-legacy-boolean', ok: true })
+  assert.deepEqual(errors, [])
+  fs.writeFileSync(
+    path.join(receiptDirectory(testInfo), 'browser-keyboard-modes-receipt.json'),
+    JSON.stringify({ verdict: 'PASS', cases, pageErrors: errors }, null, 2)
+  )
+})

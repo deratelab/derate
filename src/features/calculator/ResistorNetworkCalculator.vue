@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
+import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
@@ -75,13 +76,15 @@ const {
         <div class="card-head">
           <div
             class="mode-switch"
-            role="tablist"
+            role="radiogroup"
+            @keydown="navigateRadioGroup"
             :aria-label="t('calculator.resistor-calculation-mode')"
           >
             <button
               type="button"
-              role="tab"
-              :aria-selected="mode === 'divider'"
+              role="radio"
+              :aria-checked="mode === 'divider'"
+              :tabindex="mode === 'divider' ? 0 : -1"
               data-testid="rn-mode-divider"
               @click="mode = 'divider'"
             >
@@ -89,8 +92,9 @@ const {
             </button>
             <button
               type="button"
-              role="tab"
-              :aria-selected="mode === 'current-limit'"
+              role="radio"
+              :aria-checked="mode === 'current-limit'"
+              :tabindex="mode === 'current-limit' ? 0 : -1"
               data-testid="rn-mode-limit"
               @click="mode = 'current-limit'"
             >
@@ -98,8 +102,9 @@ const {
             </button>
             <button
               type="button"
-              role="tab"
-              :aria-selected="mode === 'current-sense'"
+              role="radio"
+              :aria-checked="mode === 'current-sense'"
+              :tabindex="mode === 'current-sense' ? 0 : -1"
               data-testid="rn-mode-sense"
               @click="mode = 'current-sense'"
             >

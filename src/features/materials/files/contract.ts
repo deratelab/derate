@@ -1,6 +1,8 @@
+import { MAX_FILE_BYTES } from '@/shared/spreadsheet'
+
 /** File-resource invariants shared by the text and workbook codecs. */
 export const FILE_LIMITS = Object.freeze({
-  bytes: 24 * 1024 * 1024,
+  bytes: MAX_FILE_BYTES,
   rows: 20_000,
   columns: 256,
   cells: 250_000,

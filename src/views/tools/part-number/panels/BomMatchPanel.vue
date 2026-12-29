@@ -11,8 +11,7 @@ import { t } from '@/composables/useLocale'
 import { computed, nextTick, ref, toRefs, watch } from 'vue'
 import type { BomInputDraft } from '../sessionView'
 import { ArrowDown, ArrowUp, Close, MoreFilled, UploadFilled } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
+import { copyMaterialField } from './materialCopy'
 import type { RuleCategory as PartCategory } from '@/domain/part-number'
 import CandidateResults from './CandidateResults.vue'
 import CandidatePoolPaging from './CandidatePoolPaging.vue'
@@ -299,12 +298,6 @@ function rowAction(command: string, row: BomRowView): void {
 function restoreRowTextFocus(): void {
   restoreFocus(rowTextTrigger)
   rowTextTrigger = null
-}
-async function copyText(value: string, label: string): Promise<void> {
-  if (!value) return
-  const outcome = await writeTextToClipboard(value)
-  if (outcome.ok) ElMessage.success(t('materials.copied-selection-field', { label }))
-  else ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
 }
 function optionsOf(row: BomRowView): readonly BomCandidateOption[] {
   const options = props.candidateOptions(row.id)
@@ -799,7 +792,7 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
             size="small"
             data-testid="bom-copy-raw"
             :aria-label="t('materials.copy-full-original-description')"
-            @click="copyText(rowText.raw, t('materials.raw-data'))"
+            @click="copyMaterialField(rowText.raw, 'materials.raw-data')"
             >{{ t('materials.copy') }}</el-button
           >
         </div>
@@ -811,7 +804,7 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
             data-testid="bom-copy-mpn"
             :aria-label="t('materials.copy-full-part-number')"
             :disabled="!rowText.matchedPartNumber"
-            @click="copyText(rowText.matchedPartNumber, t('materials.part-number'))"
+            @click="copyMaterialField(rowText.matchedPartNumber, 'materials.part-number')"
             >{{ t('materials.copy') }}</el-button
           >
         </div>

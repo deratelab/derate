@@ -1,5 +1,4 @@
 import { t } from '@/composables/useLocale'
-import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { CandidateGroupKey } from '@/features/materials/candidate-display'
 import type { MaterialService } from '@/features/materials/application-service'
@@ -22,7 +21,6 @@ export function useCandidateRuns({
   getActiveRun
 }: CandidateRunPort) {
   const { smartRun, smartParseRun, bomCandidateRun, categoryRuns, error, notice } = sessionView
-  const checkRevision = ref(0)
 
   // ── 查询/候选视图 ──
   function candidateRowsOf(
@@ -180,7 +178,6 @@ export function useCandidateRuns({
       rows: nextRows,
       groups: nextGroups
     })
-    checkRevision.value++
   }
   async function pageRun(run: UiRun, offset: number): Promise<void> {
     const revision = ++run.pageRevision
@@ -212,18 +209,10 @@ export function useCandidateRuns({
 
   async function addCheckedRun(run: UiRun | null, rows: BusinessCandidateRow[]): Promise<void> {
     if (!run) return
-    const choiceKey = JSON.stringify(
-      [...run.manualChecks].sort(([left], [right]) => left.localeCompare(right))
-    )
-    const assertCurrent = () => {
-      if (
-        JSON.stringify(
-          [...run.manualChecks].sort(([left], [right]) => left.localeCompare(right))
-        ) !== choiceKey
-      )
-        throw new Error('session-checks-superseded')
-      assertDisplayedRun(run)
-    }
+    // Every check and page publication replaces the displayed run reference.
+    // Even cancel-then-reselect invalidates the previous intent, without hashing
+    // the shared cross-page map or penalizing a different run's checks.
+    const assertCurrent = () => assertDisplayedRun(run)
     await act(async (isCurrent) => {
       assertCurrent()
       const selected = new Map(
@@ -257,6 +246,9 @@ export function useCandidateRuns({
           row.recommendation,
           assertCurrent
         )
+        // A valid historical write may have completed before a late reply, but
+        // the superseded intent must not write again or announce success.
+        assertCurrent()
       }
       if (!isCurrent()) return
       const count = String(selected.size)
@@ -275,6 +267,7 @@ export function useCandidateRuns({
         row.recommendation,
         () => assertDisplayedRun(run)
       )
+      assertDisplayedRun(run)
       if (!isCurrent()) return
       const partNumber = row.decision.fact.entry.partNumber
       notice.value = () => t('materials.added') + partNumber
@@ -282,7 +275,6 @@ export function useCandidateRuns({
   }
 
   return {
-    checkRevision,
     candidateRowsOf,
     loadRun,
     currentRun,

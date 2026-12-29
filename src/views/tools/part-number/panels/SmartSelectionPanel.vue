@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import MaterialErrorDiagnostic from './MaterialErrorDiagnostic.vue'
 import CommittedCriteria from './CommittedCriteria.vue'
-import { navigateMaterialRadioGroup } from './materialRadioGroup'
+import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
 import { t } from '@/composables/useLocale'
 import { categoryText } from '../materialPresentation'
 /**
@@ -361,7 +361,7 @@ function addChecked(): void {
             <div
               class="smart-pill-group"
               role="radiogroup"
-              @keydown="navigateMaterialRadioGroup"
+              @keydown="navigateRadioGroup"
               :aria-label="t('materials.query-intent')"
               data-testid="smart-intent-group"
             >
@@ -386,7 +386,7 @@ function addChecked(): void {
                   key="fuzzy-scope"
                   class="smart-pill-group"
                   role="radiogroup"
-                  @keydown="navigateMaterialRadioGroup"
+                  @keydown="navigateRadioGroup"
                   :aria-label="t('materials.fuzzy-search-category')"
                   data-testid="smart-fuzzy-category-group"
                 >
@@ -411,7 +411,7 @@ function addChecked(): void {
                   key="parse-scope"
                   class="smart-pill-group"
                   role="radiogroup"
-                  @keydown="navigateMaterialRadioGroup"
+                  @keydown="navigateRadioGroup"
                   :aria-label="t('materials.parsing-category-range')"
                   data-testid="smart-parse-category-group"
                 >

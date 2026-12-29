@@ -512,6 +512,57 @@ mod tests {
     use super::*;
     use std::io::Write;
     #[test]
+    fn exact_public_payload_boundary_and_growth_after_grant() {
+        const LIMIT: usize = 25_165_824;
+        let path = std::env::temp_dir().join(format!("derate-budget-{}.csv", uuid::Uuid::new_v4()));
+        let mut file = File::options()
+            .create_new(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        // Same valid synthetic CSV composition as the TS codec boundary test.
+        file.write_all(b"\xef\xbb\xbf\"Notes\"").unwrap();
+        let regular = format!("\r\n\"{}\"", "a".repeat(8188));
+        let available = LIMIT - 10;
+        for _ in 0..available / 8192 {
+            file.write_all(regular.as_bytes()).unwrap();
+        }
+        let last = format!("\r\n\"{}\"", "b".repeat(available % 8192 - 4));
+        file.write_all(last.as_bytes()).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), LIMIT as u64);
+        drop(file);
+
+        let cancel = AtomicBool::new(false);
+        let mut grants = FileGrants::default();
+        let token = grants
+            .grant(File::open(&path).unwrap(), "boundary.csv".into(), "main")
+            .unwrap();
+        let artifact = grants.consume(&token, "main", &cancel).unwrap();
+        assert_eq!(artifact.bytes.len(), LIMIT);
+        assert_eq!(artifact.format, "csv");
+        assert!(artifact.bytes.starts_with(b"\xef\xbb\xbf\"Notes\""));
+        assert!(artifact.bytes.ends_with(last.as_bytes()));
+        assert_eq!(
+            artifact.sha256,
+            "54a1f248fd413bfc17f594ed7fb640841f8fc71f020824964a4736cfcc312e72"
+        );
+
+        // Grant checks the length at selection; read still rechecks a file
+        // whose size increased by one before consume.
+        let token = grants
+            .grant(File::open(&path).unwrap(), "boundary.csv".into(), "main")
+            .unwrap();
+        let file = File::options().write(true).open(&path).unwrap();
+        file.set_len((LIMIT + 1) as u64).unwrap();
+        drop(file);
+        let oversized = grants.grant(File::open(&path).unwrap(), "boundary.csv".into(), "main");
+        let grown = grants.consume(&token, "main", &cancel);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(oversized.unwrap_err(), "file-limit");
+        assert_eq!(grown.unwrap_err(), "file-limit");
+    }
+
+    #[test]
     fn unreadable_body_returns_a_stable_error() {
         let path = std::env::temp_dir().join(format!("{}.csv", uuid::Uuid::new_v4()));
         let write_only = File::options()

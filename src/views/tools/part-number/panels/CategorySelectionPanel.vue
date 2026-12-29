@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import MaterialErrorDiagnostic from './MaterialErrorDiagnostic.vue'
 import CommittedCriteria from './CommittedCriteria.vue'
-import { navigateMaterialRadioGroup } from './materialRadioGroup'
+import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
 import { t } from '@/composables/useLocale'
 
 /**
@@ -207,7 +207,7 @@ function runRecent(item: CategoryRecentQuery): void {
         <div
           class="spec-category-group"
           role="radiogroup"
-          @keydown="navigateMaterialRadioGroup"
+          @keydown="navigateRadioGroup"
           :aria-label="t('materials.passive-components')"
         >
           <button

@@ -78,7 +78,6 @@ const messages: Readonly<Record<string, PlainLocaleMessageKey>> = {
   'row-pool-not-loaded': 'materials.match-bom-before-selecting',
   'session-selection-superseded': 'materials.feedback-stale-candidate',
   'session-view-superseded': 'materials.feedback-stale-candidate',
-  'session-checks-superseded': 'materials.feedback-stale-candidate',
   'workspace-selection-superseded': 'materials.feedback-stale-candidate',
   'workspace-superseded': 'materials.feedback-stale-candidate',
   'selection-clear-superseded': 'materials.feedback-stale-candidate',

@@ -45,6 +45,79 @@ function saved() {
 }
 
 describe('active and hidden preset fields', () => {
+  it('uses one checked LDO radio, keyboard-wraps modes and preserves the hidden feedback draft', async () => {
+    const w = setup(LdoCalculator)
+    const fixed = w.get<HTMLButtonElement>('[data-testid="ldo-mode-fixed"]')
+    const adjustable = w.get<HTMLButtonElement>('[data-testid="ldo-mode-adjustable"]')
+    const assertChecked = (active: typeof fixed, inactive: typeof fixed) => {
+      expect(active.attributes('role')).toBe('radio')
+      expect(active.attributes('aria-checked')).toBe('true')
+      expect(active.element.tabIndex).toBe(0)
+      expect(inactive.attributes('aria-checked')).toBe('false')
+      expect(inactive.element.tabIndex).toBe(-1)
+    }
+    expect(w.get('.mode-switch').attributes('role')).toBe('radiogroup')
+    await field(w, 'vfb').setValue('1.25')
+    adjustable.element.focus()
+    assertChecked(adjustable, fixed)
+    await adjustable.trigger('keydown', { key: 'ArrowRight' })
+    assertChecked(fixed, adjustable)
+    expect(document.activeElement).toBe(fixed.element)
+    expect(w.find('[data-testid="ldo-vfb-section"]').exists()).toBe(false)
+    for (const ignored of [
+      { ctrlKey: true },
+      { altKey: true },
+      { shiftKey: true },
+      { metaKey: true },
+      { isComposing: true }
+    ]) {
+      await fixed.trigger('keydown', { key: 'ArrowRight', ...ignored })
+      assertChecked(fixed, adjustable)
+      expect(document.activeElement).toBe(fixed.element)
+    }
+    await fixed.trigger('keydown', { key: 'End' })
+    assertChecked(adjustable, fixed)
+    expect(document.activeElement).toBe(adjustable.element)
+    expect(field(w, 'vfb').element.value).toBe('1.25')
+    await adjustable.trigger('keydown', { key: 'Home' })
+    assertChecked(fixed, adjustable)
+    await fixed.trigger('keydown', { key: 'ArrowUp' })
+    assertChecked(adjustable, fixed)
+  })
+
+  it('uses one resistor mode radio and preserves separate drafts while wrapping all three modes', async () => {
+    const w = setup(ResistorNetworkCalculator)
+    const group = w.get('.mode-switch')
+    const radios = group.findAll<HTMLButtonElement>('button[role="radio"]')
+    expect(radios).toHaveLength(3)
+    const checked = (index: number) => {
+      expect(radios.map((r) => r.attributes('aria-checked'))).toEqual(
+        radios.map((_, i) => String(i === index))
+      )
+      expect(radios.map((r) => r.element.tabIndex)).toEqual(
+        radios.map((_, i) => (i === index ? 0 : -1))
+      )
+      expect(document.activeElement).toBe(radios[index].element)
+    }
+    radios[0].element.focus()
+    await field(w, 'vin').setValue('9')
+    radios[0].element.focus()
+    await radios[0].trigger('keydown', { key: 'ArrowLeft' })
+    checked(2)
+    await field(w, 'vSenseTarget').setValue('123')
+    radios[2].element.focus()
+    await radios[2].trigger('keydown', { key: 'ArrowDown' })
+    checked(0)
+    expect(field(w, 'vin').element.value).toBe('9')
+    await radios[0].trigger('keydown', { key: 'ArrowRight' })
+    checked(1)
+    await radios[1].trigger('keydown', { key: 'End' })
+    checked(2)
+    expect(field(w, 'vSenseTarget').element.value).toBe('123')
+    await radios[2].trigger('keydown', { key: 'Home' })
+    checked(0)
+  })
+
   it.each(['', '1e-', '0', '-1', '4'])(
     'LDO rejects active Vfb %j, retains hidden draft, restores canonical preset',
     async (invalid) => {

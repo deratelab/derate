@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import MaterialErrorDiagnostic from './panels/MaterialErrorDiagnostic.vue'
-import { computed, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { navigateManualTabList } from '@/composables/rovingButtonFocus'
+import type { MaterialMainMode } from './materialWorkspaceNavigation'
 import { t } from '@/composables/useLocale'
 import SmartSelectionPanel from './panels/SmartSelectionPanel.vue'
 import OpaqueCatalogResults from './panels/OpaqueCatalogResults.vue'
@@ -128,6 +130,15 @@ const {
   setSmartFuzzyCategory,
   setSmartParseCategory
 } = usePartSelectionWorkspace()
+// Route changes require activation, not merely focus. On entering the group,
+// the selected route is the single Tab stop; while inside, focus may roam.
+const focusedMainMode = ref<MaterialMainMode>()
+const mainModeTabStop = computed(() => focusedMainMode.value ?? mainMode.value)
+function leaveMainTabs(event: FocusEvent): void {
+  if (!(event.currentTarget instanceof HTMLElement)) return
+  if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget))
+    focusedMainMode.value = undefined
+}
 const bomDetail = computed(() => mainMode.value === 'bom' && Boolean(bomCandidateRun.value))
 watch(bomDetail, (active, previous) => {
   if (active || previous) closeDetail()
@@ -281,12 +292,18 @@ const detailPanelProps = computed(() => ({
       class="ps-workspace-nav"
       role="tablist"
       :aria-label="t('materials.component-selection-mode')"
+      @keydown="navigateManualTabList"
+      @focusout="leaveMainTabs"
     >
       <button
         type="button"
         role="tab"
+        id="material-tab-smart"
         data-testid="material-tab-smart"
+        aria-controls="material-panel-smart"
         :aria-selected="mainMode === 'smart'"
+        :tabindex="mainModeTabStop === 'smart' ? 0 : -1"
+        @focus="focusedMainMode = 'smart'"
         @click="navigateToMainMode('smart')"
       >
         {{ t('materials.smart-selection') }}
@@ -294,8 +311,12 @@ const detailPanelProps = computed(() => ({
       <button
         type="button"
         role="tab"
+        id="material-tab-spec"
         data-testid="material-tab-spec"
+        aria-controls="material-panel-spec"
         :aria-selected="mainMode === 'spec'"
+        :tabindex="mainModeTabStop === 'spec' ? 0 : -1"
+        @focus="focusedMainMode = 'spec'"
         @click="navigateToMainMode('spec')"
       >
         {{ t('materials.specification-matching') }}
@@ -303,8 +324,12 @@ const detailPanelProps = computed(() => ({
       <button
         type="button"
         role="tab"
+        id="material-tab-bom"
         data-testid="material-tab-bom"
+        aria-controls="material-panel-bom"
         :aria-selected="mainMode === 'bom'"
+        :tabindex="mainModeTabStop === 'bom' ? 0 : -1"
+        @focus="focusedMainMode = 'bom'"
         @click="navigateToMainMode('bom')"
       >
         {{ t('materials.bom-batch-matching') }}
@@ -323,11 +348,14 @@ const detailPanelProps = computed(() => ({
           @page="pageOpaque"
         />
         <section
-          v-if="visitedPages.smart"
           v-show="mainMode === 'smart'"
-          data-testid="material-view-smart"
+          id="material-panel-smart"
+          role="tabpanel"
+          aria-labelledby="material-tab-smart"
+          :data-testid="visitedPages.smart ? 'material-view-smart' : undefined"
         >
           <SmartSelectionPanel
+            v-if="visitedPages.smart"
             v-model:draft="activeSmartDraft"
             :intent="smartMode.intent"
             :fuzzy-category="smartMode.fuzzyCategory"
@@ -376,12 +404,15 @@ const detailPanelProps = computed(() => ({
         </section>
 
         <section
-          v-if="visitedPages.spec"
           v-show="mainMode === 'spec'"
-          data-testid="material-view-spec"
+          id="material-panel-spec"
+          role="tabpanel"
+          aria-labelledby="material-tab-spec"
+          :data-testid="visitedPages.spec ? 'material-view-spec' : undefined"
           :data-category="activeSpecCategory"
         >
           <CategorySelectionPanel
+            v-if="visitedPages.spec"
             :category="activeSpecCategory"
             :form="forms[activeSpecCategory]"
             :power-items="powerItems"
@@ -422,11 +453,14 @@ const detailPanelProps = computed(() => ({
         </section>
 
         <section
-          v-if="visitedPages.bom"
           v-show="mainMode === 'bom'"
-          data-testid="material-view-bom"
+          id="material-panel-bom"
+          role="tabpanel"
+          aria-labelledby="material-tab-bom"
+          :data-testid="visitedPages.bom ? 'material-view-bom' : undefined"
         >
           <BomMatchPanel
+            v-if="visitedPages.bom"
             :importing="importing"
             :draft="bomDraft"
             :active="mainMode === 'bom'"

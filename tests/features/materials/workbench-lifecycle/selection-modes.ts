@@ -12,6 +12,61 @@ import { mocks, completedView, mountPage, deferred } from './workbench'
 import { installPagedCandidates, openMlccQuery } from './candidate-pages'
 
 export function selectionModesCases(): void {
+  it('roves the main navigation focus without changing the deep link or draft until explicit activation', async () => {
+    const page = await mountPage('/?view=smart')
+    const views = ['smart', 'spec', 'bom'] as const
+    const tabs = views.map((name) =>
+      page.get<HTMLButtonElement>(`[data-testid="material-tab-${name}"]`)
+    )
+    const input = page.get<HTMLTextAreaElement>('[data-testid="material-view-smart"] textarea')
+    await input.setValue('retain this draft')
+    const route = () => page.vm.$router.currentRoute.value.fullPath
+    const initial = route()
+    const selected = (index: number) =>
+      expect(tabs.map((tab) => tab.attributes('aria-selected'))).toEqual(
+        tabs.map((_, i) => String(i === index))
+      )
+    const focused = (index: number) => {
+      expect(document.activeElement).toBe(tabs[index].element)
+      expect(tabs.map((tab) => tab.element.tabIndex)).toEqual(
+        tabs.map((_, i) => (i === index ? 0 : -1))
+      )
+    }
+    selected(0)
+    tabs[0].element.focus()
+    await tabs[0].trigger('keydown', { key: 'ArrowLeft' })
+    focused(2)
+    selected(0)
+    expect(route()).toBe(initial)
+    for (const ignored of [{ ctrlKey: true }, { shiftKey: true }, { isComposing: true }]) {
+      await tabs[2].trigger('keydown', { key: 'ArrowRight', ...ignored })
+      focused(2)
+      expect(route()).toBe(initial)
+    }
+    await tabs[2].trigger('keydown', { key: 'Home' })
+    focused(0)
+    await tabs[0].trigger('keydown', { key: 'ArrowRight' })
+    focused(1)
+    selected(0)
+    expect(route()).toBe(initial)
+    expect(input.element.value).toBe('retain this draft')
+    expect(page.find('[data-testid="material-view-spec"]').exists()).toBe(false)
+    input.element.focus()
+    await flushPromises()
+    expect(tabs.map((tab) => tab.element.tabIndex)).toEqual([0, -1, -1])
+    tabs[1].element.focus()
+    await tabs[1].trigger('click')
+    await flushPromises()
+    selected(1)
+    expect(route()).not.toBe(initial)
+    expect(page.get('#material-panel-spec').attributes('aria-labelledby')).toBe('material-tab-spec')
+    await tabs[0].trigger('click')
+    await flushPromises()
+    selected(0)
+    expect(input.element.value).toBe('retain this draft')
+    expect(mocks.computation.run).not.toHaveBeenCalled()
+  })
+
   it('智能料号和显式解析只复制已提交电阻的四字段，保留零阻且不带车规后缀', async () => {
     const pn = 'AG0603F0RT5G00'
     const rule = parseBusinessPartNumber({ kind: 'parse', partNumber: pn })

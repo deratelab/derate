@@ -1,6 +1,9 @@
 /** BOM import supports XLSX/CSV and explicitly selected TSV. */
 export type SpreadsheetFileFormat = 'xlsx' | 'csv' | 'tsv'
 
+/** Maximum file payload bytes, excluding binary frame metadata and header. */
+export const MAX_FILE_BYTES = 24 * 1024 * 1024
+
 export const XLS_UNSUPPORTED = 'file-xls-unsupported'
 
 export function isSpreadsheetFileFormat(format: unknown): format is SpreadsheetFileFormat {
