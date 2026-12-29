@@ -73,11 +73,10 @@ export interface LdoResult {
   rbPowerTier: QuantizedPowerTier | null
 }
 
-export function calculateLdo(
-  input: LdoInput,
-  quantizeResistorPowerTier: PowerTierQuantizer
-): LdoResult {
-  const { conditions, chip, parts } = input
+export function validateLdoOperatingConditions(
+  conditions: LdoSystemConditions,
+  chip: LdoChipParams
+) {
   if (chip.mode !== 'fixed' && chip.mode !== 'adjustable') {
     throw new ElectricalCalculationError('unknown-ldo-output-mode', '未知 LDO 输出模式')
   }
@@ -88,9 +87,7 @@ export function calculateLdo(
       外部负载电流: conditions.iout,
       压差: chip.vdropout,
       静态电流: chip.iq,
-      热阻: chip.rThetaJa,
-      输入电容: parts.cin,
-      输出电容: parts.cout
+      热阻: chip.rThetaJa
     },
     ['外部负载电流', '压差', '静态电流']
   )
@@ -112,6 +109,29 @@ export function calculateLdo(
       '目标输出电压必须低于输入电压（0 < Vout < Vin）'
     )
   }
+  if (chip.mode === 'adjustable') {
+    positive(chip.vfb, '反馈基准电压 Vfb')
+    if (!(chip.vfb <= conditions.vout)) {
+      throw new ElectricalCalculationError(
+        'feedback-reference-voltage-vfb-cannot-exceed-target-output-voltage',
+        '反馈基准电压 Vfb 不得大于目标输出电压'
+      )
+    }
+  }
+  // These power terms are fixed by the operating point, regardless of external components.
+  const quiescentPowerW = conditions.vin * chip.iq
+  const maxAllowablePowerW = (chip.tjMax - conditions.ta) / chip.rThetaJa
+  assertNumbers({ quiescentPowerW, maxAllowablePowerW }, ['quiescentPowerW'])
+  return { quiescentPowerW, maxAllowablePowerW }
+}
+
+export function calculateLdo(
+  input: LdoInput,
+  quantizeResistorPowerTier: PowerTierQuantizer
+): LdoResult {
+  const { conditions, chip, parts } = input
+  const { quiescentPowerW, maxAllowablePowerW } = validateLdoOperatingConditions(conditions, chip)
+  assertNumbers({ 输入电容: parts.cin, 输出电容: parts.cout })
   if (parts.cinVoltageV !== null) positive(parts.cinVoltageV, '输入电容耐压')
   if (parts.coutVoltageV !== null) positive(parts.coutVoltageV, '输出电容耐压')
 
@@ -122,13 +142,6 @@ export function calculateLdo(
   let rbPowerTier: QuantizedPowerTier | null = null
 
   if (chip.mode === 'adjustable') {
-    positive(chip.vfb, '反馈基准电压 Vfb')
-    if (!(chip.vfb <= conditions.vout)) {
-      throw new ElectricalCalculationError(
-        'feedback-reference-voltage-vfb-cannot-exceed-target-output-voltage',
-        '反馈基准电压 Vfb 不得大于目标输出电压'
-      )
-    }
     assertNumbers({ 上端电阻: parts.rt, 下端电阻: parts.rb }, ['上端电阻'])
     feedback = calculateFeedback(conditions.vout, chip.vfb, parts.rt, parts.rb, conditions.iout)
     effectiveVout = feedback.voltage
@@ -148,7 +161,6 @@ export function calculateLdo(
   const dropoutOk = dropoutMarginV >= -1e-12
 
   const passPowerW = headroomV * totalLoadCurrentA
-  const quiescentPowerW = conditions.vin * chip.iq
   const totalPowerW = passPowerW + quiescentPowerW
   const inputCurrentA = totalLoadCurrentA + chip.iq
   const efficiency =
@@ -159,7 +171,6 @@ export function calculateLdo(
   const tempRiseC = totalPowerW * chip.rThetaJa
   const tjEstimatedC = conditions.ta + tempRiseC
   const tjMarginC = chip.tjMax - tjEstimatedC
-  const maxAllowablePowerW = (chip.tjMax - conditions.ta) / chip.rThetaJa
   const thermalStatus: LdoThermalStatus =
     tjEstimatedC > chip.tjMax ? 'over-limit' : tjMarginC < 20 ? 'warning' : 'safe'
 
@@ -170,21 +181,11 @@ export function calculateLdo(
       totalLoadCurrentA,
       inputCurrentA,
       passPowerW,
-      quiescentPowerW,
       totalPowerW,
       efficiency,
-      tempRiseC,
-      maxAllowablePowerW
+      tempRiseC
     },
-    [
-      'totalLoadCurrentA',
-      'inputCurrentA',
-      'passPowerW',
-      'quiescentPowerW',
-      'totalPowerW',
-      'efficiency',
-      'tempRiseC'
-    ]
+    ['totalLoadCurrentA', 'inputCurrentA', 'passPowerW', 'totalPowerW', 'efficiency', 'tempRiseC']
   )
   if (!Number.isFinite(tjEstimatedC) || !Number.isFinite(tjMarginC)) {
     throw new ElectricalCalculationError(

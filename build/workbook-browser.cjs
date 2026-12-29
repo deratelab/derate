@@ -9,10 +9,50 @@ const root = path.resolve(__dirname, '..')
 const workbook = require.resolve('exceljs/lib/exceljs.bare.js')
 const workbookRoot = path.dirname(path.dirname(workbook))
 const sourceZip = require.resolve('jszip', { paths: [workbookRoot] })
+const cellXform = path.join(workbookRoot, 'lib/xlsx/xform/sheet/cell-xform.js')
+
+// ExcelJS 4.4.0's inline-string cell parser recognizes rich runs but not
+// phonetic annotation. Returning false for <rPh> terminates the worksheet
+// row parser and silently drops subsequent cells (including their styles).
+// Ignore only these non-value annotation subtrees, just as its shared-string
+// parser does. Pin the package and exact three method anchors; an upstream
+// change must be reviewed rather than silently receiving a stale patch.
+function inlinePhoneticCellSource() {
+  const version = JSON.parse(fs.readFileSync(path.join(workbookRoot, 'package.json'), 'utf8')).version
+  if (version !== '4.4.0') throw new Error('Review ExcelJS inline phonetic compatibility for the new version')
+  let source = fs.readFileSync(cellXform, 'utf8')
+  for (const [anchor, replacement] of [
+    ['  parseOpen(node) {\n    if (this.parser) {', `  parseOpen(node) {
+    if (this.derateInlinePhoneticDepth) {
+      this.derateInlinePhoneticDepth++;
+      return true;
+    }
+    if (this.t === 'inlineStr' && (node.name === 'rPh' || node.name === 'phoneticPr')) {
+      this.derateInlinePhoneticDepth = 1;
+      return true;
+    }
+    if (this.parser) {`],
+    ['  parseText(text) {\n    if (this.parser) {', `  parseText(text) {
+    if (this.derateInlinePhoneticDepth) return;
+    if (this.parser) {`],
+    ['  parseClose(name) {\n    switch (name) {', `  parseClose(name) {
+    if (this.derateInlinePhoneticDepth) {
+      this.derateInlinePhoneticDepth--;
+      return true;
+    }
+    switch (name) {`]
+  ]) {
+    if (!source.includes(anchor) || source.indexOf(anchor) !== source.lastIndexOf(anchor))
+      throw new Error('ExcelJS inline phonetic source anchor changed')
+    source = source.replace(anchor, replacement)
+  }
+  return source
+}
 
 // Browserify's upstream ExcelJS and JSZip distributions contain prebundled
 // dependency code. Resolve only lock-installed source instead.
 async function buildWorkbookBrowser() {
+  let phoneticPatched = false
   const result = await build({
     absWorkingDir: root,
     entryPoints: [workbook],
@@ -35,6 +75,11 @@ async function buildWorkbookBrowser() {
         ])
         onResolve({ filter: /^(?:buffer|events|process|stream)$/ }, ({ path: id }) => ({ path: shim.get(id) }))
         onResolve({ filter: /^jszip$/ }, () => ({ path: sourceZip }))
+        onLoad({ filter: /[\\/]cell-xform\.js$/ }, ({ path: input }) => {
+          if (input !== cellXform) return
+          phoneticPatched = true
+          return { contents: inlinePhoneticCellSource(), loader: 'js', resolveDir: path.dirname(cellXform) }
+        })
         onResolve({ filter: /^(?:fs|crypto|\.\.\/csv\/csv)$/ }, ({ path: id, importer }) => {
           if (importer.startsWith(workbookRoot + path.sep)) return { path: id, namespace: 'unused-workbook-api' }
         })
@@ -46,6 +91,7 @@ async function buildWorkbookBrowser() {
       }
     }]
   })
+  if (!phoneticPatched) throw new Error('ExcelJS inline phonetic compatibility was not applied')
   for (const input of Object.keys(result.metafile.inputs)) {
     const file = input.replaceAll('\\', '/')
     const modularUuid = /\/node_modules\/uuid\/dist\/(?:esm|cjs)-browser\/[A-Za-z0-9_-]+\.js$/.test(file)

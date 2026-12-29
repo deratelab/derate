@@ -91,23 +91,26 @@ afterEach(() => {
 })
 
 describe('计算器单位和预设草稿', () => {
-  it('LDO 换算保留六位有效数字，未完成或下溢时不提交倍率', async () => {
+  it('LDO 换算保留完整精度，未完成或下溢时不提交倍率并复原原生选择框', async () => {
     const ldo = setup(LdoCalculator)
     const current = ldo.get<HTMLInputElement>('input[data-field="iout"]')
-    const unit = ldo.get('select[aria-label="负载电流单位"]')
+    const unit = ldo.get<HTMLSelectElement>('select[aria-label="负载电流单位"]')
     const warning = vi.spyOn(ElMessage, 'warning')
     const error = vi.spyOn(ElMessage, 'error')
     await current.setValue('1e')
     await unit.setValue('1')
     expect(warning).toHaveBeenCalledWith('请先修正输入再切换单位')
     expect(current.element.value).toBe('1e')
+    expect(unit.element.value).toBe('0.001')
     await current.setValue('5e-324')
     await unit.setValue('1')
     expect(error).toHaveBeenCalledWith('单位换算结果不可表示')
     expect(current.element.value).toBe('5e-324')
+    expect(unit.element.value).toBe('0.001')
     await current.setValue('123.456789')
     await unit.setValue('1')
-    expect(current.element.value).toBe('0.123457')
+    expect(Number(current.element.value)).toBeCloseTo(0.123456789, 14)
+    expect(unit.element.value).toBe('1')
   })
 
   it('Buck 频率换算保留完整精度', async () => {
@@ -129,7 +132,7 @@ describe('计算器单位和预设草稿', () => {
     expect(JSON.parse(saved).values.iout).toBe(250)
     await current.setValue('1e-')
     await clickPreset(ldo, 'save')
-    expect(error).toHaveBeenCalledWith('保存预设失败：工况或芯片参数存在未完成或非法数值')
+    expect(error).toHaveBeenCalledWith('保存预设失败：请填写完整数值：负载电流 Iout')
     expect(localStorage.getItem(key)).toBe(saved)
     localStorage.setItem(key, '{')
     await clickPreset(ldo, 'restore')

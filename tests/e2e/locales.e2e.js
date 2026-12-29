@@ -346,3 +346,169 @@ test('locales: mounted language/theme switching, keyboard, search and BOM', asyn
     fs.writeFileSync(path.join(receiptDirectory(testInfo), 'browser-locales-receipt.json'), JSON.stringify({ verdict: 'PASS', cases: [{ entry: 'mounted-locale-theme-keyboard-search-and-bom', ok: true }, ...matrix], pageErrors: errors }, null, 2))
     console.log('PASS isolated Chromium: default zh, zh/en x light/dark and focus, en switch, accessible nav and English search, 1440/1080 settings fit, diagnostics export notification, persistence across reload, zh restore')
 })
+
+
+test('locales: preset active-field gates, hidden drafts and native unit rollback', async ({ page, baseURL: base, tauriMock }, testInfo) => {
+  test.setTimeout(120_000)
+  page.setDefaultTimeout(30_000)
+  const errors = []
+  const cases = []
+  page.on('pageerror', e => errors.push(e.message))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await tauriMock(() => {
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} }
+    return { invoke: async cmd => {
+      if (cmd === 'plugin:app|version') return 'browser-bridge'
+      if (cmd === 'catalog_local_hold') return 'fixture-empty-lease'
+      if (cmd === 'catalog_local_summary') return {
+        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+        mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
+      }
+      return null
+    } }
+  })
+  const open = async route => {
+    await page.goto(base + '/tools/part-number-routing/workbench.html?route=' + encodeURIComponent(route), { waitUntil: 'commit' })
+    await page.getByTestId('calc-preset-menu-trigger').waitFor()
+    await page.evaluate(async () => {
+      const { setLocale } = await import('/src/composables/useLocale.ts')
+      setLocale('en-US')
+    })
+    assert.equal(await page.locator('html').getAttribute('lang'), 'en-US')
+  }
+  const preset = async action => {
+    await page.getByTestId('calc-preset-menu-trigger').click()
+    await page.getByTestId('calc-preset-' + action).click()
+  }
+  const keys = () => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('calc-preset:')))
+  const stored = key => page.evaluate(key => localStorage.getItem(key), key)
+  const initialPreset = async () => {
+    const before = await keys()
+    await preset('save')
+    const added = (await keys()).filter(key => !before.includes(key))
+    assert.equal(added.length, 1)
+    return { key: added[0], raw: await stored(added[0]) }
+  }
+  const field = key => page.locator('input[data-field="' + key + '"]')
+  const unitRoundTrip = async (input, select, original, previousScale, nextScale, result) => {
+    await input.fill('1e-')
+    await select.selectOption(String(nextScale))
+    assert.equal(await input.inputValue(), '1e-')
+    assert.equal(Number(await select.inputValue()), previousScale)
+    await input.fill(String(original))
+    await result.waitFor()
+    const before = await result.innerText()
+    await select.selectOption(String(nextScale))
+    assert.equal(Number(await select.inputValue()), nextScale)
+    assert.ok(Math.abs(Number(await input.inputValue()) - original * previousScale / nextScale) <= Math.abs(original * previousScale / nextScale) * 1e-13)
+    await select.selectOption(String(previousScale))
+    assert.equal(Number(await select.inputValue()), previousScale)
+    assert.ok(Math.abs(Number(await input.inputValue()) - original) <= Math.abs(original) * 1e-13)
+    assert.equal(await result.innerText(), before)
+  }
+  await test.step('LDO active Vfb gates and hidden save/restore', async () => {
+    await open('/tools/circuit-calc/ldo')
+    const initial = await initialPreset()
+    for (const value of ['', '1e-', '0', '-1']) {
+      await field('vfb').fill(value)
+      await preset('save')
+      assert.equal(await stored(initial.key), initial.raw)
+      const error = page.locator('.el-message--error').last()
+      await error.waitFor()
+      assert.match(await error.innerText(), /Vfb/)
+      assert.doesNotMatch(await error.innerText(), /[\u4e00-\u9fff]/)
+    }
+    await page.getByTestId('ldo-mode-fixed').click()
+    await field('vin').fill('9')
+    await preset('save')
+    const fixed = JSON.parse(await stored(initial.key))
+    assert.deepEqual([fixed.values.mode, fixed.values.vin, fixed.values.vfb], ['fixed', 9, 0.8])
+    await page.getByTestId('ldo-mode-adjustable').click()
+    assert.equal(await field('vfb').inputValue(), '-1')
+    await page.getByTestId('calculator-validity-error').waitFor()
+    await preset('restore')
+    await page.getByTestId('ldo-mode-adjustable').click()
+    assert.equal(await field('vfb').inputValue(), '0.8')
+    await unitRoundTrip(field('iout'), page.getByRole('combobox', { name: 'Load current unit' }),
+      123.456789, 0.001, 1, page.getByTestId('ldo-readouts'))
+    cases.push({ entry: 'ldo-active-vfb-hidden-save-restore-and-current-unit', ok: true })
+  })
+  await test.step('resistor limit hidden draft and legal zero', async () => {
+    await open('/tools/circuit-calc/resistor-network')
+    await page.getByTestId('rn-mode-limit').click()
+    const initial = await initialPreset()
+    await field('vForward').fill('8')
+    await preset('save')
+    assert.equal(await stored(initial.key), initial.raw)
+    await page.getByTestId('rn-mode-sense').click()
+    await preset('save')
+    const hidden = JSON.parse(await stored(initial.key))
+    assert.equal(hidden.values.mode, 'current-sense')
+    assert.equal(hidden.values.vForward, 2)
+    await page.getByTestId('rn-mode-limit').click()
+    assert.equal(await field('vForward').inputValue(), '8')
+    await page.getByTestId('calculator-validity-error').waitFor()
+    await preset('restore')
+    await page.getByTestId('rn-mode-limit').click()
+    assert.equal(await field('vForward').inputValue(), '2')
+    await field('vForward').fill('0')
+    await preset('save')
+    assert.equal(JSON.parse(await stored(initial.key)).values.vForward, 0)
+    await page.getByTestId('rn-mode-divider').click()
+    await unitRoundTrip(field('r1'), page.getByRole('combobox', { name: 'R1 unit' }),
+      1.23456789, 1000, 1, page.locator('.rn-result-section'))
+    cases.push({ entry: 'resistor-mode-hidden-save-restore-zero-and-resistance-unit', ok: true })
+  })
+  await test.step('Class-D mutually visible components and restore', async () => {
+    await open('/tools/circuit-calc/class-d-lc')
+    const topology = page.getByRole('combobox', { name: 'Output filter topology' })
+    await topology.selectOption('hybrid')
+    const initial = await initialPreset()
+    const cg = page.getByRole('textbox', { name: 'Actual shunt capacitance' })
+    const cbtl = page.getByRole('textbox', { name: 'Actual differential capacitance' })
+    await cg.fill('0')
+    await preset('save')
+    assert.equal(await stored(initial.key), initial.raw)
+    await topology.selectOption('differential')
+    await preset('save')
+    assert.equal(JSON.parse(await stored(initial.key)).values.cg, 0.703)
+    await topology.selectOption('hybrid')
+    assert.equal(await cg.inputValue(), '0')
+    await preset('restore')
+    await topology.selectOption('hybrid')
+    assert.equal(await cg.inputValue(), '0.703')
+    await cbtl.fill('1e-')
+    const baseline = await stored(initial.key)
+    await preset('save')
+    assert.equal(await stored(initial.key), baseline)
+    await topology.selectOption('ground')
+    await preset('save')
+    assert.equal(JSON.parse(await stored(initial.key)).values.cbtl, 0.68)
+    await topology.selectOption('hybrid')
+    assert.equal(await cbtl.inputValue(), '1e-')
+    await preset('restore')
+    await topology.selectOption('hybrid')
+    assert.equal(await cbtl.inputValue(), '0.68')
+    cases.push({ entry: 'class-d-active-cg-cbtl-hidden-save-restore', ok: true })
+  })
+  await test.step('Converter native unit rollback in operating and component fields', async () => {
+    await open('/tools/circuit-calc/buck')
+    await unitRoundTrip(field('fsw'), page.getByRole('combobox', { name: 'Switching frequency unit' }),
+      123.456789, 1000, 1, page.getByTestId('converter-results'))
+    await page.locator('[data-part="l"]').click()
+    const value = field('l')
+    const select = page.locator('.part-editor select').first()
+    await value.fill('1e-')
+    await select.selectOption('0.001')
+    assert.equal(await value.inputValue(), '1e-')
+    assert.equal(Number(await select.inputValue()), 1e-6)
+    await value.fill('15.12345678')
+    await select.selectOption('0.001')
+    assert.ok(Math.abs(Number(await value.inputValue()) - 0.01512345678) < 1e-14)
+    await select.selectOption('0.000001')
+    assert.ok(Math.abs(Number(await value.inputValue()) - 15.12345678) < 1e-11)
+    cases.push({ entry: 'converter-operating-and-component-native-unit-rollback', ok: true })
+  })
+  assert.deepEqual(errors, [])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo), 'browser-preset-receipt.json'), JSON.stringify({ verdict: 'PASS', cases, pageErrors: errors }, null, 2))
+})

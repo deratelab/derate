@@ -9,6 +9,14 @@ export interface QuantizedPowerTier {
 
 export type PowerTierQuantizer = (actualW: number, derating: number) => QuantizedPowerTier | null
 
+export function validatePowerDerating(derating: number): void {
+  if (!Number.isFinite(derating) || derating < 1)
+    throw new ElectricalCalculationError(
+      'power-derating-factor-must-be-finite-and-at-least-1',
+      '功率降额系数须为有限数且 ≥ 1'
+    )
+}
+
 /**
  * 按调用方提供的有序额定功率档向上归档。找不到满足要求的档位时返回 null。
  */
@@ -22,11 +30,7 @@ export function selectResistorPowerTier(
       'resistor-power-must-be-finite-and-nonnegative',
       '电阻功耗必须为非负有限值'
     )
-  if (!Number.isFinite(derating) || derating < 1)
-    throw new ElectricalCalculationError(
-      'power-derating-factor-must-be-finite-and-at-least-1',
-      '功率降额系数须为有限数且 ≥ 1'
-    )
+  validatePowerDerating(derating)
   const requiredW = actualW * derating
   if (!Number.isFinite(requiredW))
     throw new ElectricalCalculationError(

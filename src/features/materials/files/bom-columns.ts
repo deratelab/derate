@@ -66,14 +66,22 @@ export function validateBomOverrides(
   )
 }
 
-/** Keep the historical first row unless bounded inspection can identify a header after a title. */
-export function inferBomHeader(rows: readonly (readonly string[])[]): number {
+/** Header evidence is shared by format detection and final import. */
+export function inspectBomHeader(rows: readonly (readonly string[])[]) {
   const known = (cells: readonly string[]) =>
     new Set(cells.map((name) => edaColumnRole(name)).filter((role) => role !== 'unknown')).size
-  if (!rows.length || known(rows[0]) > 0) return 0
+  const firstKnown = rows.length ? known(rows[0]) : 0
+  if (!rows.length || firstKnown > 0) return { index: 0, known: firstKnown, ambiguous: false }
   const candidates = rows
     .slice(1, 16)
     .flatMap((cells, index) => (known(cells) >= 2 ? [index + 1] : []))
-  if (candidates.length > 1) throw new Error('file-header-ambiguous')
-  return candidates[0] ?? 0
+  const index = candidates[0] ?? 0
+  return { index, known: known(rows[index]), ambiguous: candidates.length > 1 }
+}
+
+/** Keep the historical first row unless bounded inspection can identify a header after a title. */
+export function inferBomHeader(rows: readonly (readonly string[])[]): number {
+  const result = inspectBomHeader(rows)
+  if (result.ambiguous) throw new Error('file-header-ambiguous')
+  return result.index
 }

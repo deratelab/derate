@@ -1048,7 +1048,6 @@
     "peripheral-decoupling-capacitor-reference": "外围去耦电容参考",
     "power": " · 功耗 ",
     "power-derating-factor": "功率降额系数",
-    "power-derating-factor-must-be-finite-and-1": "功率降额系数须为有限数且 ≥ 1",
     "power-derating-factor-must-be-finite-and-at-least-1": "功率降额系数须为有限数且 ≥ 1",
     "preset": "预设",
     "preset-restored": "已恢复参数预设",

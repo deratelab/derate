@@ -329,13 +329,23 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
                   // importing the renderer module cannot warm that graph; the first
                   // export could otherwise trigger a full reload in the middle of a save.
                   const { FileService } = await import('/src/features/materials/files/client.ts')
+                  let warmArtifact
                   const files = new FileService({
                     choose: async () => null,
-                    consume: async () => { throw new Error('unexpected warm-up grant') }
+                    consume: async token => {
+                      if (token !== 'prepare-file' || !warmArtifact) throw new Error('unexpected warm-up grant')
+                      return warmArtifact
+                    }
                   })
                   for (const format of ['csv', 'xlsx']) {
                     const result = await files.export(['描述'], [['依赖预热']], format)
                     if (!result.bytes.length) throw new Error('File Worker warm-up returned no bytes')
+                    // Import has additional lazy metadata dependencies. Warm the actual parse
+                    // Worker with the export bytes, not a renderer-only module import.
+                    warmArtifact = { name: 'prepare.' + format, format, sha256: '', bytes: result.bytes }
+                    const parsed = await files.consume('prepare-file')
+                    if (parsed.sheet.rows[0]?.cells[0]?.display !== '依赖预热')
+                      throw new Error('File Worker warm-up import returned unexpected data')
                   }
                 }),
                 filesOnly

@@ -17,10 +17,13 @@ import {
   type ClassDTopology
 } from '@/features/calculator/presentation/class-d-filter'
 import { formatSpecFormValue } from '@/features/calculator/presentation/e-series'
-import { numOrRaw, readFormPreset, reportPresetSave } from './formPreset'
+import { numOrRaw, readFormPreset, repairHiddenNumber, reportPresetSave } from './formPreset'
 import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
 import { formatLcResponseFrequency } from '@/features/calculator/presentation/lc-filter'
-import { resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
+import {
+  resolveCalcPresetNamespace,
+  type CalcPresetPayload
+} from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,
@@ -133,11 +136,52 @@ function presetDraft() {
   }
 }
 
+function presetNumber(payload: CalcPresetPayload, key: string, scale = 1) {
+  return number(
+    String(payload.values[key]),
+    presetFields.find((field) => field.key === key)!.label,
+    scale
+  )
+}
+
+function preparePresetSave(payload: CalcPresetPayload): void {
+  const filter = classDFilters[payload.values.topology as ClassDTopology]
+  if (!filter.cg) {
+    repairHiddenNumber(payload, 'cg', Number(defaultParts.cg), () =>
+      presetNumber(payload, 'cg', 1e-6)
+    )
+  }
+  if (!filter.cbtl) {
+    repairHiddenNumber(payload, 'cbtl', Number(defaultParts.cbtl), () =>
+      presetNumber(payload, 'cbtl', 1e-6)
+    )
+  }
+}
+
+function validatePreset(payload: CalcPresetPayload): void {
+  const selected = payload.values.topology as ClassDTopology
+  const load = presetNumber(payload, 'load')
+  referenceClassDParts(
+    selected,
+    load,
+    presetNumber(payload, 'frequency', 1000),
+    presetNumber(payload, 'q')
+  )
+  classDResponse(
+    selected,
+    presetNumber(payload, 'l', 1e-6),
+    presetNumber(payload, 'cg', 1e-6),
+    presetNumber(payload, 'cbtl', 1e-6),
+    load
+  )
+}
+
 const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } =
   useCalcPreset(
     () => presetNamespace.value,
     presetDraft,
-    () => presetFields
+    () => presetFields,
+    { prepareSave: preparePresetSave, validate: validatePreset }
   )
 
 function clearAllBindings(): void {

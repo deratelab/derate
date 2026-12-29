@@ -117,13 +117,7 @@ const {
               <select
                 :aria-label="t('calculator.load-current-unit')"
                 :value="scales.iout"
-                @change="
-                  changeScale(
-                    conditions,
-                    'iout',
-                    Number(($event.target as HTMLSelectElement).value)
-                  )
-                "
+                @change="changeScale(conditions, 'iout', $event.target as HTMLSelectElement)"
               >
                 <option v-for="u in currentUnits" :key="u.scale" :value="u.scale">{{
                   u.label
@@ -206,9 +200,7 @@ const {
               <select
                 :aria-label="t('calculator.quiescent-current-unit')"
                 :value="scales.iq"
-                @change="
-                  changeScale(chip, 'iq', Number(($event.target as HTMLSelectElement).value))
-                "
+                @change="changeScale(chip, 'iq', $event.target as HTMLSelectElement)"
               >
                 <option v-for="u in iqUnits" :key="u.scale" :value="u.scale">{{ u.label }}</option>
               </select>
@@ -410,9 +402,7 @@ const {
                   <select
                     :aria-label="t('calculator.input-capacitor-unit')"
                     :value="scales.cin"
-                    @change="
-                      changeScale(parts, 'cin', Number(($event.target as HTMLSelectElement).value))
-                    "
+                    @change="changeScale(parts, 'cin', $event.target as HTMLSelectElement)"
                   >
                     <option v-for="u in capUnits" :key="u.scale" :value="u.scale">{{
                       u.label
@@ -480,9 +470,7 @@ const {
                   <select
                     :aria-label="t('calculator.output-capacitor-unit')"
                     :value="scales.cout"
-                    @change="
-                      changeScale(parts, 'cout', Number(($event.target as HTMLSelectElement).value))
-                    "
+                    @change="changeScale(parts, 'cout', $event.target as HTMLSelectElement)"
                   >
                     <option v-for="u in capUnits" :key="u.scale" :value="u.scale">{{
                       u.label
@@ -553,9 +541,7 @@ const {
                     <select
                       :aria-label="t('calculator.rt-unit')"
                       :value="scales.rt"
-                      @change="
-                        changeScale(parts, 'rt', Number(($event.target as HTMLSelectElement).value))
-                      "
+                      @change="changeScale(parts, 'rt', $event.target as HTMLSelectElement)"
                     >
                       <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
                         u.label
@@ -609,9 +595,7 @@ const {
                     <select
                       :aria-label="t('calculator.rb-unit')"
                       :value="scales.rb"
-                      @change="
-                        changeScale(parts, 'rb', Number(($event.target as HTMLSelectElement).value))
-                      "
+                      @change="changeScale(parts, 'rb', $event.target as HTMLSelectElement)"
                     >
                       <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
                         u.label

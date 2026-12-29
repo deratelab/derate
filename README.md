@@ -8,7 +8,9 @@ In the desktop app, search the [bundled reference catalog](docs/catalog-referenc
 
 Verified recommendations require an external Catalog 1.0 package that you explicitly authorize for selection. When you start a selection from a calculator, you can send eligible rule-generated component values back to it. Those candidates remain unverified.
 
-BOM import and selection import/export support **.xlsx** and **.csv**. Convert legacy **.xls** files before importing them.
+BOM import and selection import/export support **.xlsx** and **.csv**; BOM import also accepts **.tsv**. Convert legacy **.xls** files before importing them. Use custom import to specify the separator and physical header row if automatic detection is ambiguous. XLSX import applies the business limits to the selected sheet's used data range and decoded text, not to empty formatting or encoded XML text. Delimited export prefixes formula-like text with an apostrophe and import preserves that safe literal text.
+
+LDO, resistor network, and Class-D calculator presets require valid active fields. Switching modes keeps the original hidden drafts; saving repairs invalid hidden fields only in the saved preset. Restoring explicitly loads the validated saved values.
 
 Public builds do not check for updates in the background. Use [GitHub Releases](https://github.com/deratelab/derate/releases) to check manually. Feedback stays local by default.
 

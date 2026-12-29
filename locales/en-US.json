@@ -1048,7 +1048,6 @@
     "peripheral-decoupling-capacitor-reference": "Peripheral decoupling capacitor reference",
     "power": " · Power ",
     "power-derating-factor": "Power derating factor",
-    "power-derating-factor-must-be-finite-and-1": "Power derating factor must be finite and ≥ 1",
     "power-derating-factor-must-be-finite-and-at-least-1": "Power derating factor must be finite and at least 1",
     "preset": "Preset",
     "preset-restored": "Preset restored",

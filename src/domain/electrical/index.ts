@@ -54,7 +54,8 @@ export {
 export {
   type QuantizedPowerTier,
   type PowerTierQuantizer,
-  selectResistorPowerTier
+  selectResistorPowerTier,
+  validatePowerDerating
 } from './power-tier'
 export {
   type LdoOutputMode,
@@ -64,7 +65,8 @@ export {
   type LdoInput,
   type LdoThermalStatus,
   type LdoResult,
-  calculateLdo
+  calculateLdo,
+  validateLdoOperatingConditions
 } from './ldo'
 export {
   type ResistorNetworkMode,
@@ -79,7 +81,10 @@ export {
   calculateCurrentLimit,
   type CurrentSenseConditions,
   type CurrentSenseResult,
-  calculateCurrentSense
+  calculateCurrentSense,
+  validateDividerConditions,
+  validateCurrentLimitConditions,
+  validateCurrentSenseConditions
 } from './resistor-network'
 
 export { ElectricalCalculationError, type ElectricalErrorCode } from './calculation-error'

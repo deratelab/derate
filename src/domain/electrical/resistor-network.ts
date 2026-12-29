@@ -90,27 +90,27 @@ export function pairDividerResistor(
   }
 }
 
-export function calculateDivider(
-  conditions: DividerConditions,
-  parts: DividerParts,
-  quantizeResistorPowerTier: PowerTierQuantizer
-): DividerResult {
-  assertNumbers(
-    {
-      输入电压: conditions.vin,
-      目标输出电压: conditions.voutTarget,
-      降额系数: conditions.derating,
-      上端电阻: parts.r1,
-      下端电阻: parts.r2
-    },
-    ['上端电阻']
-  )
+export function validateDividerConditions(conditions: DividerConditions): void {
+  assertNumbers({
+    输入电压: conditions.vin,
+    目标输出电压: conditions.voutTarget,
+    降额系数: conditions.derating
+  })
   if (!(conditions.voutTarget <= conditions.vin)) {
     throw new ElectricalCalculationError(
       'target-output-voltage-cannot-exceed-input-voltage',
       '目标输出电压不得高于输入电压'
     )
   }
+}
+
+export function calculateDivider(
+  conditions: DividerConditions,
+  parts: DividerParts,
+  quantizeResistorPowerTier: PowerTierQuantizer
+): DividerResult {
+  validateDividerConditions(conditions)
+  assertNumbers({ 上端电阻: parts.r1, 下端电阻: parts.r2 }, ['上端电阻'])
   const totalR = positive(parts.r1 + parts.r2, '串联总阻值')
   const dividerCurrentA = positive(conditions.vin / totalR, '分压电流')
   const r1VoltageV = dividerCurrentA * parts.r1
@@ -161,11 +161,7 @@ export interface CurrentLimitResult {
   suggestedTolerance: string
 }
 
-export function calculateCurrentLimit(
-  conditions: CurrentLimitConditions,
-  actualResistance: number | undefined,
-  quantizeResistorPowerTier: PowerTierQuantizer
-): CurrentLimitResult {
+export function validateCurrentLimitConditions(conditions: CurrentLimitConditions) {
   assertNumbers(
     {
       供电电压: conditions.vSupply,
@@ -184,6 +180,15 @@ export function calculateCurrentLimit(
   const voltageAcrossV = positive(conditions.vSupply - conditions.vForward, '电阻压降')
   const rIdeal = positive(voltageAcrossV / conditions.iTarget, '理想限流阻值')
   const standard = quantizeESeries(rIdeal, conditions.series)
+  return { voltageAcrossV, rIdeal, standard }
+}
+
+export function calculateCurrentLimit(
+  conditions: CurrentLimitConditions,
+  actualResistance: number | undefined,
+  quantizeResistorPowerTier: PowerTierQuantizer
+): CurrentLimitResult {
+  const { voltageAcrossV, rIdeal, standard } = validateCurrentLimitConditions(conditions)
   const rActual =
     actualResistance !== undefined ? positive(actualResistance, '实际选用阻值') : standard.nominal
   const iActualA = positive(voltageAcrossV / rActual, '实际电流')
@@ -220,11 +225,7 @@ export interface CurrentSenseResult {
   suggestedTolerance: string
 }
 
-export function calculateCurrentSense(
-  conditions: CurrentSenseConditions,
-  actualResistance: number | undefined,
-  quantizeResistorPowerTier: PowerTierQuantizer
-): CurrentSenseResult {
+export function validateCurrentSenseConditions(conditions: CurrentSenseConditions) {
   assertNumbers({
     最大采样电流: conditions.iMax,
     满量程采样压降: conditions.vSenseTarget,
@@ -232,6 +233,15 @@ export function calculateCurrentSense(
   })
   const rIdeal = positive(conditions.vSenseTarget / conditions.iMax, '理想采样阻值')
   const standard = quantizeESeries(rIdeal, conditions.series)
+  return { rIdeal, standard }
+}
+
+export function calculateCurrentSense(
+  conditions: CurrentSenseConditions,
+  actualResistance: number | undefined,
+  quantizeResistorPowerTier: PowerTierQuantizer
+): CurrentSenseResult {
+  const { rIdeal, standard } = validateCurrentSenseConditions(conditions)
   const rActual =
     actualResistance !== undefined ? positive(actualResistance, '实际采样阻值') : standard.nominal
   const vSenseActualV = positive(conditions.iMax * rActual, '实际满量程压降')

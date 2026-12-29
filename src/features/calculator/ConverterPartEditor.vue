@@ -29,7 +29,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{
   value: [value: string]
-  scale: [scale: number]
+  scale: [select: HTMLSelectElement]
   quick: [value: number]
   basis: [basis: 'effective' | 'nominal']
   'esr-known': [known: boolean]
@@ -91,7 +91,7 @@ onMounted(() => {
           <select
             :aria-label="field.field + t('calculator.unit')"
             :value="scale"
-            @change="emit('scale', Number(($event.target as HTMLSelectElement).value))"
+            @change="emit('scale', $event.target as HTMLSelectElement)"
           >
             <option v-for="unit in field.units" :key="unit.scale" :value="unit.scale">{{
               unit.label

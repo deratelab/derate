@@ -338,8 +338,8 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
     if (key === 'rt' || key === 'rb' || key === 'vref' || key === 'vout') updatePair()
   }
 
-  function changeScale(key: string, nextScale: number) {
-    changeDraftUnit(drafts, scales, key, nextScale)
+  function changeScale(key: string, select: HTMLSelectElement) {
+    changeDraftUnit(drafts, scales, key, select)
   }
 
   function setLink(enabled: boolean) {
