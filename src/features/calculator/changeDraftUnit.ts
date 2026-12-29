@@ -1,6 +1,6 @@
 import { t } from '@/composables/useLocale'
 import { ElMessage } from 'element-plus'
-import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
+import { classifyNumber, convertFiniteUnit } from '@/features/calculator/presentation/numeric-draft'
 
 export function changeDraftUnit(
   target: Record<string, string>,
@@ -16,9 +16,8 @@ export function changeDraftUnit(
     ElMessage.warning(t('calculator.correct-input-before-unit-change'))
     return
   }
-  const original = Number(raw)
-  const next = (original * (scales[key] ?? 1)) / nextScale
-  if (!Number.isFinite(next) || (original !== 0 && next === 0)) {
+  const next = convertFiniteUnit(Number(raw), previous, nextScale)
+  if (next === null) {
     select.value = String(previous)
     ElMessage.error(t('calculator.unit-result-not-representable'))
     return

@@ -1,3 +1,4 @@
+import { equal } from '@/shared/immutable'
 import {
   normalizeDielectricKey,
   resolveManufacturerId,
@@ -272,5 +273,5 @@ export function canonicalizeAutoRecommendationConfig(
 export function equivalentAutoRecommendationConfig(left: unknown, right: unknown): boolean {
   const a = canonicalizeAutoRecommendationConfig(left)
   const b = canonicalizeAutoRecommendationConfig(right)
-  return a !== null && b !== null && JSON.stringify(a) === JSON.stringify(b)
+  return a !== null && b !== null && equal(a, b)
 }

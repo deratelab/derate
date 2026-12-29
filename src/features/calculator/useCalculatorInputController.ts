@@ -2,13 +2,10 @@ import { t } from '@/composables/useLocale'
 import { reactive, computed, watch, nextTick } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { classifyNumber } from './presentation/numeric-draft'
-import {
-  calcPresetErrorMessage,
-  resolveCalcPresetNamespace,
-  type CalcPresetPayload
-} from './calcPreset'
+import { classifyNumber, convertFiniteUnit, finiteScaledNumber } from './presentation/numeric-draft'
+import { resolveCalcPresetNamespace, type CalcPresetPayload } from './calcPreset'
 import { useCalcPreset } from './useCalcPreset'
+import { readFormPreset, reportPresetSave } from './formPreset'
 import type {
   InputField,
   CalculatorInputProps,
@@ -112,9 +109,7 @@ export function useCalculatorInputController(
       field?.unitOptions ? !field.unitOptions.some((option) => option.scale === scale) : scale !== 1
     )
       return false
-    const si = value * scale
-    if (!Number.isFinite(si)) return false
-    return value === 0 || si !== 0
+    return finiteScaledNumber(value, scale) !== null
   }
 
   /** 计算/保存共用门禁：活动数值字段全部为完整有限且 SI 可表示 */
@@ -167,13 +162,8 @@ export function useCalculatorInputController(
       ElMessage.error(t('calculator.unit-conversion-failed-invalid-scale'))
       return
     }
-    const siBefore = value * oldScale
-    const newValue = siBefore / newScale
-    if (
-      !Number.isFinite(siBefore) ||
-      !Number.isFinite(newValue) ||
-      (value !== 0 && (siBefore === 0 || newValue === 0))
-    ) {
+    const newValue = convertFiniteUnit(value, oldScale, newScale)
+    if (newValue === null) {
       ElMessage.error(t('calculator.converted-value-cannot-be-represented-original-value-kept'))
       return
     }
@@ -228,38 +218,22 @@ export function useCalculatorInputController(
       )
       return
     }
-    const result = writePreset()
-    if (result.ok) {
-      ElMessage.success(t('calculator.preset-saved'))
-      return
-    }
-    const detail =
-      result.reason === 'storage'
-        ? calcPresetErrorMessage(result.error)
-        : t('calculator.incomplete-parameter-data')
-    ElMessage.error(t('calculator.could-not-save-preset') + detail)
+    const incomplete = t('calculator.incomplete-parameter-data')
+    reportPresetSave(writePreset(), t('calculator.preset-saved'), {
+      invalid: incomplete,
+      serialize: incomplete
+    })
   }
 
   /** 恢复已保存的预设（无预设时提示，不清空当前输入；同值也替换编辑草稿并重算校验） */
   async function restorePreset() {
-    const result = readPreset()
-    if (!result.ok) {
-      if (result.reason === 'empty') {
-        ElMessage.info(t('calculator.no-saved-preset'))
-      } else if (result.reason === 'storage') {
-        ElMessage.error(
-          t('calculator.could-not-read-preset') + calcPresetErrorMessage(result.error)
-        )
-      } else {
-        ElMessage.error(t('calculator.the-preset-is-invalid-for-this-tool-current-inputs-were'))
-      }
-      return
-    }
+    const payload = readFormPreset(readPreset())
+    if (!payload) return
     if (props.beforeRestorePreset) {
-      const decision = await props.beforeRestorePreset(result.payload)
+      const decision = await props.beforeRestorePreset(payload)
       if (decision === false || decision === 'handled') return
     }
-    applyInputDraft(result.payload)
+    applyInputDraft(payload)
     emit('preset-restored')
     if (props.persistedFields) {
       await nextTick()
@@ -324,9 +298,6 @@ export function useCalculatorInputController(
   function isDraftValid(): boolean {
     return canCommit.value
   }
-  function applyExternalDraft(payload: CalcPresetPayload): void {
-    applyInputDraft(payload)
-  }
   function exportRawDraft(): {
     values: Record<string, number | string>
     textFields: Record<string, string>
@@ -361,7 +332,7 @@ export function useCalculatorInputController(
     syncNumericDrafts,
     replaceNumericDraft,
     isDraftValid,
-    applyExternalDraft,
+    applyExternalDraft: applyInputDraft,
     exportRawDraft,
     restoreRawDraft,
     savePreset,

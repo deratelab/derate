@@ -6,6 +6,7 @@ import LdoCalculator from '@/features/calculator/LdoCalculator.vue'
 import ResistorNetworkCalculator from '@/features/calculator/ResistorNetworkCalculator.vue'
 import ClassDFilterDesigner from '@/features/calculator/ClassDFilterDesigner.vue'
 import BuckCalculator from '@/features/calculator/BuckCalculator.vue'
+import RcSnubberCalculator from '@/features/calculator/RcSnubberCalculator.vue'
 import CalcResultPanel from '@/features/calculator/CalcResultPanel.vue'
 import { clearCalculatorSessionDraft } from '@/features/calculator/calculator-session-draft'
 import { clearCalculatorLinkage } from '@/features/materials/calculator-linkage'
@@ -335,4 +336,78 @@ describe('native unit selection is an atomic transaction', () => {
     await unit.setValue('0.000001')
     expect(Number(input.element.value)).toBeCloseTo(15.12345678, 12)
   })
+})
+
+describe('preset status, failure reasons, and retry at the actual calculator menu', () => {
+  it.each([
+    ['LDO', LdoCalculator, 'input[data-field="iout"]'],
+    ['Resistor network', ResistorNetworkCalculator, 'input[data-field="vin"]'],
+    ['Class-D', ClassDFilterDesigner, 'input[aria-label="设计负载"]'],
+    ['Converter', BuckCalculator, 'input[data-field="vin"]'],
+    ['RC', RcSnubberCalculator, '[data-field="fr"] input']
+  ] as const)(
+    '%s distinguishes empty, corrupt, and unavailable storage without losing the draft or preset',
+    async (_, component, selector) => {
+      const w = setup(component)
+      const input = () => w.get<HTMLInputElement>(selector)
+      const status = () => w.get('[data-testid="calc-preset-status"]').text()
+      const error = vi.spyOn(ElMessage, 'error')
+      const originalInput = input().element.value
+      expect(status()).toBe('暂无已保存的预设')
+      await tab(w, 'calc-preset-menu-trigger')
+      expect(w.get<HTMLButtonElement>('[data-testid="calc-preset-restore"]').element.disabled).toBe(
+        true
+      )
+      await tab(w, 'calc-preset-menu-trigger')
+
+      await preset(w, 'save')
+      const original = saved()
+      expect(w.find('[data-testid="calc-preset-dot"]').exists()).toBe(true)
+      await input().setValue('1e-')
+      localStorage.setItem(original.key, '{corrupt')
+      await preset(w, 'restore')
+      expect(status()).toBe('已保存的预设损坏或不适用于当前工具')
+      expect(error.mock.lastCall?.[0]).toBe(
+        '恢复预设失败：数据损坏或不适用于当前工具，已保留当前输入'
+      )
+      expect(input().element.value).toBe('1e-')
+      expect(localStorage.getItem(original.key)).toBe('{corrupt')
+
+      localStorage.setItem(original.key, original.raw)
+      const getItem = Storage.prototype.getItem
+      const blockedRead = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(function (
+        this: Storage,
+        key
+      ) {
+        if (key === original.key) throw new Error('read denied')
+        return getItem.call(this, key)
+      })
+      await preset(w, 'restore')
+      expect(status()).toBe('无法读取已保存的预设')
+      expect(error.mock.lastCall?.[0]).toBe('读取预设失败：read denied')
+      expect(input().element.value).toBe('1e-')
+      blockedRead.mockRestore()
+      expect(localStorage.getItem(original.key)).toBe(original.raw)
+
+      await input().setValue(originalInput)
+      const setItem = Storage.prototype.setItem
+      const blockedWrite = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(function (
+        this: Storage,
+        key,
+        value
+      ) {
+        if (key === original.key) throw new Error('write denied')
+        setItem.call(this, key, value)
+      })
+      await preset(w, 'save')
+      expect(error.mock.lastCall?.[0]).toBe('保存预设失败：write denied')
+      blockedWrite.mockRestore()
+      expect(localStorage.getItem(original.key)).toBe(original.raw)
+      await input().setValue('1e-')
+      await preset(w, 'restore')
+      expect(input().element.value).toBe(originalInput)
+      expect(w.find('[data-testid="calc-preset-dot"]').exists()).toBe(true)
+      expect(localStorage.getItem(original.key)).toBe(original.raw)
+    }
+  )
 })

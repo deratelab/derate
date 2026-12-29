@@ -9,7 +9,10 @@ import { ElMessage } from 'element-plus'
 import type { InputField } from './calculator-input-types'
 import { changeDraftUnit } from './changeDraftUnit'
 import { numOrRaw, readFormPreset, repairHiddenNumber, reportPresetSave } from './formPreset'
-import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
+import {
+  classifyNumber,
+  finiteScaledNumber
+} from '@/features/calculator/presentation/numeric-draft'
 import {
   calculateLdo,
   defaultLdoInput,
@@ -204,9 +207,8 @@ export function useLdoCalculator() {
   ): number {
     if (classifyNumber(raw) !== 'complete')
       throw new Error(t('calculator.enter-a-complete-number') + label)
-    const n = Number(raw)
-    const value = n * scale
-    if (!Number.isFinite(value) || (n !== 0 && value === 0)) {
+    const value = finiteScaledNumber(Number(raw), scale)
+    if (value === null) {
       throw new Error(label + t('calculator.exceeds-representable-numeric-range'))
     }
     if (!allowNegative && (allowZero ? value < 0 : value <= 0)) {

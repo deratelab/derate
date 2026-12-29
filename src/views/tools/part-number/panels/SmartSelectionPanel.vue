@@ -174,7 +174,6 @@ const isPnOnly = computed(() => runIntent.value === 'PN_ONLY')
 const hasAmbiguity = computed(
   () => props.run?.ruleEvidence.some((item) => item.status === 'ambiguous') ?? false
 )
-const isHeroEmpty = computed(() => props.intent === 'auto' && !props.run && !props.busy)
 
 const fuzzyCategoryLabel = computed(() => categoryText(props.fuzzyCategory))
 const parseScopeLabel = computed(() =>
@@ -346,7 +345,7 @@ function addChecked(): void {
 <template>
   <div class="smart-selection-panel" :data-smart-intent="intent">
     <section class="smart-auto" :aria-label="t('materials.smart-selection-input-and-query')">
-      <div class="smart-input" :class="{ 'is-empty': isHeroEmpty }">
+      <div class="smart-input">
         <el-input
           v-model="input"
           type="textarea"

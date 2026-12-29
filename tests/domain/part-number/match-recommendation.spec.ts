@@ -288,8 +288,37 @@ describe('exact part number 不得绕过约束', () => {
     expect(outcome.candidates.every((c) => c.entry.specs.size === '0402')).toBe(true)
   })
 
-  it('exact PN hard 命中但 capability 不满足 → reference + 原因', () => {
+  it('exact PN 与明确功率冲突且没有独立核心规格 → 禁止来源补值，保留诊断', () => {
     const outcome = evaluateSearch('resistor', 'GR0603F10KT5G00 1/2W', 10, library)
+    expect(outcome.blocked).toBe(true)
+    expect(outcome.missingCore).toBe(true)
+    expect(outcome.request?.coreValue).toBeUndefined()
+    expect(outcome.request?.package).toBeUndefined()
+    expect(outcome.request?.capability.power).toBe(0.5)
+    expect(outcome.understanding.diagnostics).toEqual(expect.arrayContaining([
+      expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'power' }),
+      expect.objectContaining({ kind: 'MISSING_CORE_PARAMETER' })
+    ]))
+    expect(outcome.understanding.fieldOrigins).not.toContainEqual(
+      expect.objectContaining({ source: 'pn-fallback' })
+    )
+    expect(outcome.candidates).toEqual([])
+  })
+
+  it('exact PN hard 命中但 capability 不满足 → reference + 原因', () => {
+    const outcome = evaluateSearch('resistor', '10kΩ 0603 GR0603F10KT5G00 1/2W', 10, library)
+    expect(outcome.blocked).toBe(false)
+    expect(outcome.request).toMatchObject({
+      coreValue: 10000,
+      package: '0603',
+      capability: { power: 0.5 }
+    })
+    expect(outcome.understanding.diagnostics).toContainEqual(
+      expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'power' })
+    )
+    expect(outcome.understanding.fieldOrigins).not.toContainEqual(
+      expect.objectContaining({ source: 'pn-fallback' })
+    )
     const hit = pick(outcome.candidates, 'GR0603F10KT5G00')
     expect(hit?.disposition).toBe('reference')
     expect(hit?.compatible).toBe(false)

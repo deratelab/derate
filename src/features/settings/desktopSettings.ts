@@ -16,6 +16,7 @@
  * session-only + 可显式重试，旧持久值不伪称已更新。
  */
 import { defineStore } from 'pinia'
+import { equal } from '@/shared/immutable'
 import {
   defaultColumnSelection,
   SELECTION_COLUMN_DEFS,
@@ -35,7 +36,6 @@ import { store } from '@/app/pinia'
 import {
   AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY,
   canonicalizeAutoRecommendationConfig,
-  equivalentAutoRecommendationConfig,
   defaultAutoRecommendationConfig,
   type AutoRecommendationConfig,
   type AutoRecommendationSnapshot
@@ -97,6 +97,16 @@ function safeSetItem(key: string, value: string): { ok: true } | { ok: false; er
     return { ok: true }
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) }
+  }
+}
+
+/** The stored v3 payload is decoded identically on startup and cross-window updates. */
+function parseStoredRecommendationConfig(raw: string): AutoRecommendationConfig | null {
+  try {
+    const stored = JSON.parse(raw) as Record<string, unknown> | null
+    return stored?.schemaVersion === 3 ? canonicalizeAutoRecommendationConfig(stored.config) : null
+  } catch {
+    return null
   }
 }
 
@@ -277,30 +287,28 @@ export const useDesktopSettingsStore = defineStore('desktop-settings', {
         this.recommendationConfig = defaultAutoRecommendationConfig()
         this.persistRecommendationConfig()
       } else {
-        try {
-          const stored = JSON.parse(preferenceRead.value) as Record<string, unknown>
-          const config =
-            stored.schemaVersion === 3 ? canonicalizeAutoRecommendationConfig(stored.config) : null
-          if (config) {
-            this.recommendationConfig = config
-            this.recommendationStorageStatus = 'persisted'
-            this.recommendationRecoverySource = null
-          } else this.recommendationStorageStatus = 'recovered-invalid'
-        } catch {
-          this.recommendationStorageStatus = 'recovered-invalid'
-        }
+        const config = parseStoredRecommendationConfig(preferenceRead.value)
+        if (config) {
+          this.recommendationConfig = config
+          this.recommendationStorageStatus = 'persisted'
+          this.recommendationRecoverySource = null
+        } else this.recommendationStorageStatus = 'recovered-invalid'
       }
+    },
+
+    privateApplyRecommendation(config: AutoRecommendationConfig): boolean {
+      if (equal(config, this.recommendationConfig)) return false
+      this.recommendationConfig = config
+      this.recommendationRevision += 1
+      return true
     },
 
     applyRecommendationConfig(input: unknown): { changed: boolean; persisted: boolean } {
       const canonical = canonicalizeAutoRecommendationConfig(input)
       if (!canonical) return { changed: false, persisted: false }
-      const changed = !equivalentAutoRecommendationConfig(canonical, this.recommendationConfig)
-      if (!changed) {
+      if (!this.privateApplyRecommendation(canonical)) {
         return { changed: false, persisted: this.recommendationStorageStatus === 'persisted' }
       }
-      this.recommendationConfig = canonical
-      this.recommendationRevision += 1
       return { changed: true, persisted: this.persistRecommendationConfig() }
     },
 
@@ -371,35 +379,17 @@ export const useDesktopSettingsStore = defineStore('desktop-settings', {
     privateOnStorageEvent(event: StorageEvent): void {
       if (event.key === AUTO_RECOMMENDATION_PREFERENCES_STORAGE_KEY) {
         this.recommendationRecoverySource = 'retained'
-        if (event.newValue === null) {
-          const defaults = defaultAutoRecommendationConfig()
-          const changed = !equivalentAutoRecommendationConfig(defaults, this.recommendationConfig)
-          if (changed) {
-            this.recommendationConfig = defaults
-            this.recommendationRevision += 1
-          }
-          this.recommendationStorageStatus = 'persisted'
-          this.recommendationRecoverySource = null
+        const config =
+          event.newValue === null
+            ? defaultAutoRecommendationConfig()
+            : parseStoredRecommendationConfig(event.newValue)
+        if (!config) {
+          this.recommendationStorageStatus = 'recovered-invalid'
           return
         }
-        try {
-          const stored = JSON.parse(event.newValue) as Record<string, unknown>
-          const config =
-            stored.schemaVersion === 3 ? canonicalizeAutoRecommendationConfig(stored.config) : null
-          if (!config) {
-            this.recommendationStorageStatus = 'recovered-invalid'
-            return
-          }
-          const changed = !equivalentAutoRecommendationConfig(config, this.recommendationConfig)
-          if (changed) {
-            this.recommendationConfig = config
-            this.recommendationRevision += 1
-          }
-          this.recommendationStorageStatus = 'persisted'
-          this.recommendationRecoverySource = null
-        } catch {
-          this.recommendationStorageStatus = 'recovered-invalid'
-        }
+        this.privateApplyRecommendation(config)
+        this.recommendationStorageStatus = 'persisted'
+        this.recommendationRecoverySource = null
         return
       }
       if (event.key !== DESKTOP_SETTINGS_STORAGE_KEY) return

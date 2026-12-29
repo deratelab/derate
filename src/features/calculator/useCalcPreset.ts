@@ -95,10 +95,6 @@ export function useCalcPreset(
     return result
   }
 
-  function refreshPreset() {
-    return readPreset()
-  }
-
   watch(namespace, readPreset, { immediate: true })
-  return { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset }
+  return { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset: readPreset }
 }
