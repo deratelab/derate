@@ -743,16 +743,27 @@ it('retains the connected owner and retries close when the native writer is stil
     store.sendData = 'AT'
     const sending = vm.sendSerialData()
     await settle()
+    store.loopEnabled = true
     ipcCtl.closeImpl = () => Promise.reject('serial-write-busy')
     await vm.disconnectPort()
     expect(vm.isConnected).toBe(true)
     expect(ctl.closeSessionIds).toEqual([owner])
     expect(error).toHaveBeenLastCalledWith('Failed to close port: Write in progress. Retry after it finishes.')
     expect(info).not.toHaveBeenCalledWith('Port disconnected')
+    await settle()
+    const button = (label: string) => wrapper.findAll('button').find((b) => b.text() === label)!
+    expect(button('Send').element.disabled).toBe(true)
+    expect(button('Repeat send').element.disabled).toBe(true)
+    expect(button('Retry close').element.disabled).toBe(false)
+    await vm.sendSerialData()
+    await vm.startLoopSend()
+    expect(vm.isLoopRunning).toBe(false)
+    expect(ctl.sendCalls).toHaveLength(1)
     ctl.sendCalls[0].d.resolve('sent')
     await sending
     ipcCtl.closeImpl = () => Promise.resolve('closed')
-    await vm.disconnectPort()
+    await button('Retry close').trigger('click')
+    await settle()
     expect(vm.isConnected).toBe(false)
     expect(ctl.closeSessionIds).toEqual([owner, owner])
     expect(info).toHaveBeenLastCalledWith('Port disconnected')

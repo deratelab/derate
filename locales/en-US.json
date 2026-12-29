@@ -1518,6 +1518,8 @@
     "baud-rate": "Baud rate",
     "cancel": "Cancel",
     "clear": "Clear",
+    "close-pending": "Close pending",
+    "retry-close": "Retry close",
     "close-port": "Close port",
     "confirm-close": "Confirm close",
     "connected": "Connected",

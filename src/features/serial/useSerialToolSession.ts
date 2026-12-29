@@ -1,5 +1,5 @@
 import { t } from '@/composables/useLocale'
-import { ref, onUnmounted } from 'vue'
+import { computed, ref, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { countHexBytes, validateLoopConfig, MAX_SEND_BYTES } from './serial-helper'
 import { serialErrorCode, serialErrorMessage } from './serial-error'
@@ -28,7 +28,10 @@ export function useSerialToolSession(
 ) {
   /** 会话态（不持久化）：端口列表 / 连接状态 / 扫描状态 */
   const availablePorts = ref<string[]>([])
-  const isConnected = ref(false)
+  // A failed close retains ownership for retry, but never restores I/O.
+  const connection = ref<'closed' | 'open' | 'closing' | 'retry'>('closed')
+  const isConnected = computed(() => connection.value !== 'closed')
+  const canSend = computed(() => connection.value === 'open')
   const isScanning = ref(false)
   /** 连接中（单飞标志：pending 期间拒绝重复 connect） */
   const isConnecting = ref(false)
@@ -44,7 +47,6 @@ export function useSerialToolSession(
     /** Serial drain with one coalesced pending notification, scoped to this connection. */
     draining?: boolean
     pendingDrain?: boolean
-    closing?: boolean
   }
   let currentSession: ToolSession = createSerialSession()
 
@@ -172,7 +174,7 @@ export function useSerialToolSession(
         session.disposed = true
         stopListening(session)
         stopLoopSend()
-        isConnected.value = true
+        connection.value = 'retry'
         ElMessage.error(serialErrorMessage('serial.failed-to-close-port', error))
       }
     }
@@ -185,7 +187,7 @@ export function useSerialToolSession(
     isConnecting.value = false
     stopListening(session)
     stopLoopSend()
-    isConnected.value = false
+    connection.value = 'closed'
     ElMessage.error(message)
     await releaseConnectionQuietly(session)
     if (!unmounted && currentSession === session && !isConnected.value)
@@ -322,7 +324,6 @@ export function useSerialToolSession(
       if (!listening) {
         // startListening 已清理句柄并释放本会话连接
         if (!unmounted && session === currentSession && !isConnected.value) {
-          isConnected.value = false
           ElMessage.error(t('serial.failed-to-open-port-listener-registration-failed'))
           session.disposed = true
           currentSession = createSerialSession()
@@ -331,7 +332,7 @@ export function useSerialToolSession(
         return
       }
       if (!sessionAlive(session)) return
-      isConnected.value = true
+      connection.value = 'open'
       ElMessage.success(t('serial.port-opened', { port: String(serialStore.portConfig.port) }))
       await drainReceived(session)
     } catch (error) {
@@ -362,8 +363,8 @@ export function useSerialToolSession(
     }
     // 确认框期间会话可能已失效（卸载/重挂）：失效确认不得再操作
     // 关闭失败后只允许重试同一连接的释放，不能恢复旧异步结果的发布资格。
-    if (unmounted || session !== currentSession || session.closing) return
-    session.closing = true
+    if (unmounted || session !== currentSession || connection.value === 'closing') return
+    connection.value = 'closing'
     stopLoopSend()
     session.disposed = true
     stopListening(session)
@@ -375,18 +376,18 @@ export function useSerialToolSession(
         console.error('Serial close failed', serialErrorCode(error) ?? 'unknown')
         return
       }
-      if (session === currentSession)
+      if (session === currentSession) {
+        connection.value = 'retry'
         ElMessage.error(serialErrorMessage('serial.failed-to-close-port', error))
+      }
       return
-    } finally {
-      session.closing = false
     }
     if (unmounted || session !== currentSession) return
     // 关闭成功：释放监听并保留 config/记录 owner；后续 connect 使用新资格
     stopListening(session)
     currentSession = createSerialSession()
     isConnecting.value = false
-    isConnected.value = false
+    connection.value = 'closed'
     resetSendHistoryCursor()
     ElMessage.info(t('serial.port-disconnected'))
   }
@@ -394,7 +395,7 @@ export function useSerialToolSession(
   /** 单步取样：输入、行尾符和模式在 IPC 完成前可能改变。 */
   async function sendOnce(session: ToolSession, manual = false): Promise<boolean> {
     const { sendData, sendMode, sendLineEnding } = serialStore
-    if (!sessionAlive(session) || !sendData || !isConnected.value) return false
+    if (!sessionAlive(session) || !sendData || !canSend.value) return false
     const hex = sendMode === 'hex'
     const payload = hex ? sendData.trim() : sendData + lineEndings[sendLineEnding]
     const bytes = hex ? hexToBytes(payload) : new TextEncoder().encode(payload)
@@ -442,6 +443,7 @@ export function useSerialToolSession(
       ElMessage.warning(t('serial.open-a-serial-port-first'))
       return
     }
+    if (!canSend.value) return
     if (!serialStore.sendData) {
       ElMessage.warning(t('serial.enter-a-payload'))
       return
@@ -529,7 +531,9 @@ export function useSerialToolSession(
   })
   return {
     availablePorts,
+    connection,
     isConnected,
+    canSend,
     isScanning,
     isConnecting,
     isLoopRunning,

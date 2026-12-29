@@ -184,27 +184,16 @@ function slug(value: unknown): value is string {
 function versionId(value: unknown): value is string {
   return typeof value === 'string' && VERSION.test(value)
 }
-/** Match Catalog native calendar validation and compare up to nine fractional digits,
- * without Date's rollover or millisecond truncation changing older-version consent. */
+/** Round-trip whole UTC seconds to reject calendar rollover. Keep the fractional
+ * digits outside Date so sub-millisecond ordering survives. */
 function timestampOrder(value: unknown): string | null {
   if (typeof value !== 'string') return null
-  const match = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?Z$/.exec(value)
-  if (!match) return null
-  const [year, month, day, hour, minute, second] = match.slice(1, 7).map(Number)
-  const leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0)
-  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-  if (
-    !year ||
-    month < 1 ||
-    month > 12 ||
-    day < 1 ||
-    day > days[month - 1] ||
-    hour > 23 ||
-    minute > 59 ||
-    second > 59
-  )
-    return null
-  return value.slice(0, 19) + '.' + (match[7] ?? '').padEnd(9, '0') + 'Z'
+  const match = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(?:\.(\d{1,9}))?Z$/.exec(value)
+  if (!match || value.startsWith('0000')) return null
+  const seconds = match[1] + '.000Z'
+  const date = new Date(seconds)
+  if (!Number.isFinite(date.getTime()) || date.toISOString() !== seconds) return null
+  return match[1] + '.' + (match[2] ?? '').padEnd(9, '0') + 'Z'
 }
 function versions(value: unknown): value is string[] {
   return (
@@ -363,14 +352,22 @@ export function localCatalogPreviewToken(raw: unknown): string | null {
   const token = (raw as JsonObject).token
   return typeof token === 'string' && PREVIEW_TOKEN.test(token) ? token : null
 }
-function versionPoint(raw: unknown): LocalCatalogVersionPoint | null {
-  if (raw === null) return null
-  const row = object(raw)
+function versionPoint(raw: unknown) {
+  const { version, archiveSha256, generatedAt } = object(raw)
+  const order = timestampOrder(generatedAt)
   invariant(
-    versionId(row.version) && hash(row.archiveSha256) && timestampOrder(row.generatedAt) !== null,
+    versionId(version) && hash(archiveSha256) && text(generatedAt) && order !== null,
     'preview-invalid'
   )
-  return row as unknown as LocalCatalogVersionPoint
+  return { version, archiveSha256, generatedAt, order }
+}
+
+function checkVersionIdentity(a: LocalCatalogVersionPoint, b: LocalCatalogVersionPoint) {
+  if (a.version === b.version)
+    invariant(
+      a.generatedAt === b.generatedAt && a.archiveSha256 === b.archiveSha256,
+      'preview-invalid'
+    )
 }
 
 export function decodeLocalCatalogImportPreview(
@@ -378,51 +375,30 @@ export function decodeLocalCatalogImportPreview(
   summary: LocalCatalogSummary
 ): LocalCatalogImportPreview {
   const value = object(raw)
-  const {
-    token,
-    expectedGeneration,
-    packageId,
-    version,
-    archiveSha256,
-    generatedAt,
-    partCount,
-    sourceChanged,
-    canReauthorizeSelection,
-    olderDirection
-  } = value
-  const order = timestampOrder(generatedAt)
+  const { packageId, partCount, sourceChanged, canReauthorizeSelection, olderDirection } = value
   invariant(
-    token === localCatalogPreviewToken(raw) &&
-      token !== null &&
-      nonnegative(expectedGeneration) &&
+    localCatalogPreviewToken(value) !== null &&
+      nonnegative(value.expectedGeneration) &&
       slug(packageId) &&
       packageId !== 'legacy-lite-file' &&
       packageId !== 'deratereference-seed' &&
       !packageId.startsWith('deratereference-seed-') &&
-      versionId(version) &&
-      hash(archiveSha256) &&
-      order !== null &&
       nonnegative(partCount) &&
       partCount > 0 &&
       typeof sourceChanged === 'boolean' &&
       typeof canReauthorizeSelection === 'boolean',
     'preview-invalid'
   )
-  const current = versionPoint(value.current)
-  const highest = versionPoint(value.highest)
-  const currentOrder = current && timestampOrder(current.generatedAt)!
-  const highestOrder = highest && timestampOrder(highest.generatedAt)!
-  invariant(!current || (highestOrder !== null && currentOrder! <= highestOrder), 'preview-invalid')
-  const sameVersion = (a: LocalCatalogVersionPoint, b: LocalCatalogVersionPoint) =>
-    a.version !== b.version ||
-    (a.generatedAt === b.generatedAt && a.archiveSha256 === b.archiveSha256)
-  const incoming = { version, generatedAt: generatedAt as string, archiveSha256 }
-  invariant(
-    (!current || sameVersion(current, incoming)) &&
-      (!highest || sameVersion(highest, incoming)) &&
-      (!current || !highest || sameVersion(current, highest)),
-    'preview-invalid'
-  )
+  const incoming = versionPoint(value)
+  const { version, archiveSha256, order } = incoming
+  const current = value.current === null ? null : versionPoint(value.current)
+  const highest = value.highest === null ? null : versionPoint(value.highest)
+  if (current) {
+    invariant(highest && current.order <= highest.order, 'preview-invalid')
+    checkVersionIdentity(current, highest)
+    checkVersionIdentity(current, incoming)
+  }
+  if (highest) checkVersionIdentity(highest, incoming)
   const mount = summary.mounts.find((row) => row.packageId === packageId)
   const history = summary.history.find((row) => row.packageId === packageId)
   invariant(
@@ -439,7 +415,7 @@ export function decodeLocalCatalogImportPreview(
   )
   invariant(
     history?.versionIds === undefined ||
-      order !== highestOrder ||
+      order !== highest?.order ||
       history.versionIds.includes(version),
     'preview-invalid'
   )
@@ -448,31 +424,34 @@ export function decodeLocalCatalogImportPreview(
     sourceChanged === (binding !== undefined && binding !== `external:archive:${archiveSha256}`),
     'preview-invalid'
   )
-  const noOp =
-    !sourceChanged && current?.version === version && current.archiveSha256 === archiveSha256
-  const older = !noOp && highestOrder !== null && order < highestOrder
-  const direction = !older
-    ? null
-    : currentOrder === null
-      ? 'unmounted'
-      : order < currentOrder
-        ? 'backward'
-        : order > currentOrder
-          ? 'forward'
-          : 'same-time'
-  invariant(olderDirection === direction, 'preview-invalid')
-  invariant(
-    !canReauthorizeSelection ||
-      (sourceChanged &&
-        current !== null &&
-        !older &&
-        order > currentOrder! &&
+  // Native code decides the action. Check that the confirmation shown to the
+  // user is consistent with the supplied version points and active grant.
+  const unchanged = !sourceChanged && current?.version === version
+  const needsConsent = highest !== null && order < highest.order && !unchanged
+  invariant((olderDirection !== null) === needsConsent, 'preview-invalid')
+  if (needsConsent) {
+    invariant(
+      current
+        ? (olderDirection === 'backward' && order < current.order) ||
+            (olderDirection === 'forward' && order > current.order) ||
+            (olderDirection === 'same-time' && order === current.order)
+        : olderDirection === 'unmounted',
+      'preview-invalid'
+    )
+  }
+  if (canReauthorizeSelection) {
+    invariant(
+      sourceChanged &&
+        !needsConsent &&
+        current &&
+        order > current.order &&
         current.archiveSha256 !== archiveSha256 &&
-        mount?.enabled === true &&
+        mount?.enabled &&
         mount.origin === 'external' &&
-        mount.usage === 'selection'),
-    'preview-invalid'
-  )
+        mount.usage === 'selection',
+      'preview-invalid'
+    )
+  }
   const impact = object(value.impact)
   invariant(
     ['added', 'overridden', 'shadowed', 'draft', 'tombstone', 'retiredWinners'].every((key) =>
@@ -503,7 +482,6 @@ export function decodeLocalCatalogHistoryPreview(
       nonnegative(value.expectedGeneration) &&
       value.packageId === expected.packageId &&
       value.sourceId === expected.sourceId &&
-      timestampOrder(value.generatedAt) !== null &&
       value.generatedAt === expected.generatedAt &&
       versions(value.versions) &&
       value.versions.length === expected.versions &&

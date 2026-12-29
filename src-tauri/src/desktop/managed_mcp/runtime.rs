@@ -288,7 +288,7 @@ fn resolve_node(path: &Path) -> RuntimeResult<PathBuf> {
     let mut path = path.to_owned();
     'links: for _ in 0..=8 {
         let root = local_root(&path)?;
-        if !local_drive(root)
+        if !win32::local_drive(root)
             || !path
                 .file_name()
                 .is_some_and(|n| n.eq_ignore_ascii_case("node.exe"))

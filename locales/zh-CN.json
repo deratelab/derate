@@ -1518,6 +1518,8 @@
     "baud-rate": "波特率",
     "cancel": "取消",
     "clear": "清空",
+    "close-pending": "串口待关闭",
+    "retry-close": "重试关闭",
     "close-port": "关闭串口",
     "confirm-close": "关闭确认",
     "connected": "已连接",
