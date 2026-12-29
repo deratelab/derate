@@ -1,9 +1,24 @@
 import { t } from '@/composables/useLocale'
 import type { BomRowReason, MaterialApplication } from '@/features/materials/material-application'
 import type { BomBatchResult } from '@/features/materials/material-batch'
+import { materialErrorMessage } from '../materialFeedback'
 import { fieldLabelOf } from './businessCandidateDisplay'
 
-type Publication = Awaited<ReturnType<MaterialApplication['applyBomRows']>>
+type Publication = Pick<
+  Awaited<ReturnType<MaterialApplication['applyBomRows']>>,
+  'drafted' | 'selected' | 'retained' | 'blocked' | 'exhausted' | 'failed' | 'firstReason'
+>
+export function publicationSummary({
+  drafted,
+  selected,
+  retained,
+  blocked,
+  exhausted,
+  failed,
+  firstReason
+}: Publication): Publication {
+  return { drafted, selected, retained, blocked, exhausted, failed, firstReason }
+}
 
 export function pendingReason({ reason, field }: BomRowReason): string {
   const label = field === 'power' ? t('materials.rated-power') : field && fieldLabelOf(field)
@@ -114,7 +129,7 @@ export function stoppedNotice(stopped: string, count: number): string {
         ? t('materials.batch-failed')
         : stopped === 'context-changed-rerun-required'
           ? t('materials.matching-settings-changed-run-matching-again')
-          : stopped
+          : materialErrorMessage(stopped)
   return t('materials.automatic-selection-stopped-unprocessed', {
     count: String(count),
     cause: String(cause)

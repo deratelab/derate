@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -15,7 +15,8 @@ import {
   defaultAutoRecommendationManufacturerConfig,
   type AutoRecommendationConfig,
   type AutoRecommendationManufacturerConfig,
-  type AutoRecommendationMode
+  type AutoRecommendationMode,
+  type AutoRecommendationSource
 } from '@/features/materials/part-number/auto-recommendation-preferences'
 import { getCatalogApplication } from '@/features/catalog'
 import type { AutoRecommendationNamespace } from '@/features/materials/part-number/auto-recommendation-preferences'
@@ -31,6 +32,11 @@ defineOptions({ name: 'ManufacturerPreferences' })
 
 const settingsStore = useDesktopSettingsStoreWithOut()
 const categories = ['resistor', 'mlcc', 'inductor'] as const
+const sourceKeys: Readonly<Record<AutoRecommendationSource, PlainLocaleMessageKey>> = {
+  catalog: 'materials.source-local-catalog',
+  bundled: 'materials.source-bundled-reference',
+  rules: 'settings.preference-source-rules'
+}
 type Category = (typeof categories)[number]
 
 const preferenceEntries = ref<readonly PartDatabaseEntry[]>([])
@@ -297,7 +303,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
         >
           <div class="mp-manufacturer-title">
             <strong>{{ option.label }}</strong>
-            <span class="mp-source">{{ option.sourceLabel }}</span>
+            <span class="mp-source">{{ t(sourceKeys[option.sourceKind]) }}</span>
           </div>
 
           <el-radio-group

@@ -1,3 +1,4 @@
+import { materialErrorMessage, materialRawError } from './materialFeedback'
 import { categoryText } from './materialPresentation'
 import { t } from '@/composables/useLocale'
 import { clearStoredRecentInputs, recordRecentInput } from './recentInputs'
@@ -103,7 +104,7 @@ export function useSelectionDrafts(
   function formSummary(category: PartCategory): string {
     const form = forms[category]
     if (category === 'resistor')
-      return [form.resistance, form.pkg, form.tolerance, form.power, form.voltage]
+      return [form.resistance, form.pkg, form.tolerance, form.power, form.voltage, form.series]
         .filter(Boolean)
         .join(' ')
     if (category === 'mlcc')
@@ -140,7 +141,11 @@ export function useSelectionDrafts(
         )
       } catch (reason) {
         if (reason === 'cancel' || reason === 'close') return
-        ElMessage.error(t('materials.confirm-input-replacement-failed', { reason: String(reason) }))
+        ElMessage.error(
+          t('materials.confirm-input-replacement-failed', {
+            reason: materialErrorMessage(materialRawError(reason))
+          })
+        )
         return
       }
     }

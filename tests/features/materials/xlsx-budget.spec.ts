@@ -14,8 +14,8 @@ describe('XLSX decoded business limits and physical coordinates', () => {
     const offset = workbookFromXml('AA30000:AB30001', '<row r="30000"><c r="AA30000" t="str"><v>MPN</v></c><c r="AB30000" t="str"><v>Value</v></c></row><row r="30001"><c r="AA30001" t="str"><v>fixture</v></c><c r="AB30001"><v>0</v></c></row>')
     const parsed = await parseImport(offset, 'xlsx')
     expect(parsed.rows[0]).toMatchObject({rowNumber:30001,cells:[{column:0,sourceColumn:27,rawValue:'fixture'},{column:1,sourceColumn:28,rawValue:0}]})
-    await expect(parseImport(workbookFromXml('A1:B20001', '<row r="1"><c r="A1"><v>1</v></c></row><row r="20001"><c r="B20001"><v>2</v></c></row>'), 'xlsx')).rejects.toThrow('file-shape-limit')
-    await expect(parseImport(workbookFromXml('A1:IV1000', '<row r="1"><c r="A1"><v>1</v></c></row><row r="1000"><c r="IV1000"><v>2</v></c></row>'), 'xlsx')).rejects.toThrow('file-shape-limit')
+    await expect(parseImport(workbookFromXml('A1:B20001', '<row r="1"><c r="A1"><v>1</v></c></row><row r="20001"><c r="B20001"><v>2</v></c></row>'), 'xlsx')).rejects.toThrow('file-shape-limit:rows')
+    await expect(parseImport(workbookFromXml('A1:IV1000', '<row r="1"><c r="A1"><v>1</v></c></row><row r="1000"><c r="IV1000"><v>2</v></c></row>'), 'xlsx')).rejects.toThrow('file-shape-limit:cells')
   })
   it('refuses a worksheet with omitted row and cell coordinates rather than guessing physical positions', async () => {
     const bytes = workbookFromXml('A1:A2', '<row><c t="str"><v>MPN</v></c></row><row><c t="str"><v>fixture</v></c></row>')

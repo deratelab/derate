@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 import type { CandidateGroupKey } from '@/features/materials/candidate-display'
 import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import { formatCatalogUserError } from '@/features/catalog-records/read'
+import { candidateReadFeedback } from './materialFeedback'
 import type { RuleCategory as PartCategory } from '@/domain/part-number'
 import { isDefaultChecked, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import { createCandidateGroupView, type CategoryRunKind, type UiRun } from './panels/ui-run'
@@ -132,13 +132,15 @@ export function useCandidateRuns({
     const run = getActiveRun()
     if (!run) return
     const revision = ++run.pageRevision
+    const feedback = candidateReadFeedback(error, run.view.id)
     try {
       const facts = await application.opaquePage(run.rowId, offset)
       if (getActiveRun() !== run || revision !== run.pageRevision) return
+      feedback.succeeded()
       publishPage(run, { ...run, opaqueFacts: facts, opaqueOffset: offset })
     } catch (reason) {
       if (getActiveRun() === run && revision === run.pageRevision) {
-        error.value = formatCatalogUserError(reason)
+        feedback.failed(reason)
       }
     }
   }
@@ -243,7 +245,7 @@ export function useCandidateRuns({
       }
       if (needed.size) throw new Error('selected-candidate-unavailable')
       if (!selected.size) {
-        ElMessage.warning('请先勾选候选')
+        ElMessage.warning(t('materials.select-candidates-first'))
         return
       }
       for (const row of selected.values()) {
@@ -257,7 +259,8 @@ export function useCandidateRuns({
         )
       }
       if (!isCurrent()) return
-      notice.value = t('materials.added-selection-count', { count: String(selected.size) })
+      const count = String(selected.size)
+      notice.value = () => t('materials.added-selection-count', { count })
     })
   }
 
@@ -273,7 +276,8 @@ export function useCandidateRuns({
         () => assertDisplayedRun(run)
       )
       if (!isCurrent()) return
-      notice.value = t('materials.added') + row.decision.fact.entry.partNumber
+      const partNumber = row.decision.fact.entry.partNumber
+      notice.value = () => t('materials.added') + partNumber
     })
   }
 

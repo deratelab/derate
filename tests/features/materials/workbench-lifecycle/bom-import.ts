@@ -1,6 +1,10 @@
 import { it, expect, vi } from 'vitest'
 import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { setLocale } from '@/composables/useLocale'
+import {
+  hasSafeErrorDiagnostic,
+  materialErrorMessage
+} from '@/views/tools/part-number/materialFeedback'
 import { getMaterialService } from '@/features/materials/application-service'
 import { exportTable, parseImport, type ImportedSheet } from '@/features/materials/files/parser'
 import { materialSessionView } from '@/views/tools/part-number/sessionView'
@@ -277,7 +281,7 @@ export function bomImportCases(): void {
     })
     await page.get('[data-testid="material-tab-bom"]').trigger('click')
     await flushPromises()
-    const open = () => page.get('[data-testid="material-view-bom"] .bom-upload').trigger('click')
+    const open = () => page.get('[data-testid="material-view-bom"] [data-testid="bom-select-file"]').trigger('click')
     const dialog = () => document.body.querySelector('[data-testid="bom-import-form"]')
     const buttons = () =>
       document.body.querySelectorAll<HTMLButtonElement>(
@@ -295,6 +299,9 @@ export function bomImportCases(): void {
     await vi.waitFor(() => expect(dialog()?.querySelectorAll('select')).toHaveLength(2))
     const first = dialog()?.querySelector('select')
     if (!first) throw new Error('missing column role control')
+    dialog()?.querySelector<HTMLButtonElement>('[data-testid="locate-column-conflict"]')?.click()
+    expect(document.activeElement).toBe(first)
+    expect(first.getAttribute('aria-invalid')).toBe('true')
     first.value = 'unknown'
     first.dispatchEvent(new Event('change', { bubbles: true }))
     await vi.waitFor(() => expect(buttons()?.[1].disabled).toBe(false))
@@ -385,6 +392,51 @@ export function bomImportCases(): void {
     expect(options(rows[0].id)).toEqual([])
     auto.mockRestore()
   }, 15000)
+
+  it('retries BOM options without clearing another row or a newer failure', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const sheet = await parseImport(new TextEncoder().encode('Reference,Value\nR1,10k\nR2,1k'), 'csv')
+    const ids = await service.application.importSheet({
+      id: 'retry-options', name: 'rows.csv', sha256: 'd'.repeat(64), format: 'csv', evidence: {}
+    }, sheet, 'resistor')
+    mocks.computation.run.mockImplementation(async run => ({
+      ...completedView(), id: run.id, availableCount: 1, totalCount: 1
+    }))
+    for (const id of ids) await service.application.runRow(id)
+    await flushPromises()
+    const open = async (id: string) => {
+      bom.vm.$emit('open-options', id)
+      await flushPromises()
+    }
+    const failure = '当前计算已失效或未完成'
+    const read = vi.spyOn(service.application, 'page')
+      .mockRejectedValueOnce(new Error('business-worker-failed')).mockResolvedValue([])
+    try {
+      await open(ids[0])
+      expect(bom.text()).toContain(failure)
+      await open(ids[1])
+      expect(bom.text()).toContain(failure)
+      await open(ids[0])
+      expect(bom.text()).not.toContain(failure)
+      expect(read).toHaveBeenCalledTimes(3)
+      bom.vm.$emit('visible-rows', [ids[0]])
+      read.mockRejectedValueOnce(new Error('business-worker-failed'))
+      await open(ids[0])
+      expect(bom.text()).toContain(failure)
+      const held = deferred<[]>()
+      read.mockReturnValueOnce(held.promise)
+      await open(ids[0])
+      const view = materialSessionView(service.workspace)
+      view.bomError.value = 'file-header-ambiguous'
+      held.resolve([])
+      await flushPromises()
+      expect(view.bomError.value).toBe('file-header-ambiguous')
+    } finally {
+      read.mockRestore()
+    }
+  })
 
   it('does not read empty BOM pools and fences an opened row response when the session clears',async()=>{
     const page=await mountPage()
@@ -606,6 +658,59 @@ export function bomImportCases(): void {
     choose.mockRestore()
   })
 
+
+  it('keeps format-specific errors safe and reactive across locale changes, and clears them on a successful retry', async () => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const chooser = vi.spyOn(service.files, 'choose')
+      .mockRejectedValueOnce(new Error('file-header-ambiguous'))
+      .mockRejectedValueOnce(new Error('file-shape-limit:columns'))
+      .mockRejectedValueOnce(new Error('JoinError: /home/example/private/secret-bom.xlsx USER-SECRET'))
+      .mockResolvedValueOnce(await fileResult())
+    try {
+      const text = () => bom.text()
+      bom.vm.$emit('import-file', null)
+      await flushPromises()
+      expect(text()).toContain('表头')
+      expect(text()).toContain('物理')
+      expect(text()).not.toContain('file-header-ambiguous')
+      setLocale('en-US')
+      await flushPromises()
+      expect(text()).toContain('physical header row')
+      expect(text()).not.toContain('表头')
+      expect(service.workspace.current.rows).toHaveLength(0)
+
+      bom.vm.$emit('import-file', null)
+      await flushPromises()
+      expect(text()).toContain('256')
+      expect(text()).toContain('columns')
+      expect(text()).not.toContain('file-shape-limit')
+      bom.vm.$emit('import-file', null)
+      await flushPromises()
+      expect(text()).not.toContain('/home/example')
+      expect(text()).not.toContain('USER-SECRET')
+      const diagnostic = bom.find('[data-testid="material-error-diagnostic"]')
+      expect(diagnostic.exists()).toBe(true)
+      expect(diagnostic.text()).not.toContain('secret-bom.xlsx')
+      expect(diagnostic.text()).toContain('BOM')
+      expect(diagnostic.text()).toContain('retry')
+
+      bom.vm.$emit('import-file', null)
+      await flushPromises()
+      expect(service.workspace.current.rows).toHaveLength(1)
+      expect(text()).toContain('Rows imported 1')
+      expect(bom.find('[data-testid="material-error-diagnostic"]').exists()).toBe(false)
+      setLocale('zh-CN')
+      await flushPromises()
+      expect(text()).toContain('已导入 1 行')
+      expect(service.workspace.current.rows).toHaveLength(1)
+    } finally {
+      setLocale('zh-CN')
+      chooser.mockRestore()
+    }
+  })
+
   it('clears a failed import on success and reports picker cancellation without changing rows', async () => {
     const page = await mountPage()
     const bom = await openBomFiles(page)
@@ -617,11 +722,13 @@ export function bomImportCases(): void {
       .mockResolvedValueOnce(null)
     bom.vm.$emit('import-file', null)
     await flushPromises()
-    expect(page.text()).toContain('file-delimited-invalid')
+    expect(page.text()).toContain('分隔文本格式无效')
+    expect(page.text()).not.toContain('file-delimited-invalid')
     expect(service.workspace.current.rows).toHaveLength(0)
     bom.vm.$emit('import-file', null)
     await flushPromises()
     expect(page.text()).toContain('已导入 1 行')
+    expect(page.text()).not.toContain('分隔文本格式无效')
     expect(page.text()).not.toContain('file-delimited-invalid')
     const before = service.workspace.current
     bom.vm.$emit('import-file', null)
@@ -754,11 +861,55 @@ export function bomImportCases(): void {
     const listener = mocks.listen.mock.calls[0][1] as (event: {
       payload: { error: string }
     }) => void
-    listener({ payload: { error: 'drop-file-limit' } })
+    listener({ payload: { error: 'file-drop-limit' } })
     await flushPromises()
-    expect(page.text()).toContain('drop-file-limit')
+    expect(page.text()).toContain('每次请只拖入一个文件')
+    expect(page.text()).not.toContain('24 MiB')
+    expect(page.text()).not.toContain('file-drop-limit')
     expect(page.text()).not.toContain('old-import')
     expect(page.text()).not.toContain('old-export')
+    setLocale('en-US')
+    await flushPromises()
+    try {
+      expect(page.text()).toContain('Drop one file at a time')
+      expect(page.text()).not.toContain('24 MiB')
+      expect(page.text()).not.toContain('file-drop-limit')
+      expect(page.find('[data-testid="material-error-diagnostic"]').exists()).toBe(false)
+    } finally {
+      setLocale('zh-CN')
+    }
+  })
+
+  it('maps real business, protocol, drop-limit and native file IO codes bilingually without unknown fallback', () => {
+    const cases: ReadonlyArray<readonly [string, RegExp, RegExp]> = [
+      ['file-drop-limit', /只拖入一个文件/, /one file at a time/],
+      ['target-rule-unsupported', /暂未匹配到支持规则或器件库记录/, /not recognized by current rules or catalog records/],
+      ['parse-unsupported', /无法解析/, /could not be parsed/],
+      ['manual-input-invalid', /输入格式无效/, /Input format is invalid/],
+      ['row-input-unsupported', /缺少可匹配的输入内容/, /no matchable input/],
+      ['file-frame-limit', /24 MiB/, /24 MiB/],
+      ['file-frame-invalid', /无法读取或保存文件/, /Could not read or save/],
+      ['file-metadata-invalid', /无法读取或保存文件/, /Could not read or save/],
+      ['file-protocol-invalid', /无法读取或保存文件/, /Could not read or save/],
+      ['file-read-failed', /无法读取或保存文件/, /Could not read or save/],
+      ['file-write-failed', /无法读取或保存文件/, /Could not read or save/]
+    ]
+    try {
+      for (const [code, zh, en] of cases) {
+        expect(hasSafeErrorDiagnostic(code)).toBe(false)
+        setLocale('zh-CN')
+        const zhText = materialErrorMessage(code)
+        expect(zhText).toMatch(zh)
+        expect(zhText).not.toContain(code)
+        setLocale('en-US')
+        const enText = materialErrorMessage(code)
+        expect(enText).toMatch(en)
+        expect(enText).not.toContain(code)
+      }
+      expect(hasSafeErrorDiagnostic('drop-file-limit')).toBe(true)
+    } finally {
+      setLocale('zh-CN')
+    }
   })
 
   it('shows the missing field on the affected BOM row and clears it on a fresh decision', async () => {
@@ -968,6 +1119,61 @@ export function bomImportCases(): void {
     }
   })
 
+  it('collapses only after successful matching with no newer draft, preserving the exact submitted text', async () => {
+    const page = await mountPage()
+    await openBomFiles(page)
+    const view = materialSessionView(getMaterialService().workspace)
+    const textarea = () => page.get<HTMLTextAreaElement>('textarea[aria-label="BOM 文本输入"]')
+    const submit = () =>
+      page
+        .findAll('button')
+        .find((button) => button.text() === '批量匹配')!
+        .trigger('click')
+    mocks.computation.run.mockImplementation(async (run) => ({ ...completedView(), id: run.id }))
+    await textarea().setValue('  1kΩ 0603  ')
+    await submit()
+    await vi.waitFor(() => expect(view.activeActions.value).toBe(0))
+    expect(view.bomDraft.inputCollapsed).toBe(true)
+    expect(view.bomDraft.text).toBe('  1kΩ 0603  ')
+    await getMaterialService().application.clear()
+    expect(view.bomDraft.inputCollapsed).toBe(false)
+    expect(view.bomDraft.text).toBe('')
+    const gate = deferred<void>()
+    mocks.computation.run.mockImplementationOnce(async (run) => {
+      await gate.promise
+      return { ...completedView(), id: run.id }
+    })
+    await textarea().setValue('2kΩ 0603')
+    await submit()
+    await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(2))
+    await textarea().setValue('New draft, exact text')
+    gate.resolve()
+    await vi.waitFor(() => expect(view.activeActions.value).toBe(0))
+    expect(view.bomDraft.inputCollapsed).toBe(false)
+    expect(view.bomDraft.text).toBe('New draft, exact text')
+    mocks.computation.run.mockRejectedValueOnce(new Error('synthetic failed'))
+    await submit()
+    await vi.waitFor(() => expect(view.activeActions.value).toBe(0))
+    expect(view.bomDraft.inputCollapsed).toBe(false)
+    expect(view.bomDraft.text).toBe('New draft, exact text')
+    const cancelled = deferred<void>()
+    mocks.computation.run.mockImplementationOnce(async (run) => {
+      await cancelled.promise
+      return { ...completedView(), id: run.id }
+    })
+    await textarea().setValue('3kΩ 0603')
+    await submit()
+    const service = getMaterialService()
+    await vi.waitFor(() => expect(service.workspace.current.jobs.some(job => job.state === 'running')).toBe(true))
+    const running = service.workspace.current.jobs.find(job => job.state === 'running')!
+    service.application.cancel(running.rowIds[0])
+    cancelled.resolve()
+    await vi.waitFor(() => expect(view.activeActions.value).toBe(0))
+    expect(view.bomDraft.inputCollapsed).toBe(false)
+    expect(view.bomDraft.text).toBe('3kΩ 0603')
+    expect(service.workspace.current.jobs.at(-1)?.state).toBe('cancelled')
+  })
+
   it('keeps the current file cancel feedback when an older BOM batch finishes its business work', async () => {
     const page = await mountPage()
     const bom = await openBomFiles(page)
@@ -985,7 +1191,7 @@ export function bomImportCases(): void {
       .trigger('click')
     await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(1))
     // The real upload control stays available while the batch is running.
-    await page.find('.bom-upload[role="button"]').trigger('click')
+    await page.find('[data-testid="bom-select-file"]').trigger('click')
     await flushPromises()
     expect(bom.text()).toContain('已取消导入')
     gate.resolve()

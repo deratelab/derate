@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { t } from '@/composables/useLocale'
 import { roleChoices, type BomImportRequest, type BomImportLayout } from './bomImportDialogs'
 import {
@@ -23,6 +23,10 @@ watch(
     for (const key of Object.keys(roles)) delete roles[Number(key)]
   }
 )
+const form = ref<HTMLFormElement>()
+function focusConflict() {
+  form.value?.querySelector<HTMLSelectElement>('select[aria-invalid="true"]')?.focus()
+}
 const conflicts = computed(() =>
   props.request?.stage === 'columns' ? conflictingBomColumns(props.request.columns, roles) : []
 )
@@ -81,6 +85,7 @@ function submit() {
   >
     <form
       v-if="request"
+      ref="form"
       data-testid="bom-import-form"
       class="bom-import-form"
       @submit.prevent="submit"
@@ -126,9 +131,16 @@ function submit() {
         <p v-if="request.columns.some((column) => column.requiresConfirmation)" role="status">{{
           t('materials.comment-role-confirmation')
         }}</p>
-        <p v-if="conflicts.length" role="alert" data-testid="bom-import-column-conflict">{{
-          t('materials.import-duplicate-column-role', { columns: conflictText })
-        }}</p>
+        <p v-if="conflicts.length" role="alert" data-testid="bom-import-column-conflict"
+          >{{ t('materials.import-duplicate-column-role', { columns: conflictText }) }}
+          <el-button
+            text
+            size="small"
+            data-testid="locate-column-conflict"
+            @click="focusConflict"
+            >{{ t('materials.feedback-locate-conflict') }}</el-button
+          ></p
+        >
         <label v-for="column in request.columns" :key="column.index">
           {{
             t('materials.import-column-sample', {

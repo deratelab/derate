@@ -78,7 +78,9 @@ type Histogram = Map<number, number>
 type DelimitedFailure =
   | 'file-delimited-invalid'
   | 'file-text-limit'
-  | 'file-shape-limit'
+  | 'file-shape-limit:rows'
+  | 'file-shape-limit:columns'
+  | 'file-shape-limit:cells'
   | 'file-header-invalid'
   | 'file-header-ambiguous'
 
@@ -138,7 +140,7 @@ function scanDelimited(text: string, separator: string, probe: boolean, headerRo
     if (!legalDelimitedText(value, length)) fail('file-text-limit')
     rowNonEmpty ||= value.trim() !== '' || truncatedNonEmpty
     columns++
-    if (columns > FILE_LIMITS.columns) fail('file-shape-limit')
+    if (columns > FILE_LIMITS.columns) fail('file-shape-limit:columns')
     if (captureRow() && columns <= FILE_LIMITS.columns) row.push(value)
     value = ''
     length = 0
@@ -158,8 +160,8 @@ function scanDelimited(text: string, separator: string, probe: boolean, headerRo
     }
     rowCount++
     maxColumns = Math.max(maxColumns, columns)
-    if (rowCount > FILE_LIMITS.rows || rowCount * maxColumns > FILE_LIMITS.cells)
-      fail('file-shape-limit')
+    if (rowCount > FILE_LIMITS.rows) fail('file-shape-limit:rows')
+    if (rowCount * maxColumns > FILE_LIMITS.cells) fail('file-shape-limit:cells')
     row = []
     columns = 0
     rowNonEmpty = false

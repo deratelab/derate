@@ -171,3 +171,84 @@ it('distinguishes chosen candidate identity objects, current fallback and stale 
     w.unmount()
   }
 })
+
+it('keeps the drop surface noninteractive, with separately focusable file picker and one help entry', async () => {
+  const { rows, draft } = fixture()
+  const w = mount(BomMatchPanel, {
+    props: { rows: rows.slice(0, 1), draft, candidateRun: null },
+    global: { plugins: [ElementPlus] }
+  })
+  try {
+    const surface = w.get('.bom-upload')
+    const textarea = surface.get('textarea')
+    const picker = surface.get('[data-testid=bom-select-file]')
+    expect(textarea.element.closest('button,[role=button]')).toBeNull()
+    expect(picker.element.tagName).toBe('BUTTON')
+    await picker.trigger('click')
+    expect(w.emitted('import-file')).toEqual([[null]])
+    expect(w.findAll('button').filter((b) => b.text() === '格式与示例')).toHaveLength(1)
+  } finally {
+    w.unmount()
+  }
+})
+
+it('counts pending and abnormal separately (including overlap) and preserves selected IDs across filters', async () => {
+  const { rows, draft } = fixture()
+  const w = mount(BomMatchPanel, {
+    props: { rows: [rows[0], rows[2], rows[100]], draft, candidateRun: null },
+    global: { plugins: [ElementPlus] }
+  })
+  try {
+    expect(w.get('[data-testid=bom-filter-all]').text()).toContain('3')
+    expect(w.get('[data-testid=bom-pending-only]').text()).toContain('2')
+    expect(w.get('[data-testid=bom-filter-abnormal]').text()).toContain('1')
+    expect(w.get('[data-testid=bom-filter-overlap]').text()).toContain('重叠')
+    await w.get('[data-testid=bom-filter-abnormal] input').setValue(true)
+    expect(w.findAll('[data-bom-issue-id]').map((e) => e.attributes('data-bom-issue-id'))).toEqual([
+      'row-2'
+    ])
+    expect(draft.selected).toEqual(['row-0'])
+    await w.get('[data-testid=bom-filter-all] input').setValue(true)
+    expect(w.findAll('[data-bom-issue-id]')).toHaveLength(3)
+  } finally {
+    w.unmount()
+  }
+})
+
+it('opens full row text dialog safely without window.CSS and omits empty metadata separators', async () => {
+  const { rows, draft } = fixture()
+  const sparse = {
+    ...rows[0],
+    id: 'row "special":0',
+    designator: '',
+    matchedDescription: '',
+    pendingReason: '',
+    status: 'verified'
+  }
+  const previousCss = globalThis.CSS
+  Reflect.deleteProperty(globalThis, 'CSS')
+  const w = mount(BomMatchPanel, {
+    attachTo: document.body,
+    props: { rows: [sparse], draft, candidateRun: null },
+    global: { plugins: [ElementPlus] }
+  })
+  try {
+    await flushPromises()
+    const dropdown = w.findComponent({ name: 'ElDropdown' })
+    dropdown.vm.$emit('command', 'text')
+    await flushPromises()
+    const raw = w.get('[data-testid="bom-full-raw"]')
+    expect(raw.text()).toBe(sparse.raw)
+    const paragraphs = w.findAll('.el-dialog p').map((node) => node.text().trim())
+    expect(paragraphs).toContain('#1')
+    expect(paragraphs).toContain('resistor')
+    expect(paragraphs).toContain('verified')
+    for (const text of paragraphs) {
+      expect(text.startsWith('·')).toBe(false)
+      expect(text.endsWith('·')).toBe(false)
+    }
+  } finally {
+    w.unmount()
+    if (previousCss !== undefined) globalThis.CSS = previousCss
+  }
+})

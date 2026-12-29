@@ -9,12 +9,16 @@ use crate::desktop::{
 };
 use serde_json::json;
 use std::{
-    fs::File,
+    path::Path,
     sync::{
         atomic::{AtomicBool, Ordering},
         Arc,
     },
 };
+
+fn write_export_file(path: &Path, bytes: &[u8]) -> Result<(), String> {
+    atomic_write(path, bytes).map_err(|_| "file-write-failed".to_string())
+}
 
 #[tauri::command]
 pub(crate) async fn material_file_choose(
@@ -41,12 +45,7 @@ pub(crate) async fn material_file_choose(
         else {
             return Ok(None);
         };
-        let name = path
-            .file_name()
-            .and_then(|name| name.to_str())
-            .ok_or("file-name-invalid")?
-            .to_string();
-        let file = File::open(path).map_err(|e| e.to_string())?;
+        let (file, name) = file_budget::open_import_file(&path)?;
         host.files
             .lock()
             .map_err(|_| "file-lock-failed")?
@@ -54,7 +53,7 @@ pub(crate) async fn material_file_choose(
             .map(Some)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|_| "file-read-failed".to_string())?
 }
 #[tauri::command]
 pub(crate) async fn material_file_consume(
@@ -100,7 +99,7 @@ pub(crate) async fn material_file_consume(
         response
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|_| "file-read-failed".to_string())?
 }
 #[tauri::command]
 pub(crate) fn material_file_cancel(
@@ -160,9 +159,28 @@ pub(crate) async fn material_file_export(
         if file_budget::extension(selected_name)? != format {
             return Err("file-format-unsupported".into());
         }
-        atomic_write(&path, &bytes).map_err(|e| e.to_string())?;
+        write_export_file(&path, &bytes)?;
         Ok(true)
     })
     .await
-    .map_err(|e| e.to_string())?
+    .map_err(|_| "file-write-failed".to_string())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{file_budget::open_import_file, write_export_file};
+
+    #[test]
+    fn native_file_io_errors_return_stable_codes_without_paths() {
+        let missing = std::env::temp_dir()
+            .join(format!("derate-missing-dir-{}", uuid::Uuid::new_v4()))
+            .join("secret-user-bom.xlsx");
+        let read_err = open_import_file(&missing).unwrap_err();
+        assert_eq!(read_err, "file-read-failed");
+        assert!(!read_err.contains("secret-user-bom"));
+
+        let write_err = write_export_file(&missing, b"payload").unwrap_err();
+        assert_eq!(write_err, "file-write-failed");
+        assert!(!write_err.contains("secret-user-bom"));
+    }
 }

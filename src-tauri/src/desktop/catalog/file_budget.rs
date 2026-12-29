@@ -5,6 +5,7 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Cursor, Read};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
@@ -19,6 +20,15 @@ const MAX_RESOURCE_CELLS: u64 = 500_000;
 // Raw XML token bytes may exceed decoded UTF-16 units for UTF-8, XML entities
 // and SpreadsheetML escapes. Keep a bounded token independent of the Worker limit.
 const MAX_XML_TOKEN_BYTES: usize = 256 * 1024;
+
+pub(in crate::desktop) fn open_import_file(path: &Path) -> Result<(File, String), String> {
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("file-name-invalid")?;
+    let file = File::open(path).map_err(|_| "file-read-failed")?;
+    Ok((file, name.to_owned()))
+}
 
 struct Grant {
     file: File,
@@ -51,7 +61,7 @@ impl FileGrants {
             return Err("file-grant-limit".into());
         }
         import_extension(&name, allow_tsv)?;
-        let metadata = file.metadata().map_err(|e| e.to_string())?;
+        let metadata = file.metadata().map_err(|_| "file-read-failed")?;
         if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES as u64 {
             return Err("file-limit".into());
         }
@@ -163,7 +173,7 @@ pub fn read_import(
     let mut buffer = [0u8; 8192];
     loop {
         check_cancel(cancel)?;
-        let count = file.read(&mut buffer).map_err(|e| e.to_string())?;
+        let count = file.read(&mut buffer).map_err(|_| "file-read-failed")?;
         if count == 0 {
             break;
         }
@@ -501,6 +511,19 @@ pub fn preflight_xlsx(bytes: &[u8], cancel: &AtomicBool) -> Result<Preflight, St
 mod tests {
     use super::*;
     use std::io::Write;
+    #[test]
+    fn unreadable_body_returns_a_stable_error() {
+        let path = std::env::temp_dir().join(format!("{}.csv", uuid::Uuid::new_v4()));
+        let write_only = File::options()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        let result = read_import(write_only, "parts.csv".into(), &AtomicBool::new(false));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(result.unwrap_err(), "file-read-failed");
+    }
+
     fn workbook(sheet: &str) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, value) in [

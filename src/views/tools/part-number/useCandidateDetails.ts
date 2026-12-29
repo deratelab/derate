@@ -42,7 +42,8 @@ export function useCandidateDetails({
 
   const detailCatalog = shallowRef<CatalogApplicationDetails | null>(null)
   const detailCatalogLoading = ref(false)
-  const detailCatalogError = ref('')
+  const detailErrorCode = shallowRef<unknown>('')
+  const detailCatalogError = computed(() => formatCatalogUserError(detailErrorCode.value))
   let detailCatalogRevision = 0
   let detailSourceRowId = ''
   async function loadDetailCatalog(offset = 0): Promise<void> {
@@ -52,7 +53,7 @@ export function useCandidateDetails({
     const rowId = detailSourceRowId
     const identity = candidate.identity
     detailCatalogLoading.value = true
-    detailCatalogError.value = ''
+    detailErrorCode.value = ''
     try {
       const page = await application.catalogDetails(rowId, identity, offset)
       if (
@@ -73,7 +74,7 @@ export function useCandidateDetails({
     } catch (reason) {
       if (revision === detailCatalogRevision) {
         detailCatalog.value = null
-        detailCatalogError.value = formatCatalogUserError(reason)
+        detailErrorCode.value = reason
       }
     } finally {
       if (revision === detailCatalogRevision) detailCatalogLoading.value = false
@@ -100,7 +101,7 @@ export function useCandidateDetails({
     detailDrawerOpen.value = !detailWide.value
     const revision = ++detailCatalogRevision
     detailCatalogLoading.value = true
-    detailCatalogError.value = ''
+    detailErrorCode.value = ''
     void readRetainedLocalCatalogDetail({
       generation,
       partKey: item.partKey,
@@ -138,7 +139,7 @@ export function useCandidateDetails({
       .catch((reason) => {
         if (revision === detailCatalogRevision && detailPower.value === item) {
           detailCatalog.value = null
-          detailCatalogError.value = formatCatalogUserError(reason)
+          detailErrorCode.value = reason
         }
       })
       .finally(() => {
@@ -150,7 +151,7 @@ export function useCandidateDetails({
     detailSourceRowId = ''
     detailCatalog.value = null
     detailCatalogLoading.value = false
-    detailCatalogError.value = ''
+    detailErrorCode.value = ''
     detailRow.value = null
     detailOpaque.value = null
     detailPower.value = null

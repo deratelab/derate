@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import MaterialErrorDiagnostic from './MaterialErrorDiagnostic.vue'
+import CommittedCriteria from './CommittedCriteria.vue'
+import { navigateMaterialRadioGroup } from './materialRadioGroup'
 import { t } from '@/composables/useLocale'
 
 /**
@@ -116,10 +119,12 @@ const props = withDefaults(
     form: SpecFormState
     run: UiRun | null
     submitted: string
+    draftChanged?: boolean
     recentQueries?: readonly CategoryRecentQuery[]
     allowBringBack?: boolean
     busy?: boolean
     error?: string
+    errorDiagnostic?: boolean
     catalogDegraded?: boolean
   }>(),
   {
@@ -202,6 +207,7 @@ function runRecent(item: CategoryRecentQuery): void {
         <div
           class="spec-category-group"
           role="radiogroup"
+          @keydown="navigateMaterialRadioGroup"
           :aria-label="t('materials.passive-components')"
         >
           <button
@@ -211,6 +217,7 @@ function runRecent(item: CategoryRecentQuery): void {
             role="radio"
             class="spec-cat-btn"
             :aria-checked="!activePower && category === item.id"
+            :tabindex="category === item.id ? 0 : -1"
             :data-testid="`spec-category-${item.id}`"
             @click="selectCategory(item.id)"
           >
@@ -302,10 +309,11 @@ function runRecent(item: CategoryRecentQuery): void {
                 {{ t('materials.add-to-selection-results') }}
               </el-button>
             </div>
-            <p class="results-request" data-testid="spec-source">
-              <span class="results-request-label">{{ t('materials.submitted-criteria') }}</span>
-              <span class="results-request-text">{{ submitted }}</span>
-            </p>
+            <CommittedCriteria
+              :submitted="submitted"
+              :changed="draftChanged ?? true"
+              testid="spec-source"
+            />
 
             <SpecUnderstandingDetails
               v-if="run.view.blocked"
@@ -397,6 +405,7 @@ function runRecent(item: CategoryRecentQuery): void {
       @previous-page="emit('previous-page')"
     />
     <p v-if="!activePower && error" class="panel-error" role="alert">{{ error }}</p>
+    <MaterialErrorDiagnostic v-if="error && errorDiagnostic" />
   </div>
 </template>
 
@@ -536,20 +545,6 @@ function runRecent(item: CategoryRecentQuery): void {
   margin-bottom: 10px;
   font-size: 13px;
   color: var(--el-text-color-secondary);
-}
-
-.results-request {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.results-request-text {
-  color: var(--el-text-color-regular);
-  word-break: break-all;
 }
 
 .empty-guide {

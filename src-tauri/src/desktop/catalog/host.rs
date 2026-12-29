@@ -3,7 +3,7 @@
 pub(crate) mod local_commands;
 use super::catalog_local::LocalPipeline;
 use super::error::{CatalogError, Result as CatalogResult};
-use super::file_budget::FileGrants;
+use super::file_budget::{open_import_file, FileGrants};
 use fs2::FileExt;
 use serde_json::json;
 use std::{
@@ -472,6 +472,18 @@ fn startup_message(reason: &str) -> &'static str {
     }
 }
 
+fn grant_dropped_file(files: &Mutex<FileGrants>, paths: &[PathBuf]) -> Result<String, String> {
+    // One drop opens one import. Reject a batch before granting any of its files.
+    let [path] = paths else {
+        return Err("file-drop-limit".into());
+    };
+    let (file, name) = open_import_file(path)?;
+    files
+        .lock()
+        .map_err(|_| "file-lock-failed")?
+        .grant(file, name, crate::desktop::MAIN_WINDOW)
+}
+
 pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
     let app_root = match validation_profile()? {
         Some(profile) => profile,
@@ -537,32 +549,14 @@ pub(crate) fn attach(app: &tauri::AppHandle) -> Result<Arc<Host>, String> {
                 if files_host.closing.load(Ordering::Acquire) {
                     return;
                 }
-                if paths.len() > 32 {
-                    let _ = emitter.emit("material-file-drop", json!({"error":"file-drop-limit"}));
+                if paths.is_empty() {
                     return;
                 }
-                for path in paths.iter().take(32) {
-                    let result = (|| {
-                        let name = path
-                            .file_name()
-                            .and_then(|value| value.to_str())
-                            .ok_or("file-name-invalid")?
-                            .to_string();
-                        let file = File::open(path).map_err(|e| e.to_string())?;
-                        files_host
-                            .files
-                            .lock()
-                            .map_err(|_| "file-lock-failed")?
-                            .grant(file, name, crate::desktop::MAIN_WINDOW)
-                    })();
-                    let _ = emitter.emit(
-                        "material-file-drop",
-                        match result {
-                            Ok(token) => json!({"token":token}),
-                            Err(error) => json!({"error":error}),
-                        },
-                    );
-                }
+                let payload = match grant_dropped_file(&files_host.files, paths) {
+                    Ok(token) => json!({"token":token}),
+                    Err(error) => json!({"error":error}),
+                };
+                let _ = emitter.emit("material-file-drop", payload);
             }
             tauri::WindowEvent::Destroyed => {
                 files_host.local.cancel_all();
@@ -617,6 +611,24 @@ fn validation_profile() -> Result<Option<PathBuf>, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn drop_rejects_multiple_files_before_opening_any_path() {
+        let files = Mutex::new(FileGrants::default());
+        let path = std::env::temp_dir().join(format!("{}.csv", uuid::Uuid::new_v4()));
+        for count in [2, 32, 33] {
+            assert_eq!(
+                grant_dropped_file(&files, &vec![path.clone(); count]).unwrap_err(),
+                "file-drop-limit"
+            );
+        }
+        std::fs::write(&path, b"Value\n10k").unwrap();
+        let token = grant_dropped_file(&files, std::slice::from_ref(&path)).unwrap();
+        let granted = files.lock().unwrap().take(&token, "main");
+        assert!(granted.is_ok());
+        drop(granted);
+        std::fs::remove_file(path).unwrap();
+    }
+
     #[test]
     fn isolated_profile_locks_then_reopens_without_reinstalling_seed() {
         let dir = std::env::temp_dir().join(format!("derate-profile-{}", uuid::Uuid::new_v4()));

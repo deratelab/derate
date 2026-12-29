@@ -323,7 +323,7 @@ test('locales: mounted language/theme switching, keyboard, search and BOM', asyn
     const bom = page.getByTestId('material-view-bom')
     const text = bom.getByRole('textbox', {name:'BOM 文本输入'})
     await text.fill('ORIGINAL-PART')
-    await bom.getByRole('button', {name:'查看示例'}).click()
+    await bom.getByRole('button', {name:'格式与示例'}).click()
     const example = page.locator('.bom-example-row').first()
     await example.waitFor()
     const sample = await example.innerText()

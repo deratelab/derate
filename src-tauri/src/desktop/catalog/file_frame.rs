@@ -4,7 +4,7 @@ use serde_json::Value;
 const MAGIC: &[u8; 4] = b"PBF1";
 const MAX_META: usize = 8192;
 pub fn encode(metadata: &Value, bytes: Vec<u8>) -> Result<Vec<u8>, String> {
-    let metadata = serde_json::to_vec(metadata).map_err(|e| e.to_string())?;
+    let metadata = serde_json::to_vec(metadata).map_err(|_| "file-metadata-invalid")?;
     if metadata.len() > MAX_META || bytes.len() > MAX_FILE_BYTES {
         return Err("file-frame-limit".into());
     }

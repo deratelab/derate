@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import MaterialErrorDiagnostic from './panels/MaterialErrorDiagnostic.vue'
+import { computed, watch } from 'vue'
 import { t } from '@/composables/useLocale'
-import { categoryText } from './materialPresentation'
 import SmartSelectionPanel from './panels/SmartSelectionPanel.vue'
+import OpaqueCatalogResults from './panels/OpaqueCatalogResults.vue'
 import CategorySelectionPanel from './panels/CategorySelectionPanel.vue'
 import BomMatchPanel from './panels/BomMatchPanel.vue'
 import BomImportDialog from './BomImportDialog.vue'
@@ -10,8 +11,6 @@ import CandidateDetails from './panels/CandidateDetails.vue'
 import SelectionResultPanel from './panels/SelectionResultPanel.vue'
 import DisplaySettingsStatus from './panels/DisplaySettingsStatus.vue'
 import FeedbackDialog from '@/features/settings/FeedbackDialog.vue'
-import { canonicalManufacturerName } from '@/domain/part-number'
-import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import { usePartSelectionWorkspace } from './usePartSelectionWorkspace'
 defineOptions({ name: 'PartSelectionTool' })
 const {
@@ -91,6 +90,7 @@ const {
   activeSmartHasChecked,
   activeSpecRun,
   activeSpecSubmitted,
+  activeSpecDraftChanged,
   activeSpecRawError,
   currentUiRun,
   recommendationChanged,
@@ -116,7 +116,9 @@ const {
   catalogActionError,
   hasCatalogAlert,
   displayActionError,
+  hasSafeErrorDiagnostic,
   displayError,
+  error,
   workspaceStatus,
   openSmartMissingSpecFeedback,
   addBomCandidate,
@@ -126,6 +128,10 @@ const {
   setSmartFuzzyCategory,
   setSmartParseCategory
 } = usePartSelectionWorkspace()
+const bomDetail = computed(() => mainMode.value === 'bom' && Boolean(bomCandidateRun.value))
+watch(bomDetail, (active, previous) => {
+  if (active || previous) closeDetail()
+})
 const detailPanelProps = computed(() => ({
   catalogDetails: detailCatalog.value,
   catalogLoading: detailCatalogLoading.value,
@@ -207,6 +213,9 @@ const detailPanelProps = computed(() => ({
       <p v-if="displayError && !resultDrawerVisible" class="ps-feedback-danger" role="alert">{{
         displayError
       }}</p>
+      <MaterialErrorDiagnostic
+        v-if="displayError && !resultDrawerVisible && hasSafeErrorDiagnostic(error)"
+      />
       <DisplaySettingsStatus />
       <p
         v-if="recommendationChanged"
@@ -302,77 +311,17 @@ const detailPanelProps = computed(() => ({
       </button>
     </nav>
 
-    <div class="ps-body" :class="{ 'ps-body--with-details': detailOpen && detailWide }">
+    <div
+      class="ps-body"
+      :class="{ 'ps-body--with-details': detailOpen && detailWide && !bomDetail }"
+    >
       <div class="ps-main">
-        <section
-          v-if="currentUiRun?.view.opaqueCount"
-          class="ps-opaque"
-          data-testid="opaque-catalog-results"
-        >
-          <div class="ps-opaque-head">
-            <h3
-              >{{ t('materials.verified-catalog-records-identity-and-evidence-only') }} ·
-              {{ currentUiRun.view.opaqueCount }} {{ t('materials.items') }}</h3
-            >
-            <p>{{
-              t(
-                'materials.this-category-displays-identity-parameters-and-manufacturer-evidence-only-it'
-              )
-            }}</p>
-          </div>
-          <div class="ps-opaque-list">
-            <div
-              v-for="fact in currentUiRun.opaqueFacts"
-              :key="fact.identity"
-              class="ps-opaque-item"
-              data-testid="opaque-catalog-item"
-            >
-              <div class="ps-opaque-main">
-                <div class="ps-opaque-identity">
-                  <span class="ps-opaque-mpn">{{ fact.entry.partNumber }}</span>
-                  <el-tag size="small" type="info">
-                    {{ categoryText(fact.entry.category) }}
-                  </el-tag>
-                  <span class="ps-opaque-mfr">
-                    {{ canonicalManufacturerName(fact.entry.manufacturer, fact.entry.category) }}
-                  </span>
-                </div>
-                <div
-                  v-if="buildEntrySummary(fact.entry)"
-                  class="ps-opaque-summary"
-                  data-testid="opaque-summary"
-                >
-                  {{ buildEntrySummary(fact.entry) }}
-                </div>
-              </div>
-              <el-button
-                size="small"
-                type="primary"
-                link
-                data-testid="opaque-detail-btn"
-                @click="openOpaqueDetail(fact)"
-                >{{ t('materials.view-read-only-record') }}</el-button
-              >
-            </div>
-          </div>
-          <div v-if="currentUiRun.view.opaqueCount > 20" class="ps-opaque-paging">
-            <el-button
-              size="small"
-              :disabled="!currentUiRun.opaqueOffset"
-              @click="pageOpaque(Math.max(0, (currentUiRun!.opaqueOffset ?? 0) - 20))"
-              >{{ t('materials.previous-reference-records') }}</el-button
-            >
-            <el-button
-              size="small"
-              :disabled="
-                (currentUiRun.opaqueOffset ?? 0) + (currentUiRun.opaqueFacts?.length ?? 0) >=
-                currentUiRun.view.opaqueCount
-              "
-              @click="pageOpaque((currentUiRun!.opaqueOffset ?? 0) + 20)"
-              >{{ t('materials.next-reference-records') }}</el-button
-            >
-          </div>
-        </section>
+        <OpaqueCatalogResults
+          v-if="mainMode !== 'smart' && currentUiRun?.view.opaqueCount"
+          :run="currentUiRun"
+          @detail="openOpaqueDetail"
+          @page="pageOpaque"
+        />
         <section
           v-if="visitedPages.smart"
           v-show="mainMode === 'smart'"
@@ -397,6 +346,7 @@ const detailPanelProps = computed(() => ({
             :has-previous="activeSmartRun?.hasPrevious ?? false"
             :busy="busy"
             :error="displayActionError(activeSmartRawError)"
+            :error-diagnostic="hasSafeErrorDiagnostic(activeSmartRawError)"
             :catalog-degraded="hasCatalogAlert"
             @update:intent="setSmartIntent"
             @update:fuzzy-category="setSmartFuzzyCategory"
@@ -413,7 +363,16 @@ const detailPanelProps = computed(() => ({
             @group-page="(key, page) => pageGroupRun(activeSmartRun, key, page)"
             @enter-category="enterCategory"
             @feedback-missing-spec="openSmartMissingSpecFeedback"
-          />
+          >
+            <template #after-input>
+              <OpaqueCatalogResults
+                v-if="mainMode === 'smart' && activeSmartRun?.view.opaqueCount"
+                :run="activeSmartRun"
+                @detail="openOpaqueDetail"
+                @page="pageOpaque"
+              />
+            </template>
+          </SmartSelectionPanel>
         </section>
 
         <section
@@ -428,10 +387,12 @@ const detailPanelProps = computed(() => ({
             :power-items="powerItems"
             :run="activeSpecRun"
             :submitted="activeSpecSubmitted"
+            :draft-changed="activeSpecDraftChanged"
             :recent-queries="categoryDrafts[activeSpecCategory].recentQueries"
             :allow-bring-back="activeLinkageSession?.category === activeSpecCategory"
             :busy="busy"
             :error="displayActionError(activeSpecRawError)"
+            :error-diagnostic="hasSafeErrorDiagnostic(activeSpecRawError)"
             :catalog-degraded="hasCatalogAlert"
             @select-category="selectSpecCategory"
             @field="(key, value) => (forms[activeSpecCategory][key] = value)"
@@ -473,9 +434,11 @@ const detailPanelProps = computed(() => ({
             :rows="bomRows"
             :candidate-run="bomCandidateRun"
             :candidate-row-id="bomCandidateRowId"
+            :detail-open="bomDetail && detailOpen"
             :candidate-options="bomOptionsView"
             :busy="busy"
             :error="displayActionError(bomError)"
+            :error-diagnostic="hasSafeErrorDiagnostic(bomError)"
             :notice="bomNotice"
             @visible-rows="setVisibleBomRows"
             @open-options="openBomOptions"
@@ -494,17 +457,22 @@ const detailPanelProps = computed(() => ({
             @add="addBomCandidate"
             @detail="openDetail"
             @close-candidates="closeBomCandidates"
+            @close-detail="closeDetail"
             @toggle="toggleCandidate(bomCandidateRun, $event)"
             @next-page="bomCandidateRun && pageRun(bomCandidateRun, bomCandidateRun.offset + 20)"
             @previous-page="
               bomCandidateRun && pageRun(bomCandidateRun, bomCandidateRun.offset - 20)
             "
-          />
+          >
+            <template #candidate-detail>
+              <CandidateDetails v-bind="detailPanelProps" @catalog-page="loadDetailCatalog" />
+            </template>
+          </BomMatchPanel>
         </section>
       </div>
 
       <aside
-        v-if="detailOpen && detailWide"
+        v-if="detailOpen && detailWide && !bomDetail"
         class="ps-details"
         data-testid="details-aside"
         :aria-label="t('materials.candidate-details')"
@@ -541,6 +509,10 @@ const detailPanelProps = computed(() => ({
         data-testid="selection-output-error"
         >{{ displayError }}</p
       >
+      <MaterialErrorDiagnostic
+        context="selection"
+        v-if="displayError && hasSafeErrorDiagnostic(error)"
+      />
       <SelectionResultPanel
         :document="document"
         :visible-columns="resultColumnKeys"
@@ -555,6 +527,7 @@ const detailPanelProps = computed(() => ({
     </el-drawer>
 
     <el-drawer
+      v-if="!bomDetail"
       v-model="detailDrawerOpen"
       :title="t('materials.candidate-details')"
       size="460px"
@@ -801,85 +774,6 @@ const detailPanelProps = computed(() => ({
   border: 1px solid var(--tool-wb-border);
   border-radius: var(--tool-radius-card);
   box-shadow: var(--tool-wb-shadow-raised);
-}
-
-.ps-opaque {
-  display: flex;
-  padding: 12px;
-  margin-bottom: 12px;
-  background: var(--tool-wb-surface, var(--el-bg-color));
-  border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
-  border-radius: var(--tool-radius-card, 6px);
-  flex-direction: column;
-  gap: 8px;
-}
-
-.ps-opaque-head h3 {
-  margin: 0 0 2px;
-  font-size: 13.5px;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.ps-opaque-head p {
-  margin: 0;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.ps-opaque-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.ps-opaque-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  background: var(--tool-wb-navigation, var(--el-fill-color-lighter));
-  border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
-  border-radius: var(--tool-radius-sm, 4px);
-}
-
-.ps-opaque-main {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.ps-opaque-identity {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 13px;
-}
-
-.ps-opaque-mpn {
-  font-family: var(--tool-font-mono);
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-}
-
-.ps-opaque-mfr {
-  font-size: 12.5px;
-  color: var(--el-text-color-regular);
-}
-
-.ps-opaque-summary {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  overflow-wrap: anywhere;
-}
-
-.ps-opaque-paging {
-  display: flex;
-  gap: 8px;
 }
 
 .ps-details-header {

@@ -122,7 +122,7 @@ export async function readWorkbook(
       if (!formula && cell.value == null) return
       populatedAddresses.add(cell.address)
       populatedCells += 1
-      if (populatedCells > FILE_LIMITS.cells) throw new Error('file-shape-limit')
+      if (populatedCells > FILE_LIMITS.cells) throw new Error('file-shape-limit:cells')
       if (value instanceof Date || (formula && value == null) || hasEscapedText(value)) {
         needsCacheMetadata.add(cell.address)
       }
@@ -144,7 +144,7 @@ export async function readWorkbook(
     const c = [...match[1]].reduce((value, letter) => value * 26 + letter.charCodeAt(0) - 64, 0)
     if (r < 1 || r > 1_048_576 || c < 1 || c > 16_384) throw new Error('xlsx-container-invalid')
     populatedCells++
-    if (populatedCells > FILE_LIMITS.cells) throw new Error('file-shape-limit')
+    if (populatedCells > FILE_LIMITS.cells) throw new Error('file-shape-limit:cells')
     firstRow = Math.min(firstRow, r)
     firstCol = Math.min(firstCol, c)
     lastRow = Math.max(lastRow, r)

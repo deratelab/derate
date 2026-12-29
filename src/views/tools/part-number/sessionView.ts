@@ -1,3 +1,4 @@
+import { localizedNoticeRef, type MaterialError } from './materialFeedback'
 import { readRecentInputs } from './recentInputs'
 /** Display-only data follows the real memory session; components and DOM resources are never cached. */
 import { reactive, ref, shallowRef } from 'vue'
@@ -69,9 +70,8 @@ function createSessionView(session: WorkbenchSession) {
     (list ?? []).map((text) => ({ text, label: text }))
   const document = shallowRef(session.current)
   const workspaceLoaded = ref(false)
-  const error = ref('')
-  const notice = ref('')
-  const status = ref('当前会话')
+  const error = ref<MaterialError>('')
+  const notice = localizedNoticeRef()
   const activeActions = ref(0)
 
   const visitedPages = ref<Record<MaterialMainMode, boolean>>({
@@ -133,8 +133,8 @@ function createSessionView(session: WorkbenchSession) {
 
   const bomCandidateRun = shallowRef<UiRun | null>(null)
   const bomCandidateRowId = ref('')
-  const bomError = ref('')
-  const bomNotice = ref('')
+  const bomError = ref<MaterialError>('')
+  const bomNotice = localizedNoticeRef()
 
   const smartDraft = ref('')
   const categoryDrafts = reactive({
@@ -160,7 +160,6 @@ function createSessionView(session: WorkbenchSession) {
     workspaceLoaded,
     error,
     notice,
-    status,
     activeActions,
     visitedPages,
     specCategory,
@@ -234,6 +233,7 @@ export function syncMaterialSessionView(
     view.smartParseSubmitted.value = ''
     view.smartParseError.value = ''
     view.bomDraft.text = ''
+    view.bomDraft.inputCollapsed = false
     view.bomDraft.selected = []
     for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
       view.categoryDrafts[category].fuzzyInput = ''

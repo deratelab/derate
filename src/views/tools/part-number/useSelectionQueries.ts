@@ -2,7 +2,7 @@ import { t } from '@/composables/useLocale'
 import { categoryText } from './materialPresentation'
 import { type RuleCategory as PartCategory } from '@/domain/part-number'
 import { type SelectionActions } from './selectionActions'
-import type { Ref } from 'vue'
+import type { localizedNoticeRef } from './materialFeedback'
 import type { BusinessInput } from '@/features/materials/engine'
 import type { MaterialWorkspaceTarget } from './materialWorkspaceNavigation'
 import { useSelectionDrafts } from './useSelectionDrafts'
@@ -10,7 +10,7 @@ import { useSelectionDrafts } from './useSelectionDrafts'
 export function useSelectionQueries(
   { sessionView, application, busy, act, loadRun, currentRun }: SelectionActions,
   navigate: (target: MaterialWorkspaceTarget) => Promise<void>,
-  srStatus: Ref<string>
+  srStatus: ReturnType<typeof localizedNoticeRef>
 ) {
   const { forms, smartMode, categoryDrafts, categoryErrors, categorySubmitted, categoryRuns } =
     sessionView
@@ -71,16 +71,17 @@ export function useSelectionQueries(
         const summary = formSummary(category)
         const snapshotFields = { ...forms[category] }
         const result = await application.submit(formInput(category))
-        categorySubmitted[category].match = summary
         const run = currentRun(await loadRun(result.rowId))
+        categorySubmitted[category].match = summary
         categoryRuns[category].match = run
         if (summary && !options?.skipRecent) {
           recordCategoryRecent(category, { mode: 'match', label: summary, fields: snapshotFields })
         }
         if (!isCurrent()) return
-        srStatus.value = t('materials.submitted-category-specification', {
-          category: String(categoryText(category))
-        })
+        srStatus.value = () =>
+          t('materials.submitted-category-specification', {
+            category: String(categoryText(category))
+          })
       },
       (reason) => {
         categoryErrors[category].match = reason
@@ -96,7 +97,9 @@ export function useSelectionQueries(
   ): Promise<void> {
     const parse = mode === 'parse'
     if (!text.trim()) {
-      categoryErrors[category][mode] = parse ? '请输入完整料号' : '请输入查询文本'
+      categoryErrors[category][mode] = parse
+        ? 'input-full-part-number-required'
+        : 'input-query-required'
       return
     }
     categoryErrors[category][mode] = ''
@@ -106,8 +109,8 @@ export function useSelectionQueries(
         const result = await application.submit(
           parse ? { kind: 'parse', partNumber: text, category } : { kind: 'text', text, category }
         )
-        categorySubmitted[category][mode] = text
         const run = currentRun(await loadRun(result.rowId))
+        categorySubmitted[category][mode] = text
         categoryRuns[category][mode] = run
         if (!options?.skipRecent) recordCategoryRecent(category, { mode, label: text, text })
       },
@@ -135,9 +138,7 @@ export function useSelectionQueries(
     const target = parse ? sessionView.smartParseRun : sessionView.smartRun
     const recent = parse ? sessionView.smartParseRecentQueries : sessionView.smartRecentQueries
     if (!text.trim()) {
-      error.value = parse
-        ? t('materials.enter-a-full-part-number')
-        : t('materials.enter-a-full-part-number-specification-or-description')
+      error.value = parse ? 'input-full-part-number-required' : 'input-smart-required'
       return
     }
     error.value = ''
@@ -147,8 +148,8 @@ export function useSelectionQueries(
         const result = await application.submit(
           parse ? { kind: 'parse', partNumber: text } : { kind: 'smart', text }
         )
-        submitted.value = text
         const run = currentRun(await loadRun(result.rowId))
+        submitted.value = text
         target.value = run
         if (!options?.skipRecent) recordSmartRecent(recent, text)
       },
@@ -158,5 +159,5 @@ export function useSelectionQueries(
     )
   }
 
-  return { ...drafts, submitCategoryForm, submitActiveSmart }
+  return { ...drafts, formInput, submitCategoryForm, submitActiveSmart }
 }

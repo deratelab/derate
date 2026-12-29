@@ -149,7 +149,7 @@ export function recoverScalarCaches(
   } | null = null
   function remember(address: string, value: number | string) {
     recovered.set(address, value)
-    if (recovered.size > FILE_LIMITS.cells) throw new Error('file-shape-limit')
+    if (recovered.size > FILE_LIMITS.cells) throw new Error('file-shape-limit:cells')
   }
   xml(
     read(target),

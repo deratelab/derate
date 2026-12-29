@@ -154,13 +154,23 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
         await openRouting()
         await page.evaluate(async () => {
           const { FileService } = await import('/src/features/materials/files/client.ts')
+          let warmArtifact
           const files = new FileService({
             choose: async () => null,
-            consume: async () => { throw new Error('unexpected warm-up grant') }
+            consume: async token => {
+              if (token !== 'prepare-file' || !warmArtifact) throw new Error('unexpected warm-up grant')
+              return warmArtifact
+            }
           })
           for (const format of ['csv', 'xlsx']) {
             const result = await files.export(['描述'], [['依赖预热']], format)
             if (!result.bytes.length) throw new Error('File Worker warm-up returned no bytes')
+            // The parser has additional lazy metadata dependencies; warm the actual
+            // import Worker before the independently measured native-mocked UI import.
+            warmArtifact = { name: 'prepare.' + format, format, sha256: '', bytes: result.bytes }
+            const parsed = await files.consume('prepare-file')
+            if (parsed.sheet.rows[0]?.cells[0]?.display !== '依赖预热')
+              throw new Error('File Worker warm-up import returned unexpected data')
           }
         })
       } catch (caught) {
@@ -326,7 +336,27 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     await page.waitForFunction(
       () => document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr').length === 6
     )
-    await bomRows.nth(1).getByText('已判定', { exact: true }).waitFor()
+    // The explicit source PN is a review-required identity, not an automatic target.
+    // Wait for actual completion/publication before reading the retained candidate pool.
+    await page.waitForFunction(async () => {
+      const { getMaterialService } = await import('/src/features/materials/application-service.ts')
+      const { materialSessionView } = await import('/src/views/tools/part-number/sessionView.ts')
+      const service = getMaterialService()
+      const rows = service.workspace.current.rows.filter(row => row.entry === 'bom')
+      const row = rows[1]
+      const run = row ? service.application.view(row.id) : null
+      return rows.length === 6 && materialSessionView(service.workspace).activeActions.value === 0 &&
+        service.workspace.current.jobs.every(job => job.state !== 'running') &&
+        row?.lastRun?.state === 'completed' && run?.id === row.lastRun.id && run.availableCount > 0
+    })
+    const explicitSource = await page.evaluate(async () => {
+      const { getMaterialService } = await import('/src/features/materials/application-service.ts')
+      return getMaterialService().workspace.current.rows.filter(row => row.entry === 'bom')[1]
+    })
+    assert.equal(explicitSource.source.input.input.text, 'CL10B104KB8NNNC')
+    assert.equal(explicitSource.selection, null, 'review-required source PN must not be applied automatically')
+    assert.equal(await bomRows.nth(1).locator('.bom-status').innerText(), '需人工核对')
+    assert.equal(await bomRows.nth(1).locator('[data-testid^="bom-clear-target-"]').count(), 0)
     progress('bom-rows-ready')
     assert((await bomRows.nth(5).innerText()).includes('0603'))
     const target = bomRows.nth(1).locator('.el-select input').first()
@@ -337,7 +367,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
       .first()
       .click()
     progress('bom-option-selected')
-    await bomRows.nth(1).getByText('当前目标', { exact: true }).waitFor()
+    await bomRows.nth(1).locator('[data-testid^="bom-clear-target-"]').waitFor()
     assert((await bomRows.nth(1).innerText()).includes('CL10B104KB8NNNC'))
     progress('bom-target-applied')
     receipt.cases.push({
@@ -409,7 +439,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     assert.equal(inactiveFuzzyBg, 'rgba(0, 0, 0, 0)', '品类模糊下非激活品类胶囊不得残留浅灰底色')
     await smartView.getByRole('textbox', { name: '智能选型输入' }).fill('100nF 0603')
     await smartView.getByRole('button', { name: '搜索', exact: true }).click()
-    await smartView.getByTestId('fuzzy-source').filter({ hasText: '100nF 0603' }).waitFor()
+    await smartView.getByTestId('fuzzy-source').locator('button[aria-label*="100nF 0603"]').waitFor()
     assert.equal(
       await smartView.getByRole('textbox', { name: '智能选型输入' }).inputValue(),
       '100nF 0603',
@@ -467,7 +497,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
       const text = `100nF 0603 X7R ${voltage} ±10%`
       await smartView.getByRole('textbox', { name: '智能选型输入' }).fill(text)
       await smartView.getByRole('button', { name: '搜索', exact: true }).click()
-      await smartView.getByTestId('fuzzy-source').filter({ hasText: text }).waitFor()
+      await smartView.getByTestId('fuzzy-source').locator(`button[aria-label*=${JSON.stringify(text)}]`).waitFor()
       const row = await revealCandidate(smartView.locator('.fuzzy-mode'), 'TCC0603X7R104K500CT', smartView)
       assert.ok(
         (await row.getByTestId('candidate-spec-match-score').getAttribute('aria-label')).includes(
@@ -498,7 +528,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     for (const text of ['功率电感', '10uH']) {
       await smartView.getByRole('textbox', { name: '智能选型输入' }).fill(text)
       await smartView.getByRole('button', { name: '搜索', exact: true }).click()
-      await smartView.getByTestId('fuzzy-source').filter({ hasText: text }).waitFor()
+      await smartView.getByTestId('fuzzy-source').locator(`button[aria-label*=${JSON.stringify(text)}]`).waitFor()
       assert.equal(
         await smartView.locator('.fuzzy-mode [data-testid="candidate-results"] tbody tr').count(),
         0
@@ -540,7 +570,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
         await page.getByRole('option', { name: /^±20%/ }).click()
       }
       await inductor.getByRole('button', { name: '匹配选型', exact: true }).click()
-      await inductor.getByTestId('spec-source').filter({ hasText: value }).waitFor()
+      await inductor.getByTestId('spec-source').locator(`button[aria-label*=${JSON.stringify(value)}]`).waitFor()
       assert.equal(
         await inductor.locator('.spec-mode [data-testid="candidate-results"] tbody tr').count(),
         0
@@ -564,7 +594,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     const lqhEvidenceStart = await page.evaluate(() => window.__routingRunEvidence.length)
     await smartView.getByRole('button', { name: '解析', exact: true }).click()
     const inductorParse = smartView.locator('[aria-label="品类料号解析"]')
-    await inductorParse.getByTestId('parse-source').filter({ hasText: 'LQH32PN100MGR0' }).waitFor()
+    await inductorParse.getByTestId('parse-source').locator('button[aria-label*="LQH32PN100MGR0"]').waitFor()
     await page.waitForFunction(
       (mark) =>
         window.__routingRunEvidence
@@ -645,9 +675,10 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     phase = 'structured-file'
     progress('begin')
     await page.getByTestId('material-tab-bom').click()
+    if (!(await bom.getByLabel('BOM 文本输入').isVisible())) await bom.getByRole('button', { name: '展开输入区', exact: true }).click()
     await bom.getByLabel('BOM 文本输入').fill('')
     const fileDocument = await page.evaluate(() => performance.timeOrigin)
-    await bom.getByRole('button', { name: /点击上传/ }).click()
+    await bom.getByTestId('bom-select-file').click()
     const importedNotice = bom.getByText('已导入 11 行，保留来源列与物理行号', { exact: true })
     await page.waitForFunction((timeOrigin) => performance.timeOrigin !== timeOrigin ||
       document.querySelector('[data-testid="material-view-bom"] .bom-error') ||
@@ -689,25 +720,57 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
         .map(row => row.selection)
     })
     const initialImportedSelections = await readImportedSelections()
-    // Row-level isolation: completed eligible rows may receive unverified rule drafts,
-    // while blocked rows, missing-voltage MLCC rows, and zero-candidate inductor rows stay unselected.
-    for (const index of [2, 4, 6, 7, 8, 10])
+    // W1 MATCH: without a trusted Catalog identity, an explicit manufacturer PN
+    // (even if decodable by rules) is review-required. A 10kΩ source conflicting
+    // with explicitly written 2kΩ must not automatically publish a replacement.
+    assert.equal(initialImportedSelections.length, 11)
+    const automaticDraftRows = initialImportedSelections.flatMap((selection, index) =>
+      selection ? [{ index, partNumber: selection.fact.entry.partNumber }] : []
+    )
+    assert.deepEqual(automaticDraftRows, [
+      { index: 0, partNumber: 'GR0603F10KT5G00' },
+      { index: 3, partNumber: 'GR0603J10KT5G00' }
+    ])
+    for (const index of [1, 2, 4, 5, 6, 7, 8, 9, 10])
       assert.equal(initialImportedSelections[index], null, 'row ' + index + ' must remain unselected')
-    assert.equal(initialImportedSelections[0]?.fact?.entry?.partNumber, 'GR0603F10KT5G00')
-    assert.equal(initialImportedSelections[9]?.fact?.entry?.partNumber, 'GR0603F2KT5G00')
+    for (const index of [1, 5, 9, 10])
+      assert.equal(await imported(index).locator('.bom-status').innerText(), '需人工核对')
+    const conflict = await page.evaluate(async () => {
+      const { getMaterialService } = await import('/src/features/materials/application-service.ts')
+      const service = getMaterialService()
+      const row = service.workspace.current.rows
+        .filter(item => item.entry === 'import' && typeof item.source.selectionOf !== 'string')[9]
+      const run = service.application.view(row.id)
+      return {
+        coreValue: run.request?.coreValue,
+        package: run.request?.package,
+        complete: run.complete,
+        availableCount: run.availableCount,
+        automaticSourceIdentity: run.inputEvidence.automaticSourceIdentity,
+        diagnostics: run.diagnostics.map(({ kind, field }) => ({ kind, field }))
+      }
+    })
+    assert.equal(conflict.coreValue, 2000)
+    assert.equal(conflict.package, '0603')
+    assert.equal(conflict.complete, true)
+    assert.ok(conflict.availableCount > 0, 'conflicting source must retain candidates for manual comparison')
+    assert.equal(conflict.automaticSourceIdentity, null)
+    assert.ok(conflict.diagnostics.some(diagnostic =>
+      diagnostic.kind === 'FIELD_SOURCE_DIFF' && diagnostic.field === 'value'
+    ), 'explicit 2kΩ versus decoded 10kΩ identity conflict must remain visible in evidence')
     const initialDrafts = initialImportedSelections.filter(Boolean)
-    assert.equal(initialDrafts.length, 4)
-    assert((await mixedSummary.innerText()).includes('（自动填入草稿 4 行'))
+    assert.equal(initialDrafts.length, 2)
+    assert((await mixedSummary.innerText()).includes('（自动填入草稿 2 行'))
     for (const [index, selection] of initialImportedSelections.entries()) {
       assert.equal(
-        await imported(index).getByText('当前目标', { exact: true }).count(),
+        await imported(index).locator('[data-testid^="bom-clear-target-"]').count(),
         selection ? 1 : 0,
         'visible target must match workspace row ' + index
       )
     }
     assert(
       initialDrafts.every(
-        (item) => item.trust === 'unverified' && item.manual === false && item.recommended === false
+        (item) => item.trust === 'unverified' && item.fact.source === 'rule-generated' && item.manual === false && item.recommended === false
       ),
       'automatic BOM drafts must stay unverified and unrecommended'
     )
@@ -754,9 +817,19 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
         )
       }
       if (failure) {
-        await bom.getByText('Error: ' + failure, { exact: true }).waitFor()
+        if (failure === 'blocked-run') {
+          // A completed-but-blocked run is different from an unloaded pool.
+          await bom.getByRole('status').filter({ hasText: '该行判定受阻，请查看诊断' }).waitFor()
+          assert.equal(await row.locator('.bom-status').innerText(), '判定受阻')
+          assert.equal(await bom.locator('.bom-error').count(), 0)
+        } else {
+          await bom.getByRole('alert').filter({
+            hasText: '该候选不符合当前选用条件。请核对原始需求及候选证据。'
+          }).waitFor()
+        }
+        assert.equal(await bom.getByText('Error: ' + failure, { exact: true }).count(), 0)
         assert.deepEqual((await readImportedSelections())[index], before, 'failed target verification preserves the prior selection without a dirty draft')
-        assert.equal(await row.getByText('当前目标', { exact: true }).count(), before ? 1 : 0)
+        assert.equal(await row.locator('[data-testid^="bom-clear-target-"]').count(), before ? 1 : 0)
       } else {
         try {
           await page.waitForFunction(
@@ -769,7 +842,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
             },
             [index, partNumber]
           )
-          await targetCell.getByText('当前目标', { exact: true }).waitFor()
+          await targetCell.locator('[data-testid^="bom-clear-target-"]').waitFor()
           await targetCell.filter({ hasText: partNumber }).waitFor()
         } catch (error) {
           throw new Error(
@@ -785,20 +858,26 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
         const applied = (await readImportedSelections())[index]
         assert.equal(applied.fact.entry.partNumber, partNumber)
         assert.equal(applied.trust, 'unverified')
-        assert.equal(applied.manual, true)
+        // The select's identity key leaves a repeated choice of the current option
+        // unchanged. A different explicit target must still record manual selection.
+        if (before?.fact?.entry?.partNumber === partNumber) {
+          assert.deepEqual(applied, before, 're-selecting the current target is idempotent')
+        } else {
+          assert.equal(applied.manual, true)
+        }
       }
     }
     await applyTarget(0, 'GR0603F10KT5G00')
     await applyTarget(0, 'RC0603FR-0710KL')
     await applyTarget(1, 'RC0603FR-0710KL')
-    await applyTarget(2, 'XXX-9999-BOGUS', 'row-pool-not-loaded')
+    await applyTarget(2, 'XXX-9999-BOGUS', 'blocked-run')
     await applyTarget(4, 'TCC0603X7R104K500CT')
     await applyTarget(5, 'CL10B104KB8NNNC')
     await applyTarget(9, 'RC0603FR-0710KL', 'target-request-mismatch')
     await applyTarget(9, 'GR0603F2KT5G00')
     await applyTarget(10, 'SKFB160808PB2R2M')
     for (const index of [2, 6, 7, 8])
-      assert.equal(await imported(index).getByText('当前目标', { exact: true }).count(), 0)
+      assert.equal(await imported(index).locator('[data-testid^="bom-clear-target-"]').count(), 0)
     assert.deepEqual(await page.evaluate(() => window.__routingFileCalls), {
       choose: 1,
       consume: 1
@@ -811,6 +890,9 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
       unknownSourceSelected: false,
       outcomes: { complete, partial, blocked, failed, cancelled, unprocessed },
       automaticDrafts: initialDrafts.length,
+      automaticDraftRows,
+      explicitSourceReviewRows: [1, 5, 9, 10],
+      conflictingSource: conflict,
       verifiedSelections: 0
     })
     phase = 'export'
@@ -955,8 +1037,9 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     await bom.getByLabel('BOM 文本输入').fill('电阻,29.4Kohm,1%,0201,50mW,25V,RCO201FR-0729K4L')
     await bom.getByRole('button', { name: '批量匹配', exact: true }).click()
     await bom.getByText('已完成 1 行 BOM 匹配（自动填入草稿 1 行）', { exact: true }).waitFor()
+    await bom.getByLabel('BOM 文本输入').waitFor({ state: 'hidden' })
     assert.equal(await bomRows.count(), 1)
-    await bomRows.first().getByText('当前目标', { exact: true }).waitFor()
+    await bomRows.first().locator('[data-testid^="bom-clear-target-"]').waitFor()
     assert((await bomRows.first().innerText()).includes('GR0201F29K4TBG00'))
     const automatic = await page.evaluate(async () => {
       const { getMaterialService } = await import('/src/features/materials/application-service.ts')

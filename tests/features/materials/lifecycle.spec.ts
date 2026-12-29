@@ -473,7 +473,8 @@ describe('candidate-selection', () => {
     await vi.waitFor(() => expect(resolve).toBeTypeOf('function'))
     await checkbox.setValue(false)
     resolve(decisions)
-    await vi.waitFor(() => expect(page.text()).toContain('session-checks-superseded'))
+    await vi.waitFor(() => expect(page.text()).toContain('候选或会话已变化。请刷新匹配后重试。'))
+    expect(page.text()).not.toContain('session-checks-superseded')
     expect(getMaterialService().workspace.current.rows.every((row) => row.selection === null)).toBe(
       true
     )
@@ -523,7 +524,7 @@ describe('candidate-selection', () => {
       .trigger('click')
     await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(2))
     await vi.waitFor(() =>
-      expect(smart.find('[data-testid="fuzzy-source"]').text()).toContain('100nF 0603 X7R')
+      expect(smart.get('[data-testid="fuzzy-source"] button').attributes('aria-label')).toContain('100nF 0603 X7R')
     )
     const source = getMaterialService().workspace.current.rows.find(
       (row) => row.entry === 'text' && !row.selection

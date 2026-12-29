@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import MaterialErrorDiagnostic from './MaterialErrorDiagnostic.vue'
+import CommittedCriteria from './CommittedCriteria.vue'
+import { navigateMaterialRadioGroup } from './materialRadioGroup'
 import { t } from '@/composables/useLocale'
 import { categoryText } from '../materialPresentation'
 /**
@@ -8,9 +11,6 @@ import { categoryText } from '../materialPresentation'
  * 每次执行只 emit 给正式页，分别路由至 kind=smart / text(固定品类) / parse，严禁折叠底层语义。
  */
 import { computed } from 'vue'
-import { CopyDocument } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
-import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import type { BusinessRunView } from '@/features/materials/engine'
 import { type PartCategory, type RuleCategory } from '@/domain/part-number'
 import type { PassiveWorkspaceCategory } from '../materialWorkspaceNavigation'
@@ -123,6 +123,7 @@ const props = withDefaults(
     hasPrevious?: boolean
     busy?: boolean
     error?: string
+    errorDiagnostic?: boolean
     catalogDegraded?: boolean
   }>(),
   {
@@ -278,9 +279,7 @@ const parseIdentity = computed<ParsedIdentityView | null>(() =>
   props.intent === 'parse' ? extractParsedIdentity(props.run, props.rows) : null
 )
 
-const submittedChanged = computed(
-  () => input.value.trim() !== props.submitted && props.run !== null
-)
+const submittedChanged = computed(() => input.value !== props.submitted && props.run !== null)
 
 const canAddChecked = computed(
   () => !props.busy && (props.hasChecked ?? props.rows.some((row) => row.checked))
@@ -326,15 +325,6 @@ function runQuickExample(example: string): void {
   emit('run-example', example)
 }
 
-async function copyCommittedSource(): Promise<void> {
-  const outcome = await writeTextToClipboard(props.submitted)
-  if (outcome.ok) {
-    ElMessage.success(t('materials.copied-submitted-input'))
-    return
-  }
-  ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
-}
-
 function enterCategory(): void {
   const value = resolvedCategory.value
   const category: RuleCategory | null =
@@ -360,7 +350,7 @@ function addChecked(): void {
         <el-input
           v-model="input"
           type="textarea"
-          :autosize="isHeroEmpty ? { minRows: 3, maxRows: 6 } : { minRows: 1, maxRows: 4 }"
+          :autosize="{ minRows: 2, maxRows: 4 }"
           resize="none"
           :aria-label="t('materials.smart-selection-input')"
           :placeholder="inputPlaceholder"
@@ -372,6 +362,7 @@ function addChecked(): void {
             <div
               class="smart-pill-group"
               role="radiogroup"
+              @keydown="navigateMaterialRadioGroup"
               :aria-label="t('materials.query-intent')"
               data-testid="smart-intent-group"
             >
@@ -382,6 +373,7 @@ function addChecked(): void {
                 role="radio"
                 class="smart-pill"
                 :aria-checked="intent === option.id"
+                :tabindex="intent === option.id ? 0 : -1"
                 :data-testid="`smart-intent-${option.id}`"
                 @click="emit('update:intent', option.id)"
               >
@@ -395,6 +387,7 @@ function addChecked(): void {
                   key="fuzzy-scope"
                   class="smart-pill-group"
                   role="radiogroup"
+                  @keydown="navigateMaterialRadioGroup"
                   :aria-label="t('materials.fuzzy-search-category')"
                   data-testid="smart-fuzzy-category-group"
                 >
@@ -405,6 +398,7 @@ function addChecked(): void {
                     role="radio"
                     class="smart-pill"
                     :aria-checked="fuzzyCategory === option.id"
+                    :tabindex="fuzzyCategory === option.id ? 0 : -1"
                     :data-testid="`smart-fuzzy-cat-${option.id}`"
                     @click="emit('update:fuzzy-category', option.id)"
                   >
@@ -418,6 +412,7 @@ function addChecked(): void {
                   key="parse-scope"
                   class="smart-pill-group"
                   role="radiogroup"
+                  @keydown="navigateMaterialRadioGroup"
                   :aria-label="t('materials.parsing-category-range')"
                   data-testid="smart-parse-category-group"
                 >
@@ -428,6 +423,7 @@ function addChecked(): void {
                     role="radio"
                     class="smart-pill"
                     :aria-checked="parseCategory === option.id"
+                    :tabindex="parseCategory === option.id ? 0 : -1"
                     :data-testid="`smart-parse-cat-${option.id}`"
                     @click="emit('update:parse-category', option.id)"
                   >
@@ -449,40 +445,67 @@ function addChecked(): void {
       </div>
 
       <div
-        v-if="recentQueries.length"
-        class="recent-queries"
-        :class="{ 'is-empty': isHeroEmpty }"
-        data-testid="smart-recent-queries"
-        :aria-label="t('materials.recent-queries')"
+        v-if="recentQueries.length || (!run && !busy && activeExamples.length)"
+        class="smart-assistance"
       >
-        <div class="recent-queries-main">
-          <span class="recent-label">{{
-            intent === 'parse' ? t('materials.recent-parses') : t('materials.recent-queries')
-          }}</span>
-          <div class="guide-chips recent-query-list">
-            <button
-              v-for="item in recentQueries"
-              :key="item.label"
-              type="button"
-              class="guide-chip recent-query-chip"
-              :title="item.label"
-              :disabled="busy"
-              @click="runRecent(item)"
-            >
-              {{ item.label }}
-            </button>
+        <div
+          v-if="recentQueries.length"
+          class="recent-queries"
+          data-testid="smart-recent-queries"
+          :aria-label="t('materials.recent-queries')"
+        >
+          <div class="recent-queries-main">
+            <span class="recent-label">{{
+              intent === 'parse' ? t('materials.recent-parses') : t('materials.recent-queries')
+            }}</span>
+            <div class="guide-chips recent-query-list">
+              <button
+                v-for="item in recentQueries"
+                :key="item.label"
+                type="button"
+                class="guide-chip recent-query-chip"
+                :title="item.label"
+                :disabled="busy"
+                @click="runRecent(item)"
+              >
+                {{ item.label }}
+              </button>
+            </div>
+          </div>
+          <button
+            class="guide-chip recent-clear"
+            type="button"
+            data-testid="smart-clear-recent"
+            :disabled="busy"
+            @click="emit('clear-recent')"
+            >{{ t('materials.clear-search-history') }}</button
+          >
+        </div>
+
+        <!-- 模糊检索 / 料号解析未查询空态引导 -->
+        <div
+          v-if="!run && !busy && activeExamples.length"
+          class="empty-guide"
+          data-testid="smart-empty-guide"
+        >
+          <div class="guide-group">
+            <span class="guide-label">{{ t('materials.quick-examples') }}</span>
+            <div class="guide-chips">
+              <button
+                v-for="example in activeExamples"
+                :key="example"
+                type="button"
+                class="guide-chip"
+                :disabled="busy"
+                @click="runQuickExample(example)"
+              >
+                {{ example }}
+              </button>
+            </div>
           </div>
         </div>
-        <button
-          class="guide-chip recent-clear"
-          type="button"
-          data-testid="smart-clear-recent"
-          :disabled="busy"
-          @click="emit('clear-recent')"
-          >{{ t('materials.clear-search-history') }}</button
-        >
       </div>
-
+      <slot name="after-input"></slot>
       <p v-if="error" class="smart-error" data-testid="smart-error" role="alert">
         {{
           intent === 'auto'
@@ -492,6 +515,7 @@ function addChecked(): void {
               : t('materials.query-failed')
         }}{{ error }}
       </p>
+      <MaterialErrorDiagnostic v-if="error && errorDiagnostic" />
 
       <!-- 自动与模糊检索共用候选结果、分页及空态，只保留各自请求来源。 -->
       <div
@@ -522,31 +546,11 @@ function addChecked(): void {
                 }}</el-button
               >
             </p>
-            <p
-              class="smart-committed-source"
-              :data-testid="submittedChanged ? 'smart-committed-source' : 'smart-request-source'"
-              role="status"
-            >
-              <span v-if="submittedChanged">{{
-                t('materials.results-correspond-to-submitted-input')
-              }}</span>
-              <span v-else>{{ t('materials.submitted-input') }}</span>
-              <span class="smart-request-text">{{ submitted }}</span>
-              <el-button
-                size="small"
-                text
-                class="smart-request-copy"
-                :aria-label="
-                  t('materials.copy-submitted-input-smart-selection-panel', {
-                    submitted: String(submitted)
-                  })
-                "
-                :title="t('materials.copy-submitted-input')"
-                @click="copyCommittedSource"
-              >
-                <el-icon aria-hidden="true"><CopyDocument /></el-icon>
-              </el-button>
-            </p>
+            <CommittedCriteria
+              :submitted="submitted"
+              :changed="submittedChanged"
+              :testid="submittedChanged ? 'smart-committed-source' : 'smart-request-source'"
+            />
             <p v-if="run.blocked" class="smart-error" role="alert">{{
               hasAmbiguity
                 ? t(
@@ -571,24 +575,11 @@ function addChecked(): void {
               {{ t('materials.add-to-selection-results') }}
             </el-button>
           </div>
-          <p class="smart-committed-source" data-testid="fuzzy-source" role="status">
-            <span>{{ t('materials.submitted-criteria-prefix') }}</span>
-            <span class="smart-request-text">{{ submitted }}</span>
-            <el-button
-              size="small"
-              text
-              class="smart-request-copy"
-              :aria-label="
-                t('materials.copy-submitted-input-smart-selection-panel', {
-                  submitted: String(submitted)
-                })
-              "
-              :title="t('materials.copy-submitted-input')"
-              @click="copyCommittedSource"
-            >
-              <el-icon aria-hidden="true"><CopyDocument /></el-icon>
-            </el-button>
-          </p>
+          <CommittedCriteria
+            :submitted="submitted"
+            :changed="submittedChanged"
+            testid="fuzzy-source"
+          />
           <p v-if="run.blocked && hasAmbiguity" class="smart-error" role="alert">
             {{
               t(
@@ -689,14 +680,12 @@ function addChecked(): void {
         :aria-label="t('materials.category-part-number-parsing')"
         data-testid="smart-parse-outcome"
       >
-        <p class="smart-committed-source" data-testid="parse-source" role="status">
-          {{
-            t('materials.source-scope', {
-              submitted: String(submitted),
-              parseScopeLabel: String(parseScopeLabel)
-            })
-          }}
-        </p>
+        <CommittedCriteria
+          :submitted="submitted"
+          :changed="submittedChanged"
+          testid="parse-source"
+          :scope="parseScopeLabel"
+        />
         <ParsedParameters
           :identity="parseIdentity"
           :summary="parseIdentity?.resistorDescription?.text"
@@ -748,29 +737,6 @@ function addChecked(): void {
           @previous-page="emit('previous-page')"
         />
       </div>
-
-      <!-- 模糊检索 / 料号解析未查询空态引导 -->
-      <div
-        v-else-if="!run && !busy && activeExamples.length"
-        class="empty-guide"
-        data-testid="smart-empty-guide"
-      >
-        <div class="guide-group">
-          <span class="guide-label">{{ t('materials.quick-examples') }}</span>
-          <div class="guide-chips">
-            <button
-              v-for="example in activeExamples"
-              :key="example"
-              type="button"
-              class="guide-chip"
-              :disabled="busy"
-              @click="runQuickExample(example)"
-            >
-              {{ example }}
-            </button>
-          </div>
-        </div>
-      </div>
     </section>
   </div>
 </template>
@@ -784,8 +750,6 @@ function addChecked(): void {
 }
 
 .smart-auto {
-  --smart-hero-width: min(720px, 94%);
-
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
@@ -795,27 +759,14 @@ function addChecked(): void {
 .smart-input {
   display: flex;
   width: 100%;
-  padding: 8px 10px;
+  padding: 10px 14px;
   background: var(--tool-wb-surface);
   border-radius: var(--tool-radius-card);
   box-shadow: 0 0 0 1px var(--tool-wb-border);
   box-sizing: border-box;
-  transition:
-    margin-top 220ms ease-out,
-    width 220ms ease-out,
-    padding 220ms ease-out;
   flex-direction: column;
   justify-self: center;
   gap: 8px;
-}
-
-.smart-input.is-empty {
-  width: var(--smart-hero-width);
-  padding: 14px 16px;
-  margin-top: max(24px, calc(50vh - 212px));
-  box-shadow:
-    0 0 0 1px var(--tool-wb-border),
-    var(--tool-wb-shadow-overlay);
 }
 
 .smart-input:focus-within {
@@ -919,11 +870,10 @@ function addChecked(): void {
   }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  .smart-input,
-  .recent-queries {
-    transition: none;
-  }
+.smart-assistance {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
 }
 
 .smart-error {
@@ -946,17 +896,6 @@ function addChecked(): void {
   min-width: 0;
 }
 
-.smart-request-copy {
-  min-width: 24px;
-  min-height: 24px;
-  padding: 2px;
-}
-
-.smart-request-text {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
 .smart-status {
   display: inline-flex;
   margin: 0;
@@ -968,13 +907,6 @@ function addChecked(): void {
 
 .smart-enter-category {
   margin-left: 0;
-}
-
-.smart-committed-source {
-  margin: 0;
-  font-size: 12.5px;
-  color: var(--el-text-color-secondary);
-  word-break: break-all;
 }
 
 .smart-results-header {
@@ -1006,12 +938,6 @@ function addChecked(): void {
   align-items: flex-start;
   justify-content: space-between;
   gap: 6px 12px;
-  transition: width 220ms ease-out;
-}
-
-.recent-queries.is-empty {
-  width: var(--smart-hero-width);
-  justify-self: center;
 }
 
 .recent-queries-main {
@@ -1101,7 +1027,7 @@ function addChecked(): void {
 }
 
 .recent-query-chip {
-  max-width: 100%;
+  max-width: min(100%, 44ch);
   min-width: 0;
   line-height: 1.35;
   text-align: left;

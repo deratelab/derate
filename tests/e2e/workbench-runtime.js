@@ -62,6 +62,7 @@ module.exports = async function verifyRuntime(page, receipt) {
   const bom = page.getByTestId('material-view-bom')
   const lines = Array.from({ length: 10 }, () => '电阻 1kΩ 0603 ±1% 0.1W').join('\n')
   const bomInput = bom.getByRole('textbox', { name: 'BOM 文本输入' })
+  if (!(await bomInput.isVisible())) await bom.getByRole('button', { name: '展开输入区', exact: true }).click()
   await bomInput.fill(lines)
   await bomInput.press('Control+Enter')
   await page.waitForFunction(
@@ -168,7 +169,8 @@ module.exports = async function verifyRuntime(page, receipt) {
     assert.equal(failed, true)
     assert.equal(await page.evaluate(() => window.__wbBusinessProbe.instances), instances)
     // Explicit UI rerun is the only recovery action; it is not an implicit old replay.
-    await sourceRows.first().getByRole('button', { name: '重新判定', exact: true }).click()
+    await sourceRows.first().getByRole('button', { name: '更多操作', exact: true }).click()
+    await page.getByRole('menuitem', { name: '重新判定', exact: true }).click()
     await page.waitForFunction((n) => window.__wbBusinessProbe.instances === n + 1, instances)
     await page.waitForFunction(() => window.__wbSession.jobs.every((x) => x.state !== 'running'))
     assert.equal(
@@ -190,7 +192,8 @@ module.exports = async function verifyRuntime(page, receipt) {
   assert.match(await timedOut, /business-worker-timeout/)
   await page.evaluate(() => { delete window.__wbBusinessProbe.heldPage })
   assert.equal(await page.evaluate(() => window.__wbBusinessProbe.instances), timeoutInstances)
-  await sourceRows.first().getByRole('button', {name:'重新判定',exact:true}).click()
+  await sourceRows.first().getByRole('button', { name: '更多操作', exact: true }).click()
+  await page.getByRole('menuitem', { name: '重新判定', exact: true }).click()
   await page.waitForFunction((n) => window.__wbBusinessProbe.instances === n + 1, timeoutInstances)
   await page.waitForFunction(() => window.__wbSession.jobs.every(x => x.state !== 'running'))
   assert.equal(await service('async s => s.workspace.current.rows.filter(x=>x.selection).length'), timeoutBefore.selected)

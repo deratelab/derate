@@ -1,3 +1,4 @@
+import { catalogFactFixture } from '../catalog/record-fixture'
 import { expect, it } from 'vitest'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
 import {
@@ -12,7 +13,7 @@ it('offers actual rule capabilities without Catalog facts and keeps their prefer
     materialRules.capabilities
   )
   const resistor = targets.resistor[0].options[0]
-  expect(resistor.sourceLabel).toContain('本地规则')
+  expect(resistor.sourceKind).toBe('rules')
   expect(resistor.series.map((series) => series.label)).toEqual(['GR', 'AG'])
   const mlcc = targets.mlcc[0].options[0]
   expect(mlcc.series.map((series) => series.label)).toEqual(['TCC'])
@@ -32,4 +33,20 @@ it('offers actual rule capabilities without Catalog facts and keeps their prefer
   expect(local.manufacturerKey).toBe(resistor.manufacturerKey)
   expect(resistor.series.some((series) => series.key === local.seriesKey)).toBe(true)
   expect(targets.inductor[0].options[0].series.map((series) => series.label)).toEqual(['SKFB'])
+})
+
+it('projects catalog and bundled identities as stable source kinds, separate from rule capabilities', () => {
+  const catalog = catalogFactFixture('resistor').fact.entry
+  const bundled = {
+    category:'resistor' as const, manufacturer:'GaintOhm (鼎声)', partNumber:'BUNDLED-SYN',
+    series:'GR', description:'synthetic', keywords:[], specs:{}
+  }
+  const targets = addRulePreferenceTargets(
+    buildManufacturerPreferenceTargets([catalog,bundled],{kind:'bundled'}),
+    materialRules.capabilities
+  )
+  const options=targets.resistor[0].options
+  expect(options.map(option=>option.sourceKind)).toEqual(['rules','catalog','bundled'])
+  expect(options.map(option=>JSON.parse(option.manufacturerKey)[1])).toEqual(options.map(option=>option.sourceKind))
+  expect(new Set(options.map(option=>option.manufacturerKey)).size).toBe(3)
 })

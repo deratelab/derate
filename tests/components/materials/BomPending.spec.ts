@@ -52,7 +52,8 @@ describe('BOM pending navigation', () => {
       attachTo: document.body,
       props: { rows, draft, candidateRun: null },
       global: { stubs: {
-        ElDialog: true, ElEmpty: true, ElIcon: true, ElInput: true, ElOption: true,
+        ElDialog: true, ElDropdown: true, ElDropdownItem: true, ElDropdownMenu: true,
+        ElEmpty: true, ElIcon: true, ElInput: true, ElOption: true,
         ElPagination: true, ElPopover: true, ElSelect: true, ElTableColumn: true, ElTag: true, ElTooltip: true,
         ElButton: { template: '<button><slot /></button>' },
         ElCheckbox: { props: ['modelValue'], emits: ['update:modelValue'], template: '<button @click="$emit(\'update:modelValue\', !modelValue)"><slot /></button>' },
@@ -66,7 +67,7 @@ describe('BOM pending navigation', () => {
       expect(wrapper.emitted('visible-rows')?.at(-1)?.[0]).toEqual(['row-100','row-101'])
       expect(document.activeElement?.getAttribute('data-bom-issue-id')).toBe('row-101')
       expect(scroll).toHaveBeenCalled()
-      await wrapper.get('[data-testid=bom-pending-only]').trigger('click')
+      await wrapper.get('[data-testid=bom-pending-only] input').setValue(true)
       await nextTick()
       expect(wrapper.emitted('visible-rows')?.at(-1)?.[0]).toEqual(['row-101'])
       expect(draft.selected).toEqual(['row-0'])

@@ -628,7 +628,7 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
     const card = await smart.locator('.smart-input').boundingBox()
     const canvas = await page.locator('.tool-content-scroll').boundingBox()
     assert.ok(Math.abs(card.x + card.width / 2 - canvas.x - canvas.width / 2) <= 1)
-    assert.ok(Math.abs(card.y + card.height / 2 - canvas.y - canvas.height / 2) < 48)
+    assert.ok(card.y < canvas.y + 150, 'input stays at the top of the workbench')
     assert.equal(await page.getByText(/当前库暂无已核验记录/).count(), 0)
     await smartInput.fill('10k 0603 ±1%')
     await page.evaluate(() => {
@@ -637,6 +637,7 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
     await smartInput.press('Control+Enter')
     await page.waitForFunction(() => window.__wbBusinessProbe.held !== null)
     assert.equal(await smart.locator('.smart-input.is-empty').count(), 0)
+    assert.ok(Math.abs((await smart.locator('.smart-input').boundingBox()).y - card.y) <= 1, 'input top steady during held run')
     assert.equal(await page.evaluate(() => window.__wbSession.jobs[0].state), 'running')
     const sessionBefore = await page.evaluate(() => ({
       rows: window.__wbSession.rows.map((row) => row.id),
@@ -905,6 +906,7 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
     await page.getByRole('heading', { name: '电子物料选型', exact: true }).waitFor()
     await page.getByRole('tab', { name: 'BOM 批量匹配', exact: true }).click()
     const bomInput = page.getByTestId('material-view-bom').getByRole('textbox', { name: 'BOM 文本输入' })
+    if (!(await bomInput.isVisible())) await page.getByRole('button', { name: '展开输入区', exact: true }).click()
     const beforeKeyboardBom = await page.evaluate(() => window.__wbSession.rows.length)
     await bomInput.fill('电阻 1kΩ 0603 ±1% 0.1W')
     await bomInput.press('Control+Enter')
@@ -925,7 +927,7 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
       const read = () => page.evaluate(() => {
         const rows = Array.from(document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr'))
         const row = rows.at(-1)
-        const labels = ['重新判定', '查看候选', '自动选型']
+        const labels = ['查看候选', '自动选型']
         return labels.map((label) => {
           const btn = Array.from(row?.querySelectorAll('button') ?? []).find((b) => b.textContent?.trim() === label)
           if (!btn) return null
@@ -936,7 +938,7 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
       await page.waitForFunction((expected) => {
         const rows = Array.from(document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr'))
         const row = rows.at(-1)
-        return ['重新判定', '查看候选', '自动选型'].every((label) => {
+        return ['查看候选', '自动选型'].every((label) => {
           const btn = Array.from(row?.querySelectorAll('button') ?? []).find((b) => b.textContent?.trim() === label)
           return btn && getComputedStyle(btn).color === expected
         })
@@ -946,6 +948,25 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
         assert.ok(item && !item.disabled && item.w > 0 && item.h > 0, `BOM action button visible in ${themeName}`)
         assert.equal(item.color, expectedColor, `BOM action button ${item.label} readable in ${themeName}`)
       }
+      const lastRow = page.locator('.bom-table .el-table__body-wrapper tbody tr').last()
+      await lastRow.getByRole('button', { name: '更多操作', exact: true }).click()
+      const rerun = page.getByRole('menuitem', { name: '重新判定', exact: true })
+      await rerun.waitFor()
+      assert.equal(await rerun.isVisible(), true)
+      assert.equal(await rerun.getAttribute('aria-disabled'), 'false')
+      const menuColor = await rerun.evaluate(el => getComputedStyle(el).color)
+      const expectedMenuColors = await page.evaluate(() => {
+        const sample = document.createElement('span')
+        document.body.append(sample)
+        const colors = ['--el-text-color-regular', '--el-color-primary'].map(token => {
+          sample.style.color = 'var(' + token + ')'
+          return getComputedStyle(sample).color
+        })
+        sample.remove()
+        return colors
+      })
+      assert.ok(expectedMenuColors.includes(menuColor), 'rerun menu item uses readable normal or focused theme color')
+      await page.keyboard.press('Escape')
     }
     await checkBomActions('light')
     await switchTheme(page, '深色')
@@ -1332,7 +1353,8 @@ test('workbench: smart recent queries align with the hero card across geometry, 
     card: {
       left: round(geometry.card.left),
       width: round(geometry.card.width),
-      right: round(geometry.card.right)
+      right: round(geometry.card.right),
+      top: round(geometry.card.top)
     },
     recent: {
       left: round(geometry.recent.left),
@@ -1374,6 +1396,23 @@ test('workbench: smart recent queries align with the hero card across geometry, 
     await page.waitForFunction(() => window.__wbReady === true)
     await smart.locator('.smart-input.is-empty').waitFor()
     await settleFrames()
+    const intentGroup = smart.getByTestId('smart-intent-group')
+    const tabs = group => group.getByRole('radio').evaluateAll(buttons=>buttons.map(button=>button.tabIndex))
+    assert.deepEqual(await tabs(intentGroup), [0,-1,-1])
+    await smart.getByTestId('smart-intent-auto').focus()
+    await page.keyboard.press('ArrowRight')
+    assert.equal(await smart.getByTestId('smart-intent-fuzzy').getAttribute('aria-checked'),'true')
+    const fuzzyGroup=smart.getByTestId('smart-fuzzy-category-group')
+    assert.equal((await tabs(fuzzyGroup)).filter(i=>i===0).length,1)
+    await fuzzyGroup.locator('[tabindex="0"]').focus()
+    await page.keyboard.press('End')
+    assert.equal(await smart.getByTestId('smart-fuzzy-cat-inductor').getAttribute('aria-checked'),'true')
+    await smart.getByTestId('smart-intent-fuzzy').focus()
+    await page.keyboard.press('ArrowRight')
+    const parseGroup=smart.getByTestId('smart-parse-category-group')
+    assert.equal((await tabs(parseGroup)).filter(i=>i===0).length,1)
+    await page.keyboard.press('Home')
+    assert.equal(await smart.getByTestId('smart-intent-auto').getAttribute('aria-checked'),'true')
 
     const viewports = [
       { width: 1440, height: 900 },
@@ -1456,6 +1495,7 @@ test('workbench: smart recent queries align with the hero card across geometry, 
       await settle()
       assert.equal(await smart.locator('.smart-input.is-empty').count(), 0, 'result state is not hero')
       const resultGeometry = await collect()
+      assert.ok(Math.abs(resultGeometry.card.top - modeGeometry.auto.card.top) <= 1, 'input top steady from empty to result')
       const resultRatios = assertRecentGeometry(resultGeometry, `${viewport.width} auto results`)
       for (const intent of ['fuzzy', 'parse', 'auto']) {
         await smart.getByTestId('smart-intent-' + intent).click()
@@ -1592,7 +1632,7 @@ test('workbench: ROW page and filter selection scope, target clear and late run 
     await bom.getByRole('button',{name:'清除勾选',exact:true}).click()
     assert.deepEqual(await selected(),[])
     assert.equal(await target(0),'ROW-VERIFIED-100')
-    await bom.getByTestId('bom-pending-only').click()
+    await bom.getByTestId('bom-filter-all').click()
     cases.push({entry:'filter-outsiders-runnable-id-fence-and-clear-checks',submitted:[ids[0],ids[3]],skipped:98})
   })
   await test.step('unmatched guidance, clear failure and retry preserve source and checked rows',async()=>{
@@ -1807,4 +1847,198 @@ test('workbench: PAGE lazy BOM dropdowns and typed target identities', async ({ 
   fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-workbench-page-ui-receipt.json'),JSON.stringify({
     verdict:'PASS',...browserIdentity(browser),cases,pageErrors:errors,calls:await calls()
   },null,2))
+})
+
+test('workbench: BOM result-first container, source copy and detail keyboard return', async ({ page, browser, baseURL, tauriMock }, testInfo) => {
+  test.setTimeout(180_000)
+  page.setDefaultTimeout(20_000)
+  const cases = [], errors = []
+  page.on('pageerror', e => errors.push(e.message))
+  await tauriMock(() => {
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
+    const probe = window.__bomLayoutProbe = { hold: false, held: null, copies: [] }
+    const NativeWorker = window.Worker
+    window.Worker = class extends NativeWorker {
+      constructor(url, options) { super(url, options); this.business = String(url).includes('/materials/worker') }
+      postMessage(message, ...transfer) {
+        if (this.business && message?.protocol === 1 && message.operation === 'run' && probe.hold) {
+          probe.hold = false
+          probe.held = () => super.postMessage(message, ...transfer)
+          return
+        }
+        return super.postMessage(message, ...transfer)
+      }
+    }
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async text => { probe.copies.push(text) } } })
+    return { invoke: async cmd => {
+      if (cmd === 'plugin:app|version') return 'browser-bridge'
+      if (cmd === 'plugin:event|listen') return 1
+      if (cmd === 'catalog_local_hold') return 'fixture-empty'
+      if (cmd === 'catalog_local_release') return null
+      if (cmd === 'catalog_local_summary') return {
+        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+        mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
+      }
+      return null
+    } }
+  })
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.setViewportSize({ width: 1024, height: 680 })
+  await page.goto(baseURL + '/tools/part-number-routing/workbench.html?route=' +
+    encodeURIComponent('/tools/part-number/selector?view=bom'), { waitUntil: 'commit' })
+  const bom = page.getByTestId('material-view-bom')
+  await bom.waitFor()
+  await page.waitForFunction(() => window.__wbReady === true)
+  const mpn = 'BOM-LAYOUT-100R-LONG-IDENTITY-REVIEW-0001'
+  const rawCells = ['R1','100Ω',mpn,'0603','±1%','0.1W','yes','no','Long original source; exact text retained and copied']
+  const ids = await page.evaluate(async ({ mpn, rawCells }) => {
+    const { getMaterialService } = await import('/src/features/materials/application-service.ts')
+    const { getCatalogApplication } = await import('/src/features/catalog/index.ts')
+    const { catalogPairFixture } = await import('/tests/features/catalog/record-fixture.ts')
+    const { syntheticCatalogSnapshot } = await import('/tests/features/catalog/native-fixture.ts')
+    const { parseImport } = await import('/src/features/materials/files/parser.ts')
+    const { setLocale } = await import('/src/composables/useLocale.ts')
+    const { setTheme } = await import('/src/composables/useDesktopTheme.ts')
+    const { materialSessionView } = await import('/src/views/tools/part-number/sessionView.ts')
+    const fixture = syntheticCatalogSnapshot([catalogPairFixture('resistor', 0, {
+      mpn, specs: { resistanceOhm: 100, tolerancePercent: 1, ratedPowerW: 0.1, tcrPpmPerC: 100 }
+    })], { generation: 3, snapshotKey: 'bom-layout-browser' })
+    const prior = window.__TAURI_INTERNALS__.invoke
+    window.__TAURI_INTERNALS__.invoke = (cmd, args) => cmd.startsWith('catalog_local_') ? fixture.call(cmd,args) : prior(cmd,args)
+    await getCatalogApplication().loadFacts(true)
+    const service = getMaterialService()
+    window.__bomLayout = { service, setLocale, setTheme, view: materialSessionView(service.workspace) }
+    setLocale('en-US'); setTheme('dark')
+    const rows = [rawCells, ['R2','10kΩ','','0603','±1%','0.1W','no','yes','excluded'],
+      ['R3','10kΩ','','0603','±1%','0.1W','yes','yes','conflict'],
+      ['R4','10kΩ','','0603','±1%','0.1W','yes','no','ordinary draft']]
+    const csv = ['Reference,Value,MPN,Package,Tolerance,Power,Fitted,DNP,Description', ...rows.map(row => row.join(','))].join('\n')
+    const sheet = await parseImport(new TextEncoder().encode(csv), 'csv')
+    const ids = await service.application.importSheet({id:'bom-layout-browser',name:'synthetic.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
+    await service.application.runRow(ids[0])
+    const chosen = await service.application.autoApply(ids[0])
+    if (chosen.outcome !== 'selected') throw Error('fixture must select: ' + JSON.stringify(chosen))
+    return ids
+  }, { mpn, rawCells })
+  const textarea = bom.getByRole('textbox', {name:'BOM text input'})
+  const row = i => bom.locator('tbody tr').filter({has:page.locator('[data-bom-issue-id="'+ids[i]+'"]')})
+  const stable = async () => { await page.evaluate(async () => { await document.fonts.ready; await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame) }) }
+  const expand = bom.getByRole('button', {name:'Expand input',exact:true})
+  const collapse = bom.getByRole('button', {name:'Collapse input',exact:true})
+  await test.step('single accessible paste/drop surface and native button', async () => {
+    assert.equal(await textarea.evaluate(el=>el.closest('button,[role=button]')),null)
+    assert.equal(await bom.locator('.bom-upload').count(),1)
+    const picker = bom.getByTestId('bom-select-file')
+    await picker.focus()
+    assert.equal(await picker.evaluate(el=>document.activeElement===el),true)
+    await bom.getByRole('button',{name:'Formats and examples',exact:true}).click()
+    assert.equal(await page.getByText('Upload file format',{exact:true}).isVisible(),true)
+    await page.keyboard.press('Escape')
+    cases.push({entry:'unified-drop-paste-and-single-format-example-help'})
+  })
+  await test.step('actual widths and primary controls without horizontal scrolling', async () => {
+    await collapse.click()
+    await textarea.waitFor({state:'hidden'})
+    const measure = async (label, viewport, locale, theme) => {
+      await page.setViewportSize(viewport)
+      await page.evaluate(({locale,theme})=>{window.__bomLayout.setLocale(locale);window.__bomLayout.setTheme(theme)},{locale,theme})
+      await stable()
+      const state = await row(0).evaluate(tr => {
+        const wrap=tr.closest('.el-scrollbar__wrap')
+        const table=tr.closest('.el-table')
+        const cols=[...tr.cells].map(cell=>({left:cell.getBoundingClientRect().left,right:cell.getBoundingClientRect().right,width:cell.getBoundingClientRect().width}))
+        const controls=[...tr.querySelectorAll('button')].filter(el=>el.textContent.trim()).map(el=>({name:el.textContent.trim(),left:el.getBoundingClientRect().left,right:el.getBoundingClientRect().right}))
+        return {width:table.clientWidth,client:wrap.clientWidth,scroll:wrap.scrollWidth,scrollLeft:wrap.scrollLeft,body:document.documentElement.scrollWidth,viewport:innerWidth,cols,controls,wrapLeft:wrap.getBoundingClientRect().left,wrapRight:wrap.getBoundingClientRect().right}
+      })
+      assert.equal(state.cols.length,6)
+      assert.ok(state.scroll <= state.client+1, JSON.stringify(state))
+      assert.ok(state.body<=state.viewport+1,JSON.stringify(state))
+      assert.equal(state.scrollLeft,0)
+      assert.ok(state.cols.every(c=>c.left>=state.wrapLeft-1&&c.right<=state.wrapRight+1),JSON.stringify(state))
+      assert.ok(state.controls.length>=2&&state.controls.every(c=>c.left>=state.wrapLeft&&c.right<=state.wrapRight),JSON.stringify(state))
+      cases.push({entry:'container-'+label,...state})
+    }
+    await measure('1024',{width:1024,height:680},'en-US','dark')
+    await measure('1280',{width:1280,height:800},'zh-CN','light')
+    await measure('1281-expanded',{width:1281,height:800},'zh-CN','light')
+    await page.locator('.ws-sidebar .ws-toggle').click()
+    await measure('1281-collapsed',{width:1281,height:800},'en-US','dark')
+    await page.locator('.ws-sidebar .ws-toggle').click()
+    await measure('1440',{width:1440,height:1000},'en-US','dark')
+  })
+  await test.step('honest filters, keyboard menu and exact long source/MPN copy', async () => {
+    assert.match(await bom.getByTestId('bom-filter-all').innerText(),/4/)
+    assert.match(await bom.getByTestId('bom-pending-only').innerText(),/2/)
+    assert.match(await bom.getByTestId('bom-filter-abnormal').innerText(),/1/)
+    assert.match(await bom.getByTestId('bom-filter-overlap').innerText(),/overlap/)
+    await bom.getByTestId('bom-filter-abnormal').locator('input').check()
+    assert.equal(await row(2).count(),1)
+    assert.equal(await row(0).count(),0)
+    await bom.getByTestId('bom-filter-abnormal').locator('input').press('ArrowLeft')
+    assert.equal(await bom.getByTestId('bom-pending-only').locator('input').isChecked(),true)
+    await bom.getByTestId('bom-next-issue').click()
+    assert.match(await page.evaluate(()=>document.activeElement?.getAttribute('data-bom-issue-id')),/^bom-layout-browser:/)
+    await bom.getByTestId('bom-filter-all').locator('input').check()
+    const menu = row(0).getByRole('button',{name:'More actions',exact:true})
+    await menu.focus()
+    await menu.press('Enter')
+    const full = page.getByRole('menuitem',{name:'View full source and part number'})
+    await full.waitFor()
+    await full.focus()
+    await full.press('Enter')
+    const dialog = page.getByRole('dialog',{name:'View full source and part number'})
+    await dialog.waitFor()
+    assert.equal(await dialog.getByTestId('bom-full-raw').textContent(),rawCells.join('\t'))
+    assert.equal(await dialog.getByTestId('bom-full-mpn').textContent(),mpn)
+    await dialog.getByTestId('bom-copy-raw').click()
+    await dialog.getByTestId('bom-copy-mpn').click()
+    assert.deepEqual(await page.evaluate(()=>window.__bomLayoutProbe.copies),[rawCells.join('\t'),mpn])
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    await page.waitForFunction(()=>document.activeElement?.hasAttribute('data-bom-menu-id'))
+    cases.push({entry:'filter-overlap-native-arrows-keyboard-menu-exact-copy-and-focus'})
+  })
+  await test.step('candidate evidence visible above modal and returns exact focus', async () => {
+    const open = row(0).getByRole('button',{name:'View candidates',exact:true})
+    await open.click()
+    const dialog = page.getByRole('dialog',{name:'BOM row candidates'})
+    await dialog.waitFor()
+    const trigger = dialog.getByTestId('candidate-detail').first()
+    await trigger.click()
+    const aside = dialog.getByTestId('details-aside')
+    await aside.waitFor()
+    const close = aside.getByRole('button',{name:'Close details',exact:true})
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('aria-label')==='Close details')
+    assert.equal(await close.evaluate(el=>{const r=el.getBoundingClientRect();return el.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2))}),true)
+    await close.click()
+    await aside.waitFor({state:'hidden'})
+    await page.waitForFunction(()=>document.activeElement?.getAttribute('data-testid')==='candidate-detail')
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    await page.waitForFunction(()=>document.activeElement?.textContent.trim()==='View candidates')
+    assert.equal(await open.evaluate(el=>document.activeElement===el),true)
+    cases.push({entry:'bom-detail-modal-owner-visible-and-exact-two-stage-focus'})
+  })
+  await test.step('complete batch collapses only current draft, failed and newer text stay editable', async () => {
+    await page.evaluate(async()=>window.__bomLayout.service.application.clear())
+    await textarea.waitFor({ state: 'visible' })
+    await textarea.fill(mpn)
+    await bom.getByRole('button',{name:'Batch match',exact:true}).click()
+    await page.waitForFunction(()=>window.__bomLayout.view.activeActions.value===0&&window.__bomLayout.service.workspace.current.rows.length===1)
+    await textarea.waitFor({state:'hidden'})
+    assert.equal(await page.evaluate(()=>window.__bomLayout.view.bomDraft.text),mpn)
+    await expand.click()
+    await textarea.fill('100Ω 0603 ±1% 0.1W')
+    await page.evaluate(()=>window.__bomLayoutProbe.hold=true)
+    await bom.getByRole('button',{name:'Batch match',exact:true}).click()
+    await page.waitForFunction(()=>Boolean(window.__bomLayoutProbe.held))
+    await textarea.fill('New unsubmitted draft')
+    await page.evaluate(()=>window.__bomLayoutProbe.held())
+    await page.waitForFunction(()=>window.__bomLayout.view.activeActions.value===0)
+    assert.equal(await textarea.isVisible(),true)
+    assert.equal(await textarea.inputValue(),'New unsubmitted draft')
+    cases.push({entry:'real-complete-and-held-batch-draft-preservation'})
+  })
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-workbench-bom-layout-receipt.json'),JSON.stringify({verdict:'PASS',...browserIdentity(browser),cases,pageErrors:errors},null,2))
 })

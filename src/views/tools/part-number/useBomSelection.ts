@@ -1,3 +1,9 @@
+import {
+  candidateReadFeedback,
+  materialRawError,
+  materialOutputDiagnostic,
+  materialErrorCode
+} from './materialFeedback'
 import { bomRowReviewIssues } from '@/features/materials/bom-row-review'
 import { placementPreventsSelection } from '@/features/materials/part-number/bom-placement'
 import { categoryText } from './materialPresentation'
@@ -29,7 +35,13 @@ import { canSelectBomRow, type BomCandidateOption, type BomRowView } from './pan
 import { type SelectionActions } from './selectionActions'
 
 import type { BomRowReason } from '@/features/materials/material-application'
-import { matchNotice, pendingReason, publicationNotice, stoppedNotice } from './panels/bomMessages'
+import {
+  matchNotice,
+  pendingReason,
+  publicationNotice,
+  publicationSummary,
+  stoppedNotice
+} from './panels/bomMessages'
 
 export function useBomSelection(
   { application, sessionView, busy, act, loadRun, currentRun }: SelectionActions,
@@ -44,24 +56,33 @@ export function useBomSelection(
     ) => BusinessCandidateRow[]
   }
 ) {
+  watch(
+    () => sessionView.bomDraft.text,
+    () => {
+      sessionView.bomDraft.inputCollapsed = false
+    },
+    { flush: 'sync' }
+  )
   const bomImportDialogs = useBomImportDialogs()
   const { configureBomLayout, confirmBomColumns } = bomImportDialogs
   const { document, bomCandidateRun, bomCandidateRowId, bomError, bomNotice } = sessionView
 
   function bomRaw(row: (typeof document.value.rows)[number]): string {
     if (typeof row.source.originalRaw === 'string') return row.source.originalRaw
+    // File source cells already carry the original display text and physical order.
+    // Do not substitute the normalized matching request for the imported source.
+    if (Array.isArray(row.source.cells) && row.source.cells.length)
+      return row.source.cells
+        .map((cell) =>
+          cell && typeof cell === 'object' && 'display' in cell ? String(cell.display) : ''
+        )
+        .join('\t')
     const input = row.source.input as BusinessInput | undefined
     if (input?.kind === 'bom') {
       if (input.input.context === 'FULL_BOM_ROW') return input.input.text
       return input.input.fields.map((field) => `${field.name}:${field.value}`).join(' ')
     }
-    const cells = Array.isArray(row.source.cells) ? row.source.cells : []
-    return cells
-      .map((cell) =>
-        cell && typeof cell === 'object' && 'display' in cell ? String(cell.display) : ''
-      )
-      .filter(Boolean)
-      .join(' ')
+    return ''
   }
   function bomDesignator(row: (typeof document.value.rows)[number]): string {
     const cells = row.source.cells as AuditedEdaRow['cells'] | undefined
@@ -153,6 +174,7 @@ export function useBomSelection(
     if (busy.value) return
     const run = currentOptionRun(rowId)
     if (!run || optionCache.get(rowId)?.runId === run.id) return
+    const feedback = candidateReadFeedback(bomError, run.id)
     const entry: OptionEntry = { runId: run.id }
     optionCache.set(rowId, entry)
     const stillCurrent = () =>
@@ -161,10 +183,11 @@ export function useBomSelection(
       const decisions = await application.page(rowId, 0, 8)
       if (!stillCurrent()) return
       optionCache.set(rowId, { runId: run.id, rows: candidateRowsOf(decisions.slice(0, 8), rowId) })
+      feedback.succeeded()
     } catch (reason) {
       if (!stillCurrent()) return
       optionCache.delete(rowId)
-      bomError.value = reason instanceof Error ? reason.message : String(reason)
+      feedback.failed(reason)
     }
   }
   function bomOptionsView(rowId: string): BomCandidateOption[] {
@@ -296,6 +319,7 @@ export function useBomSelection(
     bomError.value = ''
     bomNotice.value = ''
     batchRows.value = liveBomRows.value
+    sessionView.bomDraft.inputCollapsed = false
     try {
       await act(
         async (isCurrent, isSessionCurrent) => {
@@ -324,13 +348,12 @@ export function useBomSelection(
           )
           const batch = await application.runBomBatch(text, category, imported).finally(stop)
           if (!isSessionCurrent()) return
-          const { rowIds, summary, failure } = batch
+          const { rowIds, summary, failure, textCount } = batch
+          const matched = { summary, textCount }
           if (!summary.complete) {
             if (isCurrent()) {
-              bomNotice.value = matchNotice(batch)
-              if (failure)
-                bomError.value =
-                  failure.cause instanceof Error ? failure.cause.message : String(failure.cause)
+              bomNotice.value = () => matchNotice(matched)
+              if (failure) bomError.value = materialRawError(failure.cause)
             }
 
             if (!summary.total || failure || batch.cancelled || !summary.completed) return
@@ -338,8 +361,21 @@ export function useBomSelection(
           const result = await application.applyBomRows(rowIds, batch)
           if (!isCurrent()) return
           recordBomRowReasons(rowIds, result.rowReasons)
-          if (result.stopped) bomError.value = stoppedNotice(result.stopped, result.unprocessed)
-          bomNotice.value = publicationNotice(result, batch)
+          const { stopped, unprocessed } = result
+          if (stopped) bomError.value = () => stoppedNotice(stopped, unprocessed)
+          const publication = publicationSummary(result)
+          bomNotice.value = () => publicationNotice(publication, matched)
+          if (
+            summary.total > 0 &&
+            summary.complete &&
+            !failure &&
+            !batch.cancelled &&
+            !stopped &&
+            !result.failed &&
+            !unprocessed &&
+            sessionView.bomDraft.text === text
+          )
+            sessionView.bomDraft.inputCollapsed = true
         },
         (reason) => {
           bomError.value = reason
@@ -358,7 +394,7 @@ export function useBomSelection(
   const importing = ref(false)
   async function importRows(source: ImportSource): Promise<void> {
     if (importing.value) {
-      bomNotice.value = t('materials.import-already-in-progress')
+      bomNotice.value = () => t('materials.import-already-in-progress')
       return
     }
     importing.value = true
@@ -375,7 +411,7 @@ export function useBomSelection(
               : await files.choose(signal, layout, source.kind === 'file')
           if (!isSessionCurrent()) return
           if (!result) {
-            if (isCurrent()) bomNotice.value = t('materials.import-cancelled')
+            if (isCurrent()) bomNotice.value = () => t('materials.import-cancelled')
             return
           }
           const artifact = {
@@ -390,23 +426,27 @@ export function useBomSelection(
           if (source.kind === 'history') {
             const report = await application.importSelectionImport(artifact, result.sheet)
             if (!isCurrent()) return
+            const { supportedCount, unsupportedCount, diagnostics } = report
             if (report.status === 'unsupported') {
-              bomNotice.value = t('materials.unsupported-selection-format-read-0-unsupported', {
-                unsupportedCount: String(report.unsupportedCount)
-              })
-              if (report.diagnostics.length)
-                bomError.value = report.diagnostics.join(
-                  t('materials.semicolon-separator-use-bom-selection')
-                )
+              bomNotice.value = () =>
+                t('materials.unsupported-selection-format-read-0-unsupported', {
+                  unsupportedCount: String(unsupportedCount)
+                })
+              if (diagnostics.length)
+                bomError.value = () =>
+                  diagnostics
+                    .map(materialOutputDiagnostic)
+                    .join(t('materials.semicolon-separator-use-bom-selection'))
               return
             }
-            bomNotice.value = t(
-              'materials.history-only-readable-unsupported-imported-history-cannot-grant-verification',
-              {
-                supportedCount: String(report.supportedCount),
-                unsupportedCount: String(report.unsupportedCount)
-              }
-            )
+            bomNotice.value = () =>
+              t(
+                'materials.history-only-readable-unsupported-imported-history-cannot-grant-verification',
+                {
+                  supportedCount: String(supportedCount),
+                  unsupportedCount: String(unsupportedCount)
+                }
+              )
             return
           }
           const columns = mapped ? undefined : previewBomColumns(result.sheet, layout?.preset)
@@ -425,9 +465,11 @@ export function useBomSelection(
           )
 
           if (!isCurrent()) return
-          bomNotice.value = t('materials.rows-imported-original-columns-and-row-numbers-retained', {
-            length: String(ids.length)
-          })
+          const length = String(ids.length)
+          bomNotice.value = () =>
+            t('materials.rows-imported-original-columns-and-row-numbers-retained', {
+              length
+            })
         },
         (reason) => (bomError.value = reason),
         'bom'
@@ -447,11 +489,15 @@ export function useBomSelection(
 
         const run = application.view(rowId)
         if (!isCurrent()) return
-        bomNotice.value = run?.blocked
-          ? t('materials.row-blocked-review-the-diagnostics')
-          : run?.complete
-            ? t('materials.complete-candidates', { availableCount: String(run.availableCount) })
-            : t('materials.partial-candidates', { value: String(run?.availableCount ?? 0) })
+        const blocked = run?.blocked,
+          complete = run?.complete,
+          availableCount = run?.availableCount ?? 0
+        bomNotice.value = () =>
+          blocked
+            ? t('materials.row-blocked-review-the-diagnostics')
+            : complete
+              ? t('materials.complete-candidates', { availableCount: String(availableCount) })
+              : t('materials.partial-candidates', { value: String(availableCount) })
       },
       (reason) => (bomError.value = reason),
       'bom'
@@ -461,11 +507,11 @@ export function useBomSelection(
     const row = rowsById.value.get(rowId)
     const run = application.view(rowId)
     if (!run || row?.lastRun?.id !== run.id || row.lastRun.summary.replacementOutcome) {
-      bomNotice.value = t('materials.match-bom-before-selecting')
+      bomNotice.value = () => t('materials.match-bom-before-selecting')
       return
     }
     if (run.blocked && (!viewing || run.availableCount === 0)) {
-      bomNotice.value = t('materials.row-blocked-review-the-diagnostics')
+      bomNotice.value = () => t('materials.row-blocked-review-the-diagnostics')
       return
     }
     return run
@@ -503,14 +549,15 @@ export function useBomSelection(
         if (!usableBomRun(rowId)) return
         const result = await application.autoApply(rowId)
         if (!isCurrent()) return
+        const { outcome } = result
         const issue = result.reason ? { reason: result.reason, field: result.field } : undefined
         recordBomRowReasons([rowId], issue ? { [rowId]: issue } : {})
-        bomNotice.value =
-          result.outcome === 'selected'
+        bomNotice.value = () =>
+          outcome === 'selected'
             ? t('materials.selected-and-submitted-for-verification')
-            : result.outcome === 'exhausted'
+            : outcome === 'exhausted'
               ? t('materials.no-eligible-automatic-candidate')
-              : result.outcome === 'retained'
+              : outcome === 'retained'
                 ? t('materials.kept-the-existing-selection')
                 : pendingReason(issue ?? { reason: 'blocked' })
       },
@@ -530,15 +577,17 @@ export function useBomSelection(
         const runnable = selected.filter((id) => eligible.get(id)?.hasRun)
         const skipped = selected.length - runnable.length
         if (!runnable.length) {
-          bomNotice.value = t('materials.match-bom-before-selecting')
+          bomNotice.value = () => t('materials.match-bom-before-selecting')
           return
         }
         const result = await application.applyBomRows(runnable)
         if (!isCurrent()) return
         recordBomRowReasons(runnable, result.rowReasons)
-        if (result.stopped) bomError.value = stoppedNotice(result.stopped, result.unprocessed)
-        bomNotice.value =
-          publicationNotice(result) +
+        const { stopped, unprocessed } = result
+        if (stopped) bomError.value = () => stoppedNotice(stopped, unprocessed)
+        const publication = publicationSummary(result)
+        bomNotice.value = () =>
+          publicationNotice(publication) +
           (skipped ? ' · ' + t('materials.bom-unmatched-skipped', { count: String(skipped) }) : '')
       },
       (reason) => (bomError.value = reason),
@@ -555,14 +604,16 @@ export function useBomSelection(
       async (isCurrent) => {
         await application.removeSelection(rowId)
         if (!isCurrent()) return
-        bomNotice.value = t(
-          'materials.removed-active-selection-original-query-source-rows-and-confirmation-history'
-        )
+        bomNotice.value = () =>
+          t(
+            'materials.removed-active-selection-original-query-source-rows-and-confirmation-history'
+          )
       },
       (reason) =>
-        (bomError.value = reason.includes('workspace-selection-superseded')
-          ? t('materials.bom-target-changed-retry')
-          : t('materials.bom-clear-target-failed-retry')),
+        (bomError.value =
+          materialErrorCode(reason) === 'workspace-selection-superseded'
+            ? 'bom-target-changed-retry'
+            : 'bom-clear-target-failed-retry'),
       'bom'
     )
   }
@@ -583,7 +634,7 @@ export function useBomSelection(
           row.recommendation
         )
         if (!isCurrent()) return
-        bomNotice.value = t('materials.bom-target-applied-as-a-draft')
+        bomNotice.value = () => t('materials.bom-target-applied-as-a-draft')
       },
       (reason) => (bomError.value = reason),
       'bom'
@@ -602,9 +653,11 @@ export function useBomSelection(
         )
 
         if (!isCurrent()) return
-        bomNotice.value = t('materials.checked-and-applied-as-a-draft-catalog-verification-is-a', {
-          partNumber: String(found.fact.entry.partNumber)
-        })
+        const verifiedPartNumber = String(found.fact.entry.partNumber)
+        bomNotice.value = () =>
+          t('materials.checked-and-applied-as-a-draft-catalog-verification-is-a', {
+            partNumber: verifiedPartNumber
+          })
       },
       (reason) => (bomError.value = reason),
       'bom'
@@ -643,9 +696,8 @@ export function useBomSelection(
         if (!isSessionCurrent()) return
         const saved = await saveSelectionExport('derate-bom-review.csv', result.bytes)
         if (isCurrent())
-          bomNotice.value = saved
-            ? t('materials.bom-review-exported')
-            : t('materials.save-cancelled')
+          bomNotice.value = () =>
+            saved ? t('materials.bom-review-exported') : t('materials.save-cancelled')
       },
       (reason) => {
         bomError.value = reason
