@@ -677,7 +677,11 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
                 @click="emit('auto-row', row.id)"
                 >{{ t('materials.auto-select') }}</el-button
               >
-              <el-dropdown trigger="click" @command="(command: string) => rowAction(command, row)">
+              <el-dropdown
+                trigger="click"
+                :persistent="false"
+                @command="(command: string) => rowAction(command, row)"
+              >
                 <el-button
                   size="small"
                   text

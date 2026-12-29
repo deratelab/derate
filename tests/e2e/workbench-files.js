@@ -394,6 +394,21 @@ module.exports = async function verifyFiles(page, receipt, out) {
   assert(scopeRows[3].issues.includes('manufacturer-value-review-required'))
   await page.screenshot({ path: path.join(out, 'w1-placement-and-source-review.png'), fullPage: true })
   receipt.cases.push({ entry: 'ordinary-placement-comment-explicit-source-real-worker', rows: scopeRows })
+  await inspect('async (_settings,s) => s.application.clear()')
+  await page.evaluate(() => window.__filesProbe.addBytes('qualified-headers', new TextEncoder().encode(
+    'Reference,Value,Comment (备注),非DNP,DNP原因\nR1,10kΩ,OK,yes,缺货'
+  ), 'qualified-headers.csv', 'csv'))
+  await choose('qualified-headers')
+  await clickImport()
+  await reviewDialog.getByText(/Comment 默认作为备注/).waitFor()
+  assert.deepEqual(await reviewDialog.locator('select').evaluateAll(items => items.slice(2).map(item => item.value)),
+    ['remark', 'unknown', 'unknown'])
+  await reviewDialog.getByTestId('bom-import-confirm').click()
+  await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 1)
+  const source = await inspect('(_settings,s) => s.workspace.current.rows[0].source')
+  assert.deepEqual(source.eda?.issues ?? [], [])
+  assert(source.input.input.fields.some(field => field.name === 'remark' && field.value === 'OK'))
+  receipt.cases.push({ entry: 'qualified-placement-and-comment-confirmation', ok: true })
   // W2 CSV: the real layout dialog and FileService Worker choose the physical header, isolate
   // failed delimiter probes, and leave the workspace unchanged on a truly oversized table.
   await inspect('async (_settings,s) => s.application.clear()')

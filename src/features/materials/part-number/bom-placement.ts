@@ -3,7 +3,8 @@ import type { BomFieldRole } from './bom-field-roles'
 export type AssemblyColumnRole = 'assemblyInclude' | 'assemblyExclude'
 export type BomColumnRole = BomFieldRole | AssemblyColumnRole
 export function assemblyColumnRole(name: string): AssemblyColumnRole | undefined {
-  const key = name.toLowerCase().replace(/[^a-z0-9]/g, '')
+  // Keep qualifiers such as 非DNP and DNP(原因) distinct from a placement flag.
+  const key = name.toLowerCase().replace(/[\s_.:：-]/g, '')
   if (['fitted', 'populate', 'populated'].includes(key)) return 'assemblyInclude'
   if (['dnp', 'dnf', 'donotpopulate', 'donotfit', 'notfitted', 'notpopulated'].includes(key))
     return 'assemblyExclude'

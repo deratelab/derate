@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { previewBomColumns, validateBomOverrides } from '@/features/materials/files/bom-columns'
 import { edaReviewTable, prepareEdaBomRow, type EdaBomPreset } from '@/features/materials/files/eda-bom'
 import { exportTable, parseImport } from '@/features/materials/files/parser'
 
@@ -82,6 +83,30 @@ describe('EDA BOM preset inputs retain provenance and fail closed', () => {
 
 
 describe('placement evidence is independent of preset and column order', () => {
+  it.each([undefined, 'kicad', 'altium', 'easyeda'] as const)('keeps qualified headers out of assembly controls (%s)', async preset => {
+    const sheet = await parseImport(new TextEncoder().encode(
+      'Reference,Value,非DNP,DNP原因,DNP(原因),Do_Not-Populate\nR1,10k,yes,缺货,缺货,no\nR2,1k,no,,,yes'
+    ), 'csv')
+    expect(previewBomColumns(sheet, preset).slice(2).map(column => column.role))
+      .toEqual(['unknown', 'unknown', 'unknown', 'assemblyExclude'])
+    expect(prepareEdaBomRow(sheet.rows[0], preset)).toMatchObject({ excluded: false, issues: [], allowAutomatic: true })
+    expect(prepareEdaBomRow(sheet.rows[1], preset).excluded).toBe(true)
+  })
+
+  it.each(['Comment', 'Comment:', 'Comment (备注)', 'COMMENT（备注）'])('confirms the visible remark mapping once for %s', async header => {
+    const sheet = await parseImport(new TextEncoder().encode(`Reference,Value,${header},Notes\nR1,10k,OK,extra`), 'csv')
+    for (const preset of [undefined, 'altium'] as const) {
+      const columns = previewBomColumns(sheet, preset)
+      expect(columns[2]).toMatchObject({ role: 'remark', requiresConfirmation: true })
+      expect(columns[3].requiresConfirmation).toBe(false)
+      expect(prepareEdaBomRow(sheet.rows[0], preset).issues).toEqual(['comment-role-ambiguous'])
+      const confirmed = validateBomOverrides(sheet, {}, preset)
+      const row = prepareEdaBomRow(sheet.rows[0], preset, confirmed)
+      expect(row.issues).toEqual([])
+      expect(row.fields.filter(field => field.name === 'remark').map(field => field.value)).toEqual(['OK', 'extra'])
+    }
+  })
+
   it.each([undefined, 'kicad', 'altium', 'easyeda'] as const)('rejects contradictory controls and does not treat DNP as fitted (%s)', async preset => {
     const sheet = await parseImport(new TextEncoder().encode('Reference,Value,Fitted,DNP\nR1,10k,DNP,yes\nR2,1k,Fitted,yes\nR3,2k,unknown,no\nR4,3k,,\nR5,4k,yes,no'), 'csv')
     const result = sheet.rows.map(row => prepareEdaBomRow(row, preset))

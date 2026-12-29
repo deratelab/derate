@@ -1,4 +1,4 @@
-import { edaColumnRole, type EdaBomPreset } from './eda-bom'
+import { edaColumnRole, requiresCommentConfirmation, type EdaBomPreset } from './eda-bom'
 import { isAssemblyRole, type BomColumnRole } from '../part-number/bom-placement'
 export type { BomColumnRole } from '../part-number/bom-placement'
 import type { ImportedSheet } from './contract'
@@ -30,7 +30,7 @@ export function previewBomColumns(
     sample:
       sheet.rows.slice(0, 12).find((row) => !row.cells[index]?.empty)?.cells[index]?.display ?? '',
     ambiguous: uniqueColumnRole(inferred[index]) && (counts.get(inferred[index]) ?? 0) > 1,
-    requiresConfirmation: header.trim().toLowerCase() === 'comment'
+    requiresConfirmation: requiresCommentConfirmation(header)
   }))
 }
 

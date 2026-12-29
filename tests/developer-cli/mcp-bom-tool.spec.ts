@@ -281,6 +281,14 @@ describe('bounded BOM previews after specification ranking', () => {
 })
 
 
+it('keeps a structured MPN eligible for lookup when DNP only occurs in a qualified header', async () => {
+  const read = vi.fn(catalog())
+  const fields = [...known.fields, { name: '非DNP', value: 'yes' }, { name: 'DNP原因', value: '缺货' }]
+  await bomTool({ rows: [{ ...known, fields }], includeLocalCatalogRisks: true }, ctx(), read)
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(read.mock.calls[0][0]).toMatchObject({ mode: 'lookup', partKeys: [key, alternate] })
+})
+
 it('blocks excluded and ambiguous assembly rows before any candidate or identity lookup', async()=>{
   const read=vi.fn(catalog([]))
   const row=(fitted:string,dnp:string)=>({category:'resistor',fields:[{name:'Value',value:'10kΩ'},{name:'MPN',value:'TEST-PART'},{name:'Fitted',value:fitted},{name:'DNP',value:dnp}]})

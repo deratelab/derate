@@ -1,4 +1,5 @@
 import { resolveBomFieldRole, type BomFieldRole } from '../part-number/bom-field-roles'
+import { normalizeLabelKey } from '@/shared/labels'
 import type { SourceRow } from './contract'
 import {
   assemblyColumnRole,
@@ -34,10 +35,12 @@ const presets: Readonly<Record<EdaBomPreset, Readonly<Record<string, BomFieldRol
     manufacturerpart: 'manufacturerPartNumber'
   }
 }
-const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
+export function requiresCommentConfirmation(name: string): boolean {
+  return normalizeLabelKey(name) === 'comment'
+}
 export function edaColumnRole(name: string, preset?: EdaBomPreset): BomColumnRole {
   const aliases = preset ? presets[preset] : undefined
-  const header = key(name)
+  const header = normalizeLabelKey(name)
   const mapped =
     aliases && Object.prototype.hasOwnProperty.call(aliases, header) ? aliases[header] : undefined
   return assemblyColumnRole(name) ?? mapped ?? resolveBomFieldRole(name)
@@ -56,7 +59,6 @@ export function prepareEdaBomRow(
   let hasValue = false
   let hasMpn = false
   for (const cell of row.cells) {
-    const header = key(cell.name)
     const text = cell.display.trim()
     const role =
       effectiveRoles?.[cell.column] ?? overrides?.[cell.column] ?? edaColumnRole(cell.name, preset)
@@ -65,7 +67,7 @@ export function prepareEdaBomRow(
       continue
     }
     if (cell.empty) continue
-    if (header === 'comment' && overrides?.[cell.column] === undefined) {
+    if (overrides?.[cell.column] === undefined && requiresCommentConfirmation(cell.name)) {
       // Comment may mean a value, a vendor number, or free text. Never guess.
       issues.add('comment-role-ambiguous')
       fields.push({ name: 'remark', value: cell.display })
