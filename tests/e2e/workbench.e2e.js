@@ -8,6 +8,14 @@ const { test, receiptDirectory, browserIdentity } = require('./fixtures')
 const ACTION_TIMEOUT_MS = Number(process.env.TAURI_VERIFY_ACTION_TIMEOUT_MS || 240000)
 const WS = { part: '物料选型', calc: '电路计算', comm: '通讯调试' }
 
+async function assertEmptySmartInput(smart) {
+  const input = smart.getByRole('textbox').first()
+  await input.waitFor()
+  assert.equal(await smart.getByTestId('smart-intent-auto').getAttribute('aria-checked'), 'true')
+  assert.equal(await input.inputValue(), '')
+  assert.equal(await smart.getByTestId('smart-outcome').count(), 0)
+}
+
 for (const scope of ['session', 'matching-presentation', 'desktop-tools', 'files']) {
 test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testInfo) => {
   const BASE = baseURL + '/tools/part-number-routing/workbench.html'
@@ -616,10 +624,7 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
 
     const smart = page.getByTestId('material-view-smart')
     const smartInput = smart.getByRole('textbox', { name: '智能选型输入' })
-    await smart.getByRole('textbox').first().waitFor()
-    assert.equal(await smart.getByTestId('smart-intent-auto').getAttribute('aria-checked'), 'true')
-    assert.equal(await smart.getByRole('textbox').first().inputValue(), '')
-    assert.equal(await smart.getByTestId('smart-outcome').count(), 0)
+    await assertEmptySmartInput(smart)
     assert.equal(await page.locator('.tauri-status-bar, .status-catalog, .ps-selection-summary').count(), 0)
     assert.equal(await page.locator('.ws-footer button').count(), 1)
     assert.equal(await page.locator('.window-titlebar[data-tauri-drag-region]').count(), 1)
@@ -1173,10 +1178,7 @@ test('workbench: smart recent queries align with the hero card across geometry, 
     }, items)
     await page.goto(SMART_URL, { waitUntil: 'commit' })
     await page.waitForFunction(() => window.__wbReady === true)
-    await smart.getByRole('textbox').first().waitFor()
-    assert.equal(await smart.getByTestId('smart-intent-auto').getAttribute('aria-checked'), 'true')
-    assert.equal(await smart.getByRole('textbox').first().inputValue(), '')
-    assert.equal(await smart.getByTestId('smart-outcome').count(), 0)
+    await assertEmptySmartInput(smart)
     await settleFrames()
   }
   const collect = () =>
@@ -1401,10 +1403,7 @@ test('workbench: smart recent queries align with the hero card across geometry, 
   try {
     await page.goto(SMART_URL, { waitUntil: 'commit' })
     await page.waitForFunction(() => window.__wbReady === true)
-    await smart.getByRole('textbox').first().waitFor()
-    assert.equal(await smart.getByTestId('smart-intent-auto').getAttribute('aria-checked'), 'true')
-    assert.equal(await smart.getByRole('textbox').first().inputValue(), '')
-    assert.equal(await smart.getByTestId('smart-outcome').count(), 0)
+    await assertEmptySmartInput(smart)
     await settleFrames()
     const intentGroup = smart.getByTestId('smart-intent-group')
     const tabs = group => group.getByRole('radio').evaluateAll(buttons=>buttons.map(button=>button.tabIndex))

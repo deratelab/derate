@@ -54,6 +54,11 @@ const messages: Readonly<Record<string, PlainLocaleMessageKey>> = {
   'file-xls-unsupported': 'materials.legacy-xls-is-not-supported-convert-it-to-xlsx-or',
   'file-cell-type-unsupported': 'materials.feedback-workbook',
   'file-cell-value-invalid': 'materials.feedback-workbook',
+  // Native workbook budgets differ from the selected sheet's FILE_LIMITS.
+  'xlsx-row-limit': 'materials.feedback-workbook-rows',
+  'xlsx-column-limit': 'materials.feedback-workbook-columns',
+  'xlsx-cell-limit': 'materials.feedback-workbook-cells',
+  'xlsx-text-limit': 'materials.feedback-workbook-text',
   'file-grant-limit': 'materials.feedback-resource-limit',
   'job-limit': 'materials.feedback-resource-limit',
   'job-lock-failed': 'materials.feedback-resource-busy',

@@ -659,6 +659,38 @@ export function bomImportCases(): void {
   })
 
 
+  it.each([
+    ['xlsx-row-limit', '工作簿总行数', 'total row count'],
+    ['xlsx-column-limit', '工作簿累计列数', 'total column count'],
+    ['xlsx-cell-limit', '工作簿单元格', 'cell limit'],
+    ['xlsx-text-limit', '工作簿中有过长的文本或属性值', 'text or attribute value']
+  ])('explains native %s in both languages and clears it on retry', async (code, zh, en) => {
+    const page = await mountPage()
+    const bom = await openBomFiles(page)
+    const service = getMaterialService()
+    const choose = vi.spyOn(service.files, 'choose')
+      .mockRejectedValueOnce(code)
+      .mockResolvedValueOnce(await fileResult())
+    try {
+      bom.vm.$emit('import-file', null)
+      await flushPromises()
+      expect(bom.text()).toContain(zh)
+      setLocale('en-US')
+      await flushPromises()
+      expect(bom.text()).toContain(en)
+      expect(bom.text()).not.toContain(zh)
+      expect(bom.text()).not.toContain(code)
+      expect(service.workspace.current.rows).toHaveLength(0)
+      bom.vm.$emit('import-file', null)
+      await flushPromises()
+      expect(service.workspace.current.rows).toHaveLength(1)
+      expect(bom.text()).not.toContain(en)
+    } finally {
+      setLocale('zh-CN')
+      choose.mockRestore()
+    }
+  })
+
   it('keeps format-specific errors safe and reactive across locale changes, and clears them on a successful retry', async () => {
     const page = await mountPage()
     const bom = await openBomFiles(page)

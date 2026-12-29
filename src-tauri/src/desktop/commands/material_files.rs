@@ -40,7 +40,7 @@ pub(crate) async fn material_file_choose(
                     &["xlsx", "csv"][..]
                 },
             )
-            .add_filter("旧版 XLS（需转存）", &["xls"])
+            .add_filter("XLS", &["xls"])
             .pick_file()
         else {
             return Ok(None);
