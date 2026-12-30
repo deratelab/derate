@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { currentUnits } from './calculator-units'
 import { t } from '@/composables/useLocale'
-import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
+import SegmentedRadioGroup from '@/components/ui/SegmentedRadioGroup.vue'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
@@ -16,6 +16,22 @@ import {
 import { formatFeedbackDeviation } from '@/features/calculator/presentation/selection-display'
 import { useLdoCalculator } from './useLdoCalculator'
 defineOptions({ name: 'LdoCalculator' })
+const modeOptions = [
+  {
+    id: 'fixed',
+    testId: 'ldo-mode-fixed',
+    get label() {
+      return t('calculator.fixed-output')
+    }
+  },
+  {
+    id: 'adjustable',
+    testId: 'ldo-mode-adjustable',
+    get label() {
+      return t('calculator.adjustable-output-fb')
+    }
+  }
+] as const
 const {
   capUnits,
   resUnits,
@@ -151,33 +167,13 @@ const {
       >
         <div class="card-head">
           <h3>{{ t('calculator.2-ic-parameters') }}</h3>
-          <div
+          <SegmentedRadioGroup
             class="mode-switch"
-            role="radiogroup"
-            @keydown="navigateRadioGroup"
+            :options="modeOptions"
+            :model-value="chip.mode"
             :aria-label="t('calculator.ldo-output-mode')"
-          >
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="chip.mode === 'fixed'"
-              :tabindex="chip.mode === 'fixed' ? 0 : -1"
-              data-testid="ldo-mode-fixed"
-              @click="setMode('fixed')"
-            >
-              {{ t('calculator.fixed-output') }}
-            </button>
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="chip.mode === 'adjustable'"
-              :tabindex="chip.mode === 'adjustable' ? 0 : -1"
-              data-testid="ldo-mode-adjustable"
-              @click="setMode('adjustable')"
-            >
-              {{ t('calculator.adjustable-output-fb') }}
-            </button>
-          </div>
+            @update:model-value="setMode"
+          />
         </div>
         <div class="field-grid">
           <label class="calc-field">

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import MaterialErrorDiagnostic from './MaterialErrorDiagnostic.vue'
 import CommittedCriteria from './CommittedCriteria.vue'
-import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
+import SegmentedRadioGroup from '@/components/ui/SegmentedRadioGroup.vue'
 import { t } from '@/composables/useLocale'
 
 /**
@@ -204,26 +204,16 @@ function runRecent(item: CategoryRecentQuery): void {
     <section class="category-card" :aria-label="t('materials.specification-matching')">
       <!-- 卡片内单行统一品类条：左侧阻/容/感规格匹配，右侧 DC-DC/LDO 器件库预筛与预留禁用品类 -->
       <div class="spec-category-strip" data-testid="spec-category-strip">
-        <div
+        <SegmentedRadioGroup
           class="spec-category-group"
-          role="radiogroup"
-          @keydown="navigateRadioGroup"
+          button-class="spec-cat-btn"
+          :options="PASSIVE_CATEGORIES"
+          :model-value="activePower ? null : category"
+          :fallback-value="category"
           :aria-label="t('materials.passive-components')"
-        >
-          <button
-            v-for="item in PASSIVE_CATEGORIES"
-            :key="item.id"
-            type="button"
-            role="radio"
-            class="spec-cat-btn"
-            :aria-checked="!activePower && category === item.id"
-            :tabindex="category === item.id ? 0 : -1"
-            :data-testid="`spec-category-${item.id}`"
-            @click="selectCategory(item.id)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
+          test-id-prefix="spec-category-"
+          @update:model-value="selectCategory"
+        />
 
         <span class="spec-category-divider" aria-hidden="true"></span>
 
@@ -452,7 +442,8 @@ function runRecent(item: CategoryRecentQuery): void {
   flex-shrink: 0;
 }
 
-.spec-cat-btn {
+.spec-cat-btn,
+.spec-category-group :deep(.spec-cat-btn) {
   padding: 5px 12px;
   font-size: 13px;
   line-height: 18px;
@@ -464,18 +455,22 @@ function runRecent(item: CategoryRecentQuery): void {
 }
 
 .spec-cat-btn:hover:not(:disabled),
-.spec-cat-btn:focus-visible:not(:disabled) {
+.spec-cat-btn:focus-visible:not(:disabled),
+.spec-category-group :deep(.spec-cat-btn:hover:not(:disabled)),
+.spec-category-group :deep(.spec-cat-btn:focus-visible:not(:disabled)) {
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
   background: var(--tool-wb-hover, var(--el-fill-color-light));
 }
 
-.spec-cat-btn:focus-visible:not(:disabled) {
+.spec-cat-btn:focus-visible:not(:disabled),
+.spec-category-group :deep(.spec-cat-btn:focus-visible:not(:disabled)) {
   outline: 2px solid var(--tool-wb-accent, var(--el-color-primary));
   outline-offset: 1px;
 }
 
 .spec-cat-btn[aria-checked='true'],
-.spec-cat-btn[aria-pressed='true'] {
+.spec-cat-btn[aria-pressed='true'],
+.spec-category-group :deep(.spec-cat-btn[aria-checked='true']) {
   font-weight: 600;
   color: var(--tool-wb-accent, var(--el-color-primary));
   background: var(--tool-wb-selected, var(--el-color-primary-light-9));

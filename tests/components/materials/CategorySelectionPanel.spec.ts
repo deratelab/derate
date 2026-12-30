@@ -17,6 +17,7 @@ import {
 import { createCandidateGroupView, type UiRun } from '@/views/tools/part-number/panels/ui-run'
 
 const componentStubs = {
+  SegmentedRadioGroup: false,
   ElButton: clickButtonStub(['text']),
   ElInput: true,
   ElIcon: true,
@@ -709,3 +710,62 @@ it.each(['resistor', 'mlcc', 'inductor'] as const)(
     }
   }
 )
+
+describe('controlled segmented radios emit only real changes', () => {
+  it('does not emit repeated intent, fuzzy or parse updates on selected clicks and Home/End', async () => {
+    const wrapper = mount(SmartSelectionPanel, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus], stubs: componentStubs },
+      props: { intent: 'auto', fuzzyCategory: 'resistor', parseCategory: 'auto',
+        category: null, run: null, submitted: '', rows: [] }
+    })
+    try {
+      const auto = wrapper.get('[data-testid=smart-intent-auto]')
+      await auto.trigger('click')
+      await auto.trigger('keydown', { key: 'Home' })
+      expect(wrapper.emitted('update:intent')).toBeUndefined()
+      await auto.trigger('keydown', { key: 'ArrowRight' })
+      expect(wrapper.emitted('update:intent')).toEqual([['fuzzy']])
+      await wrapper.setProps({ intent: 'fuzzy' })
+      const resistor = wrapper.get('[data-testid=smart-fuzzy-cat-resistor]')
+      await resistor.trigger('click')
+      await resistor.trigger('keydown', { key: 'Home' })
+      expect(wrapper.emitted('update:fuzzy-category')).toBeUndefined()
+      await resistor.trigger('keydown', { key: 'End' })
+      expect(wrapper.emitted('update:fuzzy-category')).toEqual([['inductor']])
+      await wrapper.setProps({ fuzzyCategory: 'inductor', intent: 'parse', parseCategory: 'inductor' })
+      const inductor = wrapper.get('[data-testid=smart-parse-cat-inductor]')
+      await inductor.trigger('click')
+      await inductor.trigger('keydown', { key: 'End' })
+      expect(wrapper.emitted('update:parse-category')).toBeUndefined()
+      await inductor.trigger('keydown', { key: 'ArrowRight' })
+      expect(wrapper.emitted('update:parse-category')).toEqual([['auto']])
+      expect(wrapper.emitted('update:fuzzy-category')).toEqual([['inductor']])
+    } finally { wrapper.unmount() }
+  })
+
+  it('keeps the previous passive as a single unchecked tab stop during power filtering and permits its actual re-selection', async () => {
+    const wrapper = mount(CategorySelectionPanel, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus], stubs: componentStubs },
+      props: { category: 'resistor', form: emptyForm(), run: null, submitted: '' }
+    })
+    try {
+      const resistor = wrapper.get('[data-testid=spec-category-resistor]')
+      await resistor.trigger('click')
+      expect(wrapper.emitted('select-category')).toBeUndefined()
+      await wrapper.get('[data-testid=spec-category-reserved-dcdc]').trigger('click')
+      expect(wrapper.get('[data-testid=spec-category-reserved-dcdc]').attributes('aria-pressed')).toBe('true')
+      const group = wrapper.get('[role=radiogroup]')
+      expect(group.findAll('[role=radio]').map((b) => b.attributes('aria-checked'))).toEqual(['false','false','false'])
+      expect(group.findAll('[role=radio]').map((b) => b.attributes('tabindex'))).toEqual(['0','-1','-1'])
+      await resistor.trigger('keydown', { key: 'Home' })
+      expect(wrapper.emitted('select-category')).toEqual([['resistor']])
+      expect(resistor.attributes('aria-checked')).toBe('true')
+      expect(wrapper.get('[data-testid=spec-category-reserved-dcdc]').attributes('aria-pressed')).toBe('false')
+      await resistor.trigger('keydown', { key: 'Home' })
+      expect(wrapper.emitted('select-category')).toEqual([['resistor']])
+      expect(wrapper.get('[data-testid=spec-category-reserved-mcu]').attributes('aria-disabled')).toBe('true')
+    } finally { wrapper.unmount() }
+  })
+})

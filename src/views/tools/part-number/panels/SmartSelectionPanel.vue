@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import MaterialErrorDiagnostic from './MaterialErrorDiagnostic.vue'
 import CommittedCriteria from './CommittedCriteria.vue'
-import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
+import SegmentedRadioGroup from '@/components/ui/SegmentedRadioGroup.vue'
 import { t } from '@/composables/useLocale'
 import { categoryText } from '../materialPresentation'
 /**
@@ -358,78 +358,42 @@ function addChecked(): void {
 
         <div class="smart-input-toolbar">
           <div class="smart-toolbar-controls">
-            <div
+            <SegmentedRadioGroup
               class="smart-pill-group"
-              role="radiogroup"
-              @keydown="navigateRadioGroup"
+              button-class="smart-pill"
+              :options="INTENT_OPTIONS"
+              :model-value="intent"
               :aria-label="t('materials.query-intent')"
               data-testid="smart-intent-group"
-            >
-              <button
-                v-for="option in INTENT_OPTIONS"
-                :key="option.id"
-                type="button"
-                role="radio"
-                class="smart-pill"
-                :aria-checked="intent === option.id"
-                :tabindex="intent === option.id ? 0 : -1"
-                :data-testid="`smart-intent-${option.id}`"
-                @click="emit('update:intent', option.id)"
-              >
-                {{ option.label }}
-              </button>
-            </div>
+              test-id-prefix="smart-intent-"
+              @update:model-value="emit('update:intent', $event)"
+            />
 
             <div v-if="intent !== 'auto'" class="smart-scope-row">
-              <template v-if="intent === 'fuzzy'">
-                <div
-                  key="fuzzy-scope"
-                  class="smart-pill-group"
-                  role="radiogroup"
-                  @keydown="navigateRadioGroup"
-                  :aria-label="t('materials.fuzzy-search-category')"
-                  data-testid="smart-fuzzy-category-group"
-                >
-                  <button
-                    v-for="option in PASSIVE_SCOPE_OPTIONS"
-                    :key="`fuzzy-${option.id}`"
-                    type="button"
-                    role="radio"
-                    class="smart-pill"
-                    :aria-checked="fuzzyCategory === option.id"
-                    :tabindex="fuzzyCategory === option.id ? 0 : -1"
-                    :data-testid="`smart-fuzzy-cat-${option.id}`"
-                    @click="emit('update:fuzzy-category', option.id)"
-                  >
-                    {{ option.label }}
-                  </button>
-                </div>
-              </template>
-
-              <template v-else-if="intent === 'parse'">
-                <div
-                  key="parse-scope"
-                  class="smart-pill-group"
-                  role="radiogroup"
-                  @keydown="navigateRadioGroup"
-                  :aria-label="t('materials.parsing-category-range')"
-                  data-testid="smart-parse-category-group"
-                >
-                  <button
-                    v-for="option in PARSE_SCOPE_OPTIONS"
-                    :key="`parse-${option.id}`"
-                    type="button"
-                    role="radio"
-                    class="smart-pill"
-                    :aria-checked="parseCategory === option.id"
-                    :tabindex="parseCategory === option.id ? 0 : -1"
-                    :data-testid="`smart-parse-cat-${option.id}`"
-                    @click="emit('update:parse-category', option.id)"
-                  >
-                    {{ option.label }}
-                  </button>
-                </div>
-              </template>
+              <SegmentedRadioGroup
+                v-if="intent === 'fuzzy'"
+                key="fuzzy-scope"
+                class="smart-pill-group"
+                button-class="smart-pill"
+                :options="PASSIVE_SCOPE_OPTIONS"
+                :model-value="fuzzyCategory"
+                :aria-label="t('materials.fuzzy-search-category')"
+                data-testid="smart-fuzzy-category-group"
+                test-id-prefix="smart-fuzzy-cat-"
+                @update:model-value="emit('update:fuzzy-category', $event)"
+              />
+              <SegmentedRadioGroup
+                v-else-if="intent === 'parse'"
+                key="parse-scope"
+                class="smart-pill-group"
+                button-class="smart-pill"
+                :options="PARSE_SCOPE_OPTIONS"
+                :model-value="parseCategory"
+                :aria-label="t('materials.parsing-category-range')"
+                data-testid="smart-parse-category-group"
+                test-id-prefix="smart-parse-cat-"
+                @update:model-value="emit('update:parse-category', $event)"
+              />
             </div>
           </div>
           <div class="smart-actions">
@@ -827,7 +791,7 @@ function addChecked(): void {
   gap: 4px;
 }
 
-.smart-pill {
+:deep(.smart-pill) {
   padding: 3px 9px;
   font-size: 12px;
   line-height: 18px;
@@ -839,18 +803,18 @@ function addChecked(): void {
   appearance: none;
 }
 
-.smart-pill:hover:not([aria-checked='true']) {
+:deep(.smart-pill:hover:not([aria-checked='true'])) {
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
   background-color: var(--tool-wb-hover, var(--el-fill-color-light));
 }
 
-.smart-pill:focus-visible {
+:deep(.smart-pill:focus-visible) {
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
   outline: 2px solid var(--tool-wb-accent, var(--el-color-primary));
   outline-offset: 1px;
 }
 
-.smart-pill[aria-checked='true'] {
+:deep(.smart-pill[aria-checked='true']) {
   font-weight: 600;
   color: var(--tool-wb-accent, var(--el-color-primary));
   background-color: var(--tool-wb-selected, var(--el-color-primary-light-9));
