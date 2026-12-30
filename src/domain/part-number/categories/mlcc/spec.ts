@@ -14,7 +14,8 @@ import {
   normalizeSpecAtomWidth,
   parseCapacitance,
   parseCapacitanceValue,
-  parseVoltage
+  parseVoltage,
+  parseVoltageValue
 } from '@/shared/units'
 
 /** MLCC 结构化规格（SI 统一：capacitance=F、voltage=V） */
@@ -187,7 +188,7 @@ export function specFromMlccFormFields(fields: MlccFormFields): MlccSpec | null 
   const capacitanceValid =
     capacitanceComplete && (parsedCapacitance === null || Number.isFinite(parsedCapacitance))
   const capacitance = capacitanceValid ? (parsedCapacitance ?? 0) : 0
-  const voltage = parseVoltage(widthText(fields.voltage))
+  const voltage = parseVoltageValue(fields.voltage)
   const packageValue = widthText(fields.package).trim()
   const package_ = packageValue ? extractSize(packageValue, true) : ''
   const dielectric = extractDielectric(fields.dielectric)

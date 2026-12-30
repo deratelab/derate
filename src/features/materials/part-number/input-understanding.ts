@@ -45,7 +45,7 @@ import { createBomInputAssembler } from './bom-input'
 import { resolveBomFieldRole } from './bom-field-roles'
 import { sizedFootprint } from './bom-footprint'
 import { assemblyColumnRole, assessPlacement } from './bom-placement'
-import { declaredSourcePartNumbers } from './spec-source'
+import { declaredSourcePartNumbers, maskVoltageFields } from './spec-source'
 import { createRowTokens, categoryDelimitedValue, isPotentialSourcePnAtom } from './search-query'
 const core = createLexicalSpecUnderstandingCore()
 const bomAssembler = createBomInputAssembler(core.isKnownSourceWord, core.recognizeAttribute)
@@ -144,25 +144,31 @@ function prepare(
 ): PreparedBusinessInput {
   let understanding = core.understandSpecInput(raw, options, row)
   const tokens = normalizeQueryTokenSpans(raw)
-  const categoryLedDescription = tokens.some(
+  const voltageCategory = options.fixedCategory ?? understanding.category
+  const sourceText =
+    !voltageCategory || voltageCategory === 'resistor' || voltageCategory === 'mlcc'
+      ? maskVoltageFields(raw, options.bomContext?.fieldSpans)
+      : raw
+  const sourceTokens = sourceText === raw ? tokens : normalizeQueryTokenSpans(sourceText)
+  const categoryLedDescription = sourceTokens.some(
     ({ text }) => /[\u3400-\u9fff]/.test(text) && CATEGORY_SYNONYMS.get(text) !== undefined
   )
   const invalidFieldTokens = new Set(
     categoryLedDescription
-      ? tokens
+      ? sourceTokens
           .filter(({ text }) => core.malformedUnderscoreField(text) !== null)
           .map(({ text }) => text)
       : []
   )
   const sourceCandidate = (token: string) =>
     !invalidFieldTokens.has(token) && isPotentialSourcePnAtom(token, options.catalog.entries)
-  const explicitlyLabeled = declaredSourcePartNumbers(raw)
+  const explicitlyLabeled = declaredSourcePartNumbers(sourceText)
   const sourcePns = [
     ...new Set([
       ...declaredSources,
       ...explicitlyLabeled,
       ...understanding.allSourcePartNumbers,
-      ...tokens.map((token) => token.text).filter(sourceCandidate)
+      ...sourceTokens.map((token) => token.text).filter(sourceCandidate)
     ])
   ]
   const exact = trimCatalogMpn(raw)

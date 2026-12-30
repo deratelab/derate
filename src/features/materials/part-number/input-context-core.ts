@@ -36,6 +36,7 @@ import { applyStructuredField } from './structured-bom-fields'
 import {
   applyCurrentRequest,
   applyTcrRequest,
+  applyVoltageRequest,
   createRowTokens,
   type RowTokens,
   applyToken,
@@ -302,6 +303,15 @@ function consumeIdentityToken(draft: Draft, token: string): boolean {
   if (draft.c.category !== 'resistor' && VOLTAGE_TEXT.test(token)) {
     const v = parseVoltage(token)
     if (v > 0) {
+      if (
+        draft.c.context === 'STRUCTURED_BOM_FIELDS' &&
+        draft.c.category === 'mlcc' &&
+        draft.query.voltage !== undefined
+      ) {
+        // A named voltage column has already set the explicit request.
+        // Check subsequent description evidence just as when the column comes last.
+        applyVoltageRequest(draft.query, v)
+      }
       draft.capabilityExtra.voltage ??= v
       recordItem(draft, 'CAPABILITY', 'voltage', token)
       return true
@@ -597,7 +607,9 @@ function classifyStructuredFields(
   for (const field of input.fields) {
     const role = resolveBomFieldRole(field.name)
     const value = field.value.trim()
-    if (isPlaceholderCell(value)) {
+    const explicitVoltage =
+      role === 'voltage' && (draft.c.category === 'resistor' || draft.c.category === 'mlcc')
+    if (isPlaceholderCell(value) && !(explicitVoltage && value)) {
       if (value) draft.c.ignored.push(value)
       continue
     }

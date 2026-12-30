@@ -228,13 +228,25 @@ export function formatCapacitance(farads: number): string {
   return `${trimNum(farads * 1e12)}pF`
 }
 
-/** 解析耐压文本为 V（支持 "50V"/"6.3V"/"1kV"/"100VDC"） */
+function voltageInVolts(digits: string, unit: string): number {
+  const value = parseFloat(digits)
+  return unit.toLowerCase() === 'kv' ? value * 1000 : value
+}
+
+/** 解析描述中的耐压文本为 V；保留既有首个匹配与自由文本语法。 */
 export function parseVoltage(text: string): number {
   if (!text) return 0
   const m = text.match(/(\d+(?:\.\d+)?)\s*(k?V)/i)
+  return m ? voltageInVolts(m[1], m[2]) : 0
+}
+
+/** 明确独立电压值：完整消费一个有限正值，不从表达式、注记或型号中截取。 */
+export function parseVoltageValue(text: string): number {
+  const atom = normalizeSpecAtomWidth(text) ?? text.trim()
+  const m = atom.match(/^(\d+(?:\.\d+)?|\.\d+)\s*(k?V)(?:DC)?$/i)
   if (!m) return 0
-  const value = parseFloat(m[1])
-  return m[2].toLowerCase() === 'kv' ? value * 1000 : value
+  const value = voltageInVolts(m[1], m[2])
+  return Number.isFinite(value) && value > 0 ? value : 0
 }
 
 // ═══════════════════════════════════════════════════════

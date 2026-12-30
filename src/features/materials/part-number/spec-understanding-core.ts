@@ -48,6 +48,7 @@ import {
 } from './spec-recognition'
 import {
   extractSourceNotes,
+  maskVoltageFields,
   confirmWholeInputPn,
   sourcePnCategory,
   sourceIdentityOf,
@@ -146,10 +147,27 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
     options: SpecUnderstandingOptions,
     row = createRowTokens(options.catalog.entries)
   ): SpecUnderstanding {
+    return understandWithVoltageScope(input, options, row, true)
+  }
+
+  function understandWithVoltageScope(
+    input: string,
+    options: SpecUnderstandingOptions,
+    row: ReturnType<typeof createRowTokens>,
+    explicitVoltage: boolean
+  ): SpecUnderstanding {
     const entries = options.catalog.entries
     const raw = input.trim()
     // 共享层括号来源注记分段（完整 raw 不变；命中段不进入描述行走）
-    const sourceNotes = extractSourceNotes(raw, entries, parser)
+    const voltageFields =
+      explicitVoltage &&
+      (!options.fixedCategory ||
+        options.fixedCategory === 'resistor' ||
+        options.fixedCategory === 'mlcc')
+        ? (options.bomContext?.fieldSpans?.filter((field) => field.role === 'voltage') ?? [])
+        : []
+    const sourceText = maskVoltageFields(raw, voltageFields)
+    const sourceNotes = extractSourceNotes(sourceText, entries, parser)
     const tokens = normalizeQueryTokens(sourceNotes.text)
 
     // 1) PN_ONLY（仅解析器支持模式）：整串被正式 parser 或完整 Catalog exact 确认
@@ -223,7 +241,7 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
     // 类型证据使用原文token，避免来源注记分段/类别归一化隐藏嵌套或紧邻PN的器件名称。
     // 规格请求及来源证据仍完全沿既有sourceNotes/descriptionTokens路径。
     const unsupportedDevice = detectUnsupportedDevice(
-      normalizeQueryTokens(raw).filter(
+      normalizeQueryTokens(sourceText).filter(
         (token) => !sourcePartNumbers.some((pn) => pn.toLowerCase() === token.toLowerCase())
       )
     )
@@ -430,7 +448,7 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
 
     // 描述无类别证据 → 调用方固定类别作为上下文补充（不扩 grammar、不篡改 raw）。
     // 空输入不引入类别（保持原「无类别」语义，接点另有空输入的失效路径）。
-    if (category === null && fixed && tokens.length > 0) {
+    if (category === null && fixed && (tokens.length > 0 || voltageFields.length > 0)) {
       category = fixed
       categoryEvidence = {
         from: 'fixed',
@@ -444,6 +462,12 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
         kind: 'UNCONFIRMED_PN',
         detail: `无法确认「${tokens[0]}」为原 PN（正式 parser 与库内 exact 均不支持）`
       })
+    }
+
+    // An inferred non-voltage category retains its original lexical behavior.
+    // Only resistor/MLCC have this independent voltage request contract.
+    if (voltageFields.length && category && category !== 'resistor' && category !== 'mlcc') {
+      return understandWithVoltageScope(input, options, row, false)
     }
 
     // 5) 无类别：保持现有 Smart 类别/搜索语义（KEYWORD_SEARCH 由接点走原链路）
@@ -467,11 +491,6 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
           (token) => !sourcePartNumbers.includes(token.text)
         )
       : null
-    const walkTokens =
-      walkTokenSpans?.map((token) => token.text) ??
-      (category === 'resistor' && sourceNotes.resistorText !== sourceNotes.text
-        ? normalizeQueryTokens(walkText).filter((token) => !sourcePartNumbers.includes(token))
-        : descriptionTokens)
     const fieldEvidence = new Map<number, { role: BomFieldRole; value: string }>()
     // 来源注记只改变文本分段；按同一组编辑平移字段范围，不靠 token 次序或标签内容猜对应关系。
     const translatedOffset = (offset: number): number => {
@@ -487,6 +506,23 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
       }
       return translated
     }
+    // A named voltage column is an indivisible value, not a list of description atoms.
+    // Reinsert its complete original span after note processing, in column order.
+    if (walkTokenSpans && voltageFields.length) {
+      for (const field of voltageFields) {
+        walkTokenSpans.push({
+          text: raw.slice(field.start, field.end),
+          start: translatedOffset(field.start),
+          end: translatedOffset(field.end)
+        })
+      }
+      walkTokenSpans.sort((a, b) => a.start - b.start)
+    }
+    const walkTokens =
+      walkTokenSpans?.map((token) => token.text) ??
+      (category === 'resistor' && sourceNotes.resistorText !== sourceNotes.text
+        ? normalizeQueryTokens(walkText).filter((token) => !sourcePartNumbers.includes(token))
+        : descriptionTokens)
     for (const field of options.bomContext?.fieldSpans ?? []) {
       const start = translatedOffset(field.start)
       const valueStart = translatedOffset(field.valueStart)
@@ -498,7 +534,9 @@ function buildSpecUnderstandingCore(parser: InputParsePort | null) {
       if (index >= 0) {
         fieldEvidence.set(index, {
           role: field.role,
-          value: walkText.slice(valueStart, walkTokenSpans![index].end).trim()
+          value: voltageFields.includes(field)
+            ? raw.slice(field.valueStart, field.end).trim()
+            : walkText.slice(valueStart, walkTokenSpans![index].end).trim()
         })
       }
     }

@@ -7,7 +7,13 @@ import {
   parseTemperatureRequest,
   type CurrentDimension
 } from '@/domain/part-number'
-import { parseCapacitance, parseInductance, parsePower, parseVoltage } from '@/shared/units'
+import {
+  parseCapacitance,
+  parseInductance,
+  parsePower,
+  parseVoltage,
+  parseVoltageValue
+} from '@/shared/units'
 import type { BomFieldRole } from './bom-field-roles'
 import { LEGAL_PACKAGES, recordItem, type Draft } from './input-classification'
 import {
@@ -16,7 +22,7 @@ import {
   applyTcrRequest,
   classifyToken,
   applyToken,
-  consumeResistorVoltageToken,
+  applyVoltageRequest,
   lookupSeriesInRegistry,
   normalizeQueryTokens
 } from './search-query'
@@ -182,24 +188,34 @@ export function applyStructuredField(
       recordItem(draft, 'STRUCTURAL', 'dielectric', value)
       break
     case 'voltage': {
-      if (draft.c.category === 'resistor') {
-        if (!consumeResistorVoltageToken(value, draft.query)) {
+      if (draft.c.category !== 'resistor' && draft.c.category !== 'mlcc') {
+        // Preserve the existing non-voltage category classification; its
+        // request projection does not gain a voltage capability.
+        const v = parseVoltage(value)
+        if (v <= 0) {
+          draft.c.fieldErrors.push({ field: 'voltage', value, code: 'INVALID_VALUE' })
+          break
+        }
+        draft.capabilityExtra.voltage ??= v
+        recordItem(draft, 'CAPABILITY', 'voltage', value)
+        break
+      }
+      const v = parseVoltageValue(value)
+      if (v <= 0) {
+        if (draft.c.category === 'resistor') {
           draft.query.requestErrors.push({
             code: 'UNSUPPORTED_VOLTAGE_FORMAT',
             field: 'voltage',
             raw: value
           })
-        }
-        recordItem(draft, 'CAPABILITY', 'voltage', value)
+          recordItem(draft, 'CAPABILITY', 'voltage', value)
+        } else draft.c.fieldErrors.push({ field: 'voltage', value, code: 'INVALID_VALUE' })
         break
       }
-      const v = parseVoltage(value)
-      if (v <= 0) {
-        draft.c.fieldErrors.push({ field: 'voltage', value, code: 'INVALID_VALUE' })
-        break
-      }
-      // 仅记录能力字段，不参与候选判定
-      draft.capabilityExtra.voltage ??= v
+      // Preserve the explicit field constraint and existing same-value/conflict rule.
+      draft.query.voltage ??= draft.capabilityExtra.voltage
+      applyVoltageRequest(draft.query, v)
+      if (draft.c.category !== 'resistor') draft.capabilityExtra.voltage ??= v
       recordItem(draft, 'CAPABILITY', 'voltage', value)
       break
     }

@@ -20,5 +20,6 @@ export {
   parseInductance,
   parsePower,
   parseVoltage,
+  parseVoltageValue,
   tolerancePercentOf
 } from './component-units'

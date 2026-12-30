@@ -18,7 +18,8 @@ import {
 import { extractResistorSpec } from '@/domain/part-number/categories/resistor/spec'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
-import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
+import { bundledBusinessFacts, parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
+import { factSets } from '../../part-number/support/editable-context'
 import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../catalog/record-fixture'
 const capture = { revision: 0, snapshot: { revision: 0, config: defaultAutoRecommendationConfig() }, namespace: { kind: 'bundled' as const }, bypass: false }
 const base = {
@@ -1268,4 +1269,211 @@ it.each([['10V',true],['1000V',false]] as const)('does not supplement from a sou
     expect(engine.automaticChoice(view.id,capture,true).judgment).toMatchObject({state:'pending',reason:'source-review-required'})
   }
   engine.release(view.id)
+})
+
+
+describe('explicit voltage value boundaries', () => {
+  const form = (category: 'resistor' | 'mlcc', voltage: string, resistance = '10kΩ') =>
+    understandBusinessForm(category === 'resistor'
+      ? { category, fields: { resistance, package: '0603', tolerance: '', power: '', voltage, raw: 'original form' } }
+      : { category, fields: { capacitance: '100nF', package: '0603', tolerance: '', dielectric: 'X7R', voltage, raw: 'original form' } })
+  const fieldsFor = (category: 'resistor' | 'mlcc', voltage: string, name = 'Rated Voltage') => [
+    { name: 'value', value: category === 'resistor' ? '10kΩ' : '100nF' },
+    { name: 'package', value: '0603' },
+    ...(category === 'mlcc' ? [{ name: 'dielectric', value: 'X7R' }] : []),
+    { name, value: voltage }
+  ]
+  const bom = (category: 'resistor' | 'mlcc', voltage: string, name = 'Rated Voltage') => {
+    const input = { context: 'STRUCTURED_BOM_FIELDS' as const, category, fields: fieldsFor(category, voltage, name) }
+    const prepared = prepareBusinessBom(input, { facts: [] })
+    expect(prepared.source).toEqual(input)
+    return prepared
+  }
+
+  for (const category of ['resistor', 'mlcc'] as const) {
+    it.each([
+      ['.5V', 0.5], ['0.5V', 0.5], ['6.3 V', 6.3], ['50VDC', 50],
+      ['1kV', 1000], ['1 kVdc', 1000], ['  .5 KvDc  ', 500], ['５０Ｖ', 50], ['  ', undefined]
+    ] as const)(category + ' accepts one explicit voltage %s consistently from form and both BOM paths', (voltage, expected) => {
+      const submitted = form(category, voltage)
+      expect(submitted.source.fields).toHaveProperty('voltage', voltage)
+      expect(submitted.requestErrors).toEqual([])
+      expect(submitted.request?.capability.voltage).toBe(expected)
+      const prepared = bom(category, voltage)
+      expect(prepared.understanding.request?.capability.voltage).toBe(expected)
+      expect(prepared.classification?.capability.voltage).toBe(expected)
+      expect(prepared.request?.capability.voltage).toBe(expected)
+      expect(prepared.understanding.diagnostics).not.toContainEqual(expect.objectContaining({ kind: 'INVALID_FIELD', field: 'voltage' }))
+      expect(prepared.classification?.fieldErrors).toEqual([])
+      expect(prepared.classification?.requestErrors).toEqual([])
+      expect(prepared.blocked).toBe(false)
+      expect(prepared.understanding.fieldOrigins.filter(origin => origin.field === 'voltage')).toEqual(
+        expected === undefined ? [] : [{ field: 'voltage', source: 'description', display: 'Rated Voltage:' + voltage.trim() }]
+      )
+    })
+
+    it.each([
+      '-50V', '6.3V / 50V', '0V', '50Vfoo', '9'.repeat(400) + 'V',
+      '9'.repeat(308) + 'kV', '0.' + '0'.repeat(400) + '1V', '1e3V', '5.V',
+      '50V 100nF', '50V (GR0603F10KT5G00)', '50V (MPN: GR0603F10KT5G00)', '50V /', 'V', '-', '/', 'N/A'
+    ])(category + ' rejects incomplete, ambiguous or invalid explicit voltage %s without extracting a fragment', (voltage) => {
+      const submitted = form(category, voltage)
+      expect(submitted.source.fields).toHaveProperty('voltage', voltage)
+      expect(submitted.request?.capability.voltage).toBeUndefined()
+      expect(submitted.requestErrors).toContainEqual({ code: 'INVALID_FORM_FIELD', field: 'voltage', raw: voltage })
+      const prepared = bom(category, voltage)
+      expect(prepared.blocked).toBe(true)
+      expect(prepared.understanding.request?.capability.voltage).toBeUndefined()
+      expect(prepared.classification?.capability.voltage).toBeUndefined()
+      expect(prepared.request?.capability.voltage).toBeUndefined()
+      expect(prepared.understanding.fieldOrigins.filter(origin => origin.field === 'voltage')).toEqual([])
+      expect(prepared.understanding.diagnostics).toContainEqual(expect.objectContaining({
+        kind: 'INVALID_FIELD', field: 'voltage', detail: expect.stringContaining(voltage)
+      }))
+      if (category === 'resistor') expect(prepared.classification?.requestErrors).toContainEqual({
+        code: 'UNSUPPORTED_VOLTAGE_FORMAT', field: 'voltage', raw: voltage
+      })
+      else expect(prepared.classification?.fieldErrors).toContainEqual({ field: 'voltage', value: voltage, code: 'INVALID_VALUE' })
+      expect(prepared.explicitSourcePns).toEqual([])
+      expect(prepared.sourcePns).not.toContain('GR0603F10KT5G00')
+    })
+
+    it(category + ' treats repeated equivalent voltage columns as one condition but conflicting columns as blocked', () => {
+      const fields = fieldsFor(category, '50V', '额定电压')
+      const same = prepareBusinessBom({ context: 'STRUCTURED_BOM_FIELDS', category, fields: [...fields, { name: 'voltage', value: '0.05kVDC' }] }, { facts: [] })
+      expect(same.blocked).toBe(false)
+      expect(same.request?.capability.voltage).toBe(50)
+      expect(same.classification?.capability.voltage).toBe(50)
+      const conflict = prepareBusinessBom({ context: 'STRUCTURED_BOM_FIELDS', category, fields: [...fields, { name: 'voltage', value: '25VDC' }] }, { facts: [] })
+      expect(conflict.blocked).toBe(true)
+      expect(conflict.understanding.diagnostics).toContainEqual(expect.objectContaining({ kind: 'FIELD_CONFLICT', field: 'voltage' }))
+    })
+  }
+
+  it.each([true, false])('checks explicit MLCC voltage against description in both column orders (description first=%s)', (descriptionFirst) => {
+    for (const [description, blocked] of [['100nF X7R 25V', false], ['100nF X7R 50V', true]] as const) {
+      const voltage = { name: 'Rated Voltage', value: '25VDC' }
+      const desc = { name: 'description', value: description }
+      const fields = [
+        { name: 'value', value: '100nF' }, { name: 'package', value: '0603' },
+        ...(descriptionFirst ? [desc, voltage] : [voltage, desc])
+      ]
+      const prepared = prepareBusinessBom({ context: 'STRUCTURED_BOM_FIELDS', category: 'mlcc', fields }, { facts: [] })
+      expect(prepared.blocked).toBe(blocked)
+      expect(prepared.request?.capability.voltage).toBe(25)
+      expect(prepared.classification?.requestErrors.some(error => error.code === 'VOLTAGE_CONFLICT' && error.field === 'voltage')).toBe(blocked)
+      expect(prepared.understanding.diagnostics.some(diagnostic => diagnostic.kind === 'FIELD_CONFLICT' && diagnostic.field === 'voltage')).toBe(blocked)
+    }
+  })
+
+  it.each(['resistor', 'mlcc'] as const)('does not supplement an invalid %s voltage column from an explicit source MPN', (category) => {
+    const mpn = category === 'resistor' ? 'GR0603F10KT5G00' : 'CL10B104KB8NNNC'
+    const { registry, parse } = observed()
+    const prepared = prepareBusinessBom({
+      context: 'STRUCTURED_BOM_FIELDS', category,
+      fields: [...fieldsFor(category, '6.3V / 50V'), { name: 'MPN', value: mpn }]
+    }, { facts: [] })
+    expect(prepared.explicitSourcePns).toEqual([mpn])
+    const supplemented = supplementBusinessInput(prepared, registry)
+    expect(supplemented.blocked).toBe(true)
+    expect(supplemented.request?.capability.voltage).toBeUndefined()
+    expect(supplemented.understanding.fieldOrigins.some(origin => origin.source === 'pn-fallback')).toBe(false)
+    expect(parse).not.toHaveBeenCalled()
+  })
+
+  it.each([undefined, 'inductor'] as const)('preserves the prior inductor voltage-column behavior for category %s', (category) => {
+    for (const [voltage, classification] of [['50V', 50], ['50VDC', 50], ['.5V', 5], ['-50V', 50], ['6.3V / 50V', 6.3], ['', undefined]] as const) {
+      const value = prepareBusinessBom({
+        context: 'STRUCTURED_BOM_FIELDS', category,
+        fields: [{ name: 'value', value: '2.2uH' }, { name: 'voltage', value: voltage }]
+      }, { facts: [] })
+      expect(value.understanding.category).toBe('inductor')
+      expect(value.blocked).toBe(Boolean(voltage))
+      expect(value.request).toMatchObject({ category: 'inductor', coreValue: 2.2e-6, capability: {} })
+      expect(value.request?.capability.voltage).toBeUndefined()
+      expect(value.classification?.capability.voltage).toBe(classification)
+      expect(value.understanding.fieldOrigins.some(origin => origin.field === 'voltage')).toBe(false)
+      if (voltage) expect(value.understanding.diagnostics).toContainEqual(expect.objectContaining({ kind: 'INVALID_FIELD', field: 'voltage' }))
+    }
+  })
+
+  it.each([['25VDC', 25, 'satisfied'], ['26VDC', 26, 'unsatisfied']] as const)(
+    'retains resistor working-voltage reference semantics for explicit %s in engine form and BOM',
+    async (voltage, requestedV, status) => {
+      const fields = { resistance: '1Ω', package: '0201', tolerance: '±5%', power: '1/20W', voltage, raw: '' }
+      for (const input of [
+        { kind: 'form', input: { category: 'resistor', fields } },
+        { kind: 'bom', input: { context: 'STRUCTURED_BOM_FIELDS', category: 'resistor', fields: [
+          { name: 'value', value: fields.resistance }, { name: 'package', value: fields.package },
+          { name: 'tolerance', value: fields.tolerance }, { name: 'power', value: fields.power }, { name: 'voltage', value: voltage }
+        ] } }
+      ] as const) {
+        const engine = new BusinessEngine(materialRules)
+        const view = await engine.run({ ...base, id: voltage + input.kind, input: input.kind === 'bom'
+          ? { ...input, input: { ...input.input, fields: [...input.input.fields] } } : input }, { aborted: false })
+        expect(view.blocked).toBe(false)
+        expect(view.request?.capability.voltage).toBe(requestedV)
+        const gr = engine.page(view.id, 0, view.availableCount).find(decision => decision.fact.entry.partNumber === 'GR0201J1RTBG00')
+        expect(gr?.comparison.voltageReference).toMatchObject({ requestedV, mwvV: 25, status })
+        expect(gr?.eligibleForVerifiedSelection).toBe(false)
+      }
+    }
+  )
+
+  it('keeps explicit 0 ohm distinct from absent or invalid voltage, and does not widen free text', () => {
+    const zero = form('resistor', '0V', '0Ω')
+    expect(zero.request?.coreValue).toBe(0)
+    expect(zero.request?.capability.voltage).toBeUndefined()
+    expect(zero.requestErrors).toContainEqual({ code: 'INVALID_FORM_FIELD', field: 'voltage', raw: '0V' })
+    expect(form('resistor', '', '0Ω').requestErrors).toEqual([])
+    expect(form('resistor', '', '0Ω').request?.coreValue).toBe(0)
+    expect(prepareBusinessText('100nF X7R 50V', { facts: [] }).request?.capability.voltage).toBe(50)
+    for (const result of [
+      prepareBusinessText('10kΩ 0603 25VDC', { facts: [], fixedCategory: 'resistor' }),
+      prepareBusinessBom({ context: 'FULL_BOM_ROW', category: 'resistor', text: '10kΩ 0603 25VDC' }, { facts: [] })
+    ]) {
+      expect(result.blocked).toBe(true)
+      expect(result.understanding.requestErrors).toContainEqual(expect.objectContaining({
+        code: 'UNSUPPORTED_VOLTAGE_FORMAT', field: 'voltage'
+      }))
+    }
+  })
+
+  it.each(['25V', '25VDC'])('engine keeps inadequate 16V as reference and sufficient 50V unverified for an explicit %s column', async (voltage) => {
+    const facts = bundledBusinessFacts(factSets.searchMlcc, { module: 'public-search-mlcc-fixture', sha256: 'a'.repeat(64) })
+    const engine = new BusinessEngine(materialRules)
+    const view = await engine.run({ ...base, facts, id: voltage, input: { kind: 'bom', input: {
+      context: 'STRUCTURED_BOM_FIELDS', category: 'mlcc', fields: fieldsFor('mlcc', voltage)
+    } } }, { aborted: false })
+    expect(view.blocked).toBe(false)
+    expect(view.request?.capability.voltage).toBe(25)
+    const decisions = engine.page(view.id, 0, view.availableCount)
+    const low = decisions.find(decision => decision.fact.entry.partNumber === 'CAP-100N-0603-X7R-16V')
+    const high = decisions.find(decision => decision.fact.entry.partNumber === 'CAP-100N-0603-X7R-50V')
+    expect(low).toMatchObject({ compatible: false, automaticApplication: false, eligibleForVerifiedSelection: false })
+    expect(low?.comparison.capabilityReasons).toContainEqual(expect.objectContaining({ field: 'voltage', actual: '16V', required: '25V', text: 'voltage < required' }))
+    expect(high).toMatchObject({ compatible: true, automaticApplication: false, eligibleForVerifiedSelection: false })
+    expect(view.inputEvidence.fieldOrigins).toContainEqual({
+      field: 'voltage', source: 'description', display: 'Rated Voltage:' + voltage
+    })
+    const display = engine.displayPage(view.id, { ...capture, bypass: true }, 'mlcc', {}, 20)
+    expect(display.groups.find(group => group.key === 'reference')?.decisions).toContainEqual(low)
+    expect(display.groups.find(group => group.key === 'compatible')?.decisions).toContainEqual(high)
+  })
+  it('engine blocks multi-value voltage before a candidate can be classified compatible', async () => {
+    const facts = bundledBusinessFacts(factSets.searchMlcc, { module: 'public-search-mlcc-fixture', sha256: 'a'.repeat(64) })
+    const engine = new BusinessEngine(materialRules)
+    for (const [id, fields] of [
+      ['ambiguous-voltage', fieldsFor('mlcc', '6.3V / 50V')],
+      ['conflicting-voltage-columns', [...fieldsFor('mlcc', '25V'), { name: 'voltage', value: '50VDC' }]]
+    ] as const) {
+      const view = await engine.run({ ...base, facts, id, input: { kind: 'bom', input: {
+        context: 'STRUCTURED_BOM_FIELDS', category: 'mlcc', fields: [...fields]
+      } } }, { aborted: false })
+      expect(view.blocked).toBe(true)
+      if (id === 'ambiguous-voltage') expect(view.request?.capability.voltage).toBeUndefined()
+      else expect(view.diagnostics).toContainEqual(expect.objectContaining({ kind: 'FIELD_CONFLICT', field: 'voltage' }))
+      expect(view.availableCount).toBe(0)
+    }
+  })
 })

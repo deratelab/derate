@@ -21,7 +21,8 @@ import {
   normalizeSpecAtomWidth,
   normalizeToleranceExpression,
   parsePower,
-  parseVoltage
+  parseVoltage,
+  parseVoltageValue
 } from '@/shared/units'
 
 /** 电阻结构化规格（SI：resistance=Ω、power=W） */
@@ -686,7 +687,7 @@ export function specFromResistorFormFields(fields: ResistorFormFields): Resistor
   const package_ = extractPackageToken(resistanceText) || extractPackageToken(packageText)
   const tolerance = extractToleranceText(toleranceText)
   const powerFromText = parsePower(powerText)
-  const voltageV = parseVoltage(voltageText)
+  const voltageV = parseVoltageValue(voltageText)
   const voltage = voltageV > 0 ? voltageV : undefined
   const series = fields.series === 'GR' || fields.series === 'AG' ? fields.series : undefined
   // 原裸值门槛只剥离封装和精度；功率/电压文本存在时不能将裸数字升级为有效阻值。
