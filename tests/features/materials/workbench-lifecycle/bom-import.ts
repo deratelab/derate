@@ -341,6 +341,68 @@ export function bomImportCases(): void {
     auto.mockRestore()
   })
 
+  it('exports generic imported rows with runtime review reasons and retains row reasons across remount', async () => {
+    const first = await mountPage()
+    let bom = await openBomFiles(first)
+    const { application, files } = getMaterialService()
+    const sheet = await parseImport(
+      new TextEncoder().encode('Reference,Qty,Value,Footprint\nR1,1,10kΩ,0603\nR2,1,20kΩ,0603'),
+      'csv'
+    )
+    const ids = await application.importSheet(
+      { id: 'generic-review', name: 'generic.csv', sha256: 'e'.repeat(64), format: 'csv', evidence: {} },
+      sheet
+    )
+    await flushPromises()
+    expect(bom.props('edaReviewAvailable')).toBe(false)
+    mocks.computation.run.mockImplementation(async (run: { id: string }) => ({
+      ...completedView(),
+      id: run.id,
+      availableCount: 1,
+      totalCount: 1,
+      evaluatedCount: 1
+    }))
+    for (const id of ids) await application.runRow(id)
+    const auto = vi
+      .spyOn(application, 'autoApply')
+      .mockResolvedValueOnce({ outcome: 'blocked', checked: 1, reason: 'missing-evidence', field: 'power' })
+    bom.vm.$emit('auto-row', ids[0])
+    await vi.waitFor(() =>
+      expect(
+        (bom.props('rows') as { id: string; reasonCodes: string[] }[]).find((row) => row.id === ids[0])
+          ?.reasonCodes
+      ).toEqual(['missing-evidence'])
+    )
+    expect(bom.props('edaReviewAvailable')).toBe(true)
+    first.unmount()
+
+    const returned = await mountPage()
+    bom = await openBomFiles(returned)
+    await flushPromises()
+    const persisted = (bom.props('rows') as { id: string; reasonCodes: string[]; abnormal: boolean }[]).find(
+      (row) => row.id === ids[0]
+    )
+    expect(persisted).toMatchObject({ reasonCodes: ['missing-evidence'], abnormal: true })
+    expect(bom.props('edaReviewAvailable')).toBe(true)
+
+    const codec = vi.spyOn(files, 'export').mockImplementation((h, r, f) => exportTable(h, r, f))
+    bom.vm.$emit('export-eda-review')
+    await vi.waitFor(() => expect(mocks.save.mock.lastCall?.[0]).toBe('derate-bom-review.csv'))
+    codec.mockRestore()
+    const exported = await parseImport(mocks.save.mock.lastCall![1], 'csv')
+    expect(exported.rows).toHaveLength(1)
+    const cell = (name: string) => exported.rows[0].cells.find((item) => item.name === name)?.display
+    expect(cell('EDA Preset')).toBe('generic')
+    expect(cell('Physical Source Row')).toBe('2')
+    expect(cell('Review Reasons')).toBe('missing-evidence')
+    expect(JSON.parse(cell('Source Cells')!)).toEqual(sheet.rows[0].cells)
+
+    await application.clear()
+    await flushPromises()
+    expect(materialSessionView(getMaterialService().workspace).bomRowReasons.value).toEqual({})
+    auto.mockRestore()
+  })
+
   it('does not create an unowned column dialog after leaving the page during an ambiguous import', async () => {
     const first = await mountPage()
     const bom = await openBomFiles(first)

@@ -13,7 +13,6 @@ const explicitReasons: ReadonlySet<string> = new Set([
   'manufacturer-value-review-required',
   'footprint-unresolved',
   'placement-state-ambiguous',
-  'placement-state-conflict',
   'quantity-reference-conflict',
   'quantity-format-unresolved',
   'reference-designator-duplicate',
@@ -71,12 +70,8 @@ export function projectBomRowState(
     ? inductorDcrWarning(selection.fact.entry, selection.fact.evidence.invalidDcr === true)
     : null
   const reason =
-    currentRun && !verified
-      ? recorded && recorded.runId === lastRun?.id
-        ? recorded.issue
-        : typeof lastRun?.summary.reason === 'string'
-          ? { reason: lastRun.summary.reason }
-          : undefined
+    currentRun && !verified && recorded && recorded.runId === lastRun?.id
+      ? recorded.issue
       : undefined
   // Source review precedes candidate diagnostics and remains visible even if
   // the latest run failed or a selected item has a distinct DCR warning.

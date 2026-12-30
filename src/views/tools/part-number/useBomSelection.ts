@@ -61,7 +61,8 @@ export function useBomSelection(
   )
   const bomImportDialogs = useBomImportDialogs()
   const { configureBomLayout, confirmBomColumns } = bomImportDialogs
-  const { document, bomCandidateRun, bomCandidateRowId, bomError, bomNotice } = sessionView
+  const { document, bomCandidateRun, bomCandidateRowId, bomRowReasons, bomError, bomNotice } =
+    sessionView
 
   function bomRaw(row: (typeof document.value.rows)[number]): string {
     if (typeof row.source.originalRaw === 'string') return row.source.originalRaw
@@ -103,7 +104,6 @@ export function useBomSelection(
     return null
   }
   const rowsById = computed(() => new Map(document.value.rows.map((row) => [row.id, row])))
-  const bomRowReasons = ref<Record<string, { runId: string; issue: BomRowReason }>>({})
   function recordBomRowReasons(
     rowIds: readonly string[],
     reasons: Readonly<Record<string, BomRowReason>>
@@ -612,35 +612,37 @@ export function useBomSelection(
       'bom'
     )
   }
+  function reviewExportRow(row: (typeof document.value.rows)[number]): AuditedEdaRow | null {
+    if (
+      !isBomSourceRow(row) ||
+      !Array.isArray(row.source.cells) ||
+      typeof row.source.rowNumber !== 'number' ||
+      typeof row.source.artifactId !== 'string'
+    )
+      return null
+    const eda = row.source.eda as Pick<AuditedEdaRow, 'preset' | 'excluded' | 'issues'> | undefined
+    const issues = rowState(row).reasonCodes
+    if (!eda && !issues.length) return null
+    return {
+      preset: eda?.preset,
+      excluded: eda?.excluded ?? false,
+      issues,
+      cells: row.source.cells as AuditedEdaRow['cells'],
+      rowNumber: row.source.rowNumber,
+      artifactId: row.source.artifactId,
+      selectedPartNumber: row.selection?.fact.entry.partNumber ?? '',
+      columnRoles: row.source.columnRoles as AuditedEdaRow['columnRoles']
+    }
+  }
   const hasEdaRows = computed(() =>
-    document.value.rows.some((row) => isBomSourceRow(row) && row.source.eda)
+    document.value.rows.some((row) => reviewExportRow(row) !== null)
   )
   async function exportEdaReview(): Promise<void> {
     await act(
       async (isCurrent, isSessionCurrent) => {
         const rows = document.value.rows.flatMap((row): AuditedEdaRow[] => {
-          const eda = row.source.eda as
-            | Pick<AuditedEdaRow, 'preset' | 'excluded' | 'issues'>
-            | undefined
-          if (
-            !isBomSourceRow(row) ||
-            !eda ||
-            !Array.isArray(row.source.cells) ||
-            typeof row.source.rowNumber !== 'number' ||
-            typeof row.source.artifactId !== 'string'
-          )
-            return []
-          return [
-            {
-              ...eda,
-              issues: rowState(row).reasonCodes,
-              cells: row.source.cells as AuditedEdaRow['cells'],
-              rowNumber: row.source.rowNumber,
-              artifactId: row.source.artifactId,
-              selectedPartNumber: row.selection?.fact.entry.partNumber ?? '',
-              columnRoles: row.source.columnRoles as AuditedEdaRow['columnRoles']
-            }
-          ]
+          const entry = reviewExportRow(row)
+          return entry ? [entry] : []
         })
         if (!rows.length) return
         const matrix = edaReviewTable(rows)

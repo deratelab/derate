@@ -50,7 +50,8 @@ export function prepareEdaBomRow(
   row: SourceRow,
   preset?: EdaBomPreset,
   overrides?: Readonly<Record<number, BomColumnRole>>,
-  effectiveRoles?: Readonly<Record<number, BomColumnRole>>
+  effectiveRoles?: Readonly<Record<number, BomColumnRole>>,
+  category?: string
 ) {
   const fields: { name: string; value: string }[] = []
   const issues = new Set<string>()
@@ -84,7 +85,7 @@ export function prepareEdaBomRow(
     if (role === 'manufacturerPartNumber') hasMpn = true
     if (role === 'value') hasValue = true
     if (role === 'package') {
-      const footprint = sizedFootprint(text)
+      const footprint = sizedFootprint(text, category)
       if (footprint) fields.push({ name: role, value: footprint })
       else {
         // Source cells already retain the exact physical footprint. Do not feed

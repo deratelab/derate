@@ -41,7 +41,6 @@ export function pendingReason({ reason, field }: BomRowReason): string {
     case 'footprint-unresolved':
       return t('materials.footprint-review')
     case 'placement-state-ambiguous':
-    case 'placement-state-conflict':
       return t('materials.placement-review')
     case 'ambiguous-core':
       return t('materials.confirm-the-resistance-unit-before-selecting')

@@ -237,3 +237,58 @@ it('does not guess an unqualified 4520 metric size or split a numeric-leading mo
   }
   expect(parseSearchQuery('mlcc', '电容_1808_100nF', []).package).toBe('1808')
 })
+
+it('marks cross-category MLCC footprints unresolved without hard-blocking in auto BOM mode', async () => {
+  for (const [expectedCategory, value] of [
+    ['resistor', '10kΩ'],
+    ['inductor', '10uH']
+  ] as const) {
+    for (const footprint of [
+      'C_1808_4520Metric',
+      'C_2220_5750Metric',
+      'CAPC4520X200N',
+      'CAPC5750X200N',
+      '1808',
+      '2220'
+    ]) {
+      const prepared = prepareBusinessBom(
+        {
+          context: 'STRUCTURED_BOM_FIELDS',
+          fields: [
+            { name: 'Value', value },
+            { name: 'Footprint', value: footprint }
+          ]
+        },
+        { facts: [] }
+      )
+      expect(prepared.blocked).toBe(false)
+      expect(prepared.request?.category).toBe(expectedCategory)
+      expect(prepared.request?.package).toBeUndefined()
+      expect(prepared.footprintUnresolved).toBe(true)
+      expect(prepared.automaticSourceIdentity).toBeNull()
+    }
+  }
+  const mlccAuto = prepareBusinessBom(
+    {
+      context: 'STRUCTURED_BOM_FIELDS',
+      fields: [
+        { name: 'Value', value: '100nF X7R' },
+        { name: 'Footprint', value: 'C_1808_4520Metric' }
+      ]
+    },
+    { facts: [] }
+  )
+  expect(mlccAuto.blocked).toBe(false)
+  expect(mlccAuto.request?.category).toBe('mlcc')
+  expect(mlccAuto.request?.package).toBe('1808')
+  expect(mlccAuto.footprintUnresolved).toBeUndefined()
+  const sheet = await parseImport(
+    new TextEncoder().encode('Reference,Value,Footprint\nR1,10kΩ,C_1808_4520Metric\nR2,10kΩ,C_2220_5750Metric'),
+    'csv'
+  )
+  for (const row of sheet.rows) {
+    const adapted = prepareEdaBomRow(row, undefined, undefined, undefined, 'resistor')
+    expect(adapted.issues).toContain('footprint-unresolved')
+    expect(adapted.fields.some((field) => field.name === 'package')).toBe(false)
+  }
+})

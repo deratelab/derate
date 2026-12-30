@@ -89,7 +89,6 @@ const messages: Readonly<Record<string, PlainLocaleMessageKey>> = {
   'policy-changed-rerun-required': 'materials.feedback-settings-changed',
   'context-changed-rerun-required': 'materials.feedback-settings-changed',
   'placement-state-ambiguous': 'materials.placement-review',
-  'placement-state-conflict': 'materials.placement-review',
   'candidate-confirmation-ineligible': 'materials.feedback-candidate-ineligible',
   'selection-input-unresolved': 'materials.feedback-candidate-ineligible',
   'target-request-mismatch': 'materials.feedback-candidate-ineligible',

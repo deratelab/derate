@@ -312,7 +312,7 @@ export class MaterialApplication extends MaterialSelection {
   ): Promise<readonly string[]> {
     const columnRoles = validateBomOverrides(sheet, overrides ?? {}, preset)
     const rows: BusinessRow[] = sheet.rows.map((row) => {
-      const adapted = prepareEdaBomRow(row, preset, overrides, columnRoles)
+      const adapted = prepareEdaBomRow(row, preset, overrides, columnRoles, category)
       const eda =
         preset || adapted.hasPlacement || adapted.hasMpn || adapted.issues.length
           ? {

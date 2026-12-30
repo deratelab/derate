@@ -3,6 +3,7 @@ import { readRecentInputs } from './recentInputs'
 /** Display-only data follows the real memory session; components and DOM resources are never cached. */
 import { reactive, ref, shallowRef } from 'vue'
 import type { WorkbenchSession } from '@/features/materials/workbench-session'
+import type { BomRowReason } from '@/features/materials/material-application'
 import type { PartCategory } from '@/domain/part-number'
 import type { SpecFormState } from './panels/spec-form-state'
 import type { CategoryRunKind, UiRun } from './panels/ui-run'
@@ -133,6 +134,7 @@ function createSessionView(session: WorkbenchSession) {
 
   const bomCandidateRun = shallowRef<UiRun | null>(null)
   const bomCandidateRowId = ref('')
+  const bomRowReasons = ref<Record<string, { runId: string; issue: BomRowReason }>>({})
   const bomError = ref<MaterialError>('')
   const bomNotice = localizedNoticeRef()
 
@@ -182,6 +184,7 @@ function createSessionView(session: WorkbenchSession) {
     bomDraft,
     bomCandidateRun,
     bomCandidateRowId,
+    bomRowReasons,
     bomError,
     bomNotice
   }
@@ -219,6 +222,14 @@ export function syncMaterialSessionView(
   const selected = view.bomDraft.selected
   if (selected.some((id) => !runs.has(id)))
     view.bomDraft.selected = selected.filter((id) => runs.has(id))
+  const reasons = view.bomRowReasons.value
+  if (Object.keys(reasons).some((id) => !runs.has(id) || runs.get(id) !== reasons[id].runId)) {
+    const next: Record<string, { runId: string; issue: BomRowReason }> = {}
+    for (const [id, entry] of Object.entries(reasons)) {
+      if (runs.get(id) === entry.runId) next[id] = entry
+    }
+    view.bomRowReasons.value = next
+  }
   if (view.generation !== session.generationToken) {
     view.generation = session.generationToken
     view.feedbackRevision++
@@ -226,6 +237,7 @@ export function syncMaterialSessionView(
     view.notice.value = ''
     view.bomError.value = ''
     view.bomNotice.value = ''
+    view.bomRowReasons.value = {}
     view.smartDraft.value = ''
     view.smartSubmitted.value = ''
     view.smartError.value = ''
