@@ -320,7 +320,7 @@ export function prepareBusinessBom(
           fields: input.fields.flatMap((field) => {
             if (assemblyColumnRole(field.name)) return []
             if (resolveBomFieldRole(field.name) !== 'package' || !field.value.trim()) return [field]
-            const size = sizedFootprint(field.value.trim())
+            const size = sizedFootprint(field.value.trim(), input.category)
             if (size) return [{ ...field, value: size }]
             footprintUnresolved = true
             return []

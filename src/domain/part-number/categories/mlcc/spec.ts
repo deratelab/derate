@@ -11,6 +11,7 @@
  */
 import {
   fmtMlccSize,
+  MLCC_PACKAGE_OPTIONS,
   normalizeSpecAtomWidth,
   parseCapacitance,
   parseCapacitanceValue,
@@ -74,7 +75,7 @@ function extractSize(input: string | readonly string[], wholeToken = false): str
         return match && (!wholeToken || match[0] === text) ? match : null
       })
       .find((match): match is RegExpMatchArray => match !== null)
-  const eia = findCode(/\b(01005|0201|0402|0603|0805|1206|1210|1808|1812|2010|2220|2512)\b/)
+  const eia = findCode(new RegExp(`\\b(${MLCC_PACKAGE_OPTIONS.join('|')})\\b`))
   if (eia) return eia[1]
   // metric 码可能嵌在料号内（如 C1608X7R…），\b 在 \w 内不生效，故不加边界
   const metric = findCode(/(1005|1608|2012|3216|3225|5025|6432)/)

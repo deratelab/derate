@@ -2055,3 +2055,73 @@ test('workbench: BOM result-first container, source copy and detail keyboard ret
   assert.deepEqual(errors,[])
   fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-workbench-bom-layout-receipt.json'),JSON.stringify({verdict:'PASS',...browserIdentity(browser),cases,pageErrors:errors},null,2))
 })
+
+test('workbench: physical MLCC form and CSV through real Worker', async ({page, browser, baseURL, tauriMock}, testInfo) => {
+  const errors = []
+  page.on('pageerror', e=>errors.push(e.message))
+  page.setDefaultTimeout(40000)
+  test.setTimeout(180000)
+  await page.setViewportSize({width:1440,height:1000})
+  await tauriMock(()=>{
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
+    return {invoke:async cmd=>{
+      if(cmd==='plugin:app|version') return 'browser-bridge'
+      if(cmd==='plugin:event|listen') return 1
+      if(cmd==='catalog_local_hold') return 'fixture-empty'
+      if(cmd==='catalog_local_release') return null
+      if(cmd==='catalog_local_summary') return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',projectionBytes:0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      return null
+    }}
+  })
+  await page.goto(baseURL+'/tools/part-number-routing/workbench.html?route='+encodeURIComponent('/tools/part-number/selector?view=mlcc'),{waitUntil:'commit'})
+  const spec=page.getByTestId('material-view-spec')
+  await spec.waitFor()
+  const packages=['0603','1808','2220','01005']
+  await page.evaluate(async packages=>{
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    const {getCatalogApplication}=await import('/src/features/catalog/index.ts')
+    const {catalogPairFixture}=await import('/tests/features/catalog/record-fixture.ts')
+    const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
+    const fixture=syntheticCatalogSnapshot(packages.map((pkg,index)=>catalogPairFixture('mlcc',index,{
+      mpn:'SYNTHETIC-CAP-'+pkg,packageCode:pkg,lifecycleStatus:'active',
+      specs:{capacitanceF:1e-7,tolerancePercent:10,ratedVoltageV:50,dielectric:'X7R'}
+    })),{generation:4,snapshotKey:'size-fixture'})
+    const prior=window.__TAURI_INTERNALS__.invoke
+    window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
+    await getCatalogApplication().loadFacts(true)
+    window.__sizeService=getMaterialService()
+    const {materialSessionView}=await import('/src/views/tools/part-number/sessionView.ts')
+    window.__sizeRun=()=>materialSessionView(window.__sizeService.workspace).categoryRuns.mlcc.match?.view
+  },packages)
+  const results=[]
+  await spec.getByPlaceholder('如 100nF / 10uF / 100pF').fill('100nF')
+  for (const pkg of packages) {
+    await spec.locator('.el-form-item').filter({hasText:'封装'}).locator('.el-select__wrapper').click()
+    await page.getByRole('option',{name:pkg,exact:true}).click()
+    await spec.getByRole('button',{name:'匹配选型',exact:true}).click()
+    await page.waitForFunction(pkg=>window.__sizeRun()?.request?.package===pkg && window.__sizeRun()?.complete===true,pkg)
+    const rows=spec.getByTestId('candidate-results')
+    await rows.getByText('SYNTHETIC-CAP-'+pkg,{exact:true}).waitFor()
+    for(const other of packages.filter(v=>v!==pkg)) assert.equal(await rows.getByText('SYNTHETIC-CAP-'+other,{exact:true}).count(),0)
+    const run=await page.evaluate(()=>window.__sizeRun())
+    assert.equal(run.blocked,false)
+    results.push({kind:'real-form-worker',pkg,request:run.request.package,matchingFixture:'SYNTHETIC-CAP-'+pkg})
+  }
+  const csv=await page.evaluate(async packages=>{
+    const {parseImport}=await import('/src/features/materials/files/parser.ts')
+    const sheet=await parseImport(new TextEncoder().encode('Reference,Value,Footprint\n'+packages.map((pkg,i)=>'C'+(i+1)+',100nF,'+pkg).join('\n')),'csv')
+    const app=window.__sizeService.application
+    const ids=await app.importSheet({id:'size-browser',name:'synthetic.csv',sha256:'e'.repeat(64),format:'csv',evidence:{}},sheet,'mlcc')
+    const output=[]
+    for(const id of ids){
+      const view=await app.runRow(id)
+      const row=window.__sizeService.workspace.row(id)
+      const page=await app.page(id,0,200)
+      output.push({request:view.request?.package,committed:row.request?.package,blocked:view.blocked,fixtures:page.filter(d=>d.fact.entry.partNumber.startsWith('SYNTHETIC-CAP-')).map(d=>d.fact.entry.partNumber)})
+    }
+    return output
+  },packages)
+  assert.deepEqual(csv,packages.map(pkg=>({request:pkg,committed:pkg,blocked:false,fixtures:['SYNTHETIC-CAP-'+pkg]})))
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-size-receipt.json'),JSON.stringify({...browserIdentity(browser),results,csv},null,2))
+})

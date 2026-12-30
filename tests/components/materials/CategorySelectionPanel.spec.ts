@@ -2,6 +2,7 @@
 import { clickButtonStub } from '../../support/element-stubs'
 import { describe, expect, it } from 'vitest'
 import { mount, shallowMount } from '@vue/test-utils'
+import ElementPlus, { ElSelect } from 'element-plus'
 import CategorySelectionPanel from '@/views/tools/part-number/panels/CategorySelectionPanel.vue'
 import PowerSpecPanel from '@/views/tools/part-number/panels/PowerSpecPanel.vue'
 import type { LocalCatalogItem } from '@/features/catalog-records/local-catalog'
@@ -138,7 +139,7 @@ describe('CategorySelectionPanel unified spec match strip & guards', () => {
       'keeps ' + category + ' %s history usable across results',
       async (intent) => {
         const wrapper = shallowMount(SmartSelectionPanel, {
-          global: { stubs: componentStubs },
+          global: { plugins: [ElementPlus], stubs: componentStubs },
           props: {
             intent,
             category,
@@ -179,7 +180,7 @@ describe('CategorySelectionPanel unified spec match strip & guards', () => {
         fields
       }
       const wrapper = shallowMount(CategorySelectionPanel, {
-        global: { stubs: componentStubs },
+        global: { plugins: [ElementPlus], stubs: componentStubs },
         props: {
           category,
           form: emptyForm(),
@@ -206,7 +207,7 @@ describe('CategorySelectionPanel unified spec match strip & guards', () => {
 
   it('renders single-row unified category strip with 3 interactive passives and 4 disabled reserved ICs', async () => {
     const wrapper = shallowMount(CategorySelectionPanel, {
-      global: { stubs: componentStubs },
+      global: { plugins: [ElementPlus], stubs: componentStubs },
       props: {
         category: 'resistor',
         form: emptyForm(),
@@ -241,7 +242,7 @@ describe('CategorySelectionPanel unified spec match strip & guards', () => {
 
   it('hides spec missing-spec feedback on blocked input, system error, catalog degradation, or opaque hit', async () => {
     const wrapper = shallowMount(CategorySelectionPanel, {
-      global: { stubs: componentStubs },
+      global: { plugins: [ElementPlus], stubs: componentStubs },
       props: {
         category: 'mlcc',
         form: emptyForm(),
@@ -272,7 +273,7 @@ describe('CategorySelectionPanel unified spec match strip & guards', () => {
 describe('SmartSelectionPanel three intents & missing-spec feedback guards', () => {
   it('switches intent and category scope cleanly without leaking feedback on parse/ambiguity/catalog failure', async () => {
     const wrapper = shallowMount(SmartSelectionPanel, {
-      global: { stubs: componentStubs },
+      global: { plugins: [ElementPlus], stubs: componentStubs },
       props: {
         intent: 'auto',
         fuzzyCategory: 'inductor',
@@ -393,7 +394,7 @@ it('filters synthetic power records without treating a matching specification as
 
 it('hides passive paging and error beneath power filter and resets activePower on external category navigation', async () => {
   const wrapper = shallowMount(CategorySelectionPanel, {
-    global: { stubs: componentStubs },
+    global: { plugins: [ElementPlus], stubs: componentStubs },
     props: {
       category: 'resistor',
       form: emptyForm(),
@@ -424,7 +425,7 @@ it('suggests a package only for a completed empty capacitance-only MLCC query wi
   const request = { category: 'mlcc' as const, coreValue: 100e-9, capability: {}, textTokens: [] }
   const form = emptyForm()
   const wrapper = shallowMount(CategorySelectionPanel, {
-    global: { stubs: componentStubs },
+    global: { plugins: [ElementPlus], stubs: componentStubs },
     props: { category: 'mlcc', form, run: completedRun({ request }), submitted: '100nF' }
   })
   expect(wrapper.get('[data-testid="mlcc-package-suggestion"]').text()).toContain('0603')
@@ -441,12 +442,21 @@ describe('Smart selection stable input and keyboard groups', () => {
   it('exposes one tab stop per Smart radio group and follows keyboard selection without mixing intents', async () => {
     const wrapper = mount(SmartSelectionPanel, {
       attachTo: document.body,
-      global: { stubs: componentStubs },
-      props: { intent: 'auto', fuzzyCategory: 'mlcc', parseCategory: 'auto', category: null, run: null, submitted: '', rows: [] }
+      global: { plugins: [ElementPlus], stubs: componentStubs },
+      props: {
+        intent: 'auto',
+        fuzzyCategory: 'mlcc',
+        parseCategory: 'auto',
+        category: null,
+        run: null,
+        submitted: '',
+        rows: []
+      }
     })
     try {
-      const intent = () => wrapper.get('[data-testid="smart-intent-group"]').findAll('[role="radio"]')
-      expect(intent().map(button => button.attributes('tabindex'))).toEqual(['0', '-1', '-1'])
+      const intent = () =>
+        wrapper.get('[data-testid="smart-intent-group"]').findAll('[role="radio"]')
+      expect(intent().map((button) => button.attributes('tabindex'))).toEqual(['0', '-1', '-1'])
       const auto = intent()[0]
       await auto.trigger('keydown', { key: 'ArrowRight', isComposing: true })
       expect(wrapper.emitted('update:intent')).toBeUndefined()
@@ -454,43 +464,59 @@ describe('Smart selection stable input and keyboard groups', () => {
       expect(wrapper.emitted('update:intent')).toEqual([['fuzzy']])
       expect(document.activeElement).toBe(intent()[1].element)
       await wrapper.setProps({ intent: 'fuzzy' })
-      const fuzzy = () => wrapper.get('[data-testid="smart-fuzzy-category-group"]').findAll('[role="radio"]')
-      expect(fuzzy().map(button => button.attributes('tabindex'))).toEqual(['-1', '0', '-1'])
+      const fuzzy = () =>
+        wrapper.get('[data-testid="smart-fuzzy-category-group"]').findAll('[role="radio"]')
+      expect(fuzzy().map((button) => button.attributes('tabindex'))).toEqual(['-1', '0', '-1'])
       await fuzzy()[1].trigger('keydown', { key: 'End' })
       expect(wrapper.emitted('update:fuzzy-category')).toEqual([['inductor']])
       expect(document.activeElement).toBe(fuzzy()[2].element)
       await wrapper.setProps({ intent: 'parse' })
-      const scope = wrapper.get('[data-testid="smart-parse-category-group"]').findAll('[role="radio"]')
-      expect(scope.map(button => button.attributes('tabindex'))).toEqual(['0','-1','-1','-1'])
+      const scope = wrapper
+        .get('[data-testid="smart-parse-category-group"]')
+        .findAll('[role="radio"]')
+      expect(scope.map((button) => button.attributes('tabindex'))).toEqual(['0', '-1', '-1', '-1'])
       await scope[0].trigger('keydown', { key: 'ArrowLeft' })
       expect(wrapper.emitted('update:parse-category')).toEqual([['inductor']])
-    } finally { wrapper.unmount() }
+    } finally {
+      wrapper.unmount()
+    }
   })
   it('supports a one-stop specification category group and arrow navigation', async () => {
     const wrapper = mount(CategorySelectionPanel, {
       attachTo: document.body,
-      global: { stubs: componentStubs },
+      global: { plugins: [ElementPlus], stubs: componentStubs },
       props: { category: 'resistor', form: emptyForm(), run: null, submitted: '' }
     })
     try {
       const buttons = wrapper.findAll('[role="radiogroup"] [role="radio"]')
-      expect(buttons.map(button => button.attributes('tabindex'))).toEqual(['0','-1','-1'])
+      expect(buttons.map((button) => button.attributes('tabindex'))).toEqual(['0', '-1', '-1'])
       await buttons[0].trigger('keydown', { key: 'ArrowRight' })
       expect(wrapper.emitted('select-category')).toEqual([['mlcc']])
       expect(document.activeElement).toBe(buttons[1].element)
-    } finally { wrapper.unmount() }
+    } finally {
+      wrapper.unmount()
+    }
   })
   it('places the read-only result flow after the input and hides only the duplicate visible query while keeping copy', async () => {
     const query = '10kΩ 0603'
     const wrapper = mount(SmartSelectionPanel, {
-      global: { stubs: componentStubs },
-      props: { intent: 'auto', draft: query, category: 'resistor', run: completedRun().view, submitted: query, rows: [] },
+      global: { plugins: [ElementPlus], stubs: componentStubs },
+      props: {
+        intent: 'auto',
+        draft: query,
+        category: 'resistor',
+        run: completedRun().view,
+        submitted: query,
+        rows: []
+      },
       slots: { 'after-input': '<div data-testid="read-only-slot">Readonly synthetic record</div>' }
     })
     try {
       const input = wrapper.get('.smart-input')
       const after = wrapper.get('[data-testid="read-only-slot"]')
-      expect(input.element.compareDocumentPosition(after.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(
+        input.element.compareDocumentPosition(after.element) & Node.DOCUMENT_POSITION_FOLLOWING
+      ).toBeTruthy()
       const source = wrapper.get('[data-testid="smart-request-source"]')
       expect(source.text()).not.toContain(query)
       expect(source.find('button').attributes('aria-label')).toContain(query)
@@ -499,11 +525,187 @@ describe('Smart selection stable input and keyboard groups', () => {
       expect(whitespaceChanged.get('.smart-request-text').element.textContent).toBe(query)
       expect(whitespaceChanged.get('button').attributes('aria-label')).toContain(query)
       await wrapper.setProps({ draft: query })
-      expect(wrapper.get('[data-testid="smart-request-source"]').find('.smart-request-text').exists()).toBe(false)
+      expect(
+        wrapper.get('[data-testid="smart-request-source"]').find('.smart-request-text').exists()
+      ).toBe(false)
       await wrapper.setProps({ draft: 'different unsubmitted query' })
       const committed = wrapper.get('[data-testid="smart-committed-source"]')
       expect(committed.text()).toContain(query)
       expect(committed.text()).not.toContain('different unsubmitted query')
-    } finally { wrapper.unmount() }
+    } finally {
+      wrapper.unmount()
+    }
   })
 })
+
+it.each(['0603', '1808', '2220', '01005'])(
+  'submits the real MLCC package control %s without unresolved components',
+  async (pkg) => {
+    const { default: SpecForm } = await import('@/views/tools/part-number/panels/SpecForm.vue')
+    const { understandBusinessForm } = await import(
+      '@/features/materials/part-number/input-understanding'
+    )
+    const warnings: string[] = []
+    const wrapper = mount(SpecForm, {
+      attachTo: document.body,
+      global: {
+        plugins: [ElementPlus],
+        config: { warnHandler: (message) => warnings.push(message) }
+      },
+      props: { category: 'mlcc', form: { ...emptyForm(), capacitance: '100nF' } }
+    })
+    try {
+      const control = wrapper
+        .findAllComponents(ElSelect)
+        .find((c) => c.props('placeholder')?.includes('0603'))
+      expect(control).toBeDefined()
+      await control!.get('.el-select__wrapper').trigger('click')
+      const option = Array.from(document.querySelectorAll('.el-select-dropdown__item')).find(
+        (el) => el.textContent?.trim() === pkg
+      )
+      expect(option).toBeDefined()
+      ;(option as HTMLElement).click()
+      await wrapper.vm.$nextTick()
+      expect(wrapper.emitted('field')).toContainEqual(['pkg', pkg])
+      const result = understandBusinessForm({
+        category: 'mlcc',
+        fields: {
+          capacitance: '100nF',
+          package: pkg,
+          voltage: '',
+          dielectric: '',
+          tolerance: '',
+          raw: ''
+        }
+      })
+      expect(result.request?.package).toBe(pkg)
+      expect(result.requestErrors).toEqual([])
+      expect(warnings.filter((w) => w.includes('Failed to resolve component'))).toEqual([])
+    } finally {
+      wrapper.unmount()
+    }
+  }
+)
+
+it.each(['resistor', 'mlcc', 'inductor'] as const)(
+  'submits each rendered %s package, tolerance and dielectric option as a real request',
+  async (category) => {
+    const { default: SpecForm } = await import('@/views/tools/part-number/panels/SpecForm.vue')
+    const { ElOption } = await import('element-plus')
+    const { understandBusinessForm } = await import(
+      '@/features/materials/part-number/input-understanding'
+    )
+    const form = {
+      ...emptyForm(),
+      resistance: category === 'resistor' ? '10kΩ' : '',
+      capacitance: category === 'mlcc' ? '100nF' : '',
+      inductance: category === 'inductor' ? '10uH' : ''
+    }
+    const wrapper = mount(SpecForm, {
+      attachTo: document.body,
+      global: { plugins: [ElementPlus] },
+      props: { category, form }
+    })
+    try {
+      const selectFields = wrapper.findAllComponents(ElSelect).flatMap((control) => {
+        const label = control.element
+          .closest('.el-form-item')
+          ?.querySelector('.el-form-item__label')
+          ?.textContent?.trim()
+        const field =
+          label === '封装'
+            ? 'pkg'
+            : label === '精度'
+              ? 'tolerance'
+              : label === '介质'
+                ? 'dielectric'
+                : undefined
+        return field ? [{ control, field }] : []
+      })
+      expect(selectFields.map((item) => item.field)).toEqual(
+        category === 'mlcc' ? ['pkg', 'tolerance', 'dielectric'] : ['pkg', 'tolerance']
+      )
+      for (const { control, field } of selectFields) {
+        if (field === 'pkg' && category === 'inductor') continue // its editable metric input is tested independently
+        const options = control.findAllComponents(ElOption).filter((o) => o.props('value') !== '')
+        const values = options.map((o) => String(o.props('value')))
+        expect(values.length).toBe(
+          field === 'pkg'
+            ? category === 'mlcc'
+              ? 12
+              : 9
+            : field === 'dielectric'
+              ? 13
+              : category === 'mlcc'
+                ? 9
+                : category === 'resistor'
+                  ? 4
+                  : 2
+        )
+        if (field === 'pkg' && category === 'resistor')
+          expect(values).toEqual([
+            '0201',
+            '0402',
+            '0603',
+            '0805',
+            '1206',
+            '1210',
+            '1812',
+            '2010',
+            '2512'
+          ])
+        if (field === 'pkg' && category === 'mlcc')
+          expect(values).toEqual(expect.arrayContaining(['01005', '1808', '2220']))
+        if (field === 'tolerance' && category === 'resistor') expect(values).not.toContain('±2%')
+        for (const option of options) {
+          const value = String(option.props('value'))
+          await control.get('.el-select__wrapper').trigger('click')
+          await option.trigger('click')
+          expect(wrapper.emitted('field')?.at(-1)).toEqual([field, value])
+          const next = { ...form, [field]: value }
+          await wrapper.setProps({ form: next })
+          await wrapper.get('button.el-button--primary').trigger('click')
+          expect(wrapper.emitted('match')?.at(-1)).toEqual([])
+          const common = { package: next.pkg, tolerance: next.tolerance, raw: '' }
+          const result =
+            category === 'resistor'
+              ? understandBusinessForm({
+                  category,
+                  fields: {
+                    ...common,
+                    resistance: next.resistance,
+                    power: '',
+                    voltage: '',
+                    series: ''
+                  }
+                })
+              : category === 'mlcc'
+                ? understandBusinessForm({
+                    category,
+                    fields: {
+                      ...common,
+                      capacitance: next.capacitance,
+                      dielectric: next.dielectric,
+                      voltage: ''
+                    }
+                  })
+                : understandBusinessForm({
+                    category,
+                    fields: { ...common, inductance: next.inductance, current: '', dcr: '' }
+                  })
+          expect(result.requestErrors).toEqual([])
+          expect(
+            field === 'pkg'
+              ? result.request?.package
+              : field === 'dielectric'
+                ? result.request?.dielectric
+                : result.request?.capability.tolerance
+          ).toBe(value)
+          await wrapper.setProps({ form })
+        }
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  }
+)

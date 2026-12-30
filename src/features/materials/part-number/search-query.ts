@@ -36,6 +36,8 @@ import {
 } from '@/domain/part-number'
 import {
   parseCapacitance,
+  MLCC_PACKAGE_TOKENS,
+  RESISTOR_PACKAGE_TOKENS,
   parseCurrent,
   parseDcr,
   parseInductance,
@@ -47,10 +49,8 @@ import {
 
 export { normalizeQueryTokens } from '@/domain/part-number'
 
-/** EIA 封装码（含 GR 编码使用的 0100/0105） */
-const EIA_SIZE = /^(?:01005|0100|0105|0201|0402|0603|0805|1206|1210|1812|2010|2512)$/
-/** MLCC only: 2220 is in the CCTC joint matrix; do not widen resistor/inductor package tokens. */
-const MLCC_EIA_SIZE = /^(?:01005|0100|0105|0201|0402|0603|0805|1206|1210|1812|2010|2512|2220)$/
+const resistorSizes: ReadonlySet<string> = new Set(RESISTOR_PACKAGE_TOKENS)
+const mlccSizes: ReadonlySet<string> = new Set(MLCC_PACKAGE_TOKENS)
 /** 电感封装：EIA 码、metric/mil 四位码、双轴 mm 尺寸表达式（可选 mm 后缀） */
 const INDUCTOR_SIZE =
   /^(?:01005|0201|0402|0603|0805|1206|1210|1812|2010|2512|\d{4}|\d+(?:\.\d+)?(?:\s*[×x*]\s*\d+(?:\.\d+)?)\s*(?:mm)?)$/i
@@ -185,7 +185,7 @@ export function isWholeResistanceValueToken(token: string): boolean {
 
 /** 整 token 是否为可识别的电阻规格形式（供型号污染防护豁免） */
 function isWholeResistorSpecForm(token: string): boolean {
-  if (EIA_SIZE.test(token)) return true
+  if (resistorSizes.has(token)) return true
   if (resistorPackageAliasOf(token)) return true
   if (TOL_PERCENT.test(token)) return true
   if (W_VALUE.test(token)) return true
@@ -540,7 +540,7 @@ export function classifyToken(
       applyResistorSpec(result, column)
       return result
     }
-    if (EIA_SIZE.test(atom)) {
+    if (resistorSizes.has(atom)) {
       return { kind: 'STRUCTURAL', field: 'package', package: atom }
     }
     // 封装别名 token（`R0402`／`r0603`）→ 标准封装码。
@@ -628,7 +628,7 @@ export function classifyToken(
   if (DIELECTRIC.test(atom)) {
     return { kind: 'STRUCTURAL', field: 'dielectric', dielectric: normalizeDielectricKey(atom) }
   }
-  if (MLCC_EIA_SIZE.test(atom)) {
+  if (mlccSizes.has(atom)) {
     return { kind: 'STRUCTURAL', field: 'package', package: atom }
   }
   if (TOL_PERCENT.test(atom) || TOL_PF.test(atom)) {

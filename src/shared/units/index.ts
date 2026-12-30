@@ -1,6 +1,12 @@
 export { parseValue } from './scale'
 export {
   canonicalPackageCode,
+  CHIP_EIA_METRIC_PAIRS,
+  MLCC_1808_METRIC,
+  MLCC_PACKAGE_OPTIONS,
+  MLCC_PACKAGE_TOKENS,
+  RESISTOR_PACKAGE_OPTIONS,
+  RESISTOR_PACKAGE_TOKENS,
   fmtMlccSize,
   formatCapacitance,
   formatFractionalPower,

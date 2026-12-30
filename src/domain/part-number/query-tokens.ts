@@ -1,4 +1,8 @@
-import { mapSpecWidthCharacters } from '@/shared/units'
+import {
+  mapSpecWidthCharacters,
+  RESISTOR_PACKAGE_TOKENS,
+  MLCC_PACKAGE_TOKENS
+} from '@/shared/units'
 import { CATEGORY_SYNONYMS } from './category-labels'
 
 /** 分隔符集合：空白（含 tab/换行）、中英文逗号、分号、竖线、以及作为字段分隔符的 `/` */
@@ -11,7 +15,7 @@ const SEPARATOR = /[\s,，;；|/]+/
 const ATOM_SOURCES = [
   // 电阻封装别名 token（`R0402`／`r0603`）。先于「带单位数值」，
   // 否则 `\d+\s*[Rr]` 会把 `0603 R0603` 这类相邻写法粘成一个 token。
-  '[Rr](?:01005|0100|0105|0201|0402|0603|0805|1206|1210|1812|2010|2512)(?![0-9A-Za-z])',
+  `[Rr](?:${RESISTOR_PACKAGE_TOKENS.join('|')})(?![0-9A-Za-z])`,
   '\\d+(?:\\.\\d+)?\\s*/\\s*\\d+(?:\\.\\d+)?\\s*(?:W|V|A)', // 1/2W、1/16W、1 / 16W
   // 无单位分数（`1/16`）整体保留为单 token，避免被 `/` 拆成裸数字后
   // 伪造单位less 阻值；缺单位形式不升格为功率或阻值。右侧不得再跟数字/字母/小数点，
@@ -45,7 +49,7 @@ const ATOM_SOURCES = [
   // 三种写法在解析与归一化上必须等价，不得因符号差异漏识别（H/F/A 均适用）。
   '\\d+(?:\\.\\d+)?\\s*(?:[kKmM]?(?:Ω|ohm)|[kKmM]?[Rr]|[pnu\\u00b5\\u03bcmkKM]?[Ff]|[pnu\\u00b5\\u03bcm]?[Hh]|[kK]?[Vv]|[m\\u00b5\\u03bc]?[Aa]|[m\\u00b5\\u03bc]?[Ww])(?![0-9A-Za-z])',
   // 完整数值单位优先；独立封装仍整体保护，但不再粘走相邻型号的W/F/R前缀。
-  '(?:01005|0100|0105|0201|0402|0603|0805|1206|1210|1812|2010|2512)(?![0-9A-Za-z])',
+  `(?:${RESISTOR_PACKAGE_TOKENS.join('|')})(?![0-9A-Za-z])`,
   '\\d+\\.\\d+' // 独立小数
 ]
 
@@ -77,6 +81,7 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
   // 但写入掩码与输出 token 的始终是原串切片；不把投影串交给 PN/来源解析。
   // ASCII 与全角 shadow 共用同一 ATOM_SOURCES（kΩ/MΩ 空格原子已在其中）。
   const shadow = mapSpecWidthCharacters(input)
+  const mlccLed = CATEGORY_SYNONYMS.get(input.split('_', 1)[0].trim()) === 'mlcc'
   const pattern = new RegExp(ATOM_SOURCES.join('|'), 'gi')
   let masked = ''
   let maskCursor = 0
@@ -168,7 +173,9 @@ function tokenize(input: string, withSpans: boolean): QueryTokenSpan[] | string[
       // Do not split malformed numeric/tolerance fragments into a valid atom,
       // including signed prefixes and repeated underscore boundaries.
       const normalizedLeft = mapSpecWidthCharacters(leftText)
-      const packageAtom = protectedAtom.test(left) && /^\d+$/.test(normalizedLeft)
+      const packageAtom =
+        (protectedAtom.test(left) && /^\d+$/.test(normalizedLeft)) ||
+        (mlccLed && (MLCC_PACKAGE_TOKENS as readonly string[]).includes(normalizedLeft))
       const numericLeft =
         !packageAtom && /^[±+\-−–—－]?(?:\d+(?:\.\d+)?)?$/.test(normalizedLeft) && leftText !== ''
       if (numericLeft) {

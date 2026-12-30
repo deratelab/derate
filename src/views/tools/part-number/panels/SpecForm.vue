@@ -8,6 +8,7 @@ import { t } from '@/composables/useLocale'
  * `field`（字段更新）、`reset`（清空条件）与 `match`（执行一次规格匹配）事件。
  */
 import { computed } from 'vue'
+import { MLCC_PACKAGE_OPTIONS, RESISTOR_PACKAGE_OPTIONS } from '@/shared/units'
 import { QuestionFilled } from '@element-plus/icons-vue'
 import {
   GR_MWV_TABLE,
@@ -27,22 +28,6 @@ const emit = defineEmits<{
   (e: 'match'): void
 }>()
 
-const packageOptions = [
-  '01005',
-  '0201',
-  '0402',
-  '0603',
-  '0805',
-  '1206',
-  '1210',
-  '1812',
-  '2010',
-  '2512'
-]
-/** 电阻封装下拉：不提供 01005；电容（MLCC）保留完整 packageOptions。 */
-const resistorPackageOptions = packageOptions.filter((p) => p !== '01005')
-/** CCTC稀疏矩阵新增 2220；只扩 MLCC 控件，不扩大电阻封装选项。 */
-const mlccPackageOptions = [...packageOptions, '2220']
 /** 电感常用封装快捷预设（可下拉选择，也可自由输入如 2.5×2.0mm）。 */
 const inductorPackageOptions = [
   '0603',
@@ -108,7 +93,7 @@ const hasAnyValue = computed(() =>
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
           <el-option :label="t('materials.any-filter')" value="" />
-          <el-option v-for="o in resistorPackageOptions" :key="o" :label="o" :value="o" />
+          <el-option v-for="o in RESISTOR_PACKAGE_OPTIONS" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
       <el-form-item :label="t('materials.tolerance')">
@@ -254,7 +239,7 @@ const hasAnyValue = computed(() =>
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
           <el-option :label="t('materials.any-filter')" value="" />
-          <el-option v-for="o in mlccPackageOptions" :key="o" :label="o" :value="o" />
+          <el-option v-for="o in MLCC_PACKAGE_OPTIONS" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
       <el-form-item :label="t('materials.tolerance')">

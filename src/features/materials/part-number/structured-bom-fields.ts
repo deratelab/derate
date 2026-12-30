@@ -15,7 +15,7 @@ import {
   parseVoltageValue
 } from '@/shared/units'
 import type { BomFieldRole } from './bom-field-roles'
-import { LEGAL_PACKAGES, recordItem, type Draft } from './input-classification'
+import { isInputPackageCode, recordItem, type Draft } from './input-classification'
 import {
   applyCurrentRequest,
   applyResistorSpec,
@@ -119,7 +119,7 @@ export function applyStructuredField(
     }
     case 'package':
       if (
-        !LEGAL_PACKAGES.has(value) &&
+        !isInputPackageCode(draft.c.category, value) &&
         !(draft.c.category === 'inductor' && isInductorFootprint(value))
       ) {
         draft.c.fieldErrors.push({ field: 'package', value, code: 'INVALID_PACKAGE' })

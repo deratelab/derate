@@ -7,7 +7,7 @@
  * 设计要点：
  * - **三个 context 由调用方显式传入**，共享 parser 不猜测输入来源；
  * - 复用既有 token normalization、RKM/单位解析、合法封装集合与料号 normalization
- *   （`search-query.ts` 的 `classifyToken`、`package-config.ts` 的 `PACKAGE_SIZES`），不重新实现 parser；
+ *   （`search-query.ts` 的 `classifyToken`、共享物理封装定义），不重新实现 parser；
  * - `FULL_BOM_ROW` 是保守分类层：只解析确定性规格、裸数字降级、多封装冲突输出 ambiguity（不取第一个）、
  *   metadata / ignore 不进入候选约束与文本评分；
  * - `STRUCTURED_BOM_FIELDS` 字段身份优先：数量/行号/位号/物料编号/未知列不得跨字段解释，
@@ -26,7 +26,7 @@ import type { CatalogContext } from './catalog-context'
 import { parseVoltage } from '@/shared/units'
 import { resolveBomFieldRole, type BomFieldRole } from './bom-field-roles'
 import {
-  LEGAL_PACKAGES,
+  isInputPackageCode,
   recordItem,
   type Draft,
   type InputClassification,
@@ -248,7 +248,7 @@ function applyCategoryResolution(draft: Draft, resolution: CategoryResolution): 
 function degradeAmbiguousNumber(draft: Draft, token: string): void {
   draft.c.metadata.ambiguous.push(token)
   recordItem(draft, 'IGNORE', 'ambiguousNumeric', token)
-  if (FOUR_DIGIT.test(token) && !LEGAL_PACKAGES.has(token)) {
+  if (FOUR_DIGIT.test(token) && !isInputPackageCode(draft.c.category, token)) {
     const recorded = draft.c.ambiguities.some(
       (a) => a.reason === 'UNREGISTERED_PACKAGE_FORM' && a.values.includes(token)
     )
@@ -576,7 +576,7 @@ function classifyFullBomRow(
       continue
     }
     if (consumeIdentityToken(draft, cleaned)) continue
-    if (LEGAL_PACKAGES.has(cleaned)) {
+    if (isInputPackageCode(draft.c.category, cleaned)) {
       draft.query.tokens.push(cleaned)
       draft.packageCandidates.push({ value: cleaned, source: 'cell' })
       continue
