@@ -11,6 +11,9 @@ import {
   type LocalCatalogUsage
 } from '@/features/catalog-records/local-catalog'
 
+export const nativeProjectionBytes = (parts: readonly LocalCatalogItem[]) =>
+  parts.reduce((total, part) => total + new TextEncoder().encode(JSON.stringify(part)).length, 0)
+
 export type CatalogSchemaKey = LocalCatalogRecord['schemaKey']
 
 export function catalogNativeFixture(version = 'v1', generation = 1, status: 'verified' | 'draft' = 'verified') {
@@ -19,10 +22,6 @@ export function catalogNativeFixture(version = 'v1', generation = 1, status: 've
     usage: 'selection', enabled: true, priority: 0, origin: 'external',
     generatedAt: '2025-01-01T00:00:00Z', partCount: 1
   } as const
-  const summary: LocalCatalogSummary = {
-    protocolVersion: 'derate.catalog/1.0', generation, snapshotKey: 'maker-' + version,
-    mounts: [mount], history: [], counts: { verified: Number(status === 'verified'), draft: Number(status === 'draft'), tombstone: 0 }
-  }
   const part: LocalCatalogItem = {
     partKey: 'giantohm:TEST-R', packageId: mount.packageId, version, archiveSha256: mount.archiveSha256,
     usage: mount.usage, origin: mount.origin,
@@ -30,7 +29,12 @@ export function catalogNativeFixture(version = 'v1', generation = 1, status: 've
       series: 'data-' + version, seriesName: version + ' series', specsSummary: version + ' facts',
       specs: { resistanceOhm: 100, tolerancePercent: 1 } }
   }
-  const page = { generation, total: 1, offset: 0, parts: [part] }
+  const projectionBytes = nativeProjectionBytes([part])
+  const summary: LocalCatalogSummary = {
+    protocolVersion: 'derate.catalog/1.0', generation, snapshotKey: 'maker-' + version,
+    mounts: [mount], history: [], counts: { verified: Number(status === 'verified'), draft: Number(status === 'draft'), tombstone: 0 }, projectionBytes
+  }
+  const page = { generation, total: 1, offset: 0, parts: [part], projectionBytes }
   return { summary, page, part }
 }
 
@@ -210,7 +214,7 @@ export function syntheticCatalogSnapshot(
     snapshotKey: options.snapshotKey ?? `synthetic-gen-${generation}`,
     mounts: [...mountMap.values()],
     history: [],
-    counts
+    counts, projectionBytes: nativeProjectionBytes(parts)
   }
   const snapshot: LocalCatalogSnapshot = {
     summary,
@@ -230,7 +234,8 @@ export function syntheticCatalogSnapshot(
         generation,
         total: parts.length,
         offset,
-        parts: parts.slice(offset, offset + limit)
+        parts: parts.slice(offset, offset + limit),
+        projectionBytes: nativeProjectionBytes(parts.slice(offset, offset + limit))
       }
     }
     if (command === 'catalog_local_part') {

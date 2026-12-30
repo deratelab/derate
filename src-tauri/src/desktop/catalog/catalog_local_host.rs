@@ -277,6 +277,9 @@ pub(crate) enum WireChange {
     Reorder {
         package_ids: Vec<String>,
     },
+    DisableBatch {
+        package_ids: Vec<String>,
+    },
 }
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -303,6 +306,7 @@ impl From<WireChange> for Mutation {
             },
             WireChange::Unmount { package_id } => Self::Unmount(package_id),
             WireChange::Reorder { package_ids } => Self::Reorder(package_ids),
+            WireChange::DisableBatch { package_ids } => Self::DisableBatch(package_ids),
         }
     }
 }

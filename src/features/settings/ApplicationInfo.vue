@@ -103,9 +103,11 @@ onMounted(() => {
         t('settings.no-active-catalog-0-verified')
       }}</div>
       <div v-if="summary?.state !== 'no-active' && summaryDetail">{{ summaryDetail }}</div>
-      <div v-if="catalog.error && mounts.length" role="status">{{
-        t('settings.read-failed-showing-last-valid-information')
-      }}</div>
+      <div
+        v-if="catalog.error && catalog.error !== 'catalog-local-projection-limit' && mounts.length"
+        role="status"
+        >{{ t('settings.read-failed-showing-last-valid-information') }}</div
+      >
     </div>
   </div>
 </template>

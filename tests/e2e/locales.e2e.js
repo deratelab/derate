@@ -18,7 +18,7 @@ test('locales: mounted language/theme switching, keyboard, search and BOM', asyn
           if (cmd === 'diagnostics_export') return 'exported'
           if (cmd === 'catalog_local_hold') return 'fixture-empty-lease'
           if (cmd === 'catalog_local_summary') return {
-            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
             mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
           }
           return null
@@ -361,7 +361,7 @@ test('locales: preset active-field gates, hidden drafts and native unit rollback
       if (cmd === 'plugin:app|version') return 'browser-bridge'
       if (cmd === 'catalog_local_hold') return 'fixture-empty-lease'
       if (cmd === 'catalog_local_summary') return {
-        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
         mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
       }
       return null
@@ -532,7 +532,7 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
           return {
             protocolVersion: 'derate.catalog/1.0',
             generation: 0,
-            snapshotKey: 'fixture-empty',
+            snapshotKey: 'fixture-empty', projectionBytes: 0,
             mounts: [],
             history: [],
             counts: { draft: 0, verified: 0, tombstone: 0 }

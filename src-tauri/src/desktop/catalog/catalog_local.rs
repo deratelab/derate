@@ -1,6 +1,8 @@
 //! Isolated Catalog exchange orchestration. Its only caller is the native IPC boundary.
 use super::{
-    catalog_native_store::{DetailIdentity, HistoryRecovery, NativeDetail, NativeRecord},
+    catalog_native_store::{
+        preview_projection_size, DetailIdentity, HistoryRecovery, NativeDetail, NativeRecord,
+    },
     catalog_store::{
         check_generation, plan_version, reserved, upgrade_can_reauthorize, CatalogDatabase,
         ImportApproval, Mutation, Source, StagedArchive, VersionPlan, VersionPoint,
@@ -186,21 +188,21 @@ impl LocalPipeline {
             ));
         }
         let _gate = lock(&self.operations)?;
-        let mounted: Option<(String, String, String, bool)> = {
+        let mounted: Option<(String, String, String)> = {
             let connection = self.database.lock()?;
             check_generation(&connection, expected)?;
             connection
                 .query_row(
-                    "SELECT p.origin, m.version, p.archive_sha256, m.enabled \
+                    "SELECT p.origin, m.version, p.archive_sha256 \
                      FROM catalog_mount m \
                      JOIN catalog_pack p USING(package_id, version) \
                      WHERE m.package_id = 'deratereference-seed'",
                     [],
-                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+                    |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
                 )
                 .optional()?
         };
-        if let Some((origin, version, archive_sha256, enabled)) = mounted {
+        if let Some((origin, version, archive_sha256)) = mounted {
             if origin == "embedded" && version == seed.receipt.version {
                 if archive_sha256 != seed.receipt.archive_sha256 {
                     return Err(error(
@@ -208,9 +210,8 @@ impl LocalPipeline {
                         "Built-in Seed version already exists with different archive bytes",
                     ));
                 }
-                if enabled {
-                    return Ok(expected);
-                }
+                // The normal mutation gate also checks an already-enabled Seed
+                // against the effective snapshot budget without advancing generation.
                 return self.database.mutate(
                     expected,
                     Mutation::Enabled {
@@ -628,17 +629,17 @@ fn preview_impact(
         bound_source.is_some_and(|current| current != format!("external:{source}"));
     let version = plan_version(&tx, r, source_changed)?;
     let can_reauthorize_selection = upgrade_can_reauthorize(&tx, r, source_changed, &version)?;
-    let existing: Option<(String, bool, i64)> = tx
+    let existing: Option<(String, bool, i64, String)> = tx
         .query_row(
-            "SELECT version,enabled,priority FROM catalog_mount WHERE package_id=?1",
+            "SELECT version,enabled,priority,usage FROM catalog_mount WHERE package_id=?1",
             [id],
-            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?)),
+            |x| Ok((x.get(0)?, x.get(1)?, x.get(2)?, x.get(3)?)),
         )
         .optional()?;
     let already_mounted = existing
         .as_ref()
-        .is_some_and(|(version, _, _)| version == &r.version);
-    let enabled = existing.as_ref().is_none_or(|(_, enabled, _)| *enabled);
+        .is_some_and(|(version, _, _, _)| version == &r.version);
+    let enabled = existing.as_ref().is_none_or(|(_, enabled, _, _)| *enabled);
     let tail: Option<(String, i64)> = tx
         .query_row(
             "SELECT package_id,priority FROM catalog_mount ORDER BY priority DESC LIMIT 1",
@@ -646,10 +647,25 @@ fn preview_impact(
             |x| Ok((x.get(0)?, x.get(1)?)),
         )
         .optional()?;
-    let priority = existing
+    let insert_before_seed =
+        existing.is_none() && tail.as_ref().is_some_and(|(id, _)| reserved(id));
+    let priority = existing.as_ref().map(|(_, _, p, _)| *p).or_else(|| {
+        tail.as_ref()
+            .and_then(|(tail_id, p)| reserved(tail_id).then_some(*p))
+    });
+    let prospective_priority = match priority {
+        Some(priority) => priority,
+        None => tail.as_ref().map_or(Ok(0), |(_, p)| {
+            p.checked_add(1)
+                .ok_or_else(|| error("catalog-conflict", "mount ordering exhausted"))
+        })?,
+    };
+    // Reauthorization is a confirm-time choice; both permitted usage strings
+    // have the same serialized length.
+    let usage = existing
         .as_ref()
-        .map(|(_, _, p)| *p)
-        .or_else(|| tail.and_then(|(tail_id, p)| reserved(&tail_id).then_some(p)));
+        .filter(|_| !source_changed)
+        .map_or("reference", |(_, _, _, usage)| usage.as_str());
     let mut impact = Impact::default();
     let mut incoming = HashSet::new();
     let mut rows = staged
@@ -709,17 +725,17 @@ fn preview_impact(
         }
     }
     drop(old);
-    let current: i64 = tx.query_row("SELECT count(*) FROM catalog_effective_part", [], |r| {
-        r.get(0)
-    })?;
-    if current as u64 + impact.added > ROW_LIMIT as u64 {
-        return Err(error(
-            "catalog-local-budget",
-            "effective projection would exceed the isolated row budget",
-        ));
-    }
     drop(old_exists);
     drop(other);
+    preview_projection_size(
+        &tx,
+        staged,
+        prospective_priority,
+        insert_before_seed,
+        enabled,
+        usage,
+    )?
+    .check(None)?;
     tx.commit()?;
     Ok((source_changed, can_reauthorize_selection, impact, version))
 }

@@ -17,7 +17,7 @@ test('material diagnostics: multilingual long MPN, zero DCR, package hints', asy
       const {evidence,verification,...slim}=record
       const partKey=record.mfr+':'+record.mpn
       const part={partKey,packageId,version,archiveSha256:'d'.repeat(64),usage:'reference',origin:'embedded',record:slim}
-      const summary={protocolVersion:'derate.catalog/1.0',generation:3,snapshotKey:'fixture-seed',mounts:[{packageId,version,archiveSha256:part.archiveSha256,sourceId:packageId,usage:'reference',enabled:true,priority:0,generatedAt,partCount:1,origin:'embedded'}],history:[],counts:{draft:0,verified:1,tombstone:0}}
+      const summary={protocolVersion:'derate.catalog/1.0',generation:3,snapshotKey:'fixture-seed',projectionBytes:new TextEncoder().encode(JSON.stringify(part)).length,mounts:[{packageId,version,archiveSha256:part.archiveSha256,sourceId:packageId,usage:'reference',enabled:true,priority:0,generatedAt,partCount:1,origin:'embedded'}],history:[],counts:{draft:0,verified:1,tombstone:0}}
       window.__probe={calls:[],workerRuns:0,copied:[]}
       const NativeWorker=window.Worker
       window.Worker=class extends NativeWorker{
@@ -28,7 +28,7 @@ test('material diagnostics: multilingual long MPN, zero DCR, package hints', asy
       return {transformCallback:()=>1,unregisterCallback(){},async invoke(cmd,args){
         if(cmd.startsWith('catalog_'))window.__probe.calls.push(cmd)
         if(cmd==='catalog_local_summary')return structuredClone(summary)
-        if(cmd==='catalog_local_parts')return {generation:3,total:1,offset:0,parts:[structuredClone(part)]}
+        if(cmd==='catalog_local_parts')return {generation:3,total:1,offset:0,projectionBytes:summary.projectionBytes,parts:[structuredClone(part)]}
         if(cmd==='catalog_local_hold')return 'synthetic-lease'
         if(cmd==='catalog_local_release')return null
         if(cmd==='catalog_local_part'){if(args.partKey!==partKey||args.expectedGeneration!==3)throw {code:'stale-generation'};return {...part,record:{...slim,evidence,verification},documents:[document]}}

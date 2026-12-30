@@ -23,8 +23,9 @@ import { equal } from '@/shared/immutable'
 /** Transport-independent Catalog 1.0 wire validation and evidence identity. */
 
 export const LOCAL_CATALOG_PART_LIMIT = 20_000
-const MAX_PROJECTION_BYTES = 16 * 1024 * 1024
+export const LOCAL_CATALOG_PROJECTION_BYTE_LIMIT = 16 * 1024 * 1024
 const PAGE_SIZE = 200
+const MAX_PAGE_BYTES = 4 * 1024 * 1024
 const HASH = /^[a-f0-9]{64}$/
 const SLUG = /^[a-z0-9][a-z0-9._-]{0,63}$/
 const VERSION = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/
@@ -222,6 +223,7 @@ export function localCatalogSummary(raw: unknown): LocalCatalogSummary {
     summary.protocolVersion === LOCAL_CATALOG_PROTOCOL &&
       nonnegative(summary.generation) &&
       text(summary.snapshotKey) &&
+      nonnegative(summary.projectionBytes) &&
       Array.isArray(summary.mounts) &&
       Array.isArray(summary.history) &&
       (summary.legacyDetected === undefined || typeof summary.legacyDetected === 'boolean')
@@ -276,7 +278,10 @@ export function localCatalogSummary(raw: unknown): LocalCatalogSummary {
     )
     keys.add(packageId)
   }
-  count(summary.counts)
+  const counts = count(summary.counts)
+  invariant(
+    (counts.draft + counts.verified + counts.tombstone === 0) === (summary.projectionBytes === 0)
+  )
   return summary as unknown as LocalCatalogSummary
 }
 function item(raw: unknown, detail = false): LocalCatalogItem {
@@ -530,20 +535,33 @@ function sameMount(value: LocalCatalogItem, mount: LocalCatalogMount | undefined
   )
 }
 function fence(value: LocalCatalogSummary): string {
-  return JSON.stringify([value.generation, value.snapshotKey, value.counts, value.mounts])
+  return JSON.stringify([
+    value.generation,
+    value.snapshotKey,
+    value.counts,
+    value.projectionBytes,
+    value.mounts
+  ])
+}
+
+export function localCatalogReadRestricted(summary: LocalCatalogSummary): boolean {
+  const { draft, verified, tombstone } = summary.counts
+  return (
+    draft + verified + tombstone > LOCAL_CATALOG_PART_LIMIT ||
+    summary.projectionBytes > LOCAL_CATALOG_PROJECTION_BYTE_LIMIT
+  )
 }
 
 /** One decode transaction for a native read, independent of the calling transport. */
 export function beginLocalCatalogSnapshot(summary: LocalCatalogSummary) {
   const counts = count(summary.counts)
   const total = counts.draft + counts.verified + counts.tombstone
-  invariant(total <= LOCAL_CATALOG_PART_LIMIT, 'catalog-local-projection-limit')
+  invariant(!localCatalogReadRestricted(summary), 'catalog-local-projection-limit')
   const sourceById = new Map(summary.mounts.map((m) => [m.packageId, m]))
   const parties: LocalCatalogItem[] = []
   const claimed = new Set<string>()
   const projected = { draft: 0, verified: 0, tombstone: 0 }
   let bytes = 0
-  const encoder = new TextEncoder()
   return {
     generation: summary.generation,
     pageSize: PAGE_SIZE,
@@ -561,13 +579,21 @@ export function beginLocalCatalogSnapshot(summary: LocalCatalogSummary) {
           Array.isArray(page.parts) &&
           page.parts.length > 0 &&
           page.parts.length <= PAGE_SIZE &&
+          nonnegative(page.projectionBytes) &&
+          page.projectionBytes > 0 &&
+          page.projectionBytes <= MAX_PAGE_BYTES &&
           offset + page.parts.length <= total
+      )
+      // Byte accounting belongs to the native serializer. JS rewrites numeric
+      // representations (for example 1.0 and exponent forms).
+      bytes += page.projectionBytes as number
+      invariant(
+        bytes <= summary.projectionBytes && bytes <= LOCAL_CATALOG_PROJECTION_BYTE_LIMIT,
+        'catalog-local-projection-limit'
       )
       for (const raw of page.parts as unknown[]) {
         const row = item(raw)
         invariant(!claimed.has(row.partKey) && sameMount(row, sourceById.get(row.packageId)))
-        bytes += encoder.encode(JSON.stringify(row)).length
-        invariant(bytes <= MAX_PROJECTION_BYTES, 'catalog-local-projection-limit')
         claimed.add(row.partKey)
         projected[row.record.status] += 1
         parties.push(row)
@@ -575,6 +601,7 @@ export function beginLocalCatalogSnapshot(summary: LocalCatalogSummary) {
     },
     assertCounts(): void {
       for (const status of STATUS) invariant(projected[status] === counts[status])
+      invariant(bytes === summary.projectionBytes)
     },
     finish(raw: unknown): LocalCatalogSnapshot {
       const final = localCatalogSummary(raw)

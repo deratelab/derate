@@ -34,6 +34,8 @@ export type LocaleMessageKey = {
 }[Namespace]
 
 export interface LocaleMessageValues {
+  'catalog.projection-bytes': { bytes: string; limit: string }
+  'catalog.select-source-for-disable': { packageId: string }
   'materials.bom-filter-all': { count: string }
   'materials.bom-filter-pending': { count: string }
   'materials.bom-filter-abnormal': { count: string }

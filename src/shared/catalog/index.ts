@@ -31,6 +31,7 @@ export interface LocalCatalogSummary {
   readonly mounts: readonly LocalCatalogMount[]
   readonly history: readonly LocalCatalogHistory[]
   readonly counts: LocalCatalogCounts
+  readonly projectionBytes: number
   readonly snapshotKey: string
   readonly legacyDetected?: boolean
 }

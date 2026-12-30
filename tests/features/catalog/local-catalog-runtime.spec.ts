@@ -16,7 +16,7 @@ describe('Catalog 1.0 owner mutation fence', () => {
       const summary = () => ({
         protocolVersion: 'derate.catalog/1.0' as const,
         generation, snapshotKey: String(generation),
-        mounts: [], history: [], counts: { verified: 0, tombstone: 0, draft: 0 }
+        mounts: [], history: [], projectionBytes: 0, counts: { verified: 0, tombstone: 0, draft: 0 }
       })
       const call = (async (command: string) => {
         expect(command).toBe('catalog_local_summary')

@@ -2,6 +2,7 @@
 #[cfg(test)]
 use super::catalog_schema::PreflightPath;
 use super::{
+    catalog_native_store::{effective_projection_size, ProjectionSize},
     catalog_schema::{
         self, check_plain_dir, detect_legacy_databases, plain_file_exists, preflight_existing,
         publish_no_overwrite, sidecar, GroupSnapshot, ISOLATED_DIAGNOSTIC_BUDGET_BYTES, SIDECARS,
@@ -83,6 +84,7 @@ pub(super) enum Mutation {
     Enabled { package_id: String, enabled: bool },
     Reorder(Vec<String>),
     Unmount(String),
+    DisableBatch(Vec<String>),
 }
 
 #[cfg(test)]
@@ -746,6 +748,16 @@ impl CatalogDatabase {
         let mut connection = self.lock()?;
         let tx = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         check_generation(&tx, expected)?;
+        let recovery_before = if matches!(
+            &change,
+            Mutation::Enabled { enabled: false, .. }
+                | Mutation::Unmount(_)
+                | Mutation::DisableBatch(_)
+        ) {
+            Some(effective_projection_size(&tx)?)
+        } else {
+            None
+        };
         let changed = match change {
             Mutation::Usage { package_id, usage } => {
                 let origin: Option<String> = tx
@@ -804,10 +816,34 @@ impl CatalogDatabase {
             Mutation::Unmount(id) => {
                 tx.execute("DELETE FROM catalog_mount WHERE package_id=?1", [id])? > 0
             }
+            Mutation::DisableBatch(ids) => {
+                let distinct: BTreeSet<_> = ids.iter().collect();
+                if ids.is_empty() || distinct.len() != ids.len() {
+                    return Err(failure(
+                        "catalog-conflict",
+                        "batch requires distinct mounted package IDs",
+                    ));
+                }
+                let mut exists = tx.prepare("SELECT 1 FROM catalog_mount WHERE package_id=?1")?;
+                for id in &ids {
+                    if !exists.exists([id])? {
+                        return Err(failure("catalog-conflict", "not mounted"));
+                    }
+                }
+                let mut changed = false;
+                let mut disable = tx.prepare(
+                    "UPDATE catalog_mount SET enabled=0 WHERE package_id=?1 AND enabled=1",
+                )?;
+                for id in &ids {
+                    changed |= disable.execute([id])? > 0;
+                }
+                changed
+            }
         };
         if changed {
-            finish_mutation(tx)
+            finish_mutation(tx, recovery_before)
         } else {
+            effective_projection_size(&tx)?.check(recovery_before)?;
             tx.commit()?;
             Ok(expected)
         }
@@ -940,6 +976,7 @@ fn apply_in_connection(
         ));
     }
     if plan.no_op {
+        effective_projection_size(&tx)?.check(None)?;
         tx.commit()?;
         return Ok(expected);
     }
@@ -1006,7 +1043,7 @@ fn apply_in_connection(
             ],
         )?;
     }
-    finish_mutation(tx)
+    finish_mutation(tx, None)
 }
 
 #[cfg(test)]
@@ -1086,7 +1123,15 @@ pub(super) const ENABLED_PARTS: &str =
     "SELECT p.part_key,p.package_id,p.version,p.schema_key,p.status,m.priority
        FROM catalog_pack_part p JOIN catalog_mount m USING(package_id,version)
       WHERE m.enabled=1";
-fn finish_mutation(tx: Transaction<'_>) -> Result<u64> {
+pub(super) fn winner_sql(enabled_parts: &str) -> String {
+    format!(
+        "SELECT part_key,package_id,version,schema_key,status
+        FROM (SELECT a.*, row_number() OVER(PARTITION BY part_key ORDER BY priority) AS winner
+              FROM ({enabled_parts}) a) WHERE winner=1"
+    )
+}
+
+fn finish_mutation(tx: Transaction<'_>, recovery_before: Option<ProjectionSize>) -> Result<u64> {
     let conflict = format!(
         "SELECT 1 FROM ({ENABLED_PARTS}) GROUP BY part_key HAVING min(schema_key)<>max(schema_key)"
     );
@@ -1099,13 +1144,12 @@ fn finish_mutation(tx: Transaction<'_>) -> Result<u64> {
     tx.execute("DELETE FROM catalog_effective_part", [])?;
     tx.execute(
         &format!(
-            "INSERT INTO catalog_effective_part(part_key,package_id,version,schema_key,status)
-           SELECT part_key,package_id,version,schema_key,status
-             FROM (SELECT a.*, row_number() OVER(PARTITION BY part_key ORDER BY priority) AS winner
-                     FROM ({ENABLED_PARTS}) a) WHERE winner=1"
+            "INSERT INTO catalog_effective_part(part_key,package_id,version,schema_key,status) {}",
+            winner_sql(ENABLED_PARTS)
         ),
         [],
     )?;
+    effective_projection_size(&tx)?.check(recovery_before)?;
     tx.execute(
         "UPDATE catalog_state SET generation=generation+1 WHERE singleton=1",
         [],

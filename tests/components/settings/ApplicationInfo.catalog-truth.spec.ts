@@ -7,6 +7,7 @@ vi.mock('@tauri-apps/api/core',()=>({invoke:(...args:unknown[])=>runtime.invoke(
 vi.mock('@tauri-apps/api/app',()=>({getVersion:async()=>'0.1.0'}))
 import ApplicationInfo from '@/features/settings/ApplicationInfo.vue'
 import {disposeCatalogApplication,getCatalogApplication}from '@/features/catalog'
+import { setLocale } from '@/composables/useLocale'
 import { catalogNativeFixture } from '../../features/catalog/native-fixture'
 const stubs={ElTag:tagStub,ElSwitch:true,ElButton:{template:'<button><slot/></button>'}}
 beforeEach(()=>{disposeCatalogApplication();vi.clearAllMocks();vi.stubGlobal('__TAURI_INTERNALS__',{});runtime.invoke.mockResolvedValue(catalogNativeFixture().summary)})
@@ -38,6 +39,18 @@ describe('readonly Catalog status',()=>{
   await release.trigger('click');await flushPromises()
   expect(wrapper.get('[role=status]').text()).toContain('https://github.com/deratelab/derate/releases')
   wrapper.unmount()
+ })
+ it('shows current mounted sources and the localized read restriction instead of stale summary copy',async()=>{
+  runtime.invoke.mockResolvedValue({...catalogNativeFixture().summary,projectionBytes:18*1024*1024})
+  const wrapper=mount(ApplicationInfo,{global:{stubs}});await flushPromises()
+  try {
+   expect(wrapper.text()).toContain('1 个已启用数据包 · 1 条已核验')
+   expect(wrapper.text()).toContain('已挂载但读取受限')
+   expect(wrapper.find('[role=status]').exists()).toBe(false)
+   setLocale('en-US');await flushPromises()
+   expect(wrapper.text()).toContain('Mounted, but reading is restricted')
+   expect(runtime.invoke.mock.calls.map(([command])=>command)).toEqual(['catalog_local_summary'])
+  } finally {setLocale('zh-CN');wrapper.unmount()}
  })
  it('shows draft-only seed as zero verified records',async()=>{
   runtime.invoke.mockResolvedValue(catalogNativeFixture('seed',1,'draft').summary)

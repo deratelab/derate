@@ -133,7 +133,7 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
         if (cmd === 'catalog_local_release') return null
         if (cmd === 'catalog_local_summary')
           return {
-            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
             mounts: [], history: [], counts: {draft: 0, verified: 0, tombstone: 0}
           }
         if (cmd === 'material_file_export') {
@@ -1122,7 +1122,7 @@ test('workbench: smart recent queries align with the hero card across geometry, 
           return {
             protocolVersion: 'derate.catalog/1.0',
             generation: 0,
-            snapshotKey: 'fixture-empty',
+            snapshotKey: 'fixture-empty', projectionBytes: 0,
             mounts: [],
             history: [],
             counts: { draft: 0, verified: 0, tombstone: 0 }
@@ -1553,7 +1553,7 @@ test('workbench: BOM row page and filter selection scope, target clear and late 
       if (cmd === 'catalog_local_hold') return 'fixture-empty'
       if (cmd === 'catalog_local_release') return null
       if (cmd === 'catalog_local_summary') return {
-        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
         mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
       }
       return null
@@ -1718,7 +1718,7 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
       if(cmd==='plugin:event|listen') return 1
       if(cmd==='catalog_local_hold') return 'fixture-empty'
       if(cmd==='catalog_local_release') return null
-      if(cmd==='catalog_local_summary') return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      if(cmd==='catalog_local_summary') return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty', projectionBytes: 0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
       return null
     }}
   })
@@ -1886,7 +1886,7 @@ test('workbench: BOM result-first container, source copy and detail keyboard ret
       if (cmd === 'catalog_local_hold') return 'fixture-empty'
       if (cmd === 'catalog_local_release') return null
       if (cmd === 'catalog_local_summary') return {
-        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
         mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
       }
       return null
