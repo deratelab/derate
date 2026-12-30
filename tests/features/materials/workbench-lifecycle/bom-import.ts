@@ -695,8 +695,12 @@ export function bomImportCases(): void {
     const page = await mountPage()
     await page.get('[data-testid="material-tab-bom"]').trigger('click')
     await flushPromises()
-    const button = page.findAll('button').find((item) => item.text() === '导入选型结果')!
-    expect(button).toBeTruthy()
+    const trigger = page.get('[data-testid="bom-workspace-actions"]')
+    expect(trigger.text()).toContain('工作表操作')
+    const menu = page.findAllComponents({ name: 'ElDropdown' }).find((item) =>
+      item.find('[data-testid="bom-workspace-actions"]').exists()
+    )!
+    expect(menu.exists()).toBe(true)
     const sheet: ImportedSheet = {
       header: ['类别', '料号'],
       columnCount: 2,
@@ -722,7 +726,7 @@ export function bomImportCases(): void {
       artifact: { name: 'selection.csv', format: 'csv', sha256: 'a'.repeat(64) },
       sheet
     })
-    await button.trigger('click')
+    await menu.vm.$emit('command', 'history')
     await vi.waitFor(() => expect(service.workspace.current.rows).toHaveLength(1))
     expect(choose).toHaveBeenCalledTimes(1)
     const row = service.workspace.current.rows[0]

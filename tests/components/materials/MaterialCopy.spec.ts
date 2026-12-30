@@ -18,6 +18,7 @@ import { installResizeObserver } from '../../support/dom'
 installResizeObserver()
 const RAW = '  10kΩ, 中文\t"literal"\r\n tail  '
 const PN = 'SYNTHETIC-' + 'AB'.repeat(40)
+const DESIGNATOR = 'R' + '1234567890'.repeat(8)
 const SUMMARY = '  电阻 10kΩ ±1%\t0603  '
 const SUBMITTED = '  10kΩ 0603\r\n  '
 const identity = {
@@ -55,7 +56,7 @@ async function bom(raw = RAW, partNumber = PN) {
     id: 'copy-row',
     ordinal: 1,
     raw,
-    designator: 'R1',
+    designator: DESIGNATOR,
     category: 'resistor',
     recognized: true,
     status: 'verified',
@@ -82,7 +83,7 @@ async function bom(raw = RAW, partNumber = PN) {
     global
   })
   await flushPromises()
-  wrapper.findComponent({ name: 'ElDropdown' }).vm.$emit('command', 'text')
+  wrapper.findAllComponents({ name: 'ElDropdown' }).find((item) => item.find('[data-bom-menu-id]').exists())!.vm.$emit('command', 'text')
   await flushPromises()
   return wrapper
 }
@@ -144,6 +145,14 @@ describe('material single-field copy feedback', () => {
       event: 'click',
       value: RAW,
       success: 'Copied Raw data'
+    },
+    {
+      name: 'BOM designator',
+      panel: () => bom(),
+      selector: '[data-testid=bom-copy-designator]',
+      event: 'click',
+      value: DESIGNATOR,
+      success: 'Copied Reference designator'
     },
     {
       name: 'BOM MPN',

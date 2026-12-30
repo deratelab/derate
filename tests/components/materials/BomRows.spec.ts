@@ -234,7 +234,7 @@ it('opens full row text dialog safely without window.CSS and omits empty metadat
   })
   try {
     await flushPromises()
-    const dropdown = w.findComponent({ name: 'ElDropdown' })
+    const dropdown = w.findAllComponents({ name: 'ElDropdown' }).find((item) => item.find('[data-bom-menu-id]').exists())!
     dropdown.vm.$emit('command', 'text')
     await flushPromises()
     const raw = w.get('[data-testid="bom-full-raw"]')
@@ -250,5 +250,76 @@ it('opens full row text dialog safely without window.CSS and omits empty metadat
   } finally {
     w.unmount()
     if (previousCss !== undefined) globalThis.CSS = previousCss
+  }
+})
+
+it('emphasizes matching in input, issue navigation in results and verified application only for selected rows', async () => {
+  const { rows, draft } = fixture()
+  draft.selected = []
+  const w = mount(BomMatchPanel, {
+    attachTo: document.body,
+    props: { rows: [], draft, candidateRun: null },
+    global: { plugins: [ElementPlus] }
+  })
+  const isPrimary = (id: string) => w.get('[data-testid="' + id + '"]').classes().includes('el-button--primary')
+  try {
+    expect(isPrimary('bom-batch-match')).toBe(true)
+    expect(w.find('[data-testid="bom-selection-actions"]').exists()).toBe(false)
+    draft.inputCollapsed = true
+    await w.setProps({ rows: rows.slice(0, 4) })
+    await flushPromises()
+    expect(isPrimary('bom-batch-match')).toBe(false)
+    expect(isPrimary('bom-next-issue')).toBe(true)
+    expect(isPrimary('bom-apply-verified-selected')).toBe(false)
+    expect(w.get<HTMLButtonElement>('[data-testid="bom-apply-verified-selected"]').element.disabled).toBe(true)
+    await w.get<HTMLInputElement>('label[aria-label="勾选来源第1行"] input').setValue(true)
+    expect(isPrimary('bom-next-issue')).toBe(false)
+    expect(isPrimary('bom-apply-verified-selected')).toBe(true)
+    expect(w.get('[data-testid="bom-selection-actions"]').text()).toContain('已选 1 行')
+    await w.get('[data-testid="bom-pending-only"] input').setValue(true)
+    expect(w.get('[data-testid="bom-selection-actions"]').text()).toContain('当前筛选外已选 1 行')
+    await w.get('[data-testid="bom-apply-verified-selected"]').trigger('click')
+    expect(w.emitted('auto-selected')?.at(-1)?.[0]).toEqual(['row-0'])
+    draft.selected = []
+    draft.inputCollapsed = false
+    await flushPromises()
+    expect(isPrimary('bom-batch-match')).toBe(true)
+    expect(isPrimary('bom-next-issue')).toBe(false)
+  } finally {
+    w.unmount()
+  }
+})
+
+it('keeps worksheet actions in one accessible menu and preserves permission and availability gates', async () => {
+  const { draft } = fixture()
+  draft.selected = []
+  const w = mount(BomMatchPanel, {
+    attachTo: document.body,
+    props: { rows: [], draft, candidateRun: null, edaReviewAvailable: false },
+    global: { plugins: [ElementPlus] }
+  })
+  try {
+    const trigger = w.get('[data-testid="bom-workspace-actions"]')
+    expect(trigger.attributes('aria-haspopup')).toBe('menu')
+    const menu = w.findAllComponents({ name: 'ElDropdown' }).find((component) =>
+      component.find('[data-testid="bom-workspace-actions"]').exists()
+    )!
+    expect(menu.exists()).toBe(true)
+    await menu.vm.$emit('command', 'mapped')
+    await menu.vm.$emit('command', 'history')
+    await menu.vm.$emit('command', 'review')
+    expect(w.emitted('import-mapped')).toEqual([[null]])
+    expect(w.emitted('import-selection')).toEqual([[]])
+    expect(w.emitted('export-eda-review')).toBeUndefined()
+    await w.setProps({ edaReviewAvailable: true })
+    await menu.vm.$emit('command', 'review')
+    expect(w.emitted('export-eda-review')).toEqual([[]])
+    await w.setProps({ busy: true })
+    await menu.vm.$emit('command', 'mapped')
+    await menu.vm.$emit('command', 'review')
+    expect(w.emitted('import-mapped')).toHaveLength(1)
+    expect(w.emitted('export-eda-review')).toHaveLength(1)
+  } finally {
+    w.unmount()
   }
 })

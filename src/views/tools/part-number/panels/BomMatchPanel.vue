@@ -180,6 +180,11 @@ watch(
   { immediate: true }
 )
 const selectedIds = computed(() => new Set(selected.value))
+const hasMatchedRows = computed(() => props.rows.some((row) => row.hasRun || row.hasSelection))
+const inputEmphasis = computed(
+  () => !selected.value.length && (!hasMatchedRows.value || !inputCollapsed.value)
+)
+const hasIssue = computed(() => filteredRows.value.some((row) => row.pending || row.abnormal))
 watch(pageCount, (count) => {
   page.value = Math.min(page.value, count)
 })
@@ -225,6 +230,12 @@ function batchFromShortcut(event: Event): void {
 function importFile(): void {
   if (props.importing) return
   emit('import-file', category.value)
+}
+function workspaceAction(command: string): void {
+  if (command === 'mapped' && !props.busy) emit('import-mapped', category.value)
+  else if (command === 'history') emit('import-selection')
+  else if (command === 'review' && !props.busy && props.edaReviewAvailable)
+    emit('export-eda-review')
 }
 function toggleRow(id: string): void {
   if (props.busy || !selectableIds.value.has(id)) return
@@ -353,16 +364,35 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
         <el-option :label="t('materials.inductor')" value="inductor" />
       </el-select>
       <div class="toolbar-spacer"></div>
-      <el-button size="small" :disabled="busy" @click="emit('import-mapped', category)">{{
-        t('materials.custom-import')
-      }}</el-button>
-      <el-button
-        v-if="edaReviewAvailable"
-        size="small"
-        :disabled="busy"
-        @click="emit('export-eda-review')"
-        >{{ t('materials.export-review-sheet') }}</el-button
-      >
+      <el-dropdown trigger="click" :persistent="false" @command="workspaceAction">
+        <el-button
+          size="small"
+          data-testid="bom-workspace-actions"
+          :aria-label="t('materials.bom-workspace-actions')"
+        >
+          {{ t('materials.bom-workspace-actions') }}
+          <el-icon class="section-toggle-icon"><ArrowDown /></el-icon>
+        </el-button>
+        <template #dropdown>
+          <el-dropdown-menu>
+            <el-dropdown-item command="mapped" :disabled="busy">{{
+              t('materials.custom-import')
+            }}</el-dropdown-item>
+            <el-dropdown-item
+              command="history"
+              :title="
+                t(
+                  'materials.import-previous-results-for-historical-display-only-no-verified-selection'
+                )
+              "
+              >{{ t('materials.import-selection-results') }}</el-dropdown-item
+            >
+            <el-dropdown-item v-if="edaReviewAvailable" command="review" :disabled="busy">{{
+              t('materials.export-review-sheet')
+            }}</el-dropdown-item>
+          </el-dropdown-menu>
+        </template>
+      </el-dropdown>
       <el-popover placement="bottom-start" :width="460" trigger="click">
         <template #reference>
           <el-button size="small">{{ t('materials.bom-help') }}</el-button>
@@ -390,16 +420,13 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
         </div>
       </el-popover>
       <el-button
-        size="small"
-        :title="
-          t('materials.import-previous-results-for-historical-display-only-no-verified-selection')
-        "
-        @click="emit('import-selection')"
-        >{{ t('materials.import-selection-results') }}</el-button
+        data-testid="bom-batch-match"
+        :type="inputEmphasis ? 'primary' : 'default'"
+        :loading="running"
+        :disabled="busy"
+        @click="batchMatch"
+        >{{ t('materials.batch-match') }}</el-button
       >
-      <el-button type="primary" :loading="running" :disabled="busy" @click="batchMatch">{{
-        t('materials.batch-match')
-      }}</el-button>
     </div>
 
     <div class="bom-input-section">
@@ -474,7 +501,7 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
             {{ t('materials.batch-matching-fills-drafts-select-rows-to-apply-verified-catalog') }}
           </span>
         </div>
-        <span class="results-actions">
+        <div class="results-actions">
           <fieldset class="bom-filters" :aria-label="t('materials.bom-filter')">
             <label v-for="item in filters" :key="item.value" :data-testid="item.testId">
               <input v-model="filter" type="radio" :value="item.value" name="bom-row-filter" />
@@ -487,10 +514,17 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
           <el-button
             size="small"
             data-testid="bom-next-issue"
-            :disabled="!filteredRows.some((row) => row.pending || row.abnormal)"
+            :type="!inputEmphasis && !selected.length && hasIssue ? 'primary' : 'default'"
+            :disabled="!hasIssue"
             @click="nextPending"
             >{{ t('materials.next-issue') }}</el-button
           >
+        </div>
+        <div
+          class="results-selection-actions"
+          :class="{ 'has-selection': selected.length > 0 }"
+          data-testid="bom-selection-actions"
+        >
           <span class="results-selected"
             >{{ t('materials.rows-selected', { length: String(selected.length) }) }} ·
             {{
@@ -509,7 +543,7 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
             t('materials.clear-selection')
           }}</el-button>
           <el-button
-            type="primary"
+            :type="selected.length ? 'primary' : 'default'"
             size="small"
             data-testid="bom-apply-verified-selected"
             :title="t('materials.apply-verified-catalog-parts-to-selected-rows')"
@@ -517,7 +551,7 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
             @click="autoSelected"
             >{{ t('materials.apply-verified', { length: String(selected.length) }) }}</el-button
           >
-        </span>
+        </div>
       </div>
 
       <el-table
@@ -788,7 +822,22 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
       @closed="restoreRowTextFocus"
     >
       <template v-if="rowText">
-        <p>{{ [rowText.designator, `#${rowText.ordinal}`].filter(Boolean).join(' · ') }}</p>
+        <p>#{{ rowText.ordinal }}</p>
+        <template v-if="rowText.designator">
+          <div class="bom-detail-heading">
+            <strong>{{ t('materials.reference-designator') }}</strong>
+            <el-button
+              size="small"
+              data-testid="bom-copy-designator"
+              :aria-label="t('materials.copy-full-reference-designator')"
+              @click="copyMaterialField(rowText.designator, 'materials.reference-designator')"
+              >{{ t('materials.copy') }}</el-button
+            >
+          </div>
+          <pre class="bom-full-text" tabindex="0" data-testid="bom-full-designator">{{
+            rowText.designator
+          }}</pre>
+        </template>
         <div class="bom-detail-heading">
           <strong>{{ t('materials.raw-data') }}</strong>
           <el-button
@@ -961,6 +1010,7 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 10px;
+  flex: 1 1 100%;
 }
 
 .results-count {
@@ -973,11 +1023,38 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
   color: var(--el-text-color-secondary);
 }
 
-.results-actions {
+.results-actions,
+.results-selection-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   align-items: center;
+  min-width: 0;
+}
+
+.results-actions {
+  flex: 1 1 auto;
+}
+
+.results-selection-actions {
+  border: 1px solid transparent;
+  border-radius: var(--tool-radius-control);
+  padding: 4px 6px;
+}
+
+.results-selection-actions.has-selection {
+  border-color: var(--tool-wb-accent);
+  background: var(--tool-wb-selected);
+}
+
+.results-selection-actions.has-selection .results-selected {
+  font-weight: 600;
+  color: var(--tool-wb-text-primary);
+}
+
+.results-actions :deep(.el-button + .el-button),
+.results-selection-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
 }
 
 .results-selected {

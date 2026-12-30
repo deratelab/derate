@@ -123,6 +123,10 @@ module.exports = async function verifyFiles(page, receipt, out) {
   }, { bomBytes, legacyBytes })
   const choose = async token => page.evaluate(token => window.__filesProbe.choices.push(token), token)
   const clickImport = async () => bom().getByTestId('bom-select-file').click()
+  const workspaceAction = async name => {
+    await bom().getByTestId('bom-workspace-actions').click()
+    await page.getByRole('menuitem', { name, exact: true }).click()
+  }
   for (const token of ['legacy-xls', 'legacy-mislabeled']) {
     const before = await page.evaluate(() => window.__filesProbe.importWorkers)
     await choose(token); await clickImport()
@@ -193,7 +197,7 @@ module.exports = async function verifyFiles(page, receipt, out) {
   receipt.cases.push({ entry: 'late-picker-after-navigation-disabled-reentry-retains-import', ok: true })
 
   await choose('history')
-  await bom().getByRole('button', { name: '导入选型结果', exact: true }).click()
+  await workspaceAction('导入选型结果')
   await bom().getByText(/历史记录：可读取 8 行/).waitFor()
   assert.equal(await page.locator('.ps-selection-summary').count(), 0)
   assert.equal((await page.getByTestId('selection-drawer-count').innerText()).trim(), '8')
@@ -295,7 +299,7 @@ module.exports = async function verifyFiles(page, receipt, out) {
   for (const format of ['csv', 'xlsx']) {
     const previous = await inspect('(_settings,s) => s.workspace.current.rows.length')
     await choose('history-roundtrip-' + format)
-    await bom().getByRole('button', { name: '导入选型结果', exact: true }).click()
+    await workspaceAction('导入选型结果')
     await page.waitForFunction(n => window.__wbGetService().workspace.current.rows.length === n + 8, previous)
     await bom().getByText(/历史记录：可读取 8 行/).waitFor()
     const rows = await inspect('(_settings,s) => s.workspace.current.rows.filter(row => row.selection?.trust === "history-only").slice(-8).map(row => ({ pn: row.selection.fact.entry.partNumber, raw: row.source.originalExportRow["原始描述"], trust: row.selection.trust }))')
@@ -325,7 +329,7 @@ module.exports = async function verifyFiles(page, receipt, out) {
   }
   const openMapped = async (token) => {
     await choose(token)
-    await bom().getByRole('button', { name: '自定义导入', exact: true }).click()
+    await workspaceAction('自定义导入')
     const layout = page.getByRole('dialog', { name: '读取文件布局' })
     await layout.getByLabel('EDA 预设').selectOption('kicad')
     await layout.getByRole('button', { name: '确认', exact: true }).click()
@@ -346,7 +350,7 @@ module.exports = async function verifyFiles(page, receipt, out) {
   const reviewed = await inspect('(_settings,s) => s.workspace.current.rows.slice(-2).map(row => ({id:row.id, excluded:row.source.eda.excluded, qty:row.source.cells[3].display, note:row.source.cells[5].display, sourceRow:row.source.rowNumber}))')
   assert.deepEqual(reviewed.map(row => [row.excluded, row.qty, row.note, row.sourceRow]), [[true,'1','first',2],[false,'1','second',3]])
   await inspect('async (_settings,s) => s.application.runRow(s.workspace.current.rows.at(-1).id)')
-  await bom().getByRole('button', { name: '导出审核表', exact: true }).click()
+  await workspaceAction('导出审核表')
   await bom().getByText('已导出 BOM 审核表', { exact: true }).waitFor()
   await page.evaluate(async () => {
     const { decodeFileFrame } = await import('/src/infrastructure/material-files/frame.ts')
@@ -427,7 +431,7 @@ module.exports = async function verifyFiles(page, receipt, out) {
   await bom().getByText(/表头不明确/).waitFor()
   assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 0)
   await choose('csv-repeated-header')
-  await bom().getByRole('button', { name: '自定义导入', exact: true }).click()
+  await workspaceAction('自定义导入')
   const physicalLayout = page.getByRole('dialog', { name: '读取文件布局' })
   await physicalLayout.getByLabel(/物理表头行/).fill('2')
   assert.equal(await physicalLayout.getByLabel('文本分隔符').inputValue(), '')

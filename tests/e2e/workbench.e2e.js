@@ -1613,6 +1613,7 @@ test('workbench: BOM row page and filter selection scope, target clear and late 
     assert.match(await row(1).innerText(),/R2/)
     assert.match(await row(2).innerText(),/R3/)
     await checkbox(0).click()
+    assert.equal(await bom.getByTestId('bom-apply-verified-selected').evaluate(el=>el.classList.contains('el-button--primary')),true)
     assert.equal(await header.locator('.el-checkbox__input').evaluate(el=>el.classList.contains('is-indeterminate')),true)
     await header.click()
     const firstPage=ids.slice(0,100).filter((_,i)=>i!==1&&i!==2)
@@ -1629,7 +1630,7 @@ test('workbench: BOM row page and filter selection scope, target clear and late 
   })
   await test.step('filter outsiders and exact runnable selected IDs',async()=>{
     await bom.getByTestId('bom-pending-only').click()
-    await bom.getByText(/当前筛选外已选 1 行/).waitFor()
+    await bom.getByTestId('bom-selection-actions').getByText(/当前筛选外已选 1 行/).waitFor()
     const all=bom.getByRole('button',{name:'选择全部筛选结果（99）'})
     await all.waitFor()
     await header.click()
@@ -1641,6 +1642,8 @@ test('workbench: BOM row page and filter selection scope, target clear and late 
     assert.deepEqual(await page.evaluate(()=>window.__rowApplyIds.at(-1)),[ids[0],ids[3]])
     await bom.getByRole('button',{name:'清除勾选',exact:true}).click()
     assert.deepEqual(await selected(),[])
+    assert.equal(await bom.getByTestId('bom-apply-verified-selected').isDisabled(),true)
+    assert.equal(await bom.getByTestId('bom-apply-verified-selected').evaluate(el=>el.classList.contains('el-button--primary')),false)
     assert.equal(await target(0),'SYNTHETIC-RESISTOR-100')
     await bom.getByTestId('bom-filter-all').click()
     cases.push({entry:'filter-outsiders-runnable-id-fence-and-clear-checks',submitted:[ids[0],ids[3]],skipped:98})
@@ -1968,15 +1971,36 @@ test('workbench: BOM result-first container, source copy and detail keyboard ret
       assert.equal(state.scrollLeft,0)
       assert.ok(state.cols.every(c=>c.left>=state.wrapLeft-1&&c.right<=state.wrapRight+1),JSON.stringify(state))
       assert.ok(state.controls.length>=2&&state.controls.every(c=>c.left>=state.wrapLeft&&c.right<=state.wrapRight),JSON.stringify(state))
-      cases.push({entry:'container-'+label,...state})
+      const primary = await bom.getByTestId('bom-next-issue').evaluate(el => {
+        const rect=el.getBoundingClientRect()
+        const actions=[...el.closest('.bom-panel').querySelectorAll('[data-testid="bom-batch-match"],[data-testid="bom-next-issue"],[data-testid="bom-apply-verified-selected"],[data-testid="bom-workspace-actions"]')].map(button=>{
+          const r=button.getBoundingClientRect()
+          return {id:button.dataset.testid,primary:button.classList.contains('el-button--primary'),left:r.left,right:r.right,width:r.width,disabled:button.disabled??false}
+        })
+        const sidebar=document.querySelector('.ws-sidebar').getBoundingClientRect()
+        return {primary:el.classList.contains('el-button--primary'),x:rect.x,sidebarWidth:sidebar.width,actions}
+      })
+      assert.equal(primary.primary,true,JSON.stringify(primary))
+      assert.equal(primary.actions.length,4,JSON.stringify(primary))
+      assert.ok(primary.actions.every(button=>button.width>0&&button.left>=0&&button.right<=viewport.width+1),JSON.stringify(primary))
+      assert.equal(primary.actions.find(action=>action.id==='bom-apply-verified-selected').primary,false)
+      assert.equal(primary.actions.find(action=>action.id==='bom-apply-verified-selected').disabled,true)
+      assert.equal(primary.actions.find(action=>action.id==='bom-batch-match').primary,false)
+      cases.push({entry:'container-'+label,...state,phase:primary})
+      await page.screenshot({path:path.join(receiptDirectory(testInfo),'bom-'+label+'.png')})
     }
-    await measure('1024',{width:1024,height:680},'en-US','dark')
-    await measure('1280',{width:1280,height:800},'zh-CN','light')
-    await measure('1281-expanded',{width:1281,height:800},'zh-CN','light')
+    const appearances = async (label, viewport) => {
+      for (const locale of ['zh-CN','en-US'])
+        for (const theme of ['light','dark'])
+          await measure(label+'-'+locale+'-'+theme, viewport, locale, theme)
+    }
+    await appearances('1024',{width:1024,height:680})
+    await appearances('1280',{width:1280,height:800})
+    await appearances('1281-expanded',{width:1281,height:800})
     await page.locator('.ws-sidebar .ws-toggle').click()
-    await measure('1281-collapsed',{width:1281,height:800},'en-US','dark')
+    await appearances('1281-collapsed',{width:1281,height:800})
     await page.locator('.ws-sidebar .ws-toggle').click()
-    await measure('1440',{width:1440,height:1000},'en-US','dark')
+    await appearances('1440',{width:1440,height:1000})
   })
   await test.step('honest filters, keyboard menu and exact long source/MPN copy', async () => {
     assert.match(await bom.getByTestId('bom-filter-all').innerText(),/4/)
@@ -2266,7 +2290,8 @@ test('workbench: BOM current attempt, retained target and complete review reason
   assert.match(await reasons.innerText(),/Reference designator format/)
   await page.keyboard.press('Escape')
   await reasons.waitFor({state:'hidden'})
-  await bom.getByRole('button',{name:'Export review sheet',exact:true}).click()
+  await bom.getByTestId('bom-workspace-actions').click()
+  await page.getByRole('menuitem',{name:'Export review sheet',exact:true}).click()
   await page.waitForFunction(()=>window.__rowReviewExports.length===1)
   const exported=await page.evaluate(async()=>{
     const bytes=Uint8Array.from(window.__rowReviewExports[0])
@@ -2285,4 +2310,198 @@ test('workbench: BOM current attempt, retained target and complete review reason
   cases.push({entry:'specific-visible-all-source-reasons-and-export',codes:exported.rows.map(r=>r.reasons)})
   assert.deepEqual(errors,[])
   fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-current-attempt-receipt.json'),JSON.stringify({...browserIdentity(browser),cases,errors},null,2))
+})
+
+// Exercise the visible BOM workflow through native IPC frames and actual Workers.
+test('workbench: BOM phase actions and native review journey', async ({page,browser,baseURL,tauriMock},testInfo)=>{
+  test.setTimeout(180_000)
+  page.setDefaultTimeout(20_000)
+  const errors=[],cases=[]
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.setViewportSize({width:1024,height:680})
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await tauriMock(()=>{
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
+    const probe=window.__bomUiProbe={choices:[],frames:{},chosen:0,consumed:[],exports:[],copies:[],workers:[]}
+    const NativeWorker=window.Worker
+    window.Worker=class extends NativeWorker {
+      constructor(url,options){super(url,options);probe.workers.push(String(url))}
+    }
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{probe.copies.push(value)}}})
+    return {invoke:async(cmd,args)=>{
+      if(cmd==='plugin:app|version')return 'browser-bridge'
+      if(cmd==='plugin:event|listen')return 1
+      if(cmd==='catalog_local_hold')return 'fixture-empty'
+      if(cmd==='catalog_local_release')return null
+      if(cmd==='catalog_local_summary')return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',projectionBytes:0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      if(cmd==='material_file_choose'){probe.chosen++;return probe.choices.shift()??null}
+      if(cmd==='material_file_consume'){probe.consumed.push(args.token);return probe.frames[args.token]}
+      if(cmd==='material_file_export'){probe.exports.push(Array.from(args instanceof Uint8Array?args:new Uint8Array(args)));return true}
+      return null
+    }}
+  })
+  await page.goto(baseURL+'/tools/part-number-routing/workbench.html?route='+encodeURIComponent('/tools/part-number/selector?view=bom'),{waitUntil:'commit'})
+  const bom=page.getByTestId('material-view-bom')
+  await bom.waitFor()
+  await page.waitForFunction(()=>window.__wbReady===true)
+  const mpn='BOM-PHASE-VERIFIED-100R-LONG-PART-NUMBER-0001'
+  const designator='R1234567890123456789012345678901234567890'
+  const rawCells=[designator,'100Ω',mpn,'0603','±1%','0.1W','yes','no','Exact source; long designator and part number']
+  await page.evaluate(async({mpn,rawCells})=>{
+    const {setLocale}=await import('/src/composables/useLocale.ts')
+    const {setTheme}=await import('/src/composables/useDesktopTheme.ts')
+    const {encodeFileFrame}=await import('/src/infrastructure/material-files/frame.ts')
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    const {getCatalogApplication}=await import('/src/features/catalog/index.ts')
+    const {catalogPairFixture}=await import('/tests/features/catalog/record-fixture.ts')
+    const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
+    const fixture=syntheticCatalogSnapshot([catalogPairFixture('resistor',0,{
+      mpn,specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
+    })],{generation:3,snapshotKey:'bom-phase-fixture'})
+    const prior=window.__TAURI_INTERNALS__.invoke
+    window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
+    await getCatalogApplication().loadFacts(true)
+    const probe=window.__bomUiProbe
+    probe.service=getMaterialService()
+    const add=async(token,text)=>{
+      const bytes=new TextEncoder().encode(text)
+      const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('')
+      probe.frames[token]=encodeFileFrame({name:token+'.csv',format:'csv',sha256:hash},bytes).buffer
+    }
+    await add('board',['Reference,Value,MPN,Package,Tolerance,Power,Fitted,DNP,Description',
+      rawCells.join(','),'R2,10kΩ,,0603,±1%,0.1W,yes,no,ordinary draft','R3,10kΩ,,0603,±1%,0.1W,no,yes,excluded'].join('\n'))
+    await add('history','类别,料号,原始描述\n电阻,HISTORY-ONLY-100,original historical query')
+    setLocale('en-US');setTheme('light')
+  },{mpn,rawCells})
+  const initial=await bom.locator('.bom-toolbar').evaluate(toolbar=>[...toolbar.querySelectorAll('button')].map(button=>({text:button.textContent.trim(),primary:button.classList.contains('el-button--primary')})))
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-phase-initial.json'),JSON.stringify(initial,null,2))
+  const batch=bom.getByTestId('bom-batch-match')
+  const menu=bom.getByTestId('bom-workspace-actions')
+  const primary=locator=>locator.evaluate(el=>el.classList.contains('el-button--primary'))
+  const choose=token=>page.evaluate(token=>window.__bomUiProbe.choices.push(token),token)
+  const openAction=async name=>{
+    await menu.focus()
+    await menu.press('Enter')
+    const item=page.getByRole('menuitem',{name,exact:true})
+    await item.waitFor()
+    assert.equal(await item.isVisible(),true)
+    await page.waitForFunction(()=>['menu','menuitem'].includes(document.activeElement?.getAttribute('role')))
+    await page.keyboard.press('Home')
+    await page.waitForFunction(()=>document.activeElement?.textContent.trim()==='Custom import')
+    if(name==='Import selection results')await page.keyboard.press('ArrowDown')
+    if(name==='Export review sheet')await page.keyboard.press('End')
+    await page.waitForFunction(name=>document.activeElement?.textContent.trim()===name,name)
+    assert.equal(await item.evaluate(el=>document.activeElement===el),true)
+    await page.keyboard.press('Enter')
+  }
+  const input=bom.getByRole('textbox',{name:'BOM text input'})
+  const results=bom.getByTestId('bom-results')
+  await test.step('empty input primary and keyboard-accessible low-frequency commands',async()=>{
+    assert.equal(await input.inputValue(),'')
+    assert.equal(await results.count(),0)
+    assert.equal(await primary(batch),true)
+    assert.equal(await bom.getByRole('button',{name:'Custom import',exact:true}).count(),0)
+    await menu.focus()
+    await menu.press('Enter')
+    await page.getByRole('menuitem',{name:'Custom import',exact:true}).waitFor()
+    assert.equal(await page.getByRole('menuitem',{name:'Import selection results',exact:true}).isVisible(),true)
+    await page.keyboard.press('Escape')
+    await page.getByRole('menuitem',{name:'Custom import',exact:true}).waitFor({state:'hidden'})
+    assert.equal(await menu.evaluate(el=>document.activeElement===el),true)
+    cases.push({entry:'empty-input-primary-workspace-menu-keyboard-exit',initial})
+  })
+  await test.step('actual native custom import and both FileService and matching Workers',async()=>{
+    await choose('board')
+    await openAction('Custom import')
+    const layout=page.getByRole('dialog',{name:'Read file layout'})
+    await layout.getByLabel('EDA preset').selectOption('kicad')
+    await layout.getByRole('button',{name:'Confirm',exact:true}).click()
+    const mapping=page.getByRole('dialog',{name:'Confirm BOM column roles'})
+    await mapping.getByTestId('bom-import-confirm').click()
+    await bom.getByRole('status').filter({hasText:'Rows imported 3'}).waitFor()
+    assert.equal(await input.isVisible(),true)
+    assert.equal(await primary(batch),true)
+    assert.deepEqual(await page.evaluate(()=>window.__bomUiProbe.consumed),['board'])
+    assert.ok(await page.evaluate(()=>window.__bomUiProbe.workers.some(url=>url.includes('/materials/files/'))))
+    await batch.click()
+    await page.waitForFunction(()=>{
+      const rows=window.__bomUiProbe.service.workspace.current.rows
+      return rows.length===3&&rows[0].lastRun?.state==='completed'&&rows[1].lastRun?.state==='completed'&&rows[0].selection!==null
+    })
+    await page.waitForFunction(async()=>{
+      const {materialSessionView}=await import('/src/views/tools/part-number/sessionView.ts')
+      return materialSessionView(window.__bomUiProbe.service.workspace).activeActions.value===0
+    })
+    assert.ok(await page.evaluate(()=>window.__bomUiProbe.workers.some(url=>url.includes('/materials/worker'))))
+    if(await input.isVisible())await bom.getByRole('button',{name:'Collapse input',exact:true}).click()
+    await input.waitFor({state:'hidden'})
+    assert.equal(await primary(batch),false)
+    assert.equal(await primary(bom.getByTestId('bom-next-issue')),true)
+    assert.equal(await bom.getByTestId('bom-apply-verified-selected').isDisabled(),true)
+    assert.equal(await primary(bom.getByTestId('bom-apply-verified-selected')),false)
+    cases.push({entry:'native-frame-mapped-file-real-match-phase',workers:await page.evaluate(()=>window.__bomUiProbe.workers),rows:await page.evaluate(()=>window.__bomUiProbe.service.workspace.current.rows.map(r=>({state:r.lastRun?.state,trust:r.selection?.trust,excluded:r.source.eda?.excluded})))})
+  })
+  const ids=await page.evaluate(()=>window.__bomUiProbe.service.workspace.current.rows.map(r=>r.id))
+  const row=i=>bom.locator('tbody tr').filter({has:page.locator('[data-bom-issue-id="'+ids[i]+'"]')})
+  await test.step('selection scope, next issue and exact independent long-field copy',async()=>{
+    await row(0).locator('label[aria-label^="Select source row"]').click()
+    const apply=bom.getByTestId('bom-apply-verified-selected')
+    assert.equal(await primary(apply),true)
+    await bom.getByTestId('bom-pending-only').click()
+    await bom.getByTestId('bom-selection-actions').getByText('1 selected outside current filter',{exact:false}).waitFor()
+    await apply.click()
+    await page.waitForFunction(()=>window.__bomUiProbe.service.workspace.current.rows[0].selection?.trust==='catalog-verified')
+    await bom.getByRole('button',{name:'Clear checked rows',exact:true}).click()
+    assert.equal(await primary(apply),false)
+    const next=bom.getByTestId('bom-next-issue')
+    await next.focus()
+    await next.press('Enter')
+    assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-bom-issue-id')),ids[1])
+    await bom.getByTestId('bom-filter-all').click()
+    const actions=row(0).getByRole('button',{name:'More actions',exact:true})
+    await actions.focus()
+    await actions.press('Enter')
+    const full=page.getByRole('menuitem',{name:'View full source and part number',exact:true})
+    await full.focus()
+    await full.press('Enter')
+    const dialog=page.getByRole('dialog',{name:'View full source and part number'})
+    await dialog.waitFor()
+    assert.equal(await dialog.getByTestId('bom-full-designator').textContent(),designator)
+    assert.equal(await dialog.getByTestId('bom-full-raw').textContent(),rawCells.join('\t'))
+    assert.equal(await dialog.getByTestId('bom-full-mpn').textContent(),mpn)
+    await dialog.getByTestId('bom-copy-designator').click()
+    await dialog.getByTestId('bom-copy-raw').click()
+    await dialog.getByTestId('bom-copy-mpn').click()
+    assert.deepEqual(await page.evaluate(()=>window.__bomUiProbe.copies),[designator,rawCells.join('\t'),mpn])
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    await page.waitForFunction(()=>document.activeElement?.hasAttribute('data-bom-menu-id'))
+    assert.equal(await actions.evaluate(el=>document.activeElement===el),true)
+    cases.push({entry:'selected-scope-keyboard-next-full-designator-source-mpn-return',designator,mpn})
+  })
+  await test.step('low-frequency review and historical-import use real file IO without granting trust',async()=>{
+    await openAction('Export review sheet')
+    await page.waitForFunction(()=>window.__bomUiProbe.exports.length===1)
+    const review=await page.evaluate(async()=>{
+      const {decodeFileFrame}=await import('/src/infrastructure/material-files/frame.ts')
+      const {parseImport}=await import('/src/features/materials/files/parser.ts')
+      const {bytes}=decodeFileFrame(Uint8Array.from(window.__bomUiProbe.exports[0]).buffer)
+      const sheet=await parseImport(bytes,'csv')
+      return sheet.rows.map(row=>({
+        designator:row.cells.find(cell=>cell.name==='Designator')?.display,
+        raw:JSON.parse(row.cells.find(cell=>cell.name==='Source Cells').display).map(cell=>cell.display)
+      }))
+    })
+    assert.deepEqual(review.map(r=>r.designator),[designator,'R2','R3'])
+    assert.deepEqual(review[0].raw,rawCells)
+    await choose('history')
+    await openAction('Import selection results')
+    await bom.getByText(/History only. Readable 1, unsupported 0/).waitFor()
+    const history=await page.evaluate(()=>window.__bomUiProbe.service.workspace.current.rows.filter(r=>r.selection?.trust==='history-only').map(r=>r.selection.fact.entry.partNumber))
+    assert.deepEqual(history,['HISTORY-ONLY-100'])
+    assert.deepEqual(await page.evaluate(()=>window.__bomUiProbe.consumed),['board','history'])
+    cases.push({entry:'actual-review-export-and-history-import-untrusted',review,history})
+  })
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-phase-journey.json'),JSON.stringify({verdict:'PASS',...browserIdentity(browser),cases,pageErrors:errors},null,2))
 })
