@@ -4,12 +4,20 @@ import { computed, nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue
 import {
   catalogMaintenanceIpc,
   type Change,
-  type ImportPreview,
-  type Lookup,
-  type Mount,
-  type RecoveryPreview,
-  type Summary
+  type Mount
 } from '@/infrastructure/catalog/maintenance'
+import { readLocalCatalogSummary } from '@/features/catalog/read'
+import {
+  decodeLocalCatalogImportPreview,
+  decodeLocalCatalogHistoryPreview,
+  decodeLocalCatalogLookup,
+  localCatalogPartKey,
+  localCatalogPreviewToken,
+  type LocalCatalogImportPreview,
+  type LocalCatalogLookup,
+  type LocalCatalogHistoryPreview,
+  type LocalCatalogSummary
+} from '@/features/catalog-records/local-catalog'
 import {
   LOCAL_CATALOG_CHANGE_EVENT,
   LOCAL_CATALOG_CHANGING_EVENT
@@ -17,10 +25,10 @@ import {
 import { catalogErrorCode, formatCatalogUserError } from '@/features/catalog-records/read'
 import { formatLocalDateTime } from '@/features/catalog-records/catalog-display'
 
-const summary = shallowRef<Summary>()
-const preview = shallowRef<ImportPreview>()
-const recovery = shallowRef<RecoveryPreview>()
-const lookup = shallowRef<Lookup | null>()
+const summary = shallowRef<LocalCatalogSummary>()
+const preview = shallowRef<LocalCatalogImportPreview>()
+const recovery = shallowRef<LocalCatalogHistoryPreview>()
+const lookup = shallowRef<LocalCatalogLookup | null>()
 const busy = ref(false)
 const notice = ref('')
 const error = ref('')
@@ -68,14 +76,11 @@ const canManage = computed(
     !selectionConfirmation.value
 )
 const exactKey = computed(() => {
-  const mfr = manufacturer.value.trim()
-  const mpn = partNumber.value.trim()
-  return /^[a-z0-9][a-z0-9._-]{0,63}$/.test(mfr) &&
-    mpn &&
-    [...mpn].length <= 255 &&
-    !/\p{Cc}/u.test(mpn)
-    ? mfr + ':' + mpn
-    : ''
+  try {
+    return localCatalogPartKey(manufacturer.value.trim(), partNumber.value)
+  } catch {
+    return ''
+  }
 })
 
 function userError(reason: unknown) {
@@ -96,22 +101,8 @@ function userError(reason: unknown) {
 }
 
 async function refresh(minimum?: number) {
-  const result = await catalogMaintenanceIpc.summary()
-  if (
-    result?.protocolVersion !== 'derate.catalog/1.0' ||
-    !Number.isSafeInteger(result.generation) ||
-    result.generation < 0 ||
-    (minimum !== undefined && result.generation < minimum) ||
-    !Array.isArray(result.mounts) ||
-    !Array.isArray(result.history) ||
-    typeof result.snapshotKey !== 'string' ||
-    !result.counts ||
-    !['draft', 'verified', 'tombstone'].every((status) => {
-      const count = result.counts[status as keyof Summary['counts']]
-      return Number.isSafeInteger(count) && count >= 0
-    })
-  )
-    throw new Error('catalog-summary-invalid')
+  const result = await readLocalCatalogSummary()
+  if (minimum !== undefined && result.generation < minimum) throw new Error('generation-conflict')
   if (!active) return
   if (
     summary.value?.generation !== result.generation ||
@@ -146,6 +137,30 @@ function discard(token: string): Promise<void> {
   return catalogMaintenanceIpc.discard({ token })
 }
 
+/** Validate before publishing either preview, and always release an actual token
+ * on rejection/stale/unmount. A decoder error cannot orphan a native slot. */
+async function acceptPreview<T extends { token: string; expectedGeneration: number }>(
+  raw: unknown,
+  expectedGeneration: number,
+  decode: (value: unknown) => T,
+  publish: (value: T) => void
+) {
+  try {
+    const item = decode(raw)
+    if (
+      !active ||
+      item.expectedGeneration !== expectedGeneration ||
+      currentGeneration() !== expectedGeneration
+    )
+      throw new Error('stale-generation')
+    publish(item)
+  } catch (reason) {
+    const token = localCatalogPreviewToken(raw)
+    if (token) await discard(token)
+    if (active) throw reason
+  }
+}
+
 // Fence in-flight workbench selection before sending a write, not after it returns.
 async function commitNative(write: () => Promise<number>): Promise<number> {
   window.dispatchEvent(new CustomEvent(LOCAL_CATALOG_CHANGING_EVENT))
@@ -177,20 +192,18 @@ async function choose() {
     const result = await catalogMaintenanceIpc.preview({
       expectedGeneration
     })
-    if (!result) return
-    if (
-      !active ||
-      result.expectedGeneration !== expectedGeneration ||
-      currentGeneration() !== expectedGeneration
-    ) {
-      await discard(result.token)
-      if (active) throw new Error('stale-generation')
-      return
-    }
-    replaceConfirmed.value = false
-    olderConfirmed.value = false
-    selectionReauthorized.value = false
-    preview.value = result
+    if (result === null) return
+    await acceptPreview(
+      result,
+      expectedGeneration,
+      (raw) => decodeLocalCatalogImportPreview(raw, summary.value!),
+      (item) => {
+        replaceConfirmed.value = false
+        olderConfirmed.value = false
+        selectionReauthorized.value = false
+        preview.value = item
+      }
+    )
   })
   const current = preview.value
   if (current?.olderDirection) {
@@ -286,25 +299,23 @@ function grantSelection() {
 }
 
 function startRecovery(packageId: string) {
-  if (!canManage.value || !external(packageId)) return
+  const history = unmounted.value.find((item) => item.packageId === packageId)
+  if (!canManage.value || !external(packageId) || !history) return
   return run(async () => {
     const expectedGeneration = currentGeneration()
     const result = await catalogMaintenanceIpc.previewHistory({
       expectedGeneration,
       packageId
     })
-    if (
-      !active ||
-      result.packageId !== packageId ||
-      result.expectedGeneration !== expectedGeneration ||
-      currentGeneration() !== expectedGeneration
-    ) {
-      await discard(result.token)
-      if (active) throw new Error('stale-generation')
-      return
-    }
-    recoveryConfirmation.value = ''
-    recovery.value = result
+    await acceptPreview(
+      result,
+      expectedGeneration,
+      (raw) => decodeLocalCatalogHistoryPreview(raw, history),
+      (item) => {
+        recoveryConfirmation.value = ''
+        recovery.value = item
+      }
+    )
   })
 }
 
@@ -342,8 +353,9 @@ function search() {
       expectedGeneration,
       partKey
     })
-    if (result && result.partKey !== partKey) throw new Error('catalog-identity-conflict')
-    if (active && exactKey.value === partKey) lookup.value = result
+    if (!active || exactKey.value !== partKey) return
+    if (currentGeneration() !== expectedGeneration) throw new Error('stale-generation')
+    lookup.value = decodeLocalCatalogLookup(result, partKey, summary.value!)
   })
 }
 
@@ -433,7 +445,7 @@ onUnmounted(() => {
               {{
                 t('settings.package-records-shadowed', {
                   partCount: String(item.partCount),
-                  shadowedCount: String(item.shadowedCount)
+                  shadowedCount: String(item.shadowedCount ?? '—')
                 })
               }}
               ·

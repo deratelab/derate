@@ -8,8 +8,11 @@ import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import type { InputField } from './calculator-input-types'
 import { changeDraftUnit } from './changeDraftUnit'
-import { numOrRaw, readFormPreset, reportPresetSave } from './formPreset'
-import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
+import { numOrRaw, readFormPreset, repairHiddenNumber, reportPresetSave } from './formPreset'
+import {
+  classifyNumber,
+  finiteScaledNumber
+} from '@/features/calculator/presentation/numeric-draft'
 import {
   calculateLdo,
   defaultLdoInput,
@@ -17,9 +20,17 @@ import {
   type LdoInput,
   type LdoOutputMode
 } from '@/features/calculator/presentation/ldo'
-import { pairFeedback, type FeedbackAnchor, type FeedbackPairStatus } from '@/domain/electrical'
+import {
+  pairFeedback,
+  validateLdoOperatingConditions,
+  type FeedbackAnchor,
+  type FeedbackPairStatus
+} from '@/domain/electrical'
 import { formatSpecFormValue } from '@/features/calculator/presentation/e-series'
-import { resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
+import {
+  resolveCalcPresetNamespace,
+  type CalcPresetPayload
+} from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,
@@ -196,9 +207,8 @@ export function useLdoCalculator() {
   ): number {
     if (classifyNumber(raw) !== 'complete')
       throw new Error(t('calculator.enter-a-complete-number') + label)
-    const n = Number(raw)
-    const value = n * scale
-    if (!Number.isFinite(value) || (n !== 0 && value === 0)) {
+    const value = finiteScaledNumber(Number(raw), scale)
+    if (value === null) {
       throw new Error(label + t('calculator.exceeds-representable-numeric-range'))
     }
     if (!allowNegative && (allowZero ? value < 0 : value <= 0)) {
@@ -276,8 +286,12 @@ export function useLdoCalculator() {
     }
   }
 
-  function changeScale(target: Record<string, string>, key: string, nextScale: number): void {
-    changeDraftUnit(target, scales, key, nextScale, 6)
+  function changeScale(
+    target: Record<string, string>,
+    key: string,
+    select: HTMLSelectElement
+  ): void {
+    changeDraftUnit(target, scales, key, select)
   }
 
   function resetDefaults(): void {
@@ -332,11 +346,65 @@ export function useLdoCalculator() {
     }
   }
 
+  function readOperating(payload: CalcPresetPayload, mode = payload.values.mode as LdoOutputMode) {
+    const v = payload.values
+    const s = payload.unitScales
+    return {
+      conditions: {
+        vin: readNum(String(v.vin), t('calculator.input-voltage-vin')),
+        vout: readNum(String(v.vout), t('calculator.target-output-vout')),
+        iout: readNum(String(v.iout), t('calculator.load-current-iout'), s.iout, true),
+        ta: readNum(String(v.ta), t('calculator.ambient-temperature-ta'), 1, true, true)
+      },
+      chip: {
+        mode,
+        vdropout: readNum(String(v.vdropout), t('calculator.dropout-voltage-vdropout'), 1, true),
+        iq: readNum(String(v.iq), t('calculator.quiescent-current-iq'), s.iq, true),
+        rThetaJa: readNum(String(v.rThetaJa), t('calculator.thermal-resistance-r-ja')),
+        tjMax: readNum(
+          String(v.tjMax),
+          t('calculator.maximum-allowed-junction-temperature'),
+          1,
+          true,
+          true
+        ),
+        vfb:
+          mode === 'adjustable'
+            ? readNum(String(v.vfb), t('calculator.feedback-reference-vfb'))
+            : base.chip.vfb
+      }
+    }
+  }
+
+  function validateOperating(payload: CalcPresetPayload, mode?: LdoOutputMode) {
+    const input = readOperating(payload, mode)
+    // Fixed output does not depend on feedback parts; use the existing calculation
+    // with normal default peripherals only for representability. Warnings are not gates.
+    if (input.chip.mode === 'fixed') calculateLdo({ ...input, parts: base.parts })
+    else validateLdoOperatingConditions(input.conditions, input.chip)
+    return input.conditions
+  }
+
+  function preparePresetSave(payload: CalcPresetPayload): void {
+    const conditions = validateOperating(payload)
+    if (payload.values.mode === 'fixed') {
+      repairHiddenNumber(payload, 'vfb', Math.min(base.chip.vfb, conditions.vout), () =>
+        validateOperating(payload, 'adjustable')
+      )
+    }
+  }
+
+  function validatePreset(payload: CalcPresetPayload): void {
+    validateOperating(payload)
+    if (payload.values.mode === 'fixed') validateOperating(payload, 'adjustable')
+  }
+
   const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } =
     useCalcPreset(
       () => presetNamespace.value,
       presetDraft,
-      () => presetFields
+      () => presetFields,
+      { prepareSave: preparePresetSave, validate: validatePreset }
     )
 
   function savePreset(): void {
@@ -370,29 +438,7 @@ export function useLdoCalculator() {
   const live = computed(() => {
     try {
       const input: LdoInput = {
-        conditions: {
-          vin: readNum(conditions.vin, t('calculator.input-voltage-vin')),
-          vout: readNum(conditions.vout, t('calculator.target-output-vout')),
-          iout: readNum(conditions.iout, t('calculator.load-current-iout'), scales.iout, true),
-          ta: readNum(conditions.ta, t('calculator.ambient-temperature-ta'), 1, true, true)
-        },
-        chip: {
-          mode: chip.mode,
-          vdropout: readNum(chip.vdropout, t('calculator.dropout-voltage-vdropout'), 1, true),
-          iq: readNum(chip.iq, t('calculator.quiescent-current-iq'), scales.iq, true),
-          rThetaJa: readNum(chip.rThetaJa, t('calculator.thermal-resistance-r-ja')),
-          tjMax: readNum(
-            chip.tjMax,
-            t('calculator.maximum-allowed-junction-temperature'),
-            1,
-            true,
-            true
-          ),
-          vfb:
-            chip.mode === 'adjustable'
-              ? readNum(chip.vfb, t('calculator.feedback-reference-vfb'))
-              : base.chip.vfb
-        },
+        ...readOperating(presetDraft()),
         parts: {
           cin: readNum(parts.cin, t('calculator.input-capacitor-cin'), scales.cin),
           cout: readNum(parts.cout, t('calculator.output-capacitor-cout'), scales.cout),

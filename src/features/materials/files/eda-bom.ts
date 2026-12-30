@@ -1,5 +1,14 @@
 import { resolveBomFieldRole, type BomFieldRole } from '../part-number/bom-field-roles'
+import { normalizeLabelKey } from '@/shared/labels'
 import type { SourceRow } from './contract'
+import {
+  assemblyColumnRole,
+  assessPlacement,
+  isAssemblyRole,
+  type AssemblyColumnRole,
+  type BomColumnRole
+} from '../part-number/bom-placement'
+import { sizedFootprint } from '../part-number/bom-footprint'
 
 export type EdaBomPreset = 'kicad' | 'altium' | 'easyeda'
 const common: Readonly<Record<string, BomFieldRole>> = {
@@ -26,67 +35,49 @@ const presets: Readonly<Record<EdaBomPreset, Readonly<Record<string, BomFieldRol
     manufacturerpart: 'manufacturerPartNumber'
   }
 }
-const key = (name: string) => name.toLowerCase().replace(/[^a-z0-9]/g, '')
-export function edaColumnRole(name: string, preset?: EdaBomPreset): BomFieldRole {
-  return (preset ? presets[preset][key(name)] : undefined) ?? resolveBomFieldRole(name)
+export function requiresCommentConfirmation(name: string): boolean {
+  return normalizeLabelKey(name) === 'comment'
 }
-const inchToMetric = new Map([
-  ['01005', '0402'],
-  ['0201', '0603'],
-  ['0402', '1005'],
-  ['0603', '1608'],
-  ['0805', '2012'],
-  ['1206', '3216'],
-  ['1210', '3225'],
-  ['1812', '4532'],
-  ['2010', '5025'],
-  ['2220', '5750'],
-  ['2512', '6432']
-])
-const PLAIN_EIA_FOOTPRINT =
-  /^(?:(?:[^:]+:)?(?:EIA[-\s]*|[RCL][-_]?)?)?(01005|0201|0402|0603|0805|1206|1210|1812|2010|2220|2512)(?:[-_]?[RCL])?$/i
-function sizedFootprint(value: string): string | undefined {
-  const paired = /(?:^|:)[RCL]_(\d{4,5})_(\d{4})Metric(?:$|_)/i.exec(value)
-  if (paired) return inchToMetric.get(paired[1]) === paired[2] ? paired[1] : undefined
-  const metric = /^(?:CAPC|RESC)(\d{4})X\d+N$/i.exec(value)
-  if (metric) return [...inchToMetric].find(([, code]) => code === metric[1])?.[0]
-  const inductor = /^([0-9]+(?:\.[0-9]+)?)\s*[x×]\s*([0-9]+(?:\.[0-9]+)?)\s*mm$/i.exec(value)
-  if (inductor) return `${inductor[1]}x${inductor[2]}mm`
-  const plainEia = PLAIN_EIA_FOOTPRINT.exec(value)
-  if (plainEia) return plainEia[1]
-  return undefined
+export function edaColumnRole(name: string, preset?: EdaBomPreset): BomColumnRole {
+  const aliases = preset ? presets[preset] : undefined
+  const header = normalizeLabelKey(name)
+  const mapped =
+    aliases && Object.prototype.hasOwnProperty.call(aliases, header) ? aliases[header] : undefined
+  return assemblyColumnRole(name) ?? mapped ?? resolveBomFieldRole(name)
 }
 export function prepareEdaBomRow(
   row: SourceRow,
-  preset: EdaBomPreset,
-  overrides?: Readonly<Record<number, BomFieldRole>>
+  preset?: EdaBomPreset,
+  overrides?: Readonly<Record<number, BomColumnRole>>,
+  effectiveRoles?: Readonly<Record<number, BomColumnRole>>
 ) {
   const fields: { name: string; value: string }[] = []
   const issues = new Set<string>()
-  let excluded = false
+  const assembly: { role: AssemblyColumnRole; value: string }[] = []
   let references = ''
   let quantity = ''
   let hasValue = false
   let hasMpn = false
   for (const cell of row.cells) {
-    if (cell.empty) continue
-    const header = key(cell.name)
     const text = cell.display.trim()
-    if (['dnp', 'dnf', 'donotpopulate', 'fitted', 'populate'].includes(header)) {
-      const selected = /^(true|yes|1|y|dnp|dnf|fitted)$/i.test(text)
-      const negative = /^(false|no|0|n|not fitted)$/i.test(text)
-      if (!selected && !negative) issues.add('placement-state-ambiguous')
-      else if (header === 'fitted' || header === 'populate' ? negative : selected) excluded = true
+    const role =
+      effectiveRoles?.[cell.column] ?? overrides?.[cell.column] ?? edaColumnRole(cell.name, preset)
+    if (isAssemblyRole(role)) {
+      assembly.push({ role, value: cell.display })
       continue
     }
-    const role = overrides?.[cell.column] ?? edaColumnRole(cell.name, preset)
-    if (header === 'comment' && overrides?.[cell.column] === undefined) {
+    if (cell.empty) continue
+    if (overrides?.[cell.column] === undefined && requiresCommentConfirmation(cell.name)) {
       // Comment may mean a value, a vendor number, or free text. Never guess.
       issues.add('comment-role-ambiguous')
       fields.push({ name: 'remark', value: cell.display })
       continue
     }
-    if (role === 'unknown') continue
+    if (role === 'unknown') {
+      if (!preset && overrides?.[cell.column] === undefined)
+        fields.push({ name: cell.name, value: cell.display })
+      continue
+    }
     if (role === 'referenceDesignator') references = text
     if (role === 'quantity') quantity = text
     if (role === 'manufacturerPartNumber') hasMpn = true
@@ -95,8 +86,9 @@ export function prepareEdaBomRow(
       const footprint = sizedFootprint(text)
       if (footprint) fields.push({ name: role, value: footprint })
       else {
+        // Source cells already retain the exact physical footprint. Do not feed
+        // an unresolved size string into any specification/description parser.
         issues.add('footprint-unresolved')
-        fields.push({ name: 'remark', value: cell.display })
       }
     } else fields.push({ name: role, value: cell.display })
   }
@@ -109,21 +101,30 @@ export function prepareEdaBomRow(
     )
       issues.add('quantity-reference-conflict')
   }
-  // This adapter cannot verify an independent vendor MPN/value pair. Keep both, but do
-  // not auto-apply any selection until the user explicitly reviews the imported row.
+  // Neither ordinary nor EDA imports can verify an independent MPN/value pair. A
+  // settled trusted run may resolve this issue; the original cells remain immutable.
   if (hasMpn && hasValue) issues.add('manufacturer-value-review-required')
-  return { fields, issues: [...issues], excluded, allowAutomatic: !excluded && issues.size === 0 }
+  const { excluded, ambiguous } = assessPlacement(assembly)
+  if (ambiguous) issues.add('placement-state-ambiguous')
+  return {
+    fields,
+    issues: [...issues],
+    excluded,
+    allowAutomatic: !excluded && issues.size === 0,
+    hasPlacement: assembly.length > 0,
+    hasMpn
+  }
 }
 
 export interface AuditedEdaRow {
   readonly rowNumber: number
   readonly cells: SourceRow['cells']
   readonly artifactId: string
-  readonly preset: EdaBomPreset
+  readonly preset?: EdaBomPreset
   readonly excluded: boolean
   readonly issues: readonly string[]
   readonly selectedPartNumber: string
-  readonly columnRoles?: Readonly<Record<number, BomFieldRole>>
+  readonly columnRoles?: Readonly<Record<number, BomColumnRole>>
 }
 
 /** Separate review output: no trust flags, no hidden native paths and no changes to selection-list format. */
@@ -152,7 +153,7 @@ export function edaReviewTable(source: readonly AuditedEdaRow[]) {
             (row.columnRoles?.[cell.column] ?? edaColumnRole(cell.name, row.preset)) === role
         )
         .map((cell) => cell.display)
-        .join(' ')
+        .join(role === 'remark' || role === 'description' ? '\n' : ' ')
     return [
       field('referenceDesignator'),
       field('quantity'),
@@ -160,9 +161,9 @@ export function edaReviewTable(source: readonly AuditedEdaRow[]) {
       field('manufacturerPartNumber'),
       field('value'),
       field('package'),
-      row.excluded ? 'yes' : 'no',
-      field('remark'),
-      row.preset,
+      row.issues.includes('placement-state-ambiguous') ? 'review' : row.excluded ? 'yes' : 'no',
+      [field('remark'), field('description')].filter(Boolean).join('\n'),
+      row.preset ?? 'generic',
       String(row.rowNumber),
       row.artifactId,
       row.issues.join('; '),

@@ -6,13 +6,48 @@
 /// - 阻塞 I/O 与连接锁通过 spawn_blocking 执行，不占用 UI 或 tokio worker；
 /// - 写操作使用独立写句柄，不长期占用 connection 锁；
 /// - 读线程仅在「通知标志 false→true」时 emit 一次 `serial-data`，drain 时复位，实现事件节流。
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
 use tauri::{Emitter, EventTarget, State};
 
 use crate::desktop::{is_main_window, MAIN_WINDOW};
+
+// Stable IPC error codes only. Driver descriptions can contain private device paths.
+fn io_error_code(kind: std::io::ErrorKind, fallback: &'static str) -> &'static str {
+    use std::io::ErrorKind::*;
+    match kind {
+        PermissionDenied => "serial-permission-denied",
+        ResourceBusy => "serial-device-busy",
+        NotFound => "serial-device-unavailable",
+        NotConnected | BrokenPipe | ConnectionReset | ConnectionAborted | UnexpectedEof => {
+            "serial-device-disconnected"
+        }
+        InvalidInput => "serial-parameter-invalid",
+        TimedOut => "serial-timeout",
+        _ => fallback,
+    }
+}
+
+fn port_error_code(error: serialport::Error, fallback: &'static str) -> String {
+    match error.kind() {
+        // NoDevice covers both unplugged and occupied ports; do not guess which.
+        serialport::ErrorKind::NoDevice => "serial-device-unavailable",
+        serialport::ErrorKind::InvalidInput => "serial-parameter-invalid",
+        serialport::ErrorKind::Io(kind) => io_error_code(kind, fallback),
+        _ => fallback,
+    }
+    .into()
+}
+
+async fn serial_task<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+) -> Result<T, String> {
+    tauri::async_runtime::spawn_blocking(work)
+        .await
+        .map_err(|_| "serial-task-failed".to_string())?
+}
 
 // 1,000 records, 64 KiB drained per record, up to 3x UTF-8/hex representation plus headers.
 const MAX_SERIAL_LOG_BYTES: usize = 200 * 1024 * 1024;
@@ -61,6 +96,7 @@ impl SerialBuffer {
 
 /// 串口连接状态
 pub struct SerialConnection {
+    session_id: String,
     /// 写句柄：send 时 clone Arc 后在 connection 锁外做阻塞写
     writer: Arc<Mutex<Box<dyn std::io::Write + Send>>>,
     /// 读线程写入的环形缓冲
@@ -69,6 +105,8 @@ pub struct SerialConnection {
     pub stop: Arc<AtomicBool>,
     /// 数据通知标志：false→true 时读线程才 emit `serial-data`；drain 后复位
     pub notify: Arc<AtomicBool>,
+    /// Remember terminal errors even if they happen before the WebView subscribes.
+    reader_error: Arc<Mutex<Option<String>>>,
     /// 不完整 UTF-8 尾字节（跨 drain 保留）
     pub utf8_tail: Vec<u8>,
     /// 读线程退出通知接收端（用于带超时的 join）
@@ -84,6 +122,16 @@ impl Drop for SerialConnection {
 }
 
 impl SerialConnection {
+    // Only write_connection clones writer, under the connection mutex. A clone
+    // therefore means a queued or executing write still holds the native handle.
+    fn ensure_writer_idle(&self) -> Result<(), String> {
+        if Arc::strong_count(&self.writer) > 1 {
+            Err("serial-write-busy".into())
+        } else {
+            Ok(())
+        }
+    }
+
     /// 停止读线程并等待其退出（读超时 10ms，正常 ≤10ms 退出；1s 为兜底超时）
     fn stop_reader(&mut self) {
         self.stop.store(true, Ordering::Release);
@@ -117,8 +165,11 @@ impl SerialState {
         let mut current = self
             .connection
             .lock()
-            .map_err(|e| format!("锁获取失败: {e}"))?;
+            .map_err(|_| "serial-state-unavailable".to_string())?;
         self.ensure_main_live()?;
+        if let Some(old) = current.as_ref() {
+            old.ensure_writer_idle()?;
+        }
         if let Some(mut old) = current.take() {
             old.stop_reader();
         }
@@ -140,16 +191,99 @@ impl SerialState {
         }
     }
 
-    fn close_connection(&self) -> Result<bool, String> {
+    fn close_connection(&self, session_id: Option<&str>) -> Result<bool, String> {
         let mut current = self
             .connection
             .lock()
-            .map_err(|e| format!("锁获取失败: {e}"))?;
+            .map_err(|_| "serial-state-unavailable".to_string())?;
+        if session_id.is_some_and(|id| current.as_ref().is_none_or(|conn| conn.session_id != id)) {
+            return Ok(false);
+        }
+        // Explicit close must not report release while a write still pins the
+        // driver handle. A destroyed window has no retry UI: stop its reader
+        // and revoke ownership; the write task drops its own handle on exit.
+        if session_id.is_some() {
+            if let Some(conn) = current.as_ref() {
+                conn.ensure_writer_idle()?;
+            }
+        }
         let Some(mut conn) = current.take() else {
             return Ok(false);
         };
         conn.stop_reader();
         Ok(true)
+    }
+
+    fn read_connection(&self, session_id: &str) -> Result<SerialReadResult, String> {
+        let mut conn_guard = self
+            .connection
+            .lock()
+            .map_err(|_| "serial-state-unavailable".to_string())?;
+        if let Some(conn) = conn_guard
+            .as_mut()
+            .filter(|conn| conn.session_id == session_id)
+        {
+            if let Some(code) = conn
+                .reader_error
+                .lock()
+                .map_err(|_| "serial-state-unavailable".to_string())?
+                .as_ref()
+            {
+                return Err(code.clone());
+            }
+            // 取原始字节与溢出计数，并在同一 buffer 锁内复位通知标志
+            let (raw_bytes, overflow) = {
+                let mut buffer = conn
+                    .buffer
+                    .lock()
+                    .map_err(|_| "serial-state-unavailable".to_string())?;
+                let overflow = buffer.take_overflow();
+                let raw = buffer.take_all();
+                // 与 take_all 同锁复位，避免与读线程「push_bytes + swap(true)」竞态
+                conn.notify.store(false, Ordering::Release);
+                (raw, overflow)
+            };
+
+            // 拼接上一轮不完整尾字节后解码（仅保留合法不完整 UTF-8 前缀，非法字节立即消费）。
+            // hex 基于「实际消费」的全部原始字节，确保 HEX 模式下每个字节恰好显示一次（Bug 修复）
+            let (text, hex, new_tail) = decode_read_chunk(&conn.utf8_tail, &raw_bytes);
+            conn.utf8_tail = new_tail;
+
+            Ok(SerialReadResult {
+                text,
+                hex,
+                overflow,
+            })
+        } else {
+            Err("serial-not-open".to_string())
+        }
+    }
+
+    fn write_connection(&self, session_id: &str, bytes: &[u8]) -> Result<String, String> {
+        self.ensure_main_live()?;
+        // 取写句柄：仅在 connection 锁内 clone Arc，随后释放锁再做阻塞写
+        let (writer, stop) = {
+            let conn_guard = self
+                .connection
+                .lock()
+                .map_err(|_| "serial-state-unavailable".to_string())?;
+            match conn_guard
+                .as_ref()
+                .filter(|conn| conn.session_id == session_id)
+            {
+                Some(conn) => (conn.writer.clone(), conn.stop.clone()),
+                None => return Err("serial-not-open".to_string()),
+            }
+        };
+
+        let mut writer_guard = writer
+            .lock()
+            .map_err(|_| "serial-state-unavailable".to_string())?;
+        self.ensure_main_live()?;
+        if stop.load(Ordering::Acquire) {
+            return Err("serial-not-open".to_string());
+        }
+        write_serial_payload(&mut *writer_guard, bytes)
     }
 
     fn mark_main_destroyed(&self, label: &str) -> bool {
@@ -163,7 +297,7 @@ impl SerialState {
         let state = self.clone();
         // The window callback must never wait on an open operation or join a reader.
         tauri::async_runtime::spawn_blocking(move || {
-            let _ = state.close_connection();
+            let _ = state.close_connection(None);
         });
     }
 }
@@ -195,7 +329,7 @@ pub struct SerialReadResult {
 /// 校验波特率（防守：0 无意义）
 fn validate_baud_rate(baud_rate: u32) -> Result<(), String> {
     if baud_rate == 0 {
-        return Err("波特率不能为 0".to_string());
+        return Err("serial-baud-invalid".to_string());
     }
     Ok(())
 }
@@ -206,7 +340,7 @@ fn parse_parity(value: &str) -> Result<serialport::Parity, String> {
         "none" => Ok(serialport::Parity::None),
         "odd" => Ok(serialport::Parity::Odd),
         "even" => Ok(serialport::Parity::Even),
-        other => Err(format!("不支持的校验位: {}", other)),
+        _ => Err("serial-parity-invalid".into()),
     }
 }
 
@@ -227,13 +361,13 @@ fn parse_hex(input: &str) -> Result<Vec<u8>, String> {
         .flat_map(|tok| tok.strip_prefix("0x").unwrap_or(tok).chars())
         .collect();
     if cleaned.is_empty() {
-        return Err("Hex 内容不能为空".to_string());
+        return Err("serial-hex-empty".to_string());
     }
     if !cleaned.len().is_multiple_of(2) {
-        return Err("Hex 字符串必须为偶数个十六进制字符".to_string());
+        return Err("serial-hex-odd-length".to_string());
     }
     if !cleaned.chars().all(|c| c.is_ascii_hexdigit()) {
-        return Err("Hex 字符串包含非法字符（仅允许 0-9 A-F）".to_string());
+        return Err("serial-hex-invalid".to_string());
     }
     let bytes = cleaned
         .as_bytes()
@@ -367,7 +501,10 @@ fn run_reader_loop(
                             buf.push_bytes(&chunk[..n]);
                             !notify.swap(true, Ordering::AcqRel)
                         }
-                        Err(_) => false,
+                        Err(_) => {
+                            emit_if_running(ReaderEvent::Error("serial-state-unavailable".into()));
+                            break;
+                        }
                     };
                     if should_emit {
                         emit_if_running(ReaderEvent::Data);
@@ -375,14 +512,16 @@ fn run_reader_loop(
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::TimedOut => {}
                 Err(e) => {
-                    emit_if_running(ReaderEvent::Error(format!("串口读错误: {e}")));
+                    emit_if_running(ReaderEvent::Error(
+                        io_error_code(e.kind(), "serial-read-failed").into(),
+                    ));
                     break;
                 }
             }
         }
     }));
     if result.is_err() {
-        emit_if_running(ReaderEvent::Error("串口读线程发生 panic".into()));
+        emit_if_running(ReaderEvent::Error("serial-reader-failed".into()));
     }
 }
 
@@ -399,10 +538,11 @@ fn spawn_reader(
     });
     spawn(job)
         .map(|handle| (handle, rx))
-        .map_err(|e| format!("创建串口读线程失败: {e}"))
+        .map_err(|_| "serial-reader-start-failed".into())
 }
 
 fn start_connection(
+    session_id: &str,
     mut reader: impl std::io::Read + Send + 'static,
     writer: impl std::io::Write + Send + 'static,
     emit: impl Fn(ReaderEvent) + Send + 'static,
@@ -410,22 +550,37 @@ fn start_connection(
     let buffer = Arc::new(Mutex::new(SerialBuffer::new(64 * 1024)));
     let stop = Arc::new(AtomicBool::new(false));
     let notify = Arc::new(AtomicBool::new(false));
+    let reader_error = Arc::new(Mutex::new(None));
     let (reader_handle, reader_done) = {
         let (buffer, stop, notify) = (buffer.clone(), stop.clone(), notify.clone());
+        let reader_error = reader_error.clone();
         spawn_reader(
             |job| {
                 std::thread::Builder::new()
                     .name("serial-reader".into())
                     .spawn(job)
             },
-            move || run_reader_loop(&mut reader, &buffer, &stop, &notify, emit),
+            move || {
+                run_reader_loop(&mut reader, &buffer, &stop, &notify, |event| {
+                    if let ReaderEvent::Error(ref code) = event {
+                        // This mutex has one writer and contains only an owned code.
+                        // Record before emitting so initial drain can recover a missed event.
+                        if let Ok(mut terminal) = reader_error.lock() {
+                            *terminal = Some(code.clone());
+                        }
+                    }
+                    emit(event);
+                })
+            },
         )?
     };
     Ok(SerialConnection {
+        session_id: session_id.into(),
         writer: Arc::new(Mutex::new(Box::new(writer))),
         buffer,
         stop,
         notify,
+        reader_error,
         utf8_tail: Vec::new(),
         reader_done: Some(reader_done),
         reader: Some(reader_handle),
@@ -438,8 +593,9 @@ pub async fn scan_serial_ports(
     window: tauri::WebviewWindow,
 ) -> Result<Vec<SerialPortInfo>, String> {
     window_allowed(window.label())?;
-    tauri::async_runtime::spawn_blocking(move || {
-        let ports = serialport::available_ports().map_err(|e| format!("扫描串口失败: {}", e))?;
+    serial_task(move || {
+        let ports =
+            serialport::available_ports().map_err(|e| port_error_code(e, "serial-scan-failed"))?;
 
         let result: Vec<SerialPortInfo> = ports
             .into_iter()
@@ -452,7 +608,16 @@ pub async fn scan_serial_ports(
         Ok(result)
     })
     .await
-    .map_err(|e| format!("扫描串口任务失败: {}", e))?
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SerialOpenConfig {
+    port_name: String,
+    baud_rate: u32,
+    data_bits: Option<u8>,
+    stop_bits: Option<u8>,
+    parity: Option<String>,
 }
 
 /// 打开指定串口（数据位/停止位/校验位缺省 8/N/1），并启动后台读线程
@@ -460,26 +625,30 @@ pub async fn scan_serial_ports(
 pub async fn open_serial_port(
     window: tauri::WebviewWindow,
     state: State<'_, SerialState>,
-    port_name: String,
-    baud_rate: u32,
-    data_bits: Option<u8>,
-    stop_bits: Option<u8>,
-    parity: Option<String>,
+    session_id: String,
+    config: SerialOpenConfig,
 ) -> Result<String, String> {
     window_allowed(window.label())?;
+    let SerialOpenConfig {
+        port_name,
+        baud_rate,
+        data_bits,
+        stop_bits,
+        parity,
+    } = config;
     validate_baud_rate(baud_rate)?;
     let parity = parse_parity(parity.as_deref().unwrap_or("none"))?;
     let data_bits: serialport::DataBits = data_bits
         .unwrap_or(8)
         .try_into()
-        .map_err(|_| "数据位非法（支持 5/6/7/8）".to_string())?;
+        .map_err(|_| "serial-data-bits-invalid".to_string())?;
     let stop_bits: serialport::StopBits = stop_bits
         .unwrap_or(1)
         .try_into()
-        .map_err(|_| "停止位非法（支持 1/2）".to_string())?;
+        .map_err(|_| "serial-stop-bits-invalid".to_string())?;
 
     let state = (*state).clone();
-    tauri::async_runtime::spawn_blocking(move || {
+    serial_task(move || {
         let main_closed = state.main_closed.clone();
         state.replace_connection(|| {
             let port = serialport::new(&port_name, baud_rate)
@@ -488,21 +657,22 @@ pub async fn open_serial_port(
                 .parity(parity)
                 .timeout(std::time::Duration::from_millis(10))
                 .open()
-                .map_err(|e| format!("打开串口 {port_name} 失败: {e}"))?;
+                .map_err(|e| port_error_code(e, "serial-open-failed"))?;
             let reader = port
                 .try_clone()
-                .map_err(|e| format!("创建读句柄失败: {e}"))?;
-            start_connection(reader, port, move |event| {
+                .map_err(|e| port_error_code(e, "serial-reader-start-failed"))?;
+            let event_session = session_id.clone();
+            start_connection(&session_id, reader, port, move |event| {
                 if main_closed.load(Ordering::Acquire) {
                     return;
                 }
                 let target = EventTarget::webview_window(MAIN_WINDOW);
                 match event {
                     ReaderEvent::Data => {
-                        let _ = window.emit_to(target, "serial-data", ());
+                        let _ = window.emit_to(target, "serial-data", &event_session);
                     }
                     ReaderEvent::Error(error) => {
-                        let _ = window.emit_to(target, "serial-error", error);
+                        let _ = window.emit_to(target, "serial-error", (&event_session, error));
                     }
                 }
             })
@@ -510,7 +680,6 @@ pub async fn open_serial_port(
         Ok(format!("串口 {port_name} 已打开 (波特率: {baud_rate})"))
     })
     .await
-    .map_err(|e| format!("打开串口任务失败: {}", e))?
 }
 
 /// 关闭当前串口
@@ -518,18 +687,18 @@ pub async fn open_serial_port(
 pub async fn close_serial_port(
     window: tauri::WebviewWindow,
     state: State<'_, SerialState>,
+    session_id: String,
 ) -> Result<String, String> {
     window_allowed(window.label())?;
     let state = (*state).clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        if state.close_connection()? {
+    serial_task(move || {
+        if state.close_connection(Some(&session_id))? {
             Ok("串口已关闭".to_string())
         } else {
             Err("serial-not-open".to_string())
         }
     })
     .await
-    .map_err(|e| format!("关闭串口任务失败: {}", e))?
 }
 
 /// 发送数据到串口（UTF-8 文本；hex=true 时 data 视为 Hex 字符串，解析为原始字节）
@@ -539,6 +708,7 @@ pub async fn close_serial_port(
 pub async fn send_serial_data(
     window: tauri::WebviewWindow,
     state: State<'_, SerialState>,
+    session_id: String,
     data: String,
     hex: Option<bool>,
 ) -> Result<String, String> {
@@ -549,44 +719,20 @@ pub async fn send_serial_data(
         data.into_bytes()
     };
     if bytes.is_empty() {
-        return Err("发送内容不能为空".to_string());
+        return Err("serial-send-empty".to_string());
     }
     if bytes.len() > MAX_SEND_BYTES {
-        return Err(format!("发送内容超过 {} 字节上限", MAX_SEND_BYTES));
+        return Err("serial-send-budget".to_string());
     }
 
     let state = (*state).clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        state.ensure_main_live()?;
-        // 取写句柄：仅在 connection 锁内 clone Arc，随后释放锁再做阻塞写
-        let (writer, stop) = {
-            let conn_guard = state
-                .connection
-                .lock()
-                .map_err(|e| format!("锁获取失败: {}", e))?;
-            match conn_guard.as_ref() {
-                Some(conn) => (conn.writer.clone(), conn.stop.clone()),
-                None => return Err("串口未打开".to_string()),
-            }
-        };
-
-        let mut writer_guard = writer
-            .lock()
-            .map_err(|e| format!("写句柄锁获取失败: {}", e))?;
-        state.ensure_main_live()?;
-        if stop.load(Ordering::Acquire) {
-            return Err("串口未打开".to_string());
-        }
-        write_serial_payload(&mut *writer_guard, &bytes)
-    })
-    .await
-    .map_err(|e| format!("发送串口任务失败: {}", e))?
+    serial_task(move || state.write_connection(&session_id, &bytes)).await
 }
 
 fn write_serial_payload(writer: &mut impl std::io::Write, bytes: &[u8]) -> Result<String, String> {
     writer
         .write_all(bytes)
-        .map_err(|e| format!("发送数据失败: {}", e))?;
+        .map_err(|e| io_error_code(e.kind(), "serial-write-failed").to_string())?;
     Ok(format!("已发送 {} 字节", bytes.len()))
 }
 
@@ -595,43 +741,11 @@ fn write_serial_payload(writer: &mut impl std::io::Write, bytes: &[u8]) -> Resul
 pub async fn read_serial_data(
     window: tauri::WebviewWindow,
     state: State<'_, SerialState>,
+    session_id: String,
 ) -> Result<SerialReadResult, String> {
     window_allowed(window.label())?;
-    let connection = state.connection.clone();
-    tauri::async_runtime::spawn_blocking(move || {
-        let mut conn_guard = connection
-            .lock()
-            .map_err(|e| format!("锁获取失败: {}", e))?;
-        if let Some(conn) = conn_guard.as_mut() {
-            // 取原始字节与溢出计数，并在同一 buffer 锁内复位通知标志
-            let (raw_bytes, overflow) = {
-                let mut buffer = conn
-                    .buffer
-                    .lock()
-                    .map_err(|e| format!("缓冲锁获取失败: {}", e))?;
-                let overflow = buffer.take_overflow();
-                let raw = buffer.take_all();
-                // 与 take_all 同锁复位，避免与读线程「push_bytes + swap(true)」竞态
-                conn.notify.store(false, Ordering::Release);
-                (raw, overflow)
-            };
-
-            // 拼接上一轮不完整尾字节后解码（仅保留合法不完整 UTF-8 前缀，非法字节立即消费）。
-            // hex 基于「实际消费」的全部原始字节，确保 HEX 模式下每个字节恰好显示一次（Bug 修复）
-            let (text, hex, new_tail) = decode_read_chunk(&conn.utf8_tail, &raw_bytes);
-            conn.utf8_tail = new_tail;
-
-            Ok(SerialReadResult {
-                text,
-                hex,
-                overflow,
-            })
-        } else {
-            Err("串口未打开".to_string())
-        }
-    })
-    .await
-    .map_err(|e| format!("读取串口任务失败: {}", e))?
+    let state = (*state).clone();
+    serial_task(move || state.read_connection(&session_id)).await
 }
 
 fn check_serial_log_size(bytes: usize) -> Result<(), String> {
@@ -676,7 +790,7 @@ pub async fn save_serial_log(
     } else {
         default_name
     };
-    tauri::async_runtime::spawn_blocking(move || {
+    serial_task(move || {
         let picked = rfd::FileDialog::new()
             .set_file_name(&default_name)
             .add_filter("Text", &["txt"])
@@ -690,7 +804,6 @@ pub async fn save_serial_log(
         write_serial_log(&path, &content).map(Some)
     })
     .await
-    .map_err(|_| "serial-log-save-task-failed".to_string())?
 }
 
 #[cfg(test)]
@@ -740,6 +853,383 @@ mod tests {
     }
 
     #[test]
+    fn blocking_task_panic_is_a_safe_code_and_next_task_can_run() {
+        let result = tauri::async_runtime::block_on(serial_task::<()>(|| {
+            panic!("injected task panic at /private/device/path")
+        }));
+        assert_eq!(result.unwrap_err(), "serial-task-failed");
+        let result = tauri::async_runtime::block_on(serial_task(|| Ok(42)));
+        assert_eq!(result.unwrap(), 42);
+    }
+
+    #[test]
+    fn driver_errors_never_disclose_descriptions_and_keep_reliable_causes() {
+        use serialport::ErrorKind as PortKind;
+        use std::io::ErrorKind as IoKind;
+        for (kind, expected) in [
+            (PortKind::NoDevice, "serial-device-unavailable"),
+            (PortKind::InvalidInput, "serial-parameter-invalid"),
+            (
+                PortKind::Io(IoKind::PermissionDenied),
+                "serial-permission-denied",
+            ),
+            (PortKind::Io(IoKind::ResourceBusy), "serial-device-busy"),
+            (
+                PortKind::Io(IoKind::NotConnected),
+                "serial-device-disconnected",
+            ),
+            (PortKind::Io(IoKind::TimedOut), "serial-timeout"),
+            (PortKind::Unknown, "serial-open-failed"),
+        ] {
+            let error = serialport::Error::new(kind, "driver error /private/device/path");
+            assert_eq!(port_error_code(error, "serial-open-failed"), expected);
+        }
+    }
+
+    #[test]
+    fn real_reader_error_and_panic_report_safe_terminal_events() {
+        struct PanicReader;
+        impl std::io::Read for PanicReader {
+            fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+                panic!("injected reader panic at /private/device/path")
+            }
+        }
+        let (events, observed) = mpsc::channel();
+        let mut connection =
+            start_connection("panic", PanicReader, std::io::sink(), move |event| {
+                let _ = events.send(event);
+            })
+            .unwrap();
+        match observed
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap()
+        {
+            ReaderEvent::Error(code) => assert_eq!(code, "serial-reader-failed"),
+            ReaderEvent::Data => panic!("expected terminal reader error"),
+        }
+        connection.stop_reader();
+        assert!(connection.reader.is_none());
+        assert!(observed.try_recv().is_err());
+
+        let (send, receive) = mpsc::channel();
+        let (events, observed) = mpsc::channel();
+        let mut connection = start_connection(
+            "first",
+            ChannelReader(receive),
+            std::io::sink(),
+            move |event| {
+                let _ = events.send(event);
+            },
+        )
+        .unwrap();
+        send.send(Err(std::io::Error::new(
+            std::io::ErrorKind::NotConnected,
+            "/private/device/path",
+        )))
+        .unwrap();
+        match observed
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap()
+        {
+            ReaderEvent::Error(code) => assert_eq!(code, "serial-device-disconnected"),
+            ReaderEvent::Data => panic!("expected terminal read error"),
+        }
+        connection.stop_reader();
+        assert!(connection.reader.is_none());
+        assert!(send.send(Ok(b'X')).is_err());
+        assert!(observed.try_recv().is_err());
+    }
+
+    #[test]
+    fn read_drain_recovers_terminal_error_emitted_before_listener_registration() {
+        let state = SerialState::default();
+        let (send, receive) = mpsc::channel();
+        let (emitted, observed) = mpsc::channel();
+        // The error goes to a native event sink without any WebView listener.
+        state
+            .replace_connection(|| {
+                start_connection(
+                    "first",
+                    ChannelReader(receive),
+                    std::io::sink(),
+                    move |event| {
+                        let _ = emitted.send(event);
+                    },
+                )
+            })
+            .unwrap();
+        send.send(Err(std::io::Error::new(
+            std::io::ErrorKind::NotConnected,
+            "/private/device/path",
+        )))
+        .unwrap();
+        assert!(matches!(
+            observed.recv_timeout(std::time::Duration::from_secs(3)).unwrap(),
+            ReaderEvent::Error(code) if code == "serial-device-disconnected"
+        ));
+        // Initial IPC drain must fail even though the WebView missed the event.
+        assert_eq!(
+            state.read_connection("first").unwrap_err(),
+            "serial-device-disconnected"
+        );
+        assert!(state.close_connection(None).unwrap());
+        assert_eq!(
+            state.read_connection("first").unwrap_err(),
+            "serial-not-open"
+        );
+
+        let (send, receive) = mpsc::channel();
+        let (events, observed) = mpsc::channel();
+        state
+            .replace_connection(|| {
+                start_connection(
+                    "new",
+                    ChannelReader(receive),
+                    std::io::sink(),
+                    move |event| {
+                        let _ = events.send(event);
+                    },
+                )
+            })
+            .unwrap();
+        send.send(Ok(b'B')).unwrap();
+        assert!(matches!(
+            observed
+                .recv_timeout(std::time::Duration::from_secs(3))
+                .unwrap(),
+            ReaderEvent::Data
+        ));
+        let read = state.read_connection("new").unwrap();
+        assert_eq!(read.text, "B");
+        assert_eq!(read.hex, "42");
+        assert_eq!(read.overflow, 0);
+        assert!(state.close_connection(None).unwrap());
+    }
+
+    #[test]
+    fn delayed_io_and_close_cannot_access_replacement_connection() {
+        #[derive(Clone, Default)]
+        struct Capture(Arc<Mutex<Vec<u8>>>);
+        impl std::io::Write for Capture {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.0.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+
+        let state = SerialState::default();
+        let (old_send, old_receive) = mpsc::channel();
+        state
+            .replace_connection(|| {
+                start_connection(
+                    "old",
+                    ChannelReader(old_receive),
+                    Capture::default(),
+                    |_| {},
+                )
+            })
+            .unwrap();
+        let late_state = state.clone();
+        let (ready, waiting) = mpsc::channel();
+        let (resume, held) = mpsc::channel();
+        let delayed = std::thread::spawn(move || {
+            ready.send(()).unwrap();
+            held.recv().unwrap();
+            (
+                late_state.read_connection("old").unwrap_err(),
+                late_state.write_connection("old", b"old").unwrap_err(),
+                late_state.close_connection(Some("old")).unwrap(),
+            )
+        });
+        waiting
+            .recv_timeout(std::time::Duration::from_secs(3))
+            .unwrap();
+        assert!(state.close_connection(Some("old")).unwrap());
+        assert!(old_send.send(Ok(b'O')).is_err());
+
+        let (send, receive) = mpsc::channel();
+        let (events, observed) = mpsc::channel();
+        let capture = Capture::default();
+        state
+            .replace_connection(|| {
+                start_connection(
+                    "new",
+                    ChannelReader(receive),
+                    capture.clone(),
+                    move |event| {
+                        let _ = events.send(event);
+                    },
+                )
+            })
+            .unwrap();
+        send.send(Ok(b'B')).unwrap();
+        assert!(matches!(
+            observed
+                .recv_timeout(std::time::Duration::from_secs(3))
+                .unwrap(),
+            ReaderEvent::Data
+        ));
+        resume.send(()).unwrap();
+        assert_eq!(
+            delayed.join().unwrap(),
+            ("serial-not-open".into(), "serial-not-open".into(), false)
+        );
+        assert!(capture.0.lock().unwrap().is_empty());
+        assert_eq!(state.read_connection("new").unwrap().text, "B");
+        state.write_connection("new", b"new").unwrap();
+        assert_eq!(*capture.0.lock().unwrap(), b"new");
+        assert!(state.close_connection(Some("new")).unwrap());
+    }
+
+    #[test]
+    fn in_flight_writer_prevents_explicit_close_and_replacement_until_release() {
+        struct HeldWriter {
+            entered: mpsc::Sender<()>,
+            resume: mpsc::Receiver<()>,
+            dropped: mpsc::Sender<()>,
+            bytes: Arc<Mutex<Vec<u8>>>,
+        }
+        impl std::io::Write for HeldWriter {
+            fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+                self.entered.send(()).unwrap();
+                self.resume.recv().unwrap();
+                self.bytes.lock().unwrap().extend_from_slice(bytes);
+                Ok(bytes.len())
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        impl Drop for HeldWriter {
+            fn drop(&mut self) {
+                let _ = self.dropped.send(());
+            }
+        }
+        let deadline = std::time::Duration::from_secs(3);
+        for shutdown in [false, true] {
+            let state = SerialState::default();
+            let (send, receive) = mpsc::channel();
+            let (entered, started) = mpsc::channel();
+            let (resume, held) = mpsc::channel();
+            let (dropped, released) = mpsc::channel();
+            let (events, observed) = mpsc::channel();
+            let bytes = Arc::new(Mutex::new(Vec::new()));
+            state
+                .replace_connection(|| {
+                    start_connection(
+                        "old",
+                        ChannelReader(receive),
+                        HeldWriter {
+                            entered,
+                            resume: held,
+                            dropped,
+                            bytes: bytes.clone(),
+                        },
+                        move |event| {
+                            let _ = events.send(event);
+                        },
+                    )
+                })
+                .unwrap();
+
+            let writing_state = state.clone();
+            let writing = std::thread::spawn(move || writing_state.write_connection("old", b"AT"));
+            started.recv_timeout(deadline).unwrap(); // writer really owns native handle
+            let check_state = state.clone();
+            let (checked, result) = mpsc::channel();
+            let check = std::thread::spawn(move || {
+                if shutdown {
+                    check_state.on_window_destroyed("main");
+                    // The real nonblocking window hook must revoke/stop the
+                    // reader even while the native write remains in progress.
+                    let expires = std::time::Instant::now() + deadline;
+                    while check_state.connection.lock().unwrap().is_some()
+                        && std::time::Instant::now() < expires
+                    {
+                        std::thread::sleep(std::time::Duration::from_millis(5));
+                    }
+                    assert!(check_state.connection.lock().unwrap().is_none());
+                } else {
+                    assert_eq!(
+                        check_state.close_connection(Some("old")).unwrap_err(),
+                        "serial-write-busy"
+                    );
+                    assert_eq!(
+                        check_state
+                            .replace_connection(|| panic!(
+                                "must not start replacement while writing"
+                            ))
+                            .unwrap_err(),
+                        "serial-write-busy"
+                    );
+                    assert_eq!(
+                        check_state
+                            .connection
+                            .lock()
+                            .unwrap()
+                            .as_ref()
+                            .unwrap()
+                            .session_id,
+                        "old"
+                    );
+                }
+                checked.send(()).unwrap();
+            });
+            result.recv_timeout(deadline).unwrap(); // neither close nor replace waits on write
+            check.join().unwrap();
+            assert!(
+                released.try_recv().is_err(),
+                "write has not released its native handle"
+            );
+            if !shutdown {
+                send.send(Ok(b'R')).unwrap();
+                assert!(matches!(
+                    observed.recv_timeout(deadline).unwrap(),
+                    ReaderEvent::Data
+                ));
+                assert_eq!(state.read_connection("old").unwrap().text, "R");
+            } else {
+                assert!(send.send(Ok(b'R')).is_err(), "shutdown stopped old reader");
+            }
+            resume.send(()).unwrap();
+            assert!(writing.join().unwrap().is_ok());
+            assert_eq!(*bytes.lock().unwrap(), b"AT");
+            if !shutdown {
+                assert!(state.close_connection(Some("old")).unwrap());
+                assert!(!state.close_connection(Some("old")).unwrap());
+            }
+            released.recv_timeout(deadline).unwrap();
+            assert!(state.connection.lock().unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn serial_open_config_accepts_camel_case_and_missing_optional_settings() {
+        let config: SerialOpenConfig = serde_json::from_value(serde_json::json!({
+            "portName": "synthetic", "baudRate": 9600
+        }))
+        .unwrap();
+        assert_eq!(config.port_name, "synthetic");
+        assert_eq!(config.baud_rate, 9600);
+        assert_eq!(config.data_bits, None);
+        assert_eq!(config.stop_bits, None);
+        assert_eq!(config.parity, None);
+        let config: SerialOpenConfig = serde_json::from_value(serde_json::json!({
+            "portName": "synthetic", "baudRate": 115200, "dataBits": 7, "stopBits": 2, "parity": "even"
+        })).unwrap();
+        assert_eq!(config.data_bits, Some(7));
+        assert_eq!(config.stop_bits, Some(2));
+        assert_eq!(config.parity.as_deref(), Some("even"));
+        assert!(serde_json::from_value::<SerialOpenConfig>(
+            serde_json::json!({"portName": "synthetic"})
+        )
+        .is_err());
+    }
+
+    #[test]
     fn reader_spawn_failure_is_returned_and_drops_the_job() {
         let source = Arc::new(());
         let capture = source.clone();
@@ -748,7 +1238,7 @@ mod tests {
             move || drop(capture),
         )
         .unwrap_err();
-        assert!(failure.contains("injected spawn failure"));
+        assert_eq!(failure, "serial-reader-start-failed");
         assert_eq!(Arc::strong_count(&source), 1);
     }
 
@@ -760,9 +1250,14 @@ mod tests {
         let (events, observed) = mpsc::channel();
         state
             .replace_connection(|| {
-                start_connection(ChannelReader(receive), std::io::sink(), move |event| {
-                    let _ = events.send(event);
-                })
+                start_connection(
+                    "first",
+                    ChannelReader(receive),
+                    std::io::sink(),
+                    move |event| {
+                        let _ = events.send(event);
+                    },
+                )
             })
             .unwrap();
         send.send(Ok(b'A')).unwrap();
@@ -787,9 +1282,14 @@ mod tests {
                     send.send(Ok(b'O')).is_err(),
                     "old reader must already be dropped"
                 );
-                start_connection(ChannelReader(next_receive), std::io::sink(), move |event| {
-                    let _ = next_events.send(event);
-                })
+                start_connection(
+                    "next",
+                    ChannelReader(next_receive),
+                    std::io::sink(),
+                    move |event| {
+                        let _ = next_events.send(event);
+                    },
+                )
             })
             .unwrap();
         next_send.send(Ok(b'B')).unwrap();
@@ -810,11 +1310,11 @@ mod tests {
             .send(Err(std::io::Error::other("unplugged")))
             .unwrap();
         match next_observed.recv_timeout(deadline).unwrap() {
-            ReaderEvent::Error(message) => assert!(message.contains("unplugged")),
+            ReaderEvent::Error(message) => assert_eq!(message, "serial-read-failed"),
             ReaderEvent::Data => panic!("expected the read error"),
         }
-        assert!(state.close_connection().unwrap());
-        assert!(!state.close_connection().unwrap());
+        assert!(state.close_connection(None).unwrap());
+        assert!(!state.close_connection(None).unwrap());
         assert!(next_send.send(Ok(b'X')).is_err());
     }
 
@@ -824,7 +1324,8 @@ mod tests {
         assert!(!state.mark_main_destroyed("other-webview"));
         let (send, receive) = mpsc::channel();
         let result = state.replace_connection(|| {
-            let connection = start_connection(ChannelReader(receive), std::io::sink(), |_| {})?;
+            let connection =
+                start_connection("first", ChannelReader(receive), std::io::sink(), |_| {})?;
             assert!(state.mark_main_destroyed("main"));
             assert!(!state.mark_main_destroyed("main"));
             Ok(connection)
@@ -834,7 +1335,7 @@ mod tests {
             Some("window-denied")
         );
         assert!(send.send(Ok(b'X')).is_err());
-        assert!(!state.close_connection().unwrap());
+        assert!(!state.close_connection(None).unwrap());
         assert_eq!(
             state
                 .replace_connection(|| panic!("closed window must not open a port"))
@@ -849,7 +1350,7 @@ mod tests {
         let (_send, receive) = mpsc::channel();
         state
             .replace_connection(|| {
-                start_connection(ChannelReader(receive), std::io::sink(), |_| {})
+                start_connection("first", ChannelReader(receive), std::io::sink(), |_| {})
             })
             .unwrap();
         state.on_window_destroyed("other-webview");
@@ -865,7 +1366,7 @@ mod tests {
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
         assert!(stop.load(Ordering::Acquire));
-        assert!(!state.close_connection().unwrap());
+        assert!(!state.close_connection(None).unwrap());
     }
 
     struct ShortWriter {
@@ -905,12 +1406,15 @@ mod tests {
             buffer: Vec::new(),
             max_write: 0,
         };
-        assert!(write_serial_payload(&mut writer, b"AT\r\n").is_err());
+        assert_eq!(
+            write_serial_payload(&mut writer, b"AT\r\n").unwrap_err(),
+            "serial-write-failed"
+        );
     }
 
     #[test]
     fn baud_rate_zero_is_rejected() {
-        assert!(validate_baud_rate(0).is_err());
+        assert_eq!(validate_baud_rate(0).unwrap_err(), "serial-baud-invalid");
         assert!(validate_baud_rate(9600).is_ok());
     }
 
@@ -919,7 +1423,7 @@ mod tests {
         assert!(parse_parity("none").is_ok());
         assert!(parse_parity("odd").is_ok());
         assert!(parse_parity("even").is_ok());
-        assert!(parse_parity("mark").is_err());
+        assert_eq!(parse_parity("mark").unwrap_err(), "serial-parity-invalid");
     }
 
     #[test]
@@ -933,15 +1437,15 @@ mod tests {
         assert_eq!(parse_hex("0A FF 00").unwrap(), vec![0x0A, 0xFF, 0x00]);
         assert_eq!(parse_hex("0a ff").unwrap(), vec![0x0A, 0xFF]);
         assert_eq!(parse_hex("0x01, 0xA0").unwrap(), vec![0x01, 0xA0]);
-        assert!(parse_hex("").unwrap_err().contains("不能为空"));
+        assert_eq!(parse_hex("").unwrap_err(), "serial-hex-empty");
     }
 
     #[test]
     fn parse_hex_rejects_invalid() {
         // 奇数个字符
-        assert!(parse_hex("0A F").is_err());
+        assert_eq!(parse_hex("0A F").unwrap_err(), "serial-hex-odd-length");
         // 非法字符
-        assert!(parse_hex("0G FF").is_err());
+        assert_eq!(parse_hex("0G FF").unwrap_err(), "serial-hex-invalid");
         assert!(parse_hex("hello").is_err());
     }
 

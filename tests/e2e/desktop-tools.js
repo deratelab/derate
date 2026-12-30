@@ -597,7 +597,7 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
 
   await page.evaluate(() => {
     const original = window.__TAURI_INTERNALS__.invoke
-    window.__desktopSerialProbe = { sent: [], saved: [], copied: [], closes: 0 }
+    window.__desktopSerialProbe = { sent: [], saved: [], copied: [], closes: 0, failOpen: true }
     Object.defineProperty(navigator, 'clipboard', {
       configurable: true,
       value: { writeText: async (text) => { window.__desktopSerialProbe.copied.push(text) } }
@@ -605,10 +605,23 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
     window.__TAURI_INTERNALS__.invoke = async (command, args) => {
       const probe = window.__desktopSerialProbe
       if (command === 'scan_serial_ports') return [{ port_name: 'COM81', port_type: 'Unknown' }]
-      if (command === 'open_serial_port') return '隔离回环桥接'
-      if (command === 'close_serial_port') { probe.closes++; return 'closed' }
-      if (command === 'read_serial_data') return { text: '', hex: '', overflow: 0 }
-      if (command === 'send_serial_data') { probe.sent.push(args); return 'sent' }
+      if (command === 'open_serial_port') {
+        if (probe.failOpen) { probe.failOpen = false; throw 'serial-device-busy' }
+        probe.sessionId = args.sessionId
+        return '隔离回环桥接'
+      }
+      if (command === 'close_serial_port') {
+        if (args.sessionId !== probe.sessionId) throw 'serial-not-open'
+        probe.closes++; return 'closed'
+      }
+      if (command === 'read_serial_data') {
+        if (args.sessionId !== probe.sessionId) throw 'serial-not-open'
+        return { text: '', hex: '', overflow: 0 }
+      }
+      if (command === 'send_serial_data') {
+        if (args.sessionId !== probe.sessionId) throw 'serial-not-open'
+        probe.sent.push(args); return 'sent'
+      }
       if (command === 'save_serial_log') { probe.saved.push(args.content); return null }
       return original(command, args)
     }
@@ -616,7 +629,13 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
   await page.getByRole('button', { name: '通讯调试', exact: true }).click()
   await page.locator('.config-form .el-select__wrapper').first().click()
   await page.getByRole('option', { name: 'COM81', exact: true }).click()
-  await page.getByRole('button', { name: '打开串口', exact: true }).click()
+  const serialOpen = page.getByRole('button', { name: '打开串口', exact: true })
+  await serialOpen.click()
+  const busy = page.getByText('串口被占用，请关闭占用应用后重试', { exact: false })
+  await busy.waitFor()
+  assert.equal(await page.getByText('serial-device-busy', { exact: false }).count(), 0)
+  await serialOpen.click()
+  receipt.cases.push({ entry: 'serial-open-busy-localized-and-retry', ok: true })
   const close = page.getByRole('button', { name: '关闭串口', exact: true })
   await close.waitFor()
   const input = page.getByRole('textbox', { name: '发送内容', exact: true })
@@ -636,7 +655,9 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
   await page.getByRole('option', { name: 'CRLF · AT', exact: true }).click()
   assert.equal(await input.inputValue(), 'AT')
   assert.match(await page.locator('.send-line-ending').innerText(), /CRLF/)
-  assert.deepEqual(await page.evaluate(() => window.__desktopSerialProbe.sent), [{ data: 'AT\r\n' }, { data: 'PONG' }])
+  const serialProbe = await page.evaluate(() => window.__desktopSerialProbe)
+  assert.match(serialProbe.sessionId, /^[a-f0-9-]{36}$/)
+  assert.deepEqual(serialProbe.sent, [{ data: 'AT\r\n', sessionId: serialProbe.sessionId }, { data: 'PONG', sessionId: serialProbe.sessionId }])
   await page.getByRole('textbox', { name: '筛选收发记录', exact: true }).fill('pong')
   assert.equal(await page.locator('.record').count(), 1)
   await page.getByRole('button', { name: '复制此条记录', exact: true }).click()

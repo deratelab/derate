@@ -34,6 +34,19 @@ export type LocaleMessageKey = {
 }[Namespace]
 
 export interface LocaleMessageValues {
+  'materials.bom-filter-all': { count: string }
+  'materials.bom-filter-pending': { count: string }
+  'materials.bom-filter-abnormal': { count: string }
+  'materials.diagnostic-value-pair': { left: string; right: string }
+  'materials.feedback-scene': { category: string; mode: string; count: string }
+  'materials.feedback-submitted': { text: string }
+  'materials.feedback-file-limit': { limit: string }
+  'materials.feedback-text-limit': { limit: string }
+  'materials.feedback-rows-limit': { limit: string }
+  'materials.feedback-columns-limit': { limit: string }
+  'materials.feedback-cells-limit': { limit: string }
+  'materials.feedback-shape-limit': { rows: string; columns: string; cells: string }
+  'materials.import-duplicate-column-role': { columns: string }
   'calculator.adopt-standard-value': { series: string; value: string }
   'calculator.full-scale-sense-with-error': { value: string; error: string }
   'calculator.valid-field-required': { label: string }
@@ -173,6 +186,9 @@ export interface LocaleMessageValues {
   'settings.dielectric-preference': { label: string }
   'settings.series-preference': { label: string }
   'materials.rows-selected': { length: string }
+  'materials.rows-selected-outside-filter': { length: string }
+  'materials.bom-unmatched-skipped': { count: string }
+  'materials.select-entire-batch': { count: string }
   'materials.apply-verified': { length: string }
   'materials.select-source-row': { ordinal: string }
   'materials.candidates': { candidateCount: string }
@@ -205,7 +221,6 @@ export interface LocaleMessageValues {
   'materials.search-smart-selection-panel': { resolvedCategoryLabel: string }
   'materials.copy-submitted-input-smart-selection-panel': { submitted: string }
   'materials.keyword-search-smart-selection-panel': { fuzzyCategoryLabel: string }
-  'materials.source-scope': { parseScopeLabel: string; submitted: string }
   'materials.is-unknown-check-the-specification': { label: string }
   'materials.does-not-meet-the-requirement': { label: string }
   'materials.bom-matching-incomplete-total-completed-partial-blocked-failed-cancelled-unprocessed': {

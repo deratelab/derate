@@ -28,9 +28,19 @@
   border: 0;
 }
 
-.mode-switch button[aria-selected='true'] {
+.mode-switch button[aria-checked='true'] {
   color: var(--tool-wb-accent-contrast);
-  background: var(--el-color-primary);
+  background: var(--tool-wb-accent);
+}
+
+/* The mode group's clipped rounded border must not clip keyboard focus. */
+.mode-switch button:focus-visible {
+  outline: 2px solid var(--tool-wb-accent);
+  outline-offset: -3px;
+}
+
+.mode-switch button[aria-checked='true']:focus-visible {
+  outline-color: var(--tool-wb-accent-contrast);
 }
 
 .calc-field {

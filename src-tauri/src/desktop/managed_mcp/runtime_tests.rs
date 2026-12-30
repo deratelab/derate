@@ -49,6 +49,8 @@ impl Drop for Scratch {
             "mcp/renamed.cjs",
             "node.exe",
             "derate-catalog.exe",
+            "derate.exe",
+            "mcp/derate-catalog.exe",
         ] {
             let file = self.root.join(name);
             if file.exists() {
@@ -160,6 +162,104 @@ fn installation_identity_binds_root_and_immutable_anchor() {
     assert_ne!(
         changed,
         test_install_identity(&first.root, &serde_json::to_vec(&different).unwrap()).unwrap()
+    );
+}
+
+#[test]
+fn launcher_gate_rejects_legacy_collisions_in_high_file_id_and_volume_bits() {
+    let (fixture, _) = Scratch::new(b"test");
+    let path = fixture.root.join("derate-catalog.exe");
+    let mut entry = PinnedFile::open(&path).unwrap();
+    let mut launcher = PinnedFile::open(&path).unwrap();
+    // Actual handles are retained, but their identity observations are synthetic:
+    // equal old volume/index, differing high 64 bits of FILE_ID_INFO or volume.
+    // This specifically does not claim to reproduce a real ReFS collision.
+    let mut file_id = [0u8; 16];
+    file_id[..8].copy_from_slice(&0x1122_3344_5566_7788u64.to_le_bytes());
+    let volume = 0x0123_4567_89ab_cdef;
+    entry.identity = (volume as u32, 0x1122_3344_5566_7788);
+    launcher.identity = entry.identity;
+    entry.full_identity = win32::FileIdentity::test_from_parts(volume, file_id);
+    launcher.full_identity = entry.full_identity;
+    assert_eq!(verify_entry_launcher(&entry, &launcher), Ok(()));
+
+    let mut collided_file_id = file_id;
+    collided_file_id[15] = 1;
+    for different in [
+        win32::FileIdentity::test_from_parts(volume, collided_file_id),
+        win32::FileIdentity::test_from_parts(volume ^ (1u64 << 32), file_id),
+    ] {
+        launcher.full_identity = different;
+        assert_eq!(entry.identity, launcher.identity);
+        assert_ne!(entry.full_identity, launcher.full_identity);
+        assert_eq!(
+            verify_entry_launcher(&entry, &launcher),
+            Err("managed-materials-integrity-invalid")
+        );
+    }
+}
+
+#[test]
+fn launcher_gate_accepts_same_file_hardlinks_and_distinct_desktop_entry() {
+    let (fixture, anchor) = Scratch::new(b"test");
+    let launcher_path = fixture.root.join("derate-catalog.exe");
+    let alias_path = fixture.root.join("mcp/derate-catalog.exe");
+    let desktop_path = fixture.root.join("derate.exe");
+    fs::hard_link(&launcher_path, &alias_path).unwrap();
+    fs::write(&desktop_path, b"independent desktop entry").unwrap();
+    let launcher = PinnedFile::open(&launcher_path).unwrap();
+    let alias = PinnedFile::open(&alias_path).unwrap();
+    let desktop = PinnedFile::open(&desktop_path).unwrap();
+    assert_eq!(launcher.full_identity, alias.full_identity);
+    assert_ne!(launcher.full_identity, desktop.full_identity);
+    assert_eq!(verify_entry_launcher(&launcher, &launcher), Ok(()));
+    assert_eq!(verify_entry_launcher(&alias, &launcher), Ok(()));
+    assert_eq!(verify_entry_launcher(&desktop, &launcher), Ok(()));
+    launcher.verify().unwrap();
+    alias.verify().unwrap();
+    desktop.verify().unwrap();
+    // Full resolve must advance past the identity gate for both actual entries,
+    // including a launcher with a second legitimate filesystem name. Neither
+    // path may execute the deliberately invalid synthetic Node.
+    let node = fixture.fake_node();
+    for path in [&launcher_path, &desktop_path] {
+        assert_eq!(
+            error(VerifiedRuntime::resolve_with_anchor(path, &node, &anchor)),
+            "runtime-integrity-invalid"
+        );
+    }
+}
+
+#[test]
+fn legacy_install_identity_and_node_stamp_keep_the_exact_wire_shape() {
+    let (fixture, anchor) = Scratch::new(b"test");
+    let launcher = PinnedFile::open(&fixture.root.join("derate-catalog.exe")).unwrap();
+    let parent = launcher._ancestors.last().unwrap();
+    let (volume, index) = win32::file_info(parent).unwrap().legacy_id;
+    let (launcher_volume, launcher_index) = win32::file_info(&launcher.file).unwrap().legacy_id;
+    let expected = format!(
+        "{volume:08x}:{index:016x}:{launcher_volume:08x}:{launcher_index:016x}:{}:{}",
+        hash(b"test-only entry"),
+        hash(&anchor)
+    );
+    assert_eq!(
+        test_install_identity(&fixture.root, &anchor).unwrap(),
+        expected
+    );
+
+    // A pre-existing NodeStamp record has exactly the old four fields.
+    let raw = json!({"volume": 7u32, "fileIndex": 0x1122_3344_5566_7788u64,
+        "bytes": 64u64, "writeTime": 123456u64});
+    let legacy: super::super::state::NodeStamp = serde_json::from_value(raw.clone()).unwrap();
+    assert_eq!(serde_json::to_value(&legacy).unwrap(), raw);
+
+    let node = PinnedFile::open(&fixture.fake_node()).unwrap();
+    let info = win32::file_info(&node.file).unwrap();
+    let metadata = node.file.metadata().unwrap();
+    assert_eq!(
+        serde_json::to_value(stamp(&node).unwrap()).unwrap(),
+        json!({"volume": info.legacy_id.0, "fileIndex": info.legacy_id.1,
+            "bytes": metadata.len(), "writeTime": metadata.last_write_time()})
     );
 }
 

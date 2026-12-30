@@ -34,12 +34,15 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
     await tauriMock(() => {
       const generatedAt = '2025-04-02T08:00:00Z'
       const sha = 'a'.repeat(64)
+      const upgradedSha = 'b'.repeat(64)
+      const upgradedAt = '2025-04-03T08:00:00Z'
+      const highestAt = '2025-04-04T08:00:00Z'
       const fixture = (packageId, priority) => ({
         packageId,
         priority,
         version: 'v1',
         archiveSha256: sha,
-        sourceId: 'local-' + packageId,
+        sourceId: packageId === 'deratereference-seed' ? 'embedded:' + packageId : 'external:archive:' + sha,
         usage: 'reference',
         enabled: true,
         partCount: 3,
@@ -53,8 +56,20 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
         history: [
           { packageId: 'past', sourceId: 'approved-local', generatedAt, versions: ['2024', '2025'] }
         ],
-        calls: []
+        calls: [], pending: {}, nextToken: 0, malformedRemaining: 0
       })
+      const issue = kind => {
+        if (Object.keys(state.pending).length >= 4) throw { code: 'preview-unavailable' }
+        const token = '00000000-0000-4000-8000-' + String(++state.nextToken).padStart(12, '0')
+        state.pending[token] = kind
+        state.lastPreviewToken = token
+        return token
+      }
+      const take = (token, kind) => {
+        const issued = state.pending[token]
+        delete state.pending[token]
+        if (issued !== kind) throw { code: 'preview-invalid' }
+      }
       let listener = 0
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener() {} }
       return {
@@ -89,49 +104,66 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
             })
           if (cmd === 'catalog_local_preview') {
             check(args.expectedGeneration)
-            return {
-              ...(state.older
-                ? {
-                    current: { version: 'v2', generatedAt, archiveSha256: sha },
-                    highest: { version: 'v3', generatedAt, archiveSha256: sha },
-                    olderDirection: 'backward'
-                  }
-                : {}),
-              token: state.older ? 'browser-older' : 'browser-zip',
+            const current = state.mounts.find(item => item.packageId === 'library')
+            const point = { version: current.version, generatedAt: current.generatedAt, archiveSha256: current.archiveSha256 }
+            const result = {
+              current: point,
+              highest: state.older ? { version: 'v3', generatedAt: highestAt, archiveSha256: 'c'.repeat(64) } : point,
+              olderDirection: state.older ? 'backward' : null,
+              token: issue(state.older ? 'older' : 'import'),
               expectedGeneration: state.generation,
               packageId: 'library',
               version: state.older ? 'v1' : 'v2',
-              archiveSha256: sha,
-              generatedAt,
+              archiveSha256: state.older ? sha : upgradedSha,
+              generatedAt: state.older ? generatedAt : upgradedAt,
               partCount: 3,
               sourceChanged: true,
-              impact: { added: 1, overridden: 1, shadowed: 1, draft: 1, tombstone: 1 }
+              canReauthorizeSelection: !state.older && current.usage === 'selection' && current.enabled,
+              impact: { added: 1, overridden: 1, shadowed: 1, draft: 1, tombstone: 1, retiredWinners: 0 }
             }
+            if (state.malformedRemaining > 0) {
+              const patch = [
+                { canReauthorizeSelection: undefined },
+                { impact: { ...result.impact, shadowed: -1 } },
+                { generatedAt: '2025-02-30T08:00:00Z' },
+                { olderDirection: 'forward' }
+              ][4 - state.malformedRemaining--]
+              return { ...result, ...patch }
+            }
+            return result
           }
           if (cmd === 'catalog_local_confirm') {
+            take(args.token, state.older ? 'older' : 'import')
             if (state.older) {
-              if (args.token !== 'browser-older' || !args.replaceSource || !args.useOlderVersion)
+              if (!args.replaceSource || !args.useOlderVersion)
                 throw { code: 'catalog-version-rollback' }
               Object.assign(
                 state.mounts.find((item) => item.packageId === 'library'),
                 {
                   version: 'v1',
-                  sourceId: 'older-local-source',
+                  archiveSha256: sha,
+                  generatedAt,
+                  sourceId: 'external:archive:' + sha,
                   usage: 'reference'
                 }
               )
               return ++state.generation
             }
-            if (args.token !== 'browser-zip' || !args.replaceSource)
+            if (!args.replaceSource)
               throw { code: 'catalog-source-conflict' }
-            Object.assign(state.mounts[0], {
+            Object.assign(state.mounts.find(item => item.packageId === 'library'), {
               version: 'v2',
-              sourceId: 'new-local-source',
+              archiveSha256: upgradedSha,
+              generatedAt: upgradedAt,
+              sourceId: 'external:archive:' + upgradedSha,
               usage: 'reference'
             })
             return ++state.generation
           }
-          if (cmd === 'catalog_local_discard') return null
+          if (cmd === 'catalog_local_discard') {
+            delete state.pending[args.token]
+            return null
+          }
           if (cmd === 'catalog_local_hold') return 'browser-isolated-snapshot'
           if (cmd === 'catalog_local_release') return null
           if (cmd === 'catalog_local_change') {
@@ -158,10 +190,14 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
           if (cmd === 'catalog_local_lookup') {
             check(args.expectedGeneration)
             if (args.partKey !== 'samsung:Exact-01+T') return null
+            const mount = state.mounts.find(item => item.packageId === 'library')
             return {
               partKey: args.partKey,
-              packageId: 'library',
-              version: 'v2',
+              packageId: mount.packageId,
+              version: mount.version,
+              archiveSha256: mount.archiveSha256,
+              usage: mount.usage,
+              origin: mount.origin,
               record: { mfr: 'samsung', mpn: 'Exact-01+T', schemaKey: 'mlcc', status: 'tombstone' }
             }
           }
@@ -169,18 +205,19 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
             check(args.expectedGeneration)
             return {
               ...state.history.find((item) => item.packageId === args.packageId),
-              token: 'browser-history',
+              token: issue('history'),
               expectedGeneration: state.generation
             }
           }
           if (cmd === 'catalog_local_history_confirm') {
-            if (args.token !== 'browser-history') throw { code: 'preview-invalid' }
+            take(args.token, 'history')
             state.history = []
             return ++state.generation
           }
           // The only additional query permitted from background consumers is an isolated page.
           if (cmd === 'catalog_local_parts') {
             check(args.expectedGeneration)
+            const mount = state.mounts.find(item => item.packageId === 'library')
             return {
               generation: args.expectedGeneration,
               offset: args.offset,
@@ -189,10 +226,10 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
                 {
                   partKey: 'samsung:Exact-01+T',
                   packageId: 'library',
-                  version: 'v1',
-                  archiveSha256: sha,
-                  usage: 'reference',
-                  origin: 'external',
+                  version: mount.version,
+                  archiveSha256: mount.archiveSha256,
+                  usage: mount.usage,
+                  origin: mount.origin,
                   record: {
                     mfr: 'samsung',
                     mpn: 'Exact-01+T',
@@ -246,18 +283,32 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
     assert.equal(await page.getByTestId('catalog-maintenance').count(), 0)
     checked('settings-route-and-embedded-reference')
 
-    await panel.getByTestId('catalog-local-choose').click()
     const preview = panel.getByTestId('catalog-local-preview')
+    const lastToken = () => page.evaluate(() => window.__catalogMaintenanceBrowser.lastPreviewToken)
+    await page.evaluate(() => { window.__catalogMaintenanceBrowser.malformedRemaining = 4 })
+    for (let i = 0; i < 4; i++) {
+      await panel.getByTestId('catalog-local-choose').click()
+      await panel.locator('.cl-error').waitFor()
+      const token = await lastToken()
+      assert.equal(await preview.count(), 0)
+      assert.equal(await page.evaluate(() => Object.keys(window.__catalogMaintenanceBrowser.pending).length), 0)
+      assert.ok((await calls()).some(([c, a]) => c === 'catalog_local_discard' && a.token === token))
+    }
+    assert.ok(!(await calls()).some(([c]) => c === 'catalog_local_confirm'))
+    checked('four-malformed-previews-release-real-tokens-before-fifth-legal-preview')
+
+    await panel.getByTestId('catalog-local-choose').click()
     await ready(preview, '被遮蔽 1')
+    const importToken = await lastToken()
     const confirm = preview.getByRole('button', { name: '确认导入', exact: true })
     assert.equal(await confirm.isDisabled(), true)
     await preview.getByRole('checkbox').check()
     await confirm.click()
-    await ready(library, 'new-local-source')
+    await ready(library, 'external:archive:' + 'b'.repeat(64))
     assert.ok(
       (await calls()).some(
         ([c, a]) =>
-          c === 'catalog_local_confirm' && a.token === 'browser-zip' && a.replaceSource === true
+          c === 'catalog_local_confirm' && a.token === importToken && a.replaceSource === true
       )
     )
     checked('impacts-and-explicit-source-replacement')
@@ -287,6 +338,7 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
     await panel.getByRole('button', { name: '查看清除历史影响', exact: true }).click()
     const recovery = panel.getByTestId('catalog-local-recovery')
     await ready(recovery, '回滚保护')
+    const historyToken = await lastToken()
     const clear = recovery.getByRole('button', { name: '确认清除历史', exact: true })
     assert.equal(await clear.isDisabled(), true)
     await recovery.getByLabel('输入包 ID 确认').fill('past')
@@ -294,7 +346,7 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
     await ready(panel, '包历史已清除')
     assert.ok(
       (await calls()).some(
-        ([c, a]) => c === 'catalog_local_history_confirm' && a.token === 'browser-history'
+        ([c, a]) => c === 'catalog_local_history_confirm' && a.token === historyToken
       )
     )
     checked('exact-id-history-recovery-confirmation')
@@ -320,25 +372,28 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
     await panel.getByTestId('catalog-local-choose').click()
     const older = preview.getByTestId('catalog-local-older-version')
     await ready(older, '历史最高：v3')
+    const cancelledOlderToken = await lastToken()
     const olderConfirm = preview.getByRole('button', { name: '确认切换至所选版本', exact: true })
     assert.equal(await olderConfirm.isDisabled(), true)
     assert.equal(await page.evaluate(() => document.activeElement?.textContent?.trim()), '取消预览')
     await preview.getByRole('button', { name: '取消预览', exact: true }).click()
     await preview.waitFor({ state: 'detached' })
     assert.ok(
-      (await calls()).some(([c, a]) => c === 'catalog_local_discard' && a.token === 'browser-older')
+      (await calls()).some(([c, a]) => c === 'catalog_local_discard' && a.token === cancelledOlderToken)
     )
     await panel.getByTestId('catalog-local-choose').click()
     await older.getByRole('checkbox').check()
+    const confirmedOlderToken = await lastToken()
+    assert.notEqual(confirmedOlderToken, cancelledOlderToken)
     assert.equal(await olderConfirm.isDisabled(), true)
     await preview.getByRole('checkbox').nth(1).check()
     await olderConfirm.click()
-    await ready(library, 'older-local-source')
+    await ready(library, 'external:archive:' + 'a'.repeat(64))
     assert.ok(
       (await calls()).some(
         ([c, a]) =>
           c === 'catalog_local_confirm' &&
-          a.token === 'browser-older' &&
+          a.token === confirmedOlderToken &&
           a.replaceSource === true &&
           a.useOlderVersion === true
       )
@@ -357,9 +412,134 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
     checked('validation-shell-keeps-workbench-mounted')
 
     receipt.ipcCalls = appCalls + (await calls()).length
+
+    // Actual preference editor in a new document, with synthetic native Catalog
+    // records for exactly the same manufacturers as the built-in rules.
+    const prefEntry = new URL('/tools/part-number-routing/workbench.html', base)
+    prefEntry.searchParams.set('route', '/tools/settings?section=manufacturer-preferences')
+    await page.goto(prefEntry.href, { waitUntil: 'domcontentloaded' })
+    const preferences = page.getByTestId('manufacturer-preferences')
+    await preferences.waitFor()
+    await page.evaluate(async () => {
+      const invoke = window.__TAURI_INTERNALS__.invoke
+      const generation = 77
+      const sha = 'b'.repeat(64)
+      const mount = {
+        packageId:'pref-fixture', version:'v1', sourceId:'pref-fixture', usage:'selection',
+        enabled:true, priority:0, origin:'external', archiveSha256:sha,
+        generatedAt:'2025-04-02T08:00:00Z', partCount:3
+      }
+      const record = (mfr, schemaKey, series, specs) => ({
+        partKey:mfr + ':SYNTHETIC-PREFERENCE', packageId:mount.packageId, version:mount.version,
+        archiveSha256:sha, usage:mount.usage, origin:mount.origin,
+        record:{mfr, mpn:'SYNTHETIC-PREFERENCE', schemaKey, status:'verified',
+          series, seriesName:series.toUpperCase(), packageCode:'0603', specs}
+      })
+      const parts = [
+        record('cctc','mlcc','tcc',{capacitanceF:1e-7, dielectric:'X7R', ratedVoltageV:50, tolerancePercent:10}),
+        record('giantohm','resistor','gr',{resistanceOhm:100, tolerancePercent:1, ratedPowerW:0.1}),
+        record('scientic','inductor','skfb',{inductanceH:1e-6, dcrOhm:0.1})
+      ]
+      window.__TAURI_INTERNALS__.invoke = async (cmd,args) => {
+        if (cmd === 'catalog_local_summary') return { protocolVersion:'derate.catalog/1.0',
+          generation, snapshotKey:'pref-fixture', mounts:[mount], history:[],
+          counts:{verified:3,draft:0,tombstone:0} }
+        if (cmd === 'catalog_local_parts') return {generation, offset:args.offset, total:parts.length,
+          parts:parts.slice(args.offset,args.offset + args.limit)}
+        if (cmd === 'catalog_local_hold') return 'pref-fixture-hold'
+        if (cmd === 'catalog_local_release') return null
+        return invoke(cmd,args)
+      }
+      await (await import('/src/features/catalog/index.ts')).getCatalogApplication().loadFacts(true)
+    })
+    const rule = preferences.getByTestId('manufacturer-preference-mlcc-rules-cctc')
+    const catalog = preferences.getByTestId('manufacturer-preference-mlcc-catalog-cctc')
+    const resistor = preferences.getByTestId('manufacturer-preference-resistor-catalog-giantohm')
+    const inductor = preferences.getByTestId('manufacturer-preference-inductor-catalog-scientic')
+    for (const option of [rule,catalog,resistor,inductor]) await option.waitFor()
+    const config = () => page.evaluate(async () => {
+      const store = (await import('/src/features/settings/desktopSettings.ts')).useDesktopSettingsStoreWithOut()
+      return { revision:store.recommendationRevision, config:JSON.parse(JSON.stringify(store.recommendationConfig)),
+        raw:localStorage.getItem('tool-auto-recommendation-preferences:v3') }
+    })
+    const original = await config()
+    const chooseMode = (option, selected) => option.locator('.el-radio').filter({hasText:selected?'自定义系列':'使用默认：全部纳入'}).click()
+    const save = preferences.getByRole('button',{name:'保存并应用',exact:true})
+    const dirty = preferences.getByTestId('recommendation-dirty')
+    await chooseMode(rule,true)
+    await rule.locator('.el-checkbox').filter({hasText:'TCC'}).first().click()
+    await rule.locator('.el-checkbox').filter({hasText:'X7R'}).click()
+    await save.click()
+    await dirty.waitFor({state:'hidden'})
+    const rulesSaved = await config()
+    assert.equal(rulesSaved.revision,original.revision + 1)
+    const ruleKey = '["mlcc","rules","cctc"]'
+    const catalogKey = '["mlcc","catalog","cctc"]'
+    assert.equal(rulesSaved.config.mlcc[ruleKey].mode,'selected')
+    assert.equal(rulesSaved.config.mlcc[ruleKey].seriesKeys.length,1)
+    assert.deepEqual(Object.values(rulesSaved.config.mlcc[ruleKey].seriesDielectricKeys),[['X7R']])
+    assert.equal(rulesSaved.config.mlcc[catalogKey],undefined)
+    assert.equal(await catalog.locator('input[value="all"]').isChecked(),true)
+    assert.equal(await resistor.locator('input[value="all"]').isChecked(),true)
+
+    await chooseMode(catalog,true)
+    await catalog.locator('.el-checkbox').filter({hasText:'TCC'}).first().click()
+    await catalog.locator('.el-checkbox').filter({hasText:'X7R'}).click()
+    await save.click()
+    await dirty.waitFor({state:'hidden'})
+    const both = await config()
+    assert.equal(both.revision,rulesSaved.revision + 1)
+    assert.deepEqual(both.config.mlcc[ruleKey],rulesSaved.config.mlcc[ruleKey])
+    assert.equal(both.config.mlcc[catalogKey].mode,'selected')
+    assert.notDeepEqual(both.config.mlcc[catalogKey].seriesKeys,both.config.mlcc[ruleKey].seriesKeys)
+
+    // Another manufacturer: reversible empty edit is not a dirty draft. Saving
+    // a real empty restriction and resetting to default deletes that key.
+    await chooseMode(resistor,true)
+    await dirty.waitFor()
+    await chooseMode(resistor,false)
+    await dirty.waitFor({state:'hidden'})
+    assert.equal(await save.isDisabled(),true)
+    assert.equal((await config()).revision,both.revision)
+    await chooseMode(resistor,true)
+    await save.click()
+    await dirty.waitFor({state:'hidden'})
+    const resistorKey = '["resistor","catalog","giantohm"]'
+    const restricted = await config()
+    assert.equal(restricted.config.resistor[resistorKey].mode,'selected')
+    assert.equal(restricted.revision,both.revision + 1)
+    await chooseMode(resistor,false)
+    await save.click()
+    await dirty.waitFor({state:'hidden'})
+    const cleared = await config()
+    assert.equal(cleared.config.resistor[resistorKey],undefined)
+    assert.equal(cleared.revision,restricted.revision + 1)
+    assert.deepEqual(cleared.config.mlcc,both.config.mlcc)
+
+    // Equivalent external storage ordering plus a default residue cannot cause
+    // a false conflict/revision or an implicit write.
+    await page.evaluate(({config}) => {
+      const mlcc = Object.fromEntries(Object.entries(config.mlcc).reverse())
+      mlcc['["mlcc","bundled","cctc"]'] = {mode:'all',seriesKeys:[],seriesDielectricKeys:{unused:[]}}
+      const key = 'tool-auto-recommendation-preferences:v3'
+      window.dispatchEvent(new StorageEvent('storage',{key,newValue:JSON.stringify({
+        schemaVersion:3,config:{resistor:config.resistor,mlcc,inductor:config.inductor}
+      })}))
+    },cleared)
+    const equivalent = await config()
+    assert.deepEqual(equivalent,cleared)
+    assert.equal(await preferences.getByTestId('recommendation-conflict').count(),0)
+    assert.equal(await dirty.count(),0)
+    assert.equal(await save.isDisabled(),true)
+    await page.getByRole('button',{name:'物料选型',exact:true}).click()
+    await page.waitForFunction(() => location.pathname === '/tools/part-number/selector')
+    assert.equal(await page.getByRole('dialog',{name:'离开全局设置？',exact:true}).count(),0)
+    receipt.preference = { revisionDelta:cleared.revision-original.revision, ruleKey, catalogKey,
+      deletedKey:resistorKey, equivalentRevision:equivalent.revision }
+    checked('preference-source-isolation-equivalent-draft-and-default-deletion')
     assert.deepEqual(egress, [])
     assert.deepEqual(errors, [])
-    assert.equal(receipt.cases.length, 8)
+    assert.equal(receipt.cases.length, 10)
     receipt.verdict = 'PASS'
     receipt.externalRequests = egress
     receipt.pageErrors = errors

@@ -174,7 +174,8 @@ export function assessCandidatePool(
   captured: PreferenceCapture,
   allowDraft: boolean,
   signal: { readonly aborted: boolean },
-  select?: (row: BusinessDecision) => void
+  select?: (row: BusinessDecision) => void,
+  sourceIdentity?: string | null
 ): PoolJudgment {
   const incomplete = { state: 'pending', reason: 'incomplete' } as const
   if (
@@ -184,6 +185,7 @@ export function assessCandidatePool(
     pool.availableCount < 0
   )
     return incomplete
+  if (sourceIdentity === null) return { state: 'pending', reason: 'source-review-required' }
   let offset = 0
   function* permitted() {
     while (offset < pool.availableCount) {
@@ -193,15 +195,26 @@ export function assessCandidatePool(
       if (!page.length || page.length > limit) return
       for (const row of page) {
         if (signal.aborted) return
+        if (
+          sourceIdentity !== undefined &&
+          (row.fact.identity !== sourceIdentity || !row.eligibleForVerifiedSelection)
+        )
+          continue
         if (recommendationForDecision(captured, row).allowed) yield row
       }
       offset += page.length
     }
   }
   let winner: BusinessDecision | undefined
-  const result = judgePermitted(permitted(), request, new Set(preferred), allowDraft, (row) => {
-    winner = row
-  })
+  const result = judgePermitted(
+    permitted(),
+    request,
+    new Set(preferred),
+    allowDraft && sourceIdentity === undefined,
+    (row) => {
+      winner = row
+    }
+  )
   if (signal.aborted) return { state: 'pending', reason: 'cancelled' }
   if (offset !== pool.availableCount) return incomplete
   if (winner) select?.(winner)

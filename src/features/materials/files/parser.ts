@@ -6,7 +6,7 @@ import {
   type ExportedTable,
   type ImportedSheet
 } from './contract'
-import { inferBomHeader } from './bom-columns'
+import { inferBomHeader, inspectBomHeader } from './bom-columns'
 import { rejectLegacyXls, type SpreadsheetFileFormat } from '@/shared/spreadsheet'
 
 export { FILE_LIMITS } from './contract'
@@ -72,45 +72,116 @@ function decodeText(bytes: Uint8Array, selected?: ImportLayout['encoding']): str
   }
   throw new Error('file-encoding-invalid')
 }
-/** Strict quoted delimited text without formula execution or value coercion. */
-function delimited(text: string, separator: string): { fields: string[]; line: number }[] {
-  const rows: { fields: string[]; line: number }[] = []
+type DelimitedRow = { fields: string[]; line: number }
+type ProbedRow = DelimitedRow & { width: number; nonEmpty: boolean }
+type Histogram = Map<number, number>
+type DelimitedFailure =
+  | 'file-delimited-invalid'
+  | 'file-text-limit'
+  | 'file-shape-limit:rows'
+  | 'file-shape-limit:columns'
+  | 'file-shape-limit:cells'
+  | 'file-header-invalid'
+  | 'file-header-ambiguous'
+
+const formulaLike = /^[\s\u0000-\u001f]*[=+\-@]/
+function legalDelimitedText(value: string, length: number): boolean {
+  // The exporter adds exactly one literal apostrophe to prevent spreadsheet formula execution.
+  // Keep the apostrophe in the imported data; only that recognized prefix may exceed the
+  // original UTF-16 text budget by one code unit. Ordinary long text remains rejected.
+  return (
+    length <= FILE_LIMITS.text ||
+    (length === FILE_LIMITS.text + 1 && value.startsWith("'") && formulaLike.test(value.slice(1)))
+  )
+}
+function bump(histogram: Histogram, width: number, delta = 1) {
+  const count = (histogram.get(width) ?? 0) + delta
+  if (count) histogram.set(width, count)
+  else histogram.delete(width)
+}
+
+/** One quoted-text grammar. A probe saves only the first 16 rows and width evidence;
+ * the selected candidate alone is materialized. Its resource failures are retained,
+ * not thrown out of the independent delimiter scan. */
+function scanDelimited(text: string, separator: string, probe: boolean, headerRow?: number) {
+  const rows: ProbedRow[] = []
+  const widths: Histogram = new Map()
+  const fromExplicit: Histogram = new Map()
+  let explicitHeader: ProbedRow | undefined
+  let error: DelimitedFailure | undefined
+  let quoteValid = true
   let physical = 1,
-    start = 1
-  let row: string[] = []
-  let value = ''
-  let quoted = false
-  let closed = false
-  let maxColumns = 0
-  function cell() {
-    row.push(checkText(value))
-    value = ''
+    start = 1,
+    rowCount = 0,
+    maxColumns = 0
+  let row: string[] = [],
+    columns = 0,
+    rowNonEmpty = false
+  let value = '',
+    length = 0,
+    truncatedNonEmpty = false,
+    quoted = false,
     closed = false
-    if (row.length > FILE_LIMITS.columns) throw new Error('file-shape-limit')
+  const captureRow = () => !probe || rowCount < 16 || start === headerRow
+  function fail(reason: DelimitedFailure) {
+    if (!probe) throw new Error(reason)
+    error ??= reason
+    if (reason === 'file-delimited-invalid') quoteValid = false
+  }
+  function append(ch: string) {
+    length++
+    if (length <= FILE_LIMITS.text + 1) value += ch
+    else {
+      if (/\S/.test(ch)) truncatedNonEmpty = true
+      fail('file-text-limit')
+    }
+  }
+  function cell() {
+    if (!legalDelimitedText(value, length)) fail('file-text-limit')
+    rowNonEmpty ||= value.trim() !== '' || truncatedNonEmpty
+    columns++
+    if (columns > FILE_LIMITS.columns) fail('file-shape-limit:columns')
+    if (captureRow() && columns <= FILE_LIMITS.columns) row.push(value)
+    value = ''
+    length = 0
+    closed = false
+    truncatedNonEmpty = false
   }
   function line() {
     cell()
-    rows.push({ fields: row, line: start })
-    maxColumns = Math.max(maxColumns, row.length)
-    checkShape(rows.length, maxColumns)
+    const entry = { fields: row, line: start, width: columns, nonEmpty: rowNonEmpty }
+    if (probe && rowNonEmpty) {
+      bump(widths, columns)
+      if (explicitHeader || start === headerRow) bump(fromExplicit, columns)
+    }
+    if (captureRow()) {
+      if (start === headerRow) explicitHeader = entry
+      if (!probe || rowCount < 16) rows.push(entry)
+    }
+    rowCount++
+    maxColumns = Math.max(maxColumns, columns)
+    if (rowCount > FILE_LIMITS.rows) fail('file-shape-limit:rows')
+    if (rowCount * maxColumns > FILE_LIMITS.cells) fail('file-shape-limit:cells')
     row = []
+    columns = 0
+    rowNonEmpty = false
   }
   for (let i = 0; i < text.length; i++) {
     const ch = text[i]
     if (quoted) {
       if (ch === '"') {
         if (text[i + 1] === '"') {
-          value += '"'
+          append('"')
           i++
         } else {
           quoted = false
           closed = true
         }
       } else {
-        value += ch
+        append(ch)
         if (ch === '\n' || (ch === '\r' && text[i + 1] !== '\n')) physical++
       }
-    } else if (ch === '"' && !value && !closed) {
+    } else if (ch === '"' && length === 0 && !closed) {
       quoted = true
     } else if (ch === separator) {
       cell()
@@ -119,69 +190,102 @@ function delimited(text: string, separator: string): { fields: string[]; line: n
       line()
       start = ++physical
     } else {
-      if (closed || ch === '"') throw new Error('file-delimited-invalid')
-      value += ch
+      if (closed || ch === '"') {
+        fail('file-delimited-invalid')
+        // Broken quote grammar cannot reliably locate subsequent physical records.
+        // Preserve already observed layout evidence, including this partial record.
+        break
+      }
+      append(ch)
     }
-    if (value.length > FILE_LIMITS.text) throw new Error('file-text-limit')
   }
-  if (quoted) throw new Error('file-delimited-invalid')
-  if (value || row.length || closed) line()
-  return rows
+  if (quoted) fail('file-delimited-invalid')
+  if (length || columns || closed || quoted) line()
+  return { rows, widths, fromExplicit, explicitHeader, error, maxColumns, quoteValid }
 }
+
+function delimited(text: string, separator: string): DelimitedRow[] {
+  return scanDelimited(text, separator, false).rows
+}
+
 function inferDelimiter(
   text: string,
-  fallback: ',' | ';' | '\t'
-): { fields: string[]; line: number }[] {
-  type Candidate = {
-    rows: { fields: string[]; line: number }[]
-    headerCols: number
-    consistentFromHeader: boolean
-    consistentAll: boolean
-    matchRatio: number
-  }
-  const candidates: Candidate[] = []
-  for (const separator of [',', ';', '\t'] as const) {
-    try {
-      const rows = delimited(text, separator)
-      const nonEmpty = rows.filter((row) => row.fields.some((cell) => cell.trim() !== ''))
-      if (!nonEmpty.some((row) => row.fields.length > 1)) continue
-      const headerIdx = inferBomHeader(rows.slice(0, 16).map((row) => row.fields))
-      const headerCols = rows[headerIdx]?.fields.length ?? 0
-      const bodyFromHeader = rows
-        .slice(headerIdx)
-        .filter((row) => row.fields.some((cell) => cell.trim() !== ''))
-      const matchedFromHeader =
-        headerCols > 1 ? bodyFromHeader.filter((row) => row.fields.length === headerCols).length : 0
-      const matchedAll =
-        headerCols > 1 ? nonEmpty.filter((row) => row.fields.length === headerCols).length : 0
-      candidates.push({
-        rows,
-        headerCols,
-        consistentFromHeader:
-          headerCols > 1 &&
-          bodyFromHeader.length > 0 &&
-          matchedFromHeader === bodyFromHeader.length,
-        consistentAll: headerCols > 1 && nonEmpty.length > 0 && matchedAll === nonEmpty.length,
-        matchRatio: nonEmpty.length ? matchedAll / nonEmpty.length : 0
-      })
-    } catch (reason) {
-      if (!(reason instanceof Error) || reason.message !== 'file-delimited-invalid') throw reason
+  fallback: ',' | ';' | '\t',
+  headerRow?: number
+): DelimitedRow[] {
+  const candidates = ([',', ';', '\t'] as const).map((separator) => {
+    const scan = scanDelimited(text, separator, true, headerRow)
+    const inferred = inspectBomHeader(scan.rows.map((row) => row.fields))
+    const header = headerRow === undefined ? scan.rows[inferred.index] : scan.explicitHeader
+    // An invalid explicit header must not remove evidence for the actual separator.
+    const evidence = header ?? scan.rows[inferred.index]
+    const headerCols = evidence?.width ?? 0
+    let error = scan.error
+    if (headerRow !== undefined && !header) error ??= 'file-header-invalid'
+    else if (headerRow === undefined && inferred.ambiguous) error ??= 'file-header-ambiguous'
+    const body = headerRow !== undefined && header ? scan.fromExplicit : new Map(scan.widths)
+    if (headerRow === undefined || !header) {
+      for (const row of scan.rows.slice(0, inferred.index)) {
+        if (row.nonEmpty) bump(body, row.width, -1)
+      }
     }
+    const count = (histogram: Histogram) => [...histogram.values()].reduce((sum, n) => sum + n, 0)
+    const all = count(scan.widths),
+      after = count(body)
+    return {
+      separator,
+      error,
+      quoteValid: scan.quoteValid,
+      hasExplicitHeader: Boolean(scan.explicitHeader),
+      maxColumns: scan.maxColumns,
+      headerCols,
+      known:
+        headerRow !== undefined && header
+          ? inspectBomHeader([header.fields]).known
+          : inferred.known,
+      consistentFromHeader: headerCols > 1 && after > 0 && body.get(headerCols) === after,
+      consistentAll: headerCols > 1 && all > 0 && scan.widths.get(headerCols) === all,
+      matchRatio: all ? (scan.widths.get(headerCols) ?? 0) / all : 0,
+      repeatedMulti: [...scan.widths].some(
+        ([width, count]) => width > 1 && count > 1 && count >= all - 1
+      )
+    }
+  })
+  if (headerRow !== undefined && candidates.every((candidate) => !candidate.hasExplicitHeader))
+    throw new Error('file-header-invalid')
+  const multi = candidates.filter((candidate) => candidate.maxColumns > 1)
+  const headed = multi.filter((candidate) => candidate.headerCols > 1)
+  const preferredSingle = candidates.find(
+    (candidate) => candidate.separator === fallback && candidate.maxColumns <= 1 && !candidate.error
+  )
+  // A recognized single-column header followed only by incidental punctuation is not
+  // multi-column evidence. An unrecognized title, however, cannot hide a failed
+  // wider table: retain evidence of actual excessive width or repeated multi-column rows.
+  const failedWide = multi.filter(
+    (c) => c.error && (c.maxColumns > FILE_LIMITS.columns || c.repeatedMulti)
+  )
+  if (!headed.length && preferredSingle && (preferredSingle.known > 0 || !failedWide.length))
+    return delimited(text, fallback)
+  let pool = headed.length ? headed : preferredSingle && failedWide.length ? failedWide : multi
+  if (!pool.length) return delimited(text, fallback)
+  const narrow = (predicate: (c: (typeof pool)[number]) => boolean) => {
+    const matching = pool.filter(predicate)
+    if (matching.length) pool = matching
   }
-  if (candidates.length === 0) return delimited(text, fallback)
-  if (candidates.length === 1) return candidates[0].rows
-
-  const pickUnique = (pool: Candidate[]): Candidate[] => (pool.length ? pool : candidates)
-  const withHeader = pickUnique(candidates.filter((c) => c.headerCols > 1))
-  const consistent = pickUnique(withHeader.filter((c) => c.consistentFromHeader))
-  const fullyConsistent = consistent.filter((c) => c.consistentAll)
-  const pool = fullyConsistent.length ? fullyConsistent : consistent
-  if (pool.length === 1) return pool[0].rows
-
+  // A recognized multi-field BOM header is stronger evidence than an incidental
+  // separator producing rows of coincidentally equal width.
+  narrow((c) => c.known >= 2)
+  narrow((c) => c.consistentFromHeader)
+  narrow((c) => c.consistentAll)
   const bestRatio = Math.max(...pool.map((c) => c.matchRatio))
-  const tied = pool.filter((c) => Math.abs(c.matchRatio - bestRatio) < 1e-9)
-  if (tied.length === 1) return tied[0].rows
-  throw new Error('file-delimiter-ambiguous')
+  narrow((c) => Math.abs(c.matchRatio - bestRatio) < 1e-9)
+  const mostKnown = Math.max(...pool.map((c) => c.known))
+  narrow((c) => c.known === mostKnown)
+  // Valid quote grammar is independent evidence when otherwise equally plausible.
+  narrow((c) => c.quoteValid)
+  if (pool.length !== 1) throw new Error('file-delimiter-ambiguous')
+  if (pool[0].error) throw new Error(pool[0].error)
+  return delimited(text, pool[0].separator)
 }
 
 export async function parseImport(
@@ -196,12 +300,17 @@ export async function parseImport(
     return readWorkbook(bytes, layout)
   }
   if (format !== 'csv' && format !== 'tsv') throw new Error('file-format-unsupported')
+  if (
+    layout.headerRow !== undefined &&
+    (!Number.isSafeInteger(layout.headerRow) || layout.headerRow < 1)
+  )
+    throw new Error('file-header-invalid')
   const text = decodeText(bytes, layout.encoding)
   const fallback = format === 'csv' ? ',' : '\t'
   const data =
     layout.separator || format === 'tsv'
       ? delimited(text, layout.separator ?? fallback)
-      : inferDelimiter(text, fallback)
+      : inferDelimiter(text, fallback, layout.headerRow)
   const columnCount = data.reduce((max, row) => Math.max(max, row.fields.length), 0)
   checkShape(data.length, columnCount)
   const index =
@@ -233,12 +342,18 @@ export async function exportTable(
 ): Promise<ExportedTable> {
   checkShape(rows.length + 1, header.length)
   if (rows.some((row) => row.length !== header.length)) throw new Error('file-columns-invalid')
-  const data = [header, ...rows].map((row) => row.map(checkText))
   if (format === 'xlsx') {
+    const data = [header, ...rows].map((row) => row.map(checkText))
     const { writeWorkbook } = await import('./xlsx-codec')
     return writeWorkbook(data)
   }
   if (format !== 'csv' && format !== 'tsv') throw new Error('file-format-unsupported')
+  const data = [header, ...rows].map((row) =>
+    row.map((value) => {
+      if (!legalDelimitedText(value, value.length)) throw new Error('file-text-limit')
+      return value
+    })
+  )
   let escaped = false
   const separator = format === 'csv' ? ',' : '\t'
   const text =
@@ -247,7 +362,7 @@ export async function exportTable(
       .map((row) =>
         row
           .map((value) => {
-            if (/^[\s\u0000-\u001f]*[=+\-@]/.test(value)) {
+            if (formulaLike.test(value)) {
               value = "'" + value
               escaped = true
             }

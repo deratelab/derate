@@ -26,8 +26,11 @@ import {
 } from '@/features/calculator/presentation/e-series'
 import { formatPower } from '@/features/calculator/presentation/common'
 import { changeDraftUnit } from './changeDraftUnit'
-import { numOrRaw } from './formPreset'
-import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
+import { numOrRaw, readFormPreset, reportPresetSave } from './formPreset'
+import {
+  classifyNumber,
+  finiteScaledNumber
+} from '@/features/calculator/presentation/numeric-draft'
 import {
   evaluateBuckSelection,
   evaluateBoostSelection,
@@ -38,10 +41,7 @@ import {
   formatFeedbackDeviation,
   selectionGroups
 } from '@/features/calculator/presentation/selection-display'
-import {
-  calcPresetErrorMessage,
-  resolveCalcPresetNamespace
-} from '@/features/calculator/calcPreset'
+import { resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
   consumeCalculatorSnapshot,
@@ -270,9 +270,8 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
       (key in converterParts ? converterParts[key as ConverterPartKey].label : key)
     if (classifyNumber(raw) !== 'complete')
       throw Error(t('calculator.enter-a-complete-number-for') + label)
-    const n = Number(raw)
-    const value = n * (scales[key] ?? 1)
-    if (!Number.isFinite(value) || (n !== 0 && value === 0) || (allowZero ? value < 0 : value <= 0))
+    const value = finiteScaledNumber(Number(raw), scales[key] ?? 1)
+    if (value === null || (allowZero ? value < 0 : value <= 0))
       throw Error(
         label +
           (allowZero
@@ -338,8 +337,8 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
     if (key === 'rt' || key === 'rb' || key === 'vref' || key === 'vout') updatePair()
   }
 
-  function changeScale(key: string, nextScale: number) {
-    changeDraftUnit(drafts, scales, key, nextScale)
+  function changeScale(key: string, select: HTMLSelectElement) {
+    changeDraftUnit(drafts, scales, key, select)
   }
 
   function setLink(enabled: boolean) {
@@ -420,45 +419,24 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
 
   function savePreset() {
     const result = writePreset()
-    if (result.ok) {
-      ElMessage.success(t('calculator.operating-conditions-and-ripple-targets-saved'))
-      return
-    }
-    if (result.reason === 'invalid') {
+    if (!result.ok && result.reason === 'invalid') {
       ElMessage.error(
         t('calculator.operating-conditions-or-ripple-targets-contain-incomplete-or-invalid-values')
       )
       return
     }
-    const detail =
-      result.reason === 'storage'
-        ? calcPresetErrorMessage(result.error)
-        : t('calculator.incomplete-parameter-data')
-    ElMessage.error(t('calculator.could-not-save-preset') + detail)
+    reportPresetSave(result, t('calculator.operating-conditions-and-ripple-targets-saved'), {
+      serialize: t('calculator.incomplete-parameter-data')
+    })
   }
   function restorePreset() {
-    const result = readPreset()
-    if (!result.ok) {
-      if (result.reason === 'empty') {
-        ElMessage.info(t('calculator.no-saved-preset'))
-      } else if (result.reason === 'storage') {
-        ElMessage.error(
-          t('calculator.could-not-read-preset') + calcPresetErrorMessage(result.error)
-        )
-      } else {
-        ElMessage.error(t('calculator.the-preset-is-invalid-for-this-tool-current-inputs-were'))
-      }
-      return
-    }
-    resetSession(result.payload.values, result.payload.unitScales)
+    const payload = readFormPreset(readPreset())
+    if (!payload) return
+    resetSession(payload.values, payload.unitScales)
     persistDesignDraft()
     ElMessage.success(
       t('calculator.operating-conditions-and-ripple-targets-restored-parts-reset-to-session')
     )
-  }
-
-  function errorText(error: unknown) {
-    return calculatorError(error)
   }
 
   function readConditions() {
@@ -491,7 +469,7 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
         error: ''
       }
     } catch (error) {
-      return { parts: null, error: errorText(error) }
+      return { parts: null, error: calculatorError(error) }
     }
   })
 
@@ -604,7 +582,7 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
         }
       }
     } catch (error) {
-      return { error: errorText(error), data: null }
+      return { error: calculatorError(error), data: null }
     }
   })
 

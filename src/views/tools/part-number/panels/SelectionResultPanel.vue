@@ -12,7 +12,7 @@ import { computed } from 'vue'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, CopyDocument } from '@element-plus/icons-vue'
-import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
+import { copyMaterialField } from './materialCopy'
 import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
 import { dcrWarningText, selectionTone } from './businessCandidateDisplay'
 import { comparisonMatchState, inductorDcrWarning } from '@/domain/part-number'
@@ -111,16 +111,6 @@ async function handleClear(): Promise<void> {
   } catch {
     // 用户取消
   }
-}
-
-async function copyCellText(text: string, label: string): Promise<void> {
-  if (!text) return
-  const outcome = await writeTextToClipboard(text)
-  if (outcome.ok) {
-    ElMessage.success(t('materials.copied-selection-field', { label: String(label) }))
-    return
-  }
-  ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
 }
 
 function onExportCommand(command: string | number | object): void {
@@ -345,7 +335,7 @@ function isHistory(index: number): boolean {
               "
               :title="t('materials.copy-full-part-number')"
               @click.stop="
-                copyCellText(cellValue($index, 'partNumber'), t('materials.part-number'))
+                copyMaterialField(cellValue($index, 'partNumber'), 'materials.part-number')
               "
             >
               <el-icon class="pn-copy-icon" aria-hidden="true"><CopyDocument /></el-icon>
@@ -390,7 +380,7 @@ function isHistory(index: number): boolean {
               "
               :title="t('materials.copy-full-original-description')"
               @click.stop="
-                copyCellText(cellValue($index, 'raw'), t('materials.original-description'))
+                copyMaterialField(cellValue($index, 'raw'), 'materials.original-description')
               "
             >
               <el-icon class="pn-copy-icon" aria-hidden="true"><CopyDocument /></el-icon>

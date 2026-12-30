@@ -83,7 +83,7 @@
   {
     "caseId": "text-source-pn-field-source-diff",
     "source": "tests/part-number/input/input-understanding.spec.ts",
-    "note": "描述值优先于来源 PN：显式字段保留描述值，差异记录诊断，仅缺省字段补缺",
+    "note": "描述值优先于来源 PN：显式字段保留描述值，冲突来源不补缺",
     "input": "GR0603F10KT5G00 1kΩ 1206 ±5%",
     "options": {
       "factSet": "searchMixed"
@@ -96,8 +96,7 @@
           "coreValue": 1000,
           "package": "1206",
           "capability": {
-            "tolerance": "±5%",
-            "power": 0.1
+            "tolerance": "±5%"
           }
         },
         "blocked": false,
@@ -113,14 +112,11 @@
           {
             "field": "tolerance",
             "source": "description"
-          },
-          {
-            "field": "power",
-            "source": "pn-fallback",
-            "partNumber": "GR0603F10KT5G00"
           }
         ]
       },
+      "absentRequestCapabilityFields": ["power"],
+      "originsAllFromDescription": true,
       "diagnosticsContaining": [
         {
           "kind": "FIELD_SOURCE_DIFF",

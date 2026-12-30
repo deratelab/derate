@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { previewBomColumns, validateBomOverrides } from '@/features/materials/files/bom-columns'
 import ExcelJS from 'virtual:derate-workbook'
 import { readFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { workbookFromXml, readWorkbookXml } from '../../fixtures/materials/workbook-fixture'
 import { parseImport, exportTable, FILE_LIMITS } from '@/features/materials/files/parser'
 import { encodeFileFrame, decodeFileFrame } from '@/infrastructure/material-files/frame'
@@ -75,6 +76,76 @@ describe('real bounded file codecs', () => {
     new DataView(malformed.buffer).setUint32(4, 0xffffffff, true)
     expect(() => decodeFileFrame(malformed.buffer)).toThrow('file-frame-limit')
   })
+  it('admits exactly 25,165,824 payload bytes through real CSV codecs and frame, rejects the next byte', async () => {
+    // Independent public boundary, not derived from either implementation.
+    const limit = 25_165_824
+    const regular = 'a'.repeat(8188)
+    const available = limit - 10 // UTF-8 BOM + quoted Notes header.
+    const fullRows = Math.floor(available / 8192)
+    const last = 'b'.repeat(available % 8192 - 4)
+    const rows = [...Array.from({ length: fullRows }, () => [regular]), [last]]
+    const exported = await exportTable(['Notes'], rows, 'csv')
+    expect(exported.bytes.byteLength).toBe(limit)
+    expect(createHash('sha256').update(exported.bytes).digest('hex')).toBe(
+      '54a1f248fd413bfc17f594ed7fb640841f8fc71f020824964a4736cfcc312e72'
+    )
+    const parsed = await parseImport(exported.bytes, 'csv', { separator: ',', headerRow: 1 })
+    expect(parsed.header).toEqual(['Notes'])
+    expect(parsed.rows).toHaveLength(rows.length)
+    expect(parsed.rows[0].cells[0].rawValue).toBe(regular)
+    expect(parsed.rows.at(-1)?.cells[0].rawValue).toBe(last)
+
+    const frame = encodeFileFrame({ name: 'boundary.csv' }, exported.bytes)
+    const decoded = decodeFileFrame(frame.buffer)
+    expect(decoded.metadata).toEqual({ name: 'boundary.csv' })
+    expect(decoded.bytes.byteLength).toBe(limit)
+    // Verify every byte, without a 24 MiB per-byte assertion amplification.
+    expect(createHash('sha256').update(decoded.bytes).digest('hex')).toBe(
+      createHash('sha256').update(exported.bytes).digest('hex')
+    )
+
+    const over = new Uint8Array(limit + 1)
+    over.set(exported.bytes.subarray(0, limit - 1))
+    over.set([98, 34], limit - 1)
+    await expect(parseImport(over, 'csv', { separator: ',', headerRow: 1 })).rejects.toThrow('file-limit')
+    await expect(exportTable(['Notes'], [...rows.slice(0, -1), [last + 'b']], 'csv')).rejects.toThrow('file-limit')
+    expect(() => encodeFileFrame({ name: 'boundary.csv' }, over)).toThrow('file-frame-limit')
+    const oversizedFrame = new Uint8Array(frame.byteLength + 1)
+    oversizedFrame.set(frame)
+    expect(() => decodeFileFrame(oversizedFrame.buffer)).toThrow('file-frame-limit')
+  }, 20_000)
+
+  it('keeps metadata bytes and malformed frame limits independent of the file payload', () => {
+    const encoder = new TextEncoder()
+    const metadata = { name: 'a'.repeat(8192 - encoder.encode(JSON.stringify({ name: '' })).length) }
+    const frame = encodeFileFrame(metadata, Uint8Array.of(42))
+    expect(new DataView(frame.buffer).getUint32(4, true)).toBe(8192)
+    expect(decodeFileFrame(frame.buffer)).toEqual({ metadata, bytes: Uint8Array.of(42) })
+    expect(() => encodeFileFrame({ name: metadata.name + 'a' }, Uint8Array.of(42))).toThrow('file-frame-limit')
+    const tooMuchMeta = new Uint8Array(8 + 8193)
+    tooMuchMeta.set([80, 66, 70, 49])
+    new DataView(tooMuchMeta.buffer).setUint32(4, 8193, true)
+    expect(() => decodeFileFrame(tooMuchMeta.buffer)).toThrow('file-frame-limit')
+
+    const raw = (json: string) => {
+      const meta = encoder.encode(json)
+      const bytes = new Uint8Array(8 + meta.length)
+      bytes.set([80, 66, 70, 49])
+      new DataView(bytes.buffer).setUint32(4, meta.length, true)
+      bytes.set(meta, 8)
+      return bytes
+    }
+    expect(() => decodeFileFrame(raw('{').buffer)).toThrow()
+    for (const invalid of ['[]', 'null', '42']) {
+      expect(() => decodeFileFrame(raw(invalid).buffer)).toThrow('file-metadata-invalid')
+    }
+    expect(() => decodeFileFrame(frame.slice(0, 7).buffer)).toThrow('file-frame-invalid')
+    const badMagic = frame.slice()
+    badMagic[0] = 0
+    expect(() => decodeFileFrame(badMagic.buffer)).toThrow('file-frame-invalid')
+    expect(() => decodeFileFrame(frame.slice(0, -2).buffer)).toThrow('file-frame-limit')
+  })
+
   it('retains first-sheet row/column positions, duplicates, blanks and typed workbook display', async () => {
     const fixture = workbookFromXml(
       'C3:I6',
@@ -257,8 +328,8 @@ describe('real bounded file codecs', () => {
     for (const invalid of ['"unterminated', '"closed"junk', 'a"b'])
       await expect(parse(invalid)).rejects.toThrow('file-delimited-invalid')
     await expect(parse('h\n' + 'a'.repeat(FILE_LIMITS.text + 1))).rejects.toThrow('file-text-limit')
-    await expect(parse(Array(258).join(','))).rejects.toThrow('file-shape-limit')
-    await expect(parse('h\n' + 'a\n'.repeat(FILE_LIMITS.rows))).rejects.toThrow('file-shape-limit')
+    await expect(parse(Array(258).join(','))).rejects.toThrow('file-shape-limit:columns')
+    await expect(parse('h\n' + 'a\n'.repeat(FILE_LIMITS.rows))).rejects.toThrow('file-shape-limit:rows')
     await expect(parseImport(new Uint8Array([0xff]), 'csv')).rejects.toThrow()
   })
 })
@@ -349,4 +420,12 @@ describe('portable import layout', () => {
     expect(sheet.rows[0].cells.map(cell => cell.rawValue)).toEqual(['A', 'B'])
   })
 
+})
+
+
+it('allows duplicate descriptive notes while marking assembly columns explicitly', async () => {
+  const sheet = await parseImport(new TextEncoder().encode('MPN,Notes,Remark,Fitted,DNP,Comment\nA,first,second,yes,no,OK'), 'csv')
+  expect(previewBomColumns(sheet).map(column => column.role)).toEqual(['manufacturerPartNumber','remark','remark','assemblyInclude','assemblyExclude','remark'])
+  expect(() => validateBomOverrides(sheet, {})).not.toThrow()
+  expect(previewBomColumns(sheet)[5].requiresConfirmation).toBe(true)
 })

@@ -1,3 +1,4 @@
+import { materialOutputDiagnostic } from './materialFeedback'
 import { t } from '@/composables/useLocale'
 import { computed, ref } from 'vue'
 import type { SelectionColumnKey } from '@/features/materials/part-number/selection-columns'
@@ -40,61 +41,65 @@ export function useSelectionOutput({
     await act(async (isCurrent) => {
       await application.applyStoredVerifiedSelection(rowId)
       if (!isCurrent()) return
-      notice.value = t('materials.applied-verified-catalog-record-and-retained-source-snapshot')
+      notice.value = () =>
+        t('materials.applied-verified-catalog-record-and-retained-source-snapshot')
     })
   }
   async function removeSelection(rowId: string): Promise<void> {
     await act(async (isCurrent) => {
       await application.removeSelection(rowId)
       if (!isCurrent()) return
-      notice.value = t(
-        'materials.removed-active-selection-original-query-source-rows-and-confirmation-history'
-      )
+      notice.value = () =>
+        t('materials.removed-active-selection-original-query-source-rows-and-confirmation-history')
     })
   }
   async function clearSelections(): Promise<void> {
     await act(async (isCurrent) => {
       const result = await application.clearSelections()
       if (!isCurrent()) return
-      notice.value =
+      notice.value = () =>
         t('materials.cleared-active-selection', { removed: String(result.removed) }) +
         (result.retained
           ? t('materials.retained-verified-history', { retained: String(result.retained) })
           : '')
     })
   }
-  function warningNotice(): string {
-    const warnings = new Set(
-      document.value.rows.flatMap((row) =>
-        row.selection
-          ? [
-              dcrWarningText(
+  function warningCodes() {
+    return [
+      ...new Set(
+        document.value.rows.flatMap((row) =>
+          row.selection
+            ? [
                 inductorDcrWarning(
                   row.selection.fact.entry,
                   row.selection.fact.evidence.invalidDcr === true
                 )
-              )
-            ]
-          : []
+              ]
+            : []
+        )
       )
-    )
-    warnings.delete('')
-    return [...warnings].join('；')
+    ].filter((code): code is NonNullable<typeof code> => code !== null)
   }
   async function exportSelection(format: 'csv' | 'xlsx'): Promise<void> {
     await act(
       async (isCurrent, isSessionCurrent) => {
-        const warning = warningNotice()
+        const warnings = warningCodes()
         const matrix = businessSelectionOutput(document.value)
         const result = await files.export(matrix.headers, matrix.rows, format)
         if (!isSessionCurrent()) return
         const saved = await saveSelectionExport(`选型清单.${format}`, result.bytes)
         if (!isCurrent()) return
-        notice.value = saved
-          ? t('materials.exported', { format: String(format) })
-          : t('materials.export-canceled')
-        if (saved && warning) notice.value += '；' + warning
-        if (saved && result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
+        const diagnostics = [...result.diagnostics]
+        notice.value = () =>
+          saved
+            ? [
+                t('materials.exported', { format: String(format) }),
+                ...warnings.map(dcrWarningText),
+                ...diagnostics.map(materialOutputDiagnostic)
+              ]
+                .filter(Boolean)
+                .join(' · ')
+            : t('materials.export-canceled')
       },
       (reason) => {
         error.value = reason
@@ -104,7 +109,7 @@ export function useSelectionOutput({
   async function copySelection(): Promise<void> {
     await act(
       async (isCurrent, isSessionCurrent) => {
-        const warning = warningNotice()
+        const warnings = warningCodes()
         const matrix = businessSelectionOutput(document.value)
         if (!matrix.rows.length) return
         const result = await files.export(matrix.headers, matrix.rows, 'tsv')
@@ -112,12 +117,19 @@ export function useSelectionOutput({
         const text = new TextDecoder().decode(result.bytes).replace(/^\uFEFF/, '')
         const outcome = await writeTextToClipboard(text)
         if (!isCurrent()) return
-        if (!outcome.ok) throw new Error(`复制失败：${outcome.reason}`)
-        notice.value = t('materials.copied-selection-results-to-clipboard', {
-          length: String(matrix.rows.length)
-        })
-        if (warning) notice.value += '；' + warning
-        if (result.diagnostics.length) notice.value += '；' + result.diagnostics.join('；')
+        if (!outcome.ok) throw new Error('copy-failed')
+        const diagnostics = [...result.diagnostics]
+        const length = String(matrix.rows.length)
+        notice.value = () =>
+          [
+            t('materials.copied-selection-results-to-clipboard', {
+              length
+            }),
+            ...warnings.map(dcrWarningText),
+            ...diagnostics.map(materialOutputDiagnostic)
+          ]
+            .filter(Boolean)
+            .join(' · ')
       },
       (reason) => {
         error.value = reason

@@ -94,21 +94,19 @@ export function createBomInputAssembler(
       const role = resolveBomFieldRole(field.name)
       if (role === 'manufacturerPartNumber') {
         // P3 §2/§4：多个 MPN 列全部保留为来源证据（去重、不取第一颗作目标）
-        if (!sourcePns.some((pn) => pn.toLowerCase() === value.toLowerCase())) sourcePns.push(value)
+        if (!sourcePns.includes(value)) sourcePns.push(value)
         sourcePnField ??= field.name
         continue
       }
       if (SPEC_TEXT_ROLES.has(role)) {
         const rendered = `${field.name}:${role === 'dcr' ? dcrFieldAtom(value) : value}`
-        // 保持既有标签 grammar 边界；复杂列名仍沿原文本语法，不能借迁移扩展其字段语义。
-        if (/^[^\s:：=]{1,12}$/.test(field.name)) {
-          fieldSpans.push({
-            role,
-            start: specLength,
-            valueStart: specLength + field.name.length + 1,
-            end: specLength + rendered.length
-          })
-        }
+        // Column identity comes from the mapping, not from text-label spelling or length.
+        fieldSpans.push({
+          role,
+          start: specLength,
+          valueStart: specLength + field.name.length + 1,
+          end: specLength + rendered.length
+        })
         specValues.push(rendered)
         specLength += rendered.length + 1
         continue

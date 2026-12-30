@@ -3,14 +3,18 @@ import { useCalculatorSessionDraft } from './useCalculatorSessionDraft'
 import { currentUnits, resistanceUnits, voltageUnits } from './calculator-units'
 import { useCalculatorLinkage, calculatorBindingActions } from './useCalculatorLinkage'
 import { calculatorError } from './calculator-error'
+import { FiniteNumberError } from '@/shared/numbers'
 import { computed, reactive, ref } from 'vue'
 import { useRoute } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { copyCalcResult } from './copyCalcResult'
 import type { InputField } from './calculator-input-types'
 import { changeDraftUnit } from './changeDraftUnit'
-import { numOrRaw, readFormPreset, reportPresetSave } from './formPreset'
-import { classifyNumber } from '@/features/calculator/presentation/numeric-draft'
+import { numOrRaw, readFormPreset, repairHiddenNumber, reportPresetSave } from './formPreset'
+import {
+  classifyNumber,
+  finiteScaledNumber
+} from '@/features/calculator/presentation/numeric-draft'
 import {
   calculateCurrentLimit,
   calculateCurrentSense,
@@ -24,8 +28,17 @@ import {
   type ResistorNetworkMode
 } from '@/features/calculator/presentation/resistor-network'
 import { formatSpecFormValue } from '@/features/calculator/presentation/e-series'
-import { resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
+import {
+  resolveCalcPresetNamespace,
+  type CalcPresetPayload
+} from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
+import {
+  validateDividerConditions,
+  validateCurrentLimitConditions,
+  validateCurrentSenseConditions,
+  validatePowerDerating
+} from '@/domain/electrical'
 import {
   consumeCalculatorSnapshot,
   consumeSelectionReturn,
@@ -60,9 +73,13 @@ export function useResistorNetworkCalculator() {
   const derating = ref('2')
 
   // 第一层：系统工况
-  const dividerCond = reactive({ vin: '12', voutTarget: '3.3' })
-  const limitCond = reactive({ vSupply: '5', vForward: '2.0', iTarget: '10' })
-  const senseCond = reactive({ iMax: '2', vSenseTarget: '100' })
+  const defaultDivider = { vin: '12', voutTarget: '3.3' }
+  const defaultLimit = { vSupply: '5', vForward: '2.0', iTarget: '10' }
+  const defaultSense = { iMax: '2', vSenseTarget: '100' }
+  const defaultPresetScales = { iTarget: 1e-3, vSenseTarget: 1e-3 }
+  const dividerCond = reactive({ ...defaultDivider })
+  const limitCond = reactive({ ...defaultLimit })
+  const senseCond = reactive({ ...defaultSense })
 
   // 第三层：外围电阻槽位
   const parts = reactive({
@@ -76,8 +93,7 @@ export function useResistorNetworkCalculator() {
     r2: 1e3,
     rLimit: 1,
     rSense: 1e-3,
-    iTarget: 1e-3,
-    vSenseTarget: 1e-3
+    ...defaultPresetScales
   })
 
   const dividerLocked = ref(true)
@@ -90,13 +106,8 @@ export function useResistorNetworkCalculator() {
   function readNum(raw: string, label: string, scale = 1, allowZero = false): number {
     if (classifyNumber(raw) !== 'complete')
       throw new Error(t('calculator.enter-a-complete-number') + label)
-    const n = Number(raw)
-    const value = n * scale
-    if (
-      !Number.isFinite(value) ||
-      (n !== 0 && value === 0) ||
-      (allowZero ? value < 0 : value <= 0)
-    ) {
+    const value = finiteScaledNumber(Number(raw), scale)
+    if (value === null || (allowZero ? value < 0 : value <= 0)) {
       throw new Error(
         label +
           (allowZero
@@ -152,8 +163,12 @@ export function useResistorNetworkCalculator() {
     decoupleSlot(slot, 'calculator.standard-resistance-unbound')
   }
 
-  function changeScale(target: Record<string, string>, key: string, nextScale: number): void {
-    changeDraftUnit(target, scales, key, nextScale, 6)
+  function changeScale(
+    target: Record<string, string>,
+    key: string,
+    select: HTMLSelectElement
+  ): void {
+    changeDraftUnit(target, scales, key, select)
   }
 
   const presetFields: InputField[] = [
@@ -280,21 +295,174 @@ export function useResistorNetworkCalculator() {
     }
   }
 
+  function readOperatingNumber(payload: CalcPresetPayload, key: string, allowZero = false) {
+    return readNum(
+      String(payload.values[key]),
+      presetFields.find((field) => field.key === key)!.label,
+      payload.unitScales[key] ?? 1,
+      allowZero
+    )
+  }
+
+  function readCommon(payload: CalcPresetPayload) {
+    const derating = readOperatingNumber(payload, 'derating')
+    validatePowerDerating(derating)
+    return { series: payload.values.series as DividerSeries, derating }
+  }
+
+  function readDivider(payload: CalcPresetPayload) {
+    return {
+      ...readCommon(payload),
+      vin: readOperatingNumber(payload, 'vin'),
+      voutTarget: readOperatingNumber(payload, 'voutTarget')
+    }
+  }
+
+  function readLimit(payload: CalcPresetPayload) {
+    return {
+      ...readCommon(payload),
+      vSupply: readOperatingNumber(payload, 'vSupply'),
+      vForward: readOperatingNumber(payload, 'vForward', true),
+      iTarget: readOperatingNumber(payload, 'iTarget')
+    }
+  }
+
+  function readSense(payload: CalcPresetPayload) {
+    return {
+      ...readCommon(payload),
+      iMax: readOperatingNumber(payload, 'iMax'),
+      vSenseTarget: readOperatingNumber(payload, 'vSenseTarget')
+    }
+  }
+
+  function validatePreset(payload: CalcPresetPayload): void {
+    validateDividerConditions(readDivider(payload))
+    const limit = readLimit(payload)
+    try {
+      validateCurrentLimitConditions(limit)
+    } catch (error) {
+      if (error instanceof FiniteNumberError)
+        throw new Error(
+          [
+            t('calculator.current-limiter-supply-vsupply'),
+            t('calculator.load-voltage-drop-vf'),
+            t('calculator.target-current-itarget'),
+            calculatorError(error)
+          ].join(' / ')
+        )
+      throw error
+    }
+    const sense = readSense(payload)
+    try {
+      validateCurrentSenseConditions(sense)
+    } catch (error) {
+      if (error instanceof FiniteNumberError)
+        throw new Error(
+          [
+            t('calculator.maximum-sensing-current-imax'),
+            t('calculator.sense-voltage-vsense'),
+            calculatorError(error)
+          ].join(' / ')
+        )
+      throw error
+    }
+  }
+
+  /** A hidden mode can have individually valid values but an unrepresentable ratio.
+   * Try the smallest default substitution on the detached payload; preserve other values/scales. */
+  function repairHiddenCombination(
+    payload: CalcPresetPayload,
+    defaults: readonly (readonly [key: string, value: number, scale?: number])[],
+    validate: () => unknown
+  ): void {
+    const original = defaults.map(
+      ([key]) => [payload.values[key], payload.unitScales[key]] as const
+    )
+    let lastError: unknown
+    // Only two- or three-field combinations. Test original, then single
+    // replacement, then pairs/all; no changes escape the save payload.
+    for (let count = 0; count <= defaults.length; count++) {
+      for (let mask = 0; mask < 2 ** defaults.length; mask++) {
+        if (defaults.filter((_, index) => (mask & (1 << index)) !== 0).length !== count) continue
+        defaults.forEach(([key, value, scale], index) => {
+          const replace = (mask & (1 << index)) !== 0
+          payload.values[key] = replace ? value : original[index][0]
+          const selectedScale = replace && scale !== undefined ? scale : original[index][1]
+          if (selectedScale === undefined) delete payload.unitScales[key]
+          else payload.unitScales[key] = selectedScale
+        })
+        try {
+          validate()
+          return
+        } catch (error) {
+          lastError = error
+        }
+      }
+    }
+    throw lastError
+  }
+
+  function preparePresetSave(payload: CalcPresetPayload): void {
+    const selected = payload.values.mode as ResistorNetworkMode
+    const repair = (key: string, fallback: string | number, allowZero = false, scale?: number) =>
+      repairHiddenNumber(
+        payload,
+        key,
+        Number(fallback),
+        () => readOperatingNumber(payload, key, allowZero),
+        scale
+      )
+
+    if (selected !== 'divider') {
+      repair('vin', defaultDivider.vin)
+      repair('voutTarget', defaultDivider.voutTarget)
+      const divider = readDivider(payload)
+      // Only the dependent value is invalid in a contradictory pair. Keep the user's valid Vin.
+      repairHiddenNumber(
+        payload,
+        'voutTarget',
+        Math.min(Number(defaultDivider.voutTarget), divider.vin),
+        () => validateDividerConditions(divider)
+      )
+    }
+    if (selected !== 'current-limit') {
+      repair('vSupply', defaultLimit.vSupply)
+      repair('vForward', defaultLimit.vForward, true)
+      repair('iTarget', defaultLimit.iTarget, false, defaultPresetScales.iTarget)
+      const limit = readLimit(payload)
+      repairHiddenCombination(
+        payload,
+        [
+          ['vForward', Math.min(Number(defaultLimit.vForward), limit.vSupply / 2)],
+          ['iTarget', Number(defaultLimit.iTarget), defaultPresetScales.iTarget],
+          ['vSupply', Number(defaultLimit.vSupply)]
+        ],
+        () => validateCurrentLimitConditions(readLimit(payload))
+      )
+    }
+    if (selected !== 'current-sense') {
+      repair('iMax', defaultSense.iMax)
+      repair('vSenseTarget', defaultSense.vSenseTarget, false, defaultPresetScales.vSenseTarget)
+      repairHiddenCombination(
+        payload,
+        [
+          ['iMax', Number(defaultSense.iMax)],
+          ['vSenseTarget', Number(defaultSense.vSenseTarget), defaultPresetScales.vSenseTarget]
+        ],
+        () => validateCurrentSenseConditions(readSense(payload))
+      )
+    }
+  }
+
   const { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset } =
     useCalcPreset(
       () => presetNamespace.value,
       presetDraft,
-      () => presetFields
+      () => presetFields,
+      { prepareSave: preparePresetSave, validate: validatePreset }
     )
 
-  function validDerating(value: string | number): boolean {
-    if (Number.isFinite(Number(value)) && Number(value) >= 1) return true
-    ElMessage.error(t('calculator.power-derating-factor-must-be-finite-and-1'))
-    return false
-  }
-
   function savePreset(): void {
-    if (!validDerating(derating.value)) return
     reportPresetSave(writePreset(), t('calculator.operating-presets-saved'))
   }
 
@@ -302,7 +470,6 @@ export function useResistorNetworkCalculator() {
     const payload = readFormPreset(readPreset())
     if (!payload) return
     const v = payload.values
-    if (!validDerating(v.derating)) return
     mode.value = (v.mode as ResistorNetworkMode) || 'divider'
     series.value = v.series === 'E24' ? 'E24' : 'E96'
     derating.value = String(v.derating)
@@ -325,13 +492,9 @@ export function useResistorNetworkCalculator() {
     mode.value = 'divider'
     series.value = 'E96'
     derating.value = '2'
-    dividerCond.vin = '12'
-    dividerCond.voutTarget = '3.3'
-    limitCond.vSupply = '5'
-    limitCond.vForward = '2.0'
-    limitCond.iTarget = '10'
-    senseCond.iMax = '2'
-    senseCond.vSenseTarget = '100'
+    Object.assign(dividerCond, defaultDivider)
+    Object.assign(limitCond, defaultLimit)
+    Object.assign(senseCond, defaultSense)
     parts.r1 = '26.1'
     parts.r2 = '10'
     parts.rLimit = '300'
@@ -340,8 +503,7 @@ export function useResistorNetworkCalculator() {
     scales.r2 = 1e3
     scales.rLimit = 1
     scales.rSense = 1e-3
-    scales.iTarget = 1e-3
-    scales.vSenseTarget = 1e-3
+    Object.assign(scales, defaultPresetScales)
     dividerLocked.value = true
     dividerAnchor.value = 'r2'
     for (const key of ['r1', 'r2', 'rLimit', 'rSense'] as const) clearBinding(key)
@@ -351,21 +513,13 @@ export function useResistorNetworkCalculator() {
 
   const live = computed(() => {
     try {
-      const derate = readNum(derating.value, t('calculator.power-derating-factor'))
+      const payload = presetDraft()
       if (mode.value === 'divider') {
-        const result = calculateDivider(
-          {
-            vin: readNum(dividerCond.vin, t('calculator.input-voltage-vin')),
-            voutTarget: readNum(dividerCond.voutTarget, t('calculator.target-output-voltage')),
-            series: series.value,
-            derating: derate
-          },
-          {
-            anchor: dividerAnchor.value,
-            r1: readNum(parts.r1, t('calculator.upper-resistor-r1'), scales.r1, true),
-            r2: readNum(parts.r2, t('calculator.lower-resistor-r2'), scales.r2)
-          }
-        )
+        const result = calculateDivider(readDivider(payload), {
+          anchor: dividerAnchor.value,
+          r1: readNum(parts.r1, t('calculator.upper-resistor-r1'), scales.r1, true),
+          r2: readNum(parts.r2, t('calculator.lower-resistor-r2'), scales.r2)
+        })
         return {
           error: '',
           divider: result,
@@ -376,17 +530,7 @@ export function useResistorNetworkCalculator() {
       }
       if (mode.value === 'current-limit') {
         const result = calculateCurrentLimit(
-          {
-            vSupply: readNum(limitCond.vSupply, t('calculator.supply-voltage-vsupply')),
-            vForward: readNum(limitCond.vForward, t('calculator.load-voltage-drop-vf'), 1, true),
-            iTarget: readNum(
-              limitCond.iTarget,
-              t('calculator.target-current-itarget'),
-              scales.iTarget
-            ),
-            series: series.value,
-            derating: derate
-          },
+          readLimit(payload),
           readNum(parts.rLimit, t('calculator.current-limiting-resistor-r'), scales.rLimit)
         )
         return {
@@ -398,16 +542,7 @@ export function useResistorNetworkCalculator() {
         }
       }
       const result = calculateCurrentSense(
-        {
-          iMax: readNum(senseCond.iMax, t('calculator.maximum-sensing-current-imax')),
-          vSenseTarget: readNum(
-            senseCond.vSenseTarget,
-            t('calculator.sense-voltage-vsense'),
-            scales.vSenseTarget
-          ),
-          series: series.value,
-          derating: derate
-        },
+        readSense(payload),
         readNum(parts.rSense, t('calculator.sense-resistor-rsense'), scales.rSense)
       )
       return {

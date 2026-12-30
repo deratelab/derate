@@ -58,8 +58,8 @@ describe('disconnect', () => {
     await vm.disconnectPort()
     await settle()
     const before = ctl.readCalls.length
-    dataReg.handler()
-    errReg.handler('late boom')
+    dataReg.handler({ payload: dataReg.sessionId })
+    errReg.handler({ payload: [errReg.sessionId, 'late boom'] })
     await settle()
     expect(ctl.readCalls.length, '失效 callback 不得再发起 read').toBe(before)
     expect(errorSpy, '失效 error callback 不得 toast').not.toHaveBeenCalled()
@@ -330,7 +330,7 @@ describe('release-failures', () => {
     it.each(['event', 'read'] as const)('%s failure releases the native owner and listeners before reconnecting', async kind => {
       const { wrapper, vm } = await mountTool()
       const { errReg } = await connectSuccess(wrapper, vm)
-      if (kind === 'event') errReg.handler({ payload: 'device removed' })
+      if (kind === 'event') errReg.handler({ payload: [errReg.sessionId, 'device removed'] })
       else {
         expect(ctl.readCalls.length).toBeGreaterThan(0)
         ctl.readCalls[0].reject(new Error('read failed'))
@@ -340,7 +340,7 @@ describe('release-failures', () => {
       expect(ctl.closeCalls).toBe(1)
       expect(ctl.activeListeners.size).toBe(0)
       const reads = ctl.readCalls.length
-      errReg.handler({ payload: 'late error' })
+      errReg.handler({ payload: [errReg.sessionId, 'late error'] })
       fireDataEvent()
       await settle()
       expect(ctl.readCalls).toHaveLength(reads)
@@ -355,7 +355,7 @@ describe('release-failures', () => {
       const { wrapper, vm } = await mountTool()
       const { errReg } = await connectSuccess(wrapper, vm)
       ipcCtl.closeImpl = () => Promise.reject('serial-not-open')
-      errReg.handler({ payload: 'device removed' })
+      errReg.handler({ payload: [errReg.sessionId, 'device removed'] })
       await settle()
       expect(vm.isConnected).toBe(false)
       expect(ctl.activeListeners.size).toBe(0)
@@ -367,7 +367,7 @@ describe('release-failures', () => {
       const { wrapper, vm } = await mountTool()
       const { errReg } = await connectSuccess(wrapper, vm)
       ipcCtl.closeImpl = () => Promise.reject(new Error('CLOSE_FAIL'))
-      errReg.handler({ payload: 'device removed' })
+      errReg.handler({ payload: [errReg.sessionId, 'device removed'] })
       await settle()
       expect(vm.isConnected).toBe(true)
       expect(ctl.activeListeners.size).toBe(0)
@@ -393,7 +393,7 @@ describe('release-failures', () => {
     await settle()
     const observed = { records: store.receivedData.length, bytes: store.receivedBytes }
     const before = ctl.readCalls.length
-    dataReg.handler()
+    dataReg.handler({ payload: dataReg.sessionId })
     await settle()
     const after = ctl.readCalls.length
     installIpc()
@@ -470,9 +470,9 @@ describe('release-failures', () => {
     await settle()
     const compensated = ctl.closeCalls
     const connected = vm.isConnected
-    const closeDiagnostic = errors.mock.calls.some(([message]) => String(message).includes('CLOSE_FAIL'))
+    const closeDiagnostic = errors.mock.calls.some(([message]) => String(message) === '关闭串口失败：请检查连接后重试')
     const readsBefore = ctl.readCalls.length
-    oldData?.handler()
+    oldData?.handler({ payload: oldData.sessionId })
     await settle()
     const readsAfter = ctl.readCalls.length
     installIpc()
@@ -515,6 +515,261 @@ it('switches an active serial session to English without resetting settings or p
     setLocale('zh-CN')
     wrapper.unmount()
     for (const read of ctl.readCalls) read.resolve({ text: '', hex: '', overflow: 0 })
+    await settle()
+  }
+})
+
+
+describe('native serial failure presentation', () => {
+  const privatePath = '/private/device/secret-port'
+  it('localizes a scan rejection at the latest locale without leaking transport detail', async () => {
+    const { wrapper, vm } = await mountTool()
+    const warning = vi.spyOn(ElMessage, 'warning')
+    const pending = deferred<unknown[]>()
+    ipcCtl.scanImpl = () => pending.promise
+    try {
+      setLocale('zh-CN')
+      const scan = vm.scanPorts()
+      setLocale('en-US')
+      pending.reject('serial-device-unavailable')
+      await scan
+      expect(warning).toHaveBeenLastCalledWith('Port scan failed: Device unavailable. Check the connection and whether another app is using the port.')
+      setLocale('zh-CN')
+      ipcCtl.scanImpl = () => Promise.reject(new Error(privatePath))
+      await vm.scanPorts()
+      expect(warning).toHaveBeenLastCalledWith('扫描串口失败：请检查连接后重试')
+    } finally {
+      wrapper.unmount()
+      setLocale('zh-CN')
+      await settle()
+    }
+  })
+
+  it('localizes open and close codes, retains the close retry and suppresses raw details', async () => {
+    const { wrapper, vm } = await mountTool()
+    const error = vi.spyOn(ElMessage, 'error')
+    try {
+      setLocale('en-US')
+      void vm.connectPort()
+      await settle()
+      ctl.openCalls[0].d.reject('serial-device-busy')
+      await settle()
+      expect(error).toHaveBeenLastCalledWith('Failed to open port: Port is busy. Close other apps using it and retry.')
+      await connectSuccess(wrapper, vm, 1)
+      ipcCtl.closeImpl = () => Promise.reject(new Error('serial-task-failed'))
+      await vm.disconnectPort()
+      expect(vm.isConnected).toBe(true)
+      expect(error).toHaveBeenLastCalledWith('Failed to close port: Background task failed. Retry the operation.')
+      ipcCtl.closeImpl = () => Promise.reject({ path: privatePath })
+      setLocale('zh-CN')
+      await vm.disconnectPort()
+      expect(vm.isConnected).toBe(true)
+      expect(error).toHaveBeenLastCalledWith('关闭串口失败：请检查连接后重试')
+      ipcCtl.closeImpl = () => Promise.reject(new Error('serial-not-open'))
+      await vm.disconnectPort()
+      expect(vm.isConnected).toBe(false)
+      expect(error).toHaveBeenCalledTimes(3)
+    } finally {
+      wrapper.unmount()
+      setLocale('zh-CN')
+      await settle()
+    }
+  })
+
+  it('localizes active read and event failures, including failed compensation, without a stale drain blocking reconnection', async () => {
+    const { wrapper, vm } = await mountTool()
+    const error = vi.spyOn(ElMessage, 'error')
+    try {
+      setLocale('en-US')
+      const { errReg } = await connectSuccess(wrapper, vm)
+      const staleRead = ctl.readCalls[0]
+      ipcCtl.closeImpl = () => Promise.reject(new Error('serial-task-failed'))
+      errReg.handler({ payload: [errReg.sessionId, 'serial-device-disconnected'] })
+      await settle()
+      expect(error.mock.calls.map(([message]) => message)).toEqual([
+        'Serial error: Device disconnected. Reconnect the device and reopen the port.',
+        'Failed to close port: Background task failed. Retry the operation.'
+      ])
+      expect(vm.isConnected).toBe(true)
+      ipcCtl.closeImpl = () => Promise.resolve('closed')
+      await vm.disconnectPort()
+      await connectSuccess(wrapper, vm, 1)
+      expect(ctl.readCalls).toHaveLength(2)
+      staleRead.reject(new Error(privatePath))
+      await settle()
+      expect(error).toHaveBeenCalledTimes(2)
+      ctl.readCalls[1].reject('serial-not-open')
+      await settle()
+      expect(error).toHaveBeenLastCalledWith('Read failed: Port is not open. Open the port and retry.')
+      expect(vm.isConnected).toBe(false)
+    } finally {
+      wrapper.unmount()
+      setLocale('zh-CN')
+      await settle()
+    }
+  })
+
+  it('localizes send failures without counting failed bytes or persisting failed payloads', async () => {
+    const { wrapper, vm, store } = await mountTool()
+    const error = vi.spyOn(ElMessage, 'error')
+    try {
+      await connectSuccess(wrapper, vm)
+      store.sendData = 'AT'
+      setLocale('en-US')
+      const send = vm.sendSerialData()
+      await settle()
+      ctl.sendCalls[0].d.reject(new Error('serial-write-failed'))
+      await send
+      expect(error).toHaveBeenLastCalledWith('Send failed: Write failed. Check the connection and retry.')
+      expect(store.sentBytes).toBe(0)
+      expect(store.sendHistory).toEqual([])
+      expect(store.receivedData.filter(record => record.direction === 'out')).toEqual([])
+    } finally {
+      wrapper.unmount()
+      setLocale('zh-CN')
+      await settle()
+    }
+  })
+
+  it('reports log cancellation, safe filename and localized failure without exposing paths', async () => {
+    const { wrapper, vm, store } = await mountTool()
+    const error = vi.spyOn(ElMessage, 'error')
+    const info = vi.spyOn(ElMessage, 'info')
+    const success = vi.spyOn(ElMessage, 'success')
+    store.pushRecord({direction: 'in', time: '00:00:00.000', text: 'AT', hex: '41 54'})
+    try {
+      setLocale('en-US')
+      await vm.exportLog()
+      expect(info).toHaveBeenLastCalledWith('Export cancelled')
+      expect(error).not.toHaveBeenCalled()
+      ipcCtl.saveImpl = () => Promise.resolve('record.txt')
+      await vm.exportLog()
+      expect(success).toHaveBeenLastCalledWith('Log exported to: record.txt')
+      ipcCtl.saveImpl = () => Promise.resolve(privatePath)
+      await vm.exportLog()
+      expect(error).toHaveBeenLastCalledWith('Log export failed: Invalid log filename. Choose another name.')
+      ipcCtl.saveImpl = () => Promise.reject('serial-log-write-failed')
+      await vm.exportLog()
+      expect(error).toHaveBeenLastCalledWith('Log export failed: Cannot write the log. Choose a writable location and retry.')
+      expect(JSON.stringify([...success.mock.calls, ...error.mock.calls])).not.toContain(privatePath)
+    } finally {
+      wrapper.unmount()
+      setLocale('zh-CN')
+      await settle()
+    }
+  })
+})
+
+
+it('suppresses late scan and log errors after unmount', async () => {
+  const { wrapper, store, vm } = await mountTool()
+  const warning = vi.spyOn(ElMessage, 'warning')
+  const error = vi.spyOn(ElMessage, 'error')
+  const scan = deferred<unknown[]>()
+  const log = deferred<string | null>()
+  ipcCtl.scanImpl = () => scan.promise
+  ipcCtl.saveImpl = () => log.promise
+  store.pushRecord({direction: 'in', time: '00:00:00.000', text: 'AT', hex: '41 54'})
+  const pendingScan = vm.scanPorts()
+  const pendingLog = vm.exportLog()
+  wrapper.unmount()
+  scan.reject(new Error('/private/device'))
+  log.reject('serial-log-write-failed')
+  await Promise.all([pendingScan, pendingLog])
+  await settle()
+  expect(warning).not.toHaveBeenCalled()
+  expect(error).not.toHaveBeenCalled()
+})
+
+
+it('fences held read/send and queued old events across close and reopen without blocking close', async () => {
+  const { wrapper, store, vm } = await mountTool()
+  const errors = vi.spyOn(ElMessage, 'error')
+  try {
+    const a = await connectSuccess(wrapper, vm)
+    const oldId = ctl.openCalls[0].sessionId
+    expect(ctl.readCalls[0].sessionId).toBe(oldId)
+    store.sendData = 'old'
+    const pending = vm.sendSerialData()
+    await settle()
+    expect(ctl.sendCalls[0].sessionId).toBe(oldId)
+    await vm.disconnectPort()
+    expect(vm.isConnected).toBe(false)
+    const b = await connectSuccess(wrapper, vm, 1)
+    const newId = ctl.openCalls[1].sessionId
+    expect(newId).not.toBe(oldId)
+    expect(ctl.readCalls[1].sessionId).toBe(newId)
+    // Native late operations are denied against B; even delivery to B's newly
+    // installed listeners cannot make an A event look like a B event.
+    b.dataReg.handler({ payload: oldId })
+    b.errReg.handler({ payload: [oldId, 'serial-device-disconnected'] })
+    a.errReg.handler({ payload: [oldId, 'serial-device-disconnected'] })
+    ctl.readCalls[0].reject('serial-not-open')
+    ctl.sendCalls[0].d.reject('serial-not-open')
+    await pending
+    await settle()
+    ctl.readCalls[1].resolve({ text: 'new', hex: '6E 65 77', overflow: 0 })
+    await settle()
+    expect(vm.isConnected).toBe(true)
+    expect(errors).not.toHaveBeenCalled()
+    expect(ctl.closeCalls).toBe(1)
+    expect(ctl.closeSessionIds).toEqual([oldId])
+    expect(ctl.readCalls).toHaveLength(2)
+    expect(store.receivedData.map(record => record.text)).toEqual(['new'])
+    expect(store.sentBytes).toBe(0)
+    expect(store.sendHistory).toEqual([])
+    store.sendData = 'B'
+    const send = vm.sendSerialData()
+    await settle()
+    expect(ctl.sendCalls[1].sessionId).toBe(newId)
+    ctl.sendCalls[1].d.resolve('sent')
+    await send
+    expect(store.sentBytes).toBe(1)
+  } finally {
+    wrapper.unmount()
+    await settle()
+  }
+})
+
+
+it('retains the connected owner and retries close when the native writer is still busy', async () => {
+  const { wrapper, vm, store } = await mountTool()
+  const error = vi.spyOn(ElMessage, 'error')
+  const info = vi.spyOn(ElMessage, 'info')
+  try {
+    setLocale('en-US')
+    await connectSuccess(wrapper, vm)
+    const owner = ctl.openCalls[0].sessionId
+    store.sendData = 'AT'
+    const sending = vm.sendSerialData()
+    await settle()
+    store.loopEnabled = true
+    ipcCtl.closeImpl = () => Promise.reject('serial-write-busy')
+    await vm.disconnectPort()
+    expect(vm.isConnected).toBe(true)
+    expect(ctl.closeSessionIds).toEqual([owner])
+    expect(error).toHaveBeenLastCalledWith('Failed to close port: Write in progress. Retry after it finishes.')
+    expect(info).not.toHaveBeenCalledWith('Port disconnected')
+    await settle()
+    const button = (label: string) => wrapper.findAll('button').find((b) => b.text() === label)!
+    expect(button('Send').element.disabled).toBe(true)
+    expect(button('Repeat send').element.disabled).toBe(true)
+    expect(button('Retry close').element.disabled).toBe(false)
+    await vm.sendSerialData()
+    await vm.startLoopSend()
+    expect(vm.isLoopRunning).toBe(false)
+    expect(ctl.sendCalls).toHaveLength(1)
+    ctl.sendCalls[0].d.resolve('sent')
+    await sending
+    ipcCtl.closeImpl = () => Promise.resolve('closed')
+    await button('Retry close').trigger('click')
+    await settle()
+    expect(vm.isConnected).toBe(false)
+    expect(ctl.closeSessionIds).toEqual([owner, owner])
+    expect(info).toHaveBeenLastCalledWith('Port disconnected')
+  } finally {
+    wrapper.unmount()
+    setLocale('zh-CN')
     await settle()
   }
 })

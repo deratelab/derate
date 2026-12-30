@@ -5,8 +5,7 @@
  * 供通用输入面板与 Buck/Boost 工作台按 `calc-preset:{namespace}` v1 契约持久化参数。
  */
 
-/** 预设存储前缀 */
-export const CALC_PRESET_PREFIX = 'calc-preset'
+import { classifyNumber, finiteScaledNumber } from './presentation/numeric-draft'
 
 /** 预设载荷：字段值 + 单位倍率（单位 scale 决定显示单位） */
 export interface CalcPresetPayload {
@@ -15,33 +14,27 @@ export interface CalcPresetPayload {
 }
 
 /** 构造预设存储 key：calc-preset:{namespace} */
-export function buildCalcPresetKey(namespace: string): string {
-  return `${CALC_PRESET_PREFIX}:${namespace}`
+function buildCalcPresetKey(namespace: string): string {
+  return `calc-preset:${namespace}`
 }
 
 /**
  * 序列化预设（含版本号与保存时间，便于未来迁移 / 展示）。
- * 空 namespace 视为非法，返回 null。
+ * 非对象载荷视为非法，返回 null。
  */
-export function serializeCalcPreset(
+function serializeCalcPreset(
   values: Record<string, number | string>,
   unitScales: Record<string, number>,
-  version = 1,
-  savedAt = Date.now()
+  savedAt: number
 ): string | null {
   if (!isRecord(values)) return null
   if (!isRecord(unitScales)) return null
   return JSON.stringify({
-    version,
+    version: 1,
     savedAt,
     values,
     unitScales
   })
-}
-
-/** 解析预设 JSON；非法 / 缺字段 / 类型不符返回 null */
-export function parseCalcPreset(raw: string | null): CalcPresetPayload | null {
-  return parseStoredCalcPreset(raw)?.payload ?? null
 }
 
 function parseStoredCalcPreset(
@@ -85,10 +78,7 @@ export interface PresetField {
   options?: { value: string | number }[]
 }
 
-export function validatePresetCandidate(
-  payload: CalcPresetPayload,
-  fields: PresetField[]
-): boolean {
+function validatePresetCandidate(payload: CalcPresetPayload, fields: PresetField[]): boolean {
   for (const field of fields) {
     const value = payload.values[field.key]
     if (field.type === 'select') {
@@ -96,21 +86,14 @@ export function validatePresetCandidate(
       continue
     }
     if (typeof value !== 'number' && typeof value !== 'string') return false
-    if (
-      typeof value === 'string' &&
-      !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/.test(value.trim())
-    )
-      return false
+    if (typeof value === 'string' && classifyNumber(value) !== 'complete') return false
     const numeric = Number(value)
-    if (!Number.isFinite(numeric)) return false
-    if (numeric === 0 && typeof value === 'string' && /[1-9]/.test(value.trim().split(/[eE]/)[0]))
-      return false
     const scale = payload.unitScales[field.key] ?? 1
     if (
       field.unitOptions ? !field.unitOptions.some((option) => option.scale === scale) : scale !== 1
     )
       return false
-    if (!Number.isFinite(numeric * scale) || (numeric !== 0 && numeric * scale === 0)) return false
+    if (finiteScaledNumber(numeric, scale) === null) return false
   }
   for (const [key, value] of Object.entries(payload.values)) {
     if (typeof value !== 'number' && typeof value !== 'string') return false
@@ -160,7 +143,7 @@ export function saveCalcPresetToStorage(
     return { ok: false, reason: 'invalid' }
   }
   const savedAt = Date.now()
-  const raw = serializeCalcPreset(candidate.values, candidate.unitScales, 1, savedAt)
+  const raw = serializeCalcPreset(candidate.values, candidate.unitScales, savedAt)
   if (raw === null) return { ok: false, reason: 'serialize' }
   try {
     const target = storage ?? localStorage
@@ -195,8 +178,4 @@ export function loadCalcPresetFromStorage(
     return { ok: false, reason: 'invalid' }
   }
   return { ok: true, payload: candidate, savedAt: saved.savedAt }
-}
-
-export function calcPresetErrorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error)
 }

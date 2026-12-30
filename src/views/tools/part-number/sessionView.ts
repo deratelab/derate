@@ -1,10 +1,10 @@
+import { localizedNoticeRef, type MaterialError } from './materialFeedback'
 import { readRecentInputs } from './recentInputs'
 /** Display-only data follows the real memory session; components and DOM resources are never cached. */
 import { reactive, ref, shallowRef } from 'vue'
 import type { WorkbenchSession } from '@/features/materials/workbench-session'
 import type { PartCategory } from '@/domain/part-number'
 import type { SpecFormState } from './panels/spec-form-state'
-import type { BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import type { CategoryRunKind, UiRun } from './panels/ui-run'
 import type { MaterialMainMode, PassiveWorkspaceCategory } from './materialWorkspaceNavigation'
 
@@ -70,9 +70,8 @@ function createSessionView(session: WorkbenchSession) {
     (list ?? []).map((text) => ({ text, label: text }))
   const document = shallowRef(session.current)
   const workspaceLoaded = ref(false)
-  const error = ref('')
-  const notice = ref('')
-  const status = ref('当前会话')
+  const error = ref<MaterialError>('')
+  const notice = localizedNoticeRef()
   const activeActions = ref(0)
 
   const visitedPages = ref<Record<MaterialMainMode, boolean>>({
@@ -132,11 +131,10 @@ function createSessionView(session: WorkbenchSession) {
   const smartParseError = ref('')
   const smartParseRecentQueries = ref<SmartRecentQuery[]>(queries(recent['parse/auto']))
 
-  const bomCandidateOptions = shallowRef<Record<string, BusinessCandidateRow[]>>({})
   const bomCandidateRun = shallowRef<UiRun | null>(null)
   const bomCandidateRowId = ref('')
-  const bomError = ref('')
-  const bomNotice = ref('')
+  const bomError = ref<MaterialError>('')
+  const bomNotice = localizedNoticeRef()
 
   const smartDraft = ref('')
   const categoryDrafts = reactive({
@@ -162,7 +160,6 @@ function createSessionView(session: WorkbenchSession) {
     workspaceLoaded,
     error,
     notice,
-    status,
     activeActions,
     visitedPages,
     specCategory,
@@ -183,7 +180,6 @@ function createSessionView(session: WorkbenchSession) {
     smartParseRecentQueries,
     categoryDrafts,
     bomDraft,
-    bomCandidateOptions,
     bomCandidateRun,
     bomCandidateRowId,
     bomError,
@@ -220,12 +216,6 @@ export function syncMaterialSessionView(
     for (const kind of ['match', 'fuzzy', 'parse'] as const)
       if (!current(view.categoryRuns[category][kind])) view.categoryRuns[category][kind] = null
   }
-  // Keep the paged table stable while draft publication updates individual rows.
-  const options = view.bomCandidateOptions.value
-  if (Object.keys(options).some((id) => !runs.has(id)))
-    view.bomCandidateOptions.value = Object.fromEntries(
-      Object.entries(options).filter(([id]) => runs.has(id))
-    )
   const selected = view.bomDraft.selected
   if (selected.some((id) => !runs.has(id)))
     view.bomDraft.selected = selected.filter((id) => runs.has(id))
@@ -243,6 +233,7 @@ export function syncMaterialSessionView(
     view.smartParseSubmitted.value = ''
     view.smartParseError.value = ''
     view.bomDraft.text = ''
+    view.bomDraft.inputCollapsed = false
     view.bomDraft.selected = []
     for (const category of ['resistor', 'mlcc', 'inductor'] as const) {
       view.categoryDrafts[category].fuzzyInput = ''

@@ -8,10 +8,65 @@ import { catalogFactsFromPairs, catalogPairFixture } from '../../catalog/record-
 import { parseBusinessPartNumber } from '@/domain/part-number/rule-core/business-parser'
 import { type BusinessRunView } from '@/features/materials/engine'
 import { materialSessionView } from '@/views/tools/part-number/sessionView'
-import { mocks, completedView, mountPage } from './workbench'
+import { mocks, completedView, mountPage, deferred } from './workbench'
 import { installPagedCandidates, openMlccQuery } from './candidate-pages'
 
 export function selectionModesCases(): void {
+  it('roves the main navigation focus without changing the deep link or draft until explicit activation', async () => {
+    const page = await mountPage('/?view=smart')
+    const views = ['smart', 'spec', 'bom'] as const
+    const tabs = views.map((name) =>
+      page.get<HTMLButtonElement>(`[data-testid="material-tab-${name}"]`)
+    )
+    const input = page.get<HTMLTextAreaElement>('[data-testid="material-view-smart"] textarea')
+    await input.setValue('retain this draft')
+    const route = () => page.vm.$router.currentRoute.value.fullPath
+    const initial = route()
+    const selected = (index: number) =>
+      expect(tabs.map((tab) => tab.attributes('aria-selected'))).toEqual(
+        tabs.map((_, i) => String(i === index))
+      )
+    const focused = (index: number) => {
+      expect(document.activeElement).toBe(tabs[index].element)
+      expect(tabs.map((tab) => tab.element.tabIndex)).toEqual(
+        tabs.map((_, i) => (i === index ? 0 : -1))
+      )
+    }
+    selected(0)
+    tabs[0].element.focus()
+    await tabs[0].trigger('keydown', { key: 'ArrowLeft' })
+    focused(2)
+    selected(0)
+    expect(route()).toBe(initial)
+    for (const ignored of [{ ctrlKey: true }, { shiftKey: true }, { isComposing: true }]) {
+      await tabs[2].trigger('keydown', { key: 'ArrowRight', ...ignored })
+      focused(2)
+      expect(route()).toBe(initial)
+    }
+    await tabs[2].trigger('keydown', { key: 'Home' })
+    focused(0)
+    await tabs[0].trigger('keydown', { key: 'ArrowRight' })
+    focused(1)
+    selected(0)
+    expect(route()).toBe(initial)
+    expect(input.element.value).toBe('retain this draft')
+    expect(page.find('[data-testid="material-view-spec"]').exists()).toBe(false)
+    input.element.focus()
+    await flushPromises()
+    expect(tabs.map((tab) => tab.element.tabIndex)).toEqual([0, -1, -1])
+    tabs[1].element.focus()
+    await tabs[1].trigger('click')
+    await flushPromises()
+    selected(1)
+    expect(route()).not.toBe(initial)
+    expect(page.get('#material-panel-spec').attributes('aria-labelledby')).toBe('material-tab-spec')
+    await tabs[0].trigger('click')
+    await flushPromises()
+    selected(0)
+    expect(input.element.value).toBe('retain this draft')
+    expect(mocks.computation.run).not.toHaveBeenCalled()
+  })
+
   it('智能料号和显式解析只复制已提交电阻的四字段，保留零阻且不带车规后缀', async () => {
     const pn = 'AG0603F0RT5G00'
     const rule = parseBusinessPartNumber({ kind: 'parse', partNumber: pn })
@@ -211,7 +266,7 @@ export function selectionModesCases(): void {
     await textarea().setValue('RC0603FR-0710KL')
     await smart.findAll('button').find((b) => b.text() === '解析')!.trigger('click')
     await vi.waitFor(() =>
-      expect(smart.find('[data-testid="parse-source"]').text()).toContain('RC0603FR-0710KL')
+      expect(smart.get('[data-testid="parse-source"] button').attributes('aria-label')).toContain('RC0603FR-0710KL')
     )
     expect(mocks.computation.run).toHaveBeenCalledTimes(4)
     expect(mocks.computation.run.mock.calls[3][0].input).toEqual({
@@ -224,12 +279,109 @@ export function selectionModesCases(): void {
     // 4. 切回自动识别与电感模糊 -> 各自完整恢复独立草稿与结果
     await smart.get('[data-testid="smart-intent-auto"]').trigger('click')
     expect((textarea().element as HTMLTextAreaElement).value).toBe('0402 56kΩ ±5% 1/16W')
-    expect(smart.get('[data-testid="smart-request-source"]').text()).toContain('0402 56kΩ ±5% 1/16W')
+    expect(smart.get('[data-testid="smart-request-source"] button').attributes('aria-label')).toContain('0402 56kΩ ±5% 1/16W')
 
     await smart.get('[data-testid="smart-intent-fuzzy"]').trigger('click')
     expect((textarea().element as HTMLTextAreaElement).value).toBe('10uH 999A')
-    expect(smart.get('[data-testid="fuzzy-source"]').text()).toContain('10uH 999A')
+    expect(smart.get('[data-testid="fuzzy-source"] button').attributes('aria-label')).toContain('10uH 999A')
   })
+
+  it('distinguishes specification draft fields even when their joined display text collides', async () => {
+    mocks.computation.run.mockImplementation(async ({ id }) => ({ ...completedView(), id }))
+    const page = await mountPage('/?view=resistor')
+    const service = getMaterialService()
+    const view = materialSessionView(service.workspace)
+    const spec = page.get('[data-testid="material-view-spec"]')
+    Object.assign(view.forms.resistor, { resistance: '10kΩ', pkg: '0603' })
+    await spec.findAll('button').find(button => button.text() === '匹配选型')!.trigger('click')
+    await vi.waitFor(() => expect(view.categoryRuns.resistor.match).toBeTruthy())
+    const oldRun = view.categoryRuns.resistor.match!
+    const source = () => spec.get('[data-testid="spec-source"]')
+    expect(view.categorySubmitted.resistor.match).toBe('10kΩ 0603')
+    expect(service.workspace.row(oldRun.rowId)?.source.input).toMatchObject({
+      kind: 'form', input: { category: 'resistor', fields: { resistance: '10kΩ', package: '0603' } }
+    })
+    expect(source().text()).toContain('当前输入的结果')
+    expect(source().find('.smart-request-text').exists()).toBe(false)
+    Object.assign(view.forms.resistor, { resistance: '10kΩ 0603', pkg: '' })
+    await flushPromises()
+    expect([view.forms.resistor.resistance, view.forms.resistor.pkg].filter(Boolean).join(' ')).toBe(
+      view.categorySubmitted.resistor.match
+    )
+    expect(source().text()).toContain('结果对应已提交输入')
+    expect(source().get('.smart-request-text').element.textContent).toBe('10kΩ 0603')
+    expect(view.categoryRuns.resistor.match).toBe(oldRun)
+    expect(mocks.computation.run).toHaveBeenCalledTimes(1)
+    await source().get('button').trigger('click')
+    expect(mocks.clipboard).toHaveBeenCalledWith('10kΩ 0603')
+    Object.assign(view.forms.resistor, { resistance: '10kΩ', pkg: '0603' })
+    await flushPromises()
+    expect(source().find('.smart-request-text').exists()).toBe(false)
+  })
+
+  it.each(['smart', 'fuzzy', 'parse-auto', 'parse-category', 'spec'] as const)(
+    'keeps the previous %s submitted criteria and result through a held or failing initial page; publishes the next only on success',
+    async mode => {
+      installPagedCandidates()
+      const page = await mountPage(mode === 'spec' ? '/?view=mlcc' : '/')
+      const service = getMaterialService()
+      const view = materialSessionView(service.workspace)
+      const host = page.get(mode === 'spec' ? '[data-testid="material-view-spec"]' : '[data-testid="material-view-smart"]')
+      if (mode === 'fuzzy') {
+        await host.get('[data-testid="smart-intent-fuzzy"]').trigger('click')
+        await host.get('[data-testid="smart-fuzzy-cat-mlcc"]').trigger('click')
+      } else if (mode === 'parse-auto' || mode === 'parse-category') {
+        await host.get('[data-testid="smart-intent-parse"]').trigger('click')
+        if (mode === 'parse-category') await host.get('[data-testid="smart-parse-cat-mlcc"]').trigger('click')
+      }
+      const label = mode === 'spec' ? '匹配选型' : mode === 'fuzzy' ? '搜索' : mode.startsWith('parse') ? '解析' : '查询'
+      const submit = async (text: string) => {
+        if (mode === 'spec') view.forms.mlcc.capacitance = text
+        else await host.get('textarea[aria-label="智能选型输入"]').setValue(text)
+        await host.findAll('button').find(button => button.text() === label)!.trigger('click')
+      }
+      const first = mode.startsWith('parse') ? 'OLD-PN' : '100nF'
+      const next = mode.startsWith('parse') ? 'NEW-PN' : '220nF'
+      const current = () => mode === 'smart'
+        ? { run: view.smartRun.value, submitted: view.smartSubmitted.value, recent: view.smartRecentQueries.value }
+        : mode === 'parse-auto'
+          ? { run: view.smartParseRun.value, submitted: view.smartParseSubmitted.value, recent: view.smartParseRecentQueries.value }
+          : { run: view.categoryRuns.mlcc[mode === 'spec' ? 'match' : mode === 'fuzzy' ? 'fuzzy' : 'parse'],
+              submitted: view.categorySubmitted.mlcc[mode === 'spec' ? 'match' : mode === 'fuzzy' ? 'fuzzy' : 'parse'],
+              recent: view.categoryDrafts.mlcc.recentQueries }
+      const criteria = () => host.get(mode === 'smart'
+        ? '[data-testid="smart-committed-source"]'
+        : mode === 'spec' ? '[data-testid="spec-source"]'
+          : mode === 'fuzzy' ? '[data-testid="fuzzy-source"]' : '[data-testid="parse-source"]')
+      await submit(first)
+      await vi.waitFor(() => expect(current().run).toBeTruthy())
+      const old = current()
+      expect(old.submitted).toBe(first)
+      expect(old.recent.map(item => item.label)).toEqual([first])
+      const held = deferred<never>()
+      const originalPageCalls = mocks.computation.page.mock.calls.length
+      mocks.computation.page.mockImplementationOnce(() => held.promise)
+      await submit(next)
+      await vi.waitFor(() => expect(mocks.computation.page.mock.calls.length).toBeGreaterThan(originalPageCalls))
+      expect(current().run).toBe(old.run)
+      expect(current().submitted).toBe(first)
+      expect(current().recent.map(item => item.label)).toEqual([first])
+      expect(criteria().get('.smart-request-text').element.textContent).toBe(first)
+      held.reject(new Error('business-worker-run-unavailable'))
+      await vi.waitFor(() => expect(view.activeActions.value).toBe(0))
+      expect(host.text()).toContain('当前计算已失效或未完成。请重新匹配。')
+      expect(current().run).toBe(old.run)
+      expect(current().submitted).toBe(first)
+      expect(current().recent.map(item => item.label)).toEqual([first])
+      expect(criteria().get('.smart-request-text').element.textContent).toBe(first)
+      await criteria().get('button').trigger('click')
+      expect(mocks.clipboard).toHaveBeenLastCalledWith(first)
+      await submit(next)
+      await vi.waitFor(() => expect(current().submitted).toBe(next))
+      expect(current().run?.rowId).not.toBe(old.run?.rowId)
+      expect(current().recent.map(item => item.label)).toEqual([next, first])
+    }
+  )
 
   it('derives active result row explicitly so prior fuzzy run never hijacks subsequent spec match details', async () => {
     installPagedCandidates()
@@ -286,8 +438,15 @@ export function selectionModesCases(): void {
     await page.findAll('button').find(b => b.text() === '查询')!.trigger('click')
     const items = () => page.findAll('[data-testid="opaque-catalog-item"]')
     await vi.waitFor(() => expect(items()).toHaveLength(20))
-    await page.findAll('button').find(b => b.text() === '下一页参考资料')!.trigger('click')
+    mocks.computation.opaquePage.mockRejectedValueOnce(new Error('business-worker-failed'))
+    const next = () => page.findAll('button').find(b => b.text() === '下一页参考资料')!.trigger('click')
+    await next()
     await flushPromises()
+    expect(items()).toHaveLength(20)
+    expect(page.text()).toContain('当前计算已失效或未完成')
+    await next()
+    await flushPromises()
+    expect(page.text()).not.toContain('当前计算已失效或未完成')
     expect(items()).toHaveLength(1)
     expect(items()[0].text()).toContain('MCU-PAGE-21')
     expect(items()[0].findAll('button').map(b => b.text())).toEqual(['查看只读资料'])

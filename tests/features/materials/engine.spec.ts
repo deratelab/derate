@@ -1,5 +1,5 @@
 import { autoRecommendationIdentityForEntry, defaultAutoRecommendationConfig } from '@/features/materials/part-number/auto-recommendation-preferences'
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { BusinessEngine, BUSINESS_POOL_BUDGET, type BusinessRun } from '@/features/materials/engine'
 import { createRuleRegistry } from '@/domain/part-number/rule-core/registry'
 import { cctcRule } from '@/domain/part-number/rule-core/mlcc-cctc'
@@ -1407,8 +1407,10 @@ it.each(['smart', 'text', 'bom'] as const)('respects source ownership before sup
     const view = await engine.run({ ...defaults, id: state, input, facts, catalogRules: projection.rules }, { aborted: false })
     expect(view.blocked).toBe(false)
     expect(view.request?.coreValue).toBe(10000)
-    expect(view.request?.capability.power, state).toBe(state === 'absent' || state === 'other-maker' ? 0.0625 : undefined)
-    if (state === 'tombstone' || state === 'conflict') {
+    expect(view.request?.capability.power, state).toBe(state === 'absent' ? 0.0625 : undefined)
+    // An other-maker tombstone does not globally suppress rules, but bare source identity
+    // is unresolved; do not supplement from a decoded vendor without explicit evidence.
+    if (state === 'tombstone' || state === 'conflict' || state === 'other-maker') {
       expect(view.request?.package).toBeUndefined()
       expect(view.request?.capability.tolerance).toBeUndefined()
       expect(view.diagnostics).toContainEqual(expect.objectContaining({ kind: 'UNVERIFIED_SOURCE_PN' }))
@@ -1470,4 +1472,95 @@ it.each([0.25, undefined])('recomputes permitted advantages for shared BOM pools
   engine.release(a.id)
   engine.release(b.id)
   expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+})
+
+it.each([0.25, 0.1])('reuses immutable automatic judgments (including ties) per permission and run at %s W', async power => {
+  const pair = (mpn: string, ratedPowerW: number) => catalogPairFixture('resistor', 0, {
+    mpn, packageCode: '0603', series: power === 0.1 || mpn === 'CACHE-A' ? 'gr' : 'ag', seriesName: power === 0.1 || mpn === 'CACHE-A' ? 'GR' : 'AG', specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW }
+  })
+  const { facts, projection } = catalogFactsFromPairs([pair('CACHE-A', 0.1), pair('CACHE-B', power)])
+  const engine = new BusinessEngine(registry)
+  const request = { ...defaults, facts, catalogRules: projection.rules,
+    input: { kind: 'bom', input: { context: 'FULL_BOM_ROW', text: '10kΩ 0603 ±1%' } } } as const
+  const capture = { revision: 1, snapshot: { revision: 1, config: defaultAutoRecommendationConfig() },
+    namespace: { kind: 'bundled' }, bypass: false } as const
+  const signal = { aborted: false }
+  const view = await engine.run({ ...request, id: 'cache-run' }, signal)
+  const evaluate = vi.spyOn(engine, 'assessPool')
+  const verified = engine.automaticChoice(view.id, capture, false)
+  if (power === 0.25) expect(verified.judgment).toMatchObject({ identity: facts[1].identity, source: 'verified' })
+  else expect(verified.judgment).toMatchObject({ unresolvedTie: true })
+  for (let i = 0; i < 10; i++) {
+    // The production Worker receives structured-cloned captures on each request.
+    expect(engine.automaticChoice(view.id, structuredClone(capture), false)).toEqual(verified)
+  }
+  expect(evaluate).toHaveBeenCalledTimes(1)
+  const draft = engine.automaticChoice(view.id, capture, true)
+  expect(engine.automaticChoice(view.id, structuredClone(capture), true)).toEqual(draft)
+  expect(evaluate).toHaveBeenCalledTimes(2)
+  if (power === 0.25) {
+    const first = autoRecommendationIdentityForEntry(facts[0].entry, capture.namespace)
+    const config = defaultAutoRecommendationConfig()
+    config.resistor[first.manufacturerKey!] = { mode: 'selected', seriesKeys: [first.seriesKey!], seriesDielectricKeys: {} }
+    const restricted = { ...capture, snapshot: { ...capture.snapshot, config } }
+    expect(engine.automaticChoice(view.id, restricted, false).judgment).toMatchObject({ identity: facts[0].identity, source: 'verified' })
+    expect(evaluate).toHaveBeenCalledTimes(3)
+  }
+  const revised = { ...capture, revision: 2, snapshot: { ...capture.snapshot, revision: 2 } }
+  expect(engine.automaticChoice(view.id, revised, false)).toEqual(verified)
+  expect(evaluate).toHaveBeenCalledTimes(power === 0.25 ? 4 : 3)
+  engine.release(view.id)
+  expect(engine.automaticChoice(view.id, revised, false).judgment).toEqual({ state: 'pending', reason: 'unavailable' })
+  const rerun = await engine.run({ ...request, id: view.id }, signal)
+  const prior = evaluate.mock.calls.length
+  expect(engine.automaticChoice(rerun.id, revised, false)).toEqual(verified)
+  expect(evaluate).toHaveBeenCalledTimes(prior + 1)
+  engine.release(rerun.id)
+  expect(engine.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+})
+
+it('does not retain a failed or cancelled automatic evaluation, but retains a complete no-winner judgment', async () => {
+  const engine = new BusinessEngine(createRuleRegistry([]))
+  const view = await engine.run({ ...defaults, id: 'empty-cache',
+    input: { kind: 'text', text: '10kΩ 0603 ±1%', category: 'resistor' } }, { aborted: false })
+  expect(view).toMatchObject({ complete: true, availableCount: 0 })
+  const capture = { revision: 0, snapshot: { revision: 0, config: defaultAutoRecommendationConfig() },
+    namespace: { kind: 'bundled' }, bypass: false } as const
+  const evaluate = vi.spyOn(engine, 'assessPool')
+  evaluate.mockImplementationOnce(() => { throw new Error('synthetic-evaluation-error') })
+  expect(() => engine.automaticChoice(view.id, capture, false)).toThrow('synthetic-evaluation-error')
+  evaluate.mockReturnValueOnce({ state: 'pending', reason: 'cancelled' })
+  expect(engine.automaticChoice(view.id, capture, false).judgment).toEqual({ state: 'pending', reason: 'cancelled' })
+  const empty = engine.automaticChoice(view.id, capture, false)
+  expect(empty.judgment).toMatchObject({ state: 'pending', reason: 'no-candidate' })
+  expect(engine.automaticChoice(view.id, structuredClone(capture), false)).toEqual(empty)
+  expect(evaluate).toHaveBeenCalledTimes(3)
+  engine.release(view.id)
+})
+
+it('skips cache admission at the existing pool byte limit without losing the judgment or its refund', async () => {
+  const rules = createRuleRegistry([])
+  const request = { ...defaults, id: 'tight-cache', input: { kind: 'text', text: '10kΩ 0603 ±1%', category: 'resistor' } } as const
+  const signal = { aborted: false }
+  const normal = new BusinessEngine(rules)
+  const view = await normal.run(request, signal)
+  const bytes = normal.poolUsage.bytes
+  expect(view.complete).toBe(true)
+  expect(bytes).toBeGreaterThan(0)
+  const capture = { revision: 0, snapshot: { revision: 0, config: defaultAutoRecommendationConfig() },
+    namespace: { kind: 'bundled' }, bypass: false } as const
+  const choice = normal.automaticChoice(view.id, capture, false)
+  expect(normal.poolUsage.bytes).toBeGreaterThan(bytes)
+  normal.release(view.id)
+  expect(normal.poolUsage).toEqual({ bytes: 0, candidates: 0 })
+
+  const tight = new BusinessEngine(rules, { ...BUSINESS_POOL_BUDGET, bytes })
+  const limited = await tight.run(request, signal)
+  const evaluate = vi.spyOn(tight, 'assessPool')
+  expect(tight.automaticChoice(limited.id, capture, false)).toEqual(choice)
+  expect(tight.automaticChoice(limited.id, capture, false)).toEqual(choice)
+  expect(evaluate).toHaveBeenCalledTimes(2)
+  expect(tight.poolUsage.bytes).toBe(bytes)
+  tight.release(limited.id)
+  expect(tight.poolUsage).toEqual({ bytes: 0, candidates: 0 })
 })

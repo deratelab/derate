@@ -8,6 +8,8 @@ import {
 } from '@/domain/part-number'
 import {
   autoRecommendationIdentityForEntry,
+  parseAutoRecommendationManufacturerKey,
+  type AutoRecommendationSource,
   type AutoRecommendationNamespace
 } from '@/features/materials/part-number/auto-recommendation-preferences'
 
@@ -27,7 +29,7 @@ export interface ManufacturerPreferenceOption {
   manufacturerId: ManufacturerId
   manufacturerKey: string
   label: string
-  sourceLabel: string
+  sourceKind: AutoRecommendationSource
   series: ManufacturerPreferenceSeries[]
 }
 
@@ -53,7 +55,7 @@ interface MutableOption {
   manufacturerId: ManufacturerId
   manufacturerKey: string
   label: string
-  sourceLabel: string
+  sourceKind: AutoRecommendationSource
   series: Map<string, { label: string; dielectrics: Map<string, string> }>
 }
 
@@ -70,8 +72,10 @@ function localManufacturerId(entry: PartDatabaseEntry): ManufacturerId | null {
     : null
 }
 
-function sourceLabel(entry: PartDatabaseEntry): string {
-  return entry.localCatalog ? 'Catalog 1.0' : '随包数据'
+const SOURCE_ORDER: Readonly<Record<AutoRecommendationSource, number>> = {
+  catalog: 0,
+  bundled: 1,
+  rules: 2
 }
 
 /**
@@ -89,6 +93,8 @@ export function buildManufacturerPreferenceTargets(
     if (!manufacturerId) continue
     const identity = autoRecommendationIdentityForEntry(entry, namespace)
     if (!identity.manufacturerKey || !identity.seriesKey) continue
+    const scope = parseAutoRecommendationManufacturerKey(entry.category, identity.manufacturerKey)
+    if (!scope) continue
     // Scientic's only supported preference is the series covered by the current SKFB rule.
     if (
       !entry.localCatalog &&
@@ -104,7 +110,7 @@ export function buildManufacturerPreferenceTargets(
         manufacturerId,
         manufacturerKey: identity.manufacturerKey,
         label: TARGETS[entry.category].find((target) => target.id === manufacturerId)!.label,
-        sourceLabel: sourceLabel(entry),
+        sourceKind: scope.source,
         series: new Map()
       }
       grouped.set(key, option)
@@ -143,7 +149,7 @@ export function buildManufacturerPreferenceTargets(
           manufacturerId: option.manufacturerId,
           manufacturerKey: option.manufacturerKey,
           label: option.label,
-          sourceLabel: option.sourceLabel,
+          sourceKind: option.sourceKind,
           series: [...option.series]
             .map(([key, series]) => ({
               key,
@@ -154,7 +160,7 @@ export function buildManufacturerPreferenceTargets(
             }))
             .sort((a, b) => a.label.localeCompare(b.label, 'zh-CN'))
         }))
-        .sort((a, b) => a.sourceLabel.localeCompare(b.sourceLabel))
+        .sort((a, b) => SOURCE_ORDER[a.sourceKind] - SOURCE_ORDER[b.sourceKind])
       result[category].push({ category, manufacturerId: target.id, label: target.label, options })
     }
   }
@@ -179,7 +185,7 @@ export function addRulePreferenceTargets(
         manufacturerId: target.manufacturerId,
         manufacturerKey,
         label: target.label,
-        sourceLabel: '本地规则（解析/编码能力，非可信事实）',
+        sourceKind: 'rules',
         series: supported.map((capability) => ({
           key: JSON.stringify([manufacturerKey, capability.seriesCode]),
           label: capability.seriesCode,

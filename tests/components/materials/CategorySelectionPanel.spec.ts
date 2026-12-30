@@ -436,3 +436,74 @@ it('suggests a package only for a completed empty capacitance-only MLCC query wi
   expect(wrapper.find('[data-testid="mlcc-package-suggestion"]').exists()).toBe(false)
   wrapper.unmount()
 })
+
+describe('Smart selection stable input and keyboard groups', () => {
+  it('exposes one tab stop per Smart radio group and follows keyboard selection without mixing intents', async () => {
+    const wrapper = mount(SmartSelectionPanel, {
+      attachTo: document.body,
+      global: { stubs: componentStubs },
+      props: { intent: 'auto', fuzzyCategory: 'mlcc', parseCategory: 'auto', category: null, run: null, submitted: '', rows: [] }
+    })
+    try {
+      const intent = () => wrapper.get('[data-testid="smart-intent-group"]').findAll('[role="radio"]')
+      expect(intent().map(button => button.attributes('tabindex'))).toEqual(['0', '-1', '-1'])
+      const auto = intent()[0]
+      await auto.trigger('keydown', { key: 'ArrowRight', isComposing: true })
+      expect(wrapper.emitted('update:intent')).toBeUndefined()
+      await auto.trigger('keydown', { key: 'ArrowRight' })
+      expect(wrapper.emitted('update:intent')).toEqual([['fuzzy']])
+      expect(document.activeElement).toBe(intent()[1].element)
+      await wrapper.setProps({ intent: 'fuzzy' })
+      const fuzzy = () => wrapper.get('[data-testid="smart-fuzzy-category-group"]').findAll('[role="radio"]')
+      expect(fuzzy().map(button => button.attributes('tabindex'))).toEqual(['-1', '0', '-1'])
+      await fuzzy()[1].trigger('keydown', { key: 'End' })
+      expect(wrapper.emitted('update:fuzzy-category')).toEqual([['inductor']])
+      expect(document.activeElement).toBe(fuzzy()[2].element)
+      await wrapper.setProps({ intent: 'parse' })
+      const scope = wrapper.get('[data-testid="smart-parse-category-group"]').findAll('[role="radio"]')
+      expect(scope.map(button => button.attributes('tabindex'))).toEqual(['0','-1','-1','-1'])
+      await scope[0].trigger('keydown', { key: 'ArrowLeft' })
+      expect(wrapper.emitted('update:parse-category')).toEqual([['inductor']])
+    } finally { wrapper.unmount() }
+  })
+  it('supports a one-stop specification category group and arrow navigation', async () => {
+    const wrapper = mount(CategorySelectionPanel, {
+      attachTo: document.body,
+      global: { stubs: componentStubs },
+      props: { category: 'resistor', form: emptyForm(), run: null, submitted: '' }
+    })
+    try {
+      const buttons = wrapper.findAll('[role="radiogroup"] [role="radio"]')
+      expect(buttons.map(button => button.attributes('tabindex'))).toEqual(['0','-1','-1'])
+      await buttons[0].trigger('keydown', { key: 'ArrowRight' })
+      expect(wrapper.emitted('select-category')).toEqual([['mlcc']])
+      expect(document.activeElement).toBe(buttons[1].element)
+    } finally { wrapper.unmount() }
+  })
+  it('places the read-only result flow after the input and hides only the duplicate visible query while keeping copy', async () => {
+    const query = '10kΩ 0603'
+    const wrapper = mount(SmartSelectionPanel, {
+      global: { stubs: componentStubs },
+      props: { intent: 'auto', draft: query, category: 'resistor', run: completedRun().view, submitted: query, rows: [] },
+      slots: { 'after-input': '<div data-testid="read-only-slot">Readonly synthetic record</div>' }
+    })
+    try {
+      const input = wrapper.get('.smart-input')
+      const after = wrapper.get('[data-testid="read-only-slot"]')
+      expect(input.element.compareDocumentPosition(after.element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const source = wrapper.get('[data-testid="smart-request-source"]')
+      expect(source.text()).not.toContain(query)
+      expect(source.find('button').attributes('aria-label')).toContain(query)
+      await wrapper.setProps({ draft: query + ' ' })
+      const whitespaceChanged = wrapper.get('[data-testid="smart-committed-source"]')
+      expect(whitespaceChanged.get('.smart-request-text').element.textContent).toBe(query)
+      expect(whitespaceChanged.get('button').attributes('aria-label')).toContain(query)
+      await wrapper.setProps({ draft: query })
+      expect(wrapper.get('[data-testid="smart-request-source"]').find('.smart-request-text').exists()).toBe(false)
+      await wrapper.setProps({ draft: 'different unsubmitted query' })
+      const committed = wrapper.get('[data-testid="smart-committed-source"]')
+      expect(committed.text()).toContain(query)
+      expect(committed.text()).not.toContain('different unsubmitted query')
+    } finally { wrapper.unmount() }
+  })
+})

@@ -1,3 +1,6 @@
+/** 与 Rust 侧 MAX_SEND_BYTES 对齐的单次发送上限（字节数） */
+export const MAX_SEND_BYTES = 4096
+
 /**
  * 串口工具通用纯函数（与 DOM / Tauri 解耦，便于单测）
  */

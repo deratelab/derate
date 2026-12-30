@@ -279,3 +279,32 @@ describe('bounded BOM previews after specification ranking', () => {
       expect(result.structuredContent).not.toHaveProperty('rows')
     })
 })
+
+
+it('keeps a structured MPN eligible for lookup when DNP only occurs in a qualified header', async () => {
+  const read = vi.fn(catalog())
+  const fields = [...known.fields, { name: '非DNP', value: 'yes' }, { name: 'DNP原因', value: '缺货' }]
+  await bomTool({ rows: [{ ...known, fields }], includeLocalCatalogRisks: true }, ctx(), read)
+  expect(read).toHaveBeenCalledTimes(1)
+  expect(read.mock.calls[0][0]).toMatchObject({ mode: 'lookup', partKeys: [key, alternate] })
+})
+
+it('blocks excluded and ambiguous assembly rows before any candidate or identity lookup', async()=>{
+  const read=vi.fn(catalog([]))
+  const row=(fitted:string,dnp:string)=>({category:'resistor',fields:[{name:'Value',value:'10kΩ'},{name:'MPN',value:'TEST-PART'},{name:'Fitted',value:fitted},{name:'DNP',value:dnp}]})
+  const result=await bomTool({rows:[row('DNP','yes'),row('yes','yes'),row('unknown','no')]},ctx(),read)
+  expect(result.structuredContent).toMatchObject({rows:[
+    {blocked:true,diagnostics:['PLACEMENT_EXCLUDED'],candidates:[]},
+    {blocked:true,diagnostics:['PLACEMENT_STATE_AMBIGUOUS'],candidates:[]},
+    {blocked:true,diagnostics:['PLACEMENT_STATE_AMBIGUOUS'],candidates:[]}
+  ]})
+  expect(read).not.toHaveBeenCalled()
+})
+
+it('does not treat an ordinary lot or board identifier as an explicit Catalog source',async()=>{
+  const read=vi.fn(catalog())
+  const result=await bomTool({lines:['10kΩ 0603 ±1% 0.1W LOT2026 PCB2026-A'],includeLocalCatalogRisks:true},ctx(),read)
+  expect(result.structuredContent).toBeDefined()
+  expect(JSON.stringify(read.mock.calls)).not.toMatch(/LOT2026|PCB2026-A/)
+  expect(result.structuredContent).toMatchObject({rows:[{catalogCoverage:{unmappedCount:0}}]})
+})

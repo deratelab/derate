@@ -3,6 +3,7 @@ import { readInductorParams } from '@/features/materials/part-number/categories/
 import { describe, expect, it, vi } from 'vitest'
 import { BusinessEngine } from '@/features/materials/engine'
 import { materialRules } from '@/domain/part-number/rule-core/defaults'
+import { defaultAutoRecommendationConfig } from '@/features/materials/part-number/auto-recommendation-preferences'
 import {
   prepareBusinessText,
   prepareBusinessBom,
@@ -19,6 +20,7 @@ import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacture
 import type { RuleRegistry } from '@/domain/part-number/rule-core/types'
 import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
 import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../catalog/record-fixture'
+const capture = { revision: 0, snapshot: { revision: 0, config: defaultAutoRecommendationConfig() }, namespace: { kind: 'bundled' as const }, bypass: false }
 const base = {
   facts: [],
   policy: createAllEnabledPolicySnapshot(),
@@ -171,24 +173,24 @@ describe('Intent and staged source supplementation', () => {
   })
 
   it.each([
-    ['电阻 0Ω GR0603F1KT5G00', 'resistor', 0, '0603', '±1%'],
-    ['电容 220nF CL10B104KB8NNNC', 'mlcc', 2.2e-7, '0603', '±10%'],
-    ['电感 4.7uH SKFB160808PB2R2M', 'inductor', 4.7e-6, '1.6×0.8mm', '±20%']
-  ] as const)('fills only missing fields while preserving the explicit value in %s', (raw, category, core, pkg, tolerance) => {
+    ['电阻 0Ω GR0603F1KT5G00', 'resistor', 0],
+    ['电容 220nF CL10B104KB8NNNC', 'mlcc', 2.2e-7],
+    ['电感 4.7uH SKFB160808PB2R2M', 'inductor', 4.7e-6]
+  ] as const)('never fills missing fields from a conflicting source in %s', (raw, category, core) => {
     const result = supplementBusinessInput(prepareBusinessText(raw, { facts: [] }), materialRules)
     expect(result.blocked).toBe(false)
     expect(result.request?.coreValue).toBeCloseTo(core, 14)
     expect(result.understanding.diagnostics).toContainEqual(
       expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' })
     )
-    expect(result.request).toMatchObject({ category, package: pkg, capability: { tolerance } })
+    expect(result.request).toMatchObject({ category, capability: {} })
+    expect(result.request?.package).toBeUndefined()
+    expect(result.automaticSourceIdentity).toBeNull()
     expect(result.request?.exactPartNumber).toBeUndefined()
     expect(result.understanding.fieldOrigins).toContainEqual(
       expect.objectContaining({ field: 'value', source: 'description' })
     )
-    expect(result.understanding.fieldOrigins).toContainEqual(
-      expect.objectContaining({ field: 'package', source: 'pn-fallback', partNumber: raw.split(' ')[2] })
-    )
+    expect(result.understanding.fieldOrigins.some((origin) => origin.source === 'pn-fallback')).toBe(false)
   })
 
   it.each(['GR0603F1KT5G00 AG0603F1KT5G00', 'AG0603F1KT5G00 GR0603F1KT5G00'])(
@@ -355,7 +357,7 @@ describe('Intent and staged source supplementation', () => {
     expect(parse).not.toHaveBeenCalled()
   })
   it.each([
-    ['1kΩ GR0603F10KT5G00', { coreValue: 1000, package: '0603', capability: { tolerance: '±1%' } }],
+    ['10kΩ GR0603F10KT5G00', { coreValue: 10000, package: '0603', capability: { tolerance: '±1%' } }],
     [
       '100nF CL10B104KB8NNNC',
       {
@@ -394,7 +396,7 @@ describe('Intent and staged source supplementation', () => {
       expect.objectContaining({ kind: 'PN_FALLBACK_CONFLICT', field: 'value' })
     )
   })
-  it('does not rescue a classified invalid field when core is missing', () => {
+  it('keeps unresolved footprint available for review without guessing or auto-applying', () => {
     const { registry, parse } = observed()
     const first = prepareBusinessBom(
       {
@@ -408,9 +410,10 @@ describe('Intent and staged source supplementation', () => {
       { facts: [] }
     )
     const next = supplementBusinessInput(first, registry)
-    expect(next.blocked).toBe(true)
-    expect(next.request?.coreValue).toBeUndefined()
-    expect(parse).not.toHaveBeenCalled()
+    expect(next.footprintUnresolved).toBe(true)
+    expect(next.request?.package).toBeUndefined()
+    expect(next.automaticSourceIdentity).toBeNull()
+    expect(parse).toHaveBeenCalledTimes(1)
   })
   it('BOM missing-core is one forward stage and target verification reuses the same PN decode', async () => {
     const { registry, parse } = observed()
@@ -458,7 +461,9 @@ describe('Intent and staged source supplementation', () => {
       },
       { aborted: false }
     )
-    expect(view.request).toMatchObject({ coreValue: 2000, package: '0603' })
+    expect(view.request).toMatchObject({ coreValue: 2000 })
+    expect(view.request?.package).toBeUndefined()
+    expect(view.inputEvidence.automaticSourceIdentity).toBeNull()
     expect(view.inputEvidence.supplementation).toMatchObject({
       stage: 'supplemented',
       trigger: 'missing-fields'
@@ -1055,7 +1060,7 @@ describe('BOM execution and cache budgets', () => {
           expect(plan.mock.calls[0][0].capability.power).toBe(0.25)
           expect(view.complete).toBe(true)
         }
-        expect(parse).toHaveBeenCalledTimes(state === 'complete' || state === 'blocked' ? 0 : 1)
+        expect(parse).toHaveBeenCalledTimes(state === 'blocked' ? 0 : 1)
         expect(plan).toHaveBeenCalledTimes(state === 'blocked' ? 0 : 1)
         expect(evaluate).toHaveBeenCalledTimes(state === 'blocked' ? 0 : 1)
       } finally {
@@ -1081,4 +1086,186 @@ describe('BOM execution and cache budgets', () => {
       evaluate.mockRestore()
     }
   })
+})
+
+describe('explicit BOM identity and independent specification evidence', () => {
+  it.each([
+    ['10kΩ', true],
+    ['10000Ω', true],
+    ['1kΩ', false]
+  ] as const)('keeps the independently specified target of %s', async (value, valid) => {
+    const mpn = 'XYZ10000'
+    const { facts, projection } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, { mpn, specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 } }),
+      catalogPairFixture('resistor', 2, { mpn: 'XYZ1000', specs: { resistanceOhm: 1000, tolerancePercent: 1, ratedPowerW: 0.25 } })
+    ])
+    const engine = new BusinessEngine(materialRules)
+    const view = await engine.run({
+      ...base, facts, catalogRules: projection.rules, id: value,
+      input: { kind: 'bom', input: { context: 'STRUCTURED_BOM_FIELDS', category: 'resistor',
+        fields: [{ name: 'MPN', value: mpn }, { name: 'Value', value }] } }
+    }, { aborted: false })
+    expect(view.request?.coreValue).toBe(valid ? 10000 : 1000)
+    expect(view.inputEvidence.automaticSourceIdentity).toBe(valid ? facts[0].identity : null)
+    const choice = engine.automaticChoice(view.id, capture, true)
+    if (valid) expect(choice.judgment).toMatchObject({ source: 'verified', identity: facts[0].identity })
+    else expect(choice.judgment).toMatchObject({ state: 'pending', reason: 'source-review-required' })
+    if (!valid) {
+      expect(view.request?.package).toBeUndefined()
+      expect(view.diagnostics).toContainEqual(expect.objectContaining({ kind: 'FIELD_SOURCE_DIFF', field: 'value' }))
+    }
+    engine.release(view.id)
+  })
+
+  it.each(['LOT2026', 'PCB2026-A'])('does not promote an ordinary remark %s to an explicit target', (remark) => {
+    const prepared = prepareBusinessBom({ context: 'FULL_BOM_ROW', text: `电阻 10kΩ 0603 ±1% 0.1W ${remark}` }, { facts: [] })
+    const { registry, parse } = observed()
+    const result = supplementBusinessInput(prepared, registry)
+    expect(result.request?.coreValue).toBe(10000)
+    expect(result.automaticSourceIdentity).toBeUndefined()
+    expect(parse).not.toHaveBeenCalled()
+  })
+
+  it('keeps multiword structured current labels distinct', () => {
+    const result = prepareBusinessBom({ context: 'STRUCTURED_BOM_FIELDS', category: 'inductor', fields: [
+      { name: 'Value', value: '2.2uH' },
+      { name: 'RMS Current', value: '500mA' },
+      { name: 'Saturation Current', value: '2A' }
+    ] }, { facts: [] })
+    expect(result.blocked).toBe(false)
+    expect(result.request?.capability.current).toEqual({ rms: 0.5, saturation: 2 })
+  })
+})
+
+describe('source disambiguation and placement at the shared engine entry', () => {
+  it.each([undefined, 'Yageo', 'giantohm'])('does not guess a manufacturer for shared MPN (%s)', async (maker) => {
+    const mpn = 'XYZ-SHARED-10000'
+    const { facts, projection } = catalogFactsFromPairs([
+      catalogPairFixture('resistor', 0, { mpn, specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 } }),
+      catalogPairFixture('resistor', 2, { mpn, mfr: 'yageo', manufacturerName: 'Yageo', specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 } })
+    ])
+    const engine = new BusinessEngine(materialRules)
+    const view = await engine.run({ ...base, facts, catalogRules: projection.rules, id: maker ?? 'unknown',
+      input: { kind: 'bom', input: { context: 'STRUCTURED_BOM_FIELDS', category: 'resistor',
+        fields: [{ name: 'MPN', value: mpn }, { name: 'Value', value: '10kΩ' },
+          ...(maker ? [{ name: 'Manufacturer', value: maker }] : [])] } }
+    }, { aborted: false })
+    const choice = engine.automaticChoice(view.id, capture, true)
+    if (!maker) expect(choice.judgment).toMatchObject({ state: 'pending', reason: 'source-review-required' })
+    else expect(choice.winner?.fact.entry.localCatalog?.manufacturerSlug).toBe(maker.toLowerCase())
+    engine.release(view.id)
+  })
+  it.each([['DNP',''],['yes','yes'],['maybe','']] as const)('does not match an excluded or disputed structured row (%s/%s)', async (fitted,dnp) => {
+    const engine = new BusinessEngine(materialRules)
+    const view = await engine.run({ ...base, id: fitted, input: { kind: 'bom', input: {context:'STRUCTURED_BOM_FIELDS', category:'resistor',
+      fields: [{name:'Value',value:'10kΩ'}, {name:'Package',value:'0603'}, {name:'Fitted',value:fitted},{name:'DNP',value:dnp}] } } }, {aborted:false})
+    expect(view.blocked).toBe(true)
+    expect(view.availableCount).toBe(0)
+    expect(view.diagnostics).toContainEqual({ kind: fitted === 'DNP' ? 'PLACEMENT_EXCLUDED' : 'PLACEMENT_STATE_AMBIGUOUS' })
+    engine.release(view.id)
+  })
+
+  it.each([['0402','0402'],['R_0603_1608Metric','0603'],['R_0603_1005Metric',undefined],['MysteryFootprint',undefined]] as const)(
+    'uses only independently known footprint evidence (%s)', (footprint,pkg) => {
+      const prepared = prepareBusinessBom({context:'STRUCTURED_BOM_FIELDS',category:'resistor',fields:[{name:'Value',value:'10kΩ'},{name:'Footprint',value:footprint}]},{facts:[]})
+      expect(prepared.blocked).toBe(false)
+      expect(prepared.request?.package).toBe(pkg)
+      if (!pkg) expect(prepared.automaticSourceIdentity).toBeNull()
+    }
+  )
+
+  it('requires independent verification of explicit free-text MPN even with all specification fields', async () => {
+    const engine = new BusinessEngine(materialRules)
+    const view = await engine.run({ ...base, id:'label', input:{kind:'bom', input:{context:'FULL_BOM_ROW',text:'电阻 10kΩ 0603 ±1% 0.1W MPN:UNKNOWN1234'}} },{aborted:false})
+    expect(view.request?.coreValue).toBe(10000)
+    expect(engine.automaticChoice(view.id,capture,true).judgment).toMatchObject({state:'pending',reason:'source-review-required'})
+    engine.release(view.id)
+  })
+})
+
+it('verifies a trusted zero-ohm MPN-only row instead of treating zero as missing', async () => {
+  const mpn = 'XYZ-ZERO'
+  const { facts, projection } = catalogFactsFromPairs([catalogPairFixture('resistor',1,{mpn,specs:{resistanceOhm:0,tolerancePercent:1,ratedPowerW:0.1}})])
+  const engine = new BusinessEngine(materialRules)
+  const view = await engine.run({...base,id:'zero',facts,catalogRules:projection.rules,input:{kind:'bom',input:{context:'STRUCTURED_BOM_FIELDS',fields:[{name:'MPN',value:mpn}]}}},{aborted:false})
+  expect(view.request?.coreValue).toBe(0)
+  expect(engine.automaticChoice(view.id,capture,true).judgment).toMatchObject({source:'verified',identity:facts[0].identity})
+  engine.release(view.id)
+})
+
+it.each(['MPN:XYZ10000,XYZ20000','MPN:XYZ10000；XYZ20000','厂商型号:UNKNOWN1234','制造商料号:UNKNOWN1234','manufacturer part number:UNKNOWN1234'])(
+  'never narrows a declared list or alias to an assumed identity: %s', async label => {
+    const { facts, projection } = catalogFactsFromPairs([
+      catalogPairFixture('resistor',0,{mpn:'XYZ10000',specs:{resistanceOhm:10000,tolerancePercent:1,ratedPowerW:0.25}}),
+      catalogPairFixture('resistor',2,{mpn:'XYZ20000',specs:{resistanceOhm:10000,tolerancePercent:1,ratedPowerW:0.25}})
+    ])
+    const engine = new BusinessEngine(materialRules)
+    const view = await engine.run({...base,id:label,facts,catalogRules:projection.rules,input:{kind:'bom',input:{context:'FULL_BOM_ROW',text:`电阻 10kΩ 0603 ±1% 0.1W ${label}`}}},{aborted:false})
+    expect(engine.automaticChoice(view.id,capture,true).judgment).toMatchObject({state:'pending',reason:'source-review-required'})
+    engine.release(view.id)
+  }
+)
+
+it.each([undefined,'Yageo','giantohm'])('does not silently substitute the decoded vendor for an independently occupied MPN (%s)',async maker=>{
+  const mpn='GR0603F10KT5G00'
+  const {facts,projection}=catalogFactsFromPairs([catalogPairFixture('resistor',0,{mpn,mfr:'yageo',manufacturerName:'Yageo',specs:{resistanceOhm:1000,tolerancePercent:1,ratedPowerW:0.1}})])
+  const engine=new BusinessEngine(materialRules)
+  const view=await engine.run({...base,id:maker??'no-maker',facts,catalogRules:projection.rules,input:{kind:'bom',input:{context:'STRUCTURED_BOM_FIELDS',category:'resistor',fields:[{name:'MPN',value:mpn},{name:'Value',value:maker==='Yageo'?'1kΩ':'10kΩ'},...(maker?[{name:'Manufacturer',value:maker}]:[])]}}},{aborted:false})
+  if (!maker) {
+    expect(view.request?.package).toBeUndefined()
+    expect(engine.automaticChoice(view.id,capture,true).judgment).toMatchObject({state:'pending',reason:'source-review-required'})
+  } else if (maker==='Yageo') expect(engine.automaticChoice(view.id,capture,true).winner?.fact.entry.localCatalog?.manufacturerSlug).toBe('yageo')
+  else {
+    expect(view.request?.package).toBe('0603')
+    expect(engine.automaticChoice(view.id,capture,true).judgment).toMatchObject({state:'pending',reason:'source-review-required'})
+  }
+  engine.release(view.id)
+})
+
+it.each(['LOT2026','MPN:LOT2026'])('treats only an explicitly declared note as source identity (%s)',async note=>{
+  const {facts,projection}=catalogFactsFromPairs([
+    catalogPairFixture('resistor',0,{mpn:'LOT2026',specs:{resistanceOhm:1000,tolerancePercent:1,ratedPowerW:0.25}}),
+    catalogPairFixture('resistor',2,{mpn:'RIGHT10000',specs:{resistanceOhm:10000,tolerancePercent:1,ratedPowerW:0.25}})
+  ])
+  const engine=new BusinessEngine(materialRules)
+  const view=await engine.run({...base,id:note,facts,catalogRules:projection.rules,input:{kind:'bom',input:{context:'STRUCTURED_BOM_FIELDS',category:'resistor',fields:[{name:'Value',value:'10kΩ'},{name:'Package',value:'0603'},{name:'Tolerance',value:'±1%'},{name:'Notes',value:note}]}}},{aborted:false})
+  if(note.startsWith('MPN:')) expect(engine.automaticChoice(view.id,capture,true).judgment).toMatchObject({state:'pending',reason:'source-review-required'})
+  else {
+    expect(view.request?.capability.power).toBeUndefined()
+    expect(engine.automaticChoice(view.id,capture,true).winner?.fact.entry.partNumber).toBe('RIGHT10000')
+    expect(view.diagnostics).not.toContainEqual(expect.objectContaining({kind:'FIELD_SOURCE_DIFF'}))
+  }
+  engine.release(view.id)
+})
+
+it.each(['C0G','NP0','NPO','X7R'])('normalizes explicit MLCC dielectric against its trusted source (%s)',async dielectric=>{
+  const mpn='XYZ-CAP-10000'
+  const {facts,projection}=catalogFactsFromPairs([catalogPairFixture('mlcc',0,{mpn,packageCode:'0603',specs:{capacitanceF:1e-8,dielectric:'NP0',ratedVoltageV:50,tolerancePercent:5}})])
+  const engine=new BusinessEngine(materialRules)
+  const view=await engine.run({...base,id:dielectric,facts,catalogRules:projection.rules,input:{kind:'bom',input:{context:'STRUCTURED_BOM_FIELDS',category:'mlcc',fields:[{name:'MPN',value:mpn},{name:'Value',value:'10nF'},{name:'Dielectric',value:dielectric},{name:'Voltage',value:'25V'}]}}},{aborted:false})
+  if(dielectric==='X7R') {
+    expect(view.request?.package).toBeUndefined()
+    expect(engine.automaticChoice(view.id,capture,true).judgment).toMatchObject({state:'pending',reason:'source-review-required'})
+  } else {
+    expect(view.request?.package).toBe('0603')
+    expect(engine.automaticChoice(view.id,capture,true).winner?.fact.identity).toBe(facts[0].identity)
+  }
+  engine.release(view.id)
+})
+
+it.each([['10V',true],['1000V',false]] as const)('does not supplement from a source exceeding its known MWV (%s)', async (voltage,valid)=>{
+  const mpn='GR0603F10KT5G00'
+  const {facts,projection}=catalogFactsFromPairs([catalogPairFixture('resistor',0,{mpn,packageCode:'0603',specs:{resistanceOhm:10000,tolerancePercent:1,ratedPowerW:0.1}})])
+  const engine=new BusinessEngine(materialRules)
+  const view=await engine.run({...base,id:voltage,facts,catalogRules:projection.rules,input:{kind:'bom',input:{context:'STRUCTURED_BOM_FIELDS',category:'resistor',fields:[{name:'MPN',value:mpn},{name:'Value',value:'10kΩ'},{name:'Voltage',value:voltage}]}}},{aborted:false})
+  if(valid) {
+    expect(view.request?.package).toBe('0603')
+    expect(engine.automaticChoice(view.id,capture,true).winner?.fact.identity).toBe(facts[0].identity)
+  } else {
+    expect(view.request?.package).toBeUndefined()
+    expect(view.request?.capability.power).toBeUndefined()
+    expect(view.diagnostics).toContainEqual(expect.objectContaining({kind:'FIELD_SOURCE_DIFF',field:'voltage'}))
+    expect(engine.automaticChoice(view.id,capture,true).judgment).toMatchObject({state:'pending',reason:'source-review-required'})
+  }
+  engine.release(view.id)
 })

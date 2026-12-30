@@ -129,17 +129,19 @@ export class BusinessEngine {
   }
 
   automaticChoice(id: string, captured: PreferenceCapture, allowDraft: boolean) {
-    let winner: BusinessDecision | undefined
-    const judgment = this.assessPool(
-      id,
-      captured,
-      allowDraft ? 'bom-default' : 'verified',
-      { aborted: false },
-      (row) => {
-        winner = row
-      }
-    )
-    return { judgment, winner }
+    return this.store.automaticChoice(id, captured, allowDraft, () => {
+      let winner: BusinessDecision | undefined
+      const judgment = this.assessPool(
+        id,
+        captured,
+        allowDraft ? 'bom-default' : 'verified',
+        { aborted: false },
+        (row) => {
+          winner = row
+        }
+      )
+      return { judgment, winner }
+    })
   }
 
   assessPool(
@@ -160,7 +162,8 @@ export class BusinessEngine {
       captured,
       mode === 'bom-default' && context.run.input.kind === 'bom',
       signal,
-      select
+      select,
+      context.automaticSourceIdentity
     )
   }
 
@@ -370,6 +373,7 @@ export class BusinessEngine {
       mode,
       blocked,
       explicitlySubmittedFields,
+      automaticSourceIdentity: routed.prepared?.automaticSourceIdentity,
       parses
     })
     const view: BusinessRunView = {

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import {
@@ -9,11 +9,14 @@ import {
 } from '@/domain/part-number'
 import {
   canonicalizeAutoRecommendationConfig,
+  equivalentAutoRecommendationConfig,
+  parseAutoRecommendationManufacturerKey,
   defaultAutoRecommendationConfig,
   defaultAutoRecommendationManufacturerConfig,
   type AutoRecommendationConfig,
   type AutoRecommendationManufacturerConfig,
-  type AutoRecommendationMode
+  type AutoRecommendationMode,
+  type AutoRecommendationSource
 } from '@/features/materials/part-number/auto-recommendation-preferences'
 import { getCatalogApplication } from '@/features/catalog'
 import type { AutoRecommendationNamespace } from '@/features/materials/part-number/auto-recommendation-preferences'
@@ -29,6 +32,11 @@ defineOptions({ name: 'ManufacturerPreferences' })
 
 const settingsStore = useDesktopSettingsStoreWithOut()
 const categories = ['resistor', 'mlcc', 'inductor'] as const
+const sourceKeys: Readonly<Record<AutoRecommendationSource, PlainLocaleMessageKey>> = {
+  catalog: 'materials.source-local-catalog',
+  bundled: 'materials.source-bundled-reference',
+  rules: 'settings.preference-source-rules'
+}
 type Category = (typeof categories)[number]
 
 const preferenceEntries = ref<readonly PartDatabaseEntry[]>([])
@@ -76,7 +84,7 @@ const draftRevision = ref(settingsStore.recommendationRevision)
 const touched = ref(new Set<string>())
 const conflict = computed(() => draftRevision.value !== settingsStore.recommendationRevision)
 const dirty = computed(
-  () => JSON.stringify(draft.value) !== JSON.stringify(settingsStore.recommendationConfig)
+  () => !equivalentAutoRecommendationConfig(draft.value, settingsStore.recommendationConfig)
 )
 
 defineExpose({ hasUnsavedChanges: () => dirty.value })
@@ -86,6 +94,14 @@ function touchedKey(
   manufacturerKey: string
 ): string {
   return JSON.stringify([category, manufacturerKey])
+}
+
+function preferenceTestId(option: ManufacturerPreferenceOption): string {
+  const key = parseAutoRecommendationManufacturerKey(option.category, option.manufacturerKey)
+  // The underlying scoped identity, not the display manufacturer, is unique.
+  return key
+    ? 'manufacturer-preference-' + option.category + '-' + key.source + '-' + key.id
+    : 'manufacturer-preference-' + option.manufacturerKey
 }
 
 function configFor(option: ManufacturerPreferenceOption): AutoRecommendationManufacturerConfig {
@@ -102,13 +118,7 @@ function updateConfig(
   const next = cloneConfig(draft.value)
   const current =
     next[option.category][option.manufacturerKey] ?? defaultAutoRecommendationManufacturerConfig()
-  next[option.category][option.manufacturerKey] = update({
-    mode: current.mode,
-    seriesKeys: [...current.seriesKeys],
-    seriesDielectricKeys: Object.fromEntries(
-      Object.entries(current.seriesDielectricKeys).map(([key, values]) => [key, [...values]])
-    )
-  })
+  next[option.category][option.manufacturerKey] = update(current)
   draft.value = next
   touched.value.add(touchedKey(option.category, option.manufacturerKey))
 }
@@ -184,10 +194,12 @@ function cancel(): void {
 
 function save(): void {
   const next = cloneConfig(settingsStore.recommendationConfig)
+  const canonicalDraft = cloneConfig(draft.value)
   for (const key of touched.value) {
     const [category, manufacturerKey] = JSON.parse(key) as [Category, string]
-    const config = draft.value[category][manufacturerKey]
+    const config = canonicalDraft[category][manufacturerKey]
     if (config) next[category][manufacturerKey] = config
+    else delete next[category][manufacturerKey]
   }
   const result = settingsStore.applyRecommendationConfig(next)
   resetDraft()
@@ -231,10 +243,6 @@ const storageHint = computed(() => {
 })
 
 const canRetryPersist = computed(() => settingsStore.recommendationStorageStatus === 'session-only')
-
-function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationManufacturerConfig {
-  return configFor(option)
-}
 </script>
 
 <template>
@@ -281,15 +289,15 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
           v-for="option in target.options"
           :key="option.manufacturerKey"
           class="mp-manufacturer"
-          :data-testid="`manufacturer-preference-${category}-${option.manufacturerId}`"
+          :data-testid="preferenceTestId(option)"
         >
           <div class="mp-manufacturer-title">
             <strong>{{ option.label }}</strong>
-            <span class="mp-source">{{ option.sourceLabel }}</span>
+            <span class="mp-source">{{ t(sourceKeys[option.sourceKind]) }}</span>
           </div>
 
           <el-radio-group
-            :model-value="optionConfig(option).mode"
+            :model-value="configFor(option).mode"
             :aria-label="t('settings.preference-mode', { label: String(option.label) })"
             @change="setMode(option, $event as AutoRecommendationMode)"
           >
@@ -297,18 +305,18 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
             <el-radio value="selected">{{ t('settings.custom-series') }}</el-radio>
           </el-radio-group>
 
-          <template v-if="optionConfig(option).mode === 'selected'">
+          <template v-if="configFor(option).mode === 'selected'">
             <template v-if="category === 'mlcc'">
               <div v-for="series in option.series" :key="series.key" class="mp-series-card">
                 <el-checkbox
-                  :model-value="optionConfig(option).seriesKeys.includes(series.key)"
+                  :model-value="configFor(option).seriesKeys.includes(series.key)"
                   :aria-label="t('settings.select-series', { label: String(series.label) })"
                   @change="setSeriesSelected(option, series, Boolean($event))"
                 >
                   {{ series.label }}
                 </el-checkbox>
                 <div
-                  v-if="optionConfig(option).seriesKeys.includes(series.key)"
+                  v-if="configFor(option).seriesKeys.includes(series.key)"
                   class="mp-dielectrics"
                 >
                   <span class="mp-subtitle">{{
@@ -316,7 +324,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                   }}</span>
                   <el-checkbox-group
                     v-if="series.dielectrics.length"
-                    :model-value="optionConfig(option).seriesDielectricKeys[series.key] ?? []"
+                    :model-value="configFor(option).seriesDielectricKeys[series.key] ?? []"
                     :aria-label="
                       t('settings.dielectric-preference', { label: String(series.label) })
                     "
@@ -336,7 +344,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
                   <p
                     v-if="
                       series.dielectrics.length &&
-                      !optionConfig(option).seriesDielectricKeys[series.key]?.length
+                      !configFor(option).seriesDielectricKeys[series.key]?.length
                     "
                     class="mp-hint"
                   >
@@ -351,7 +359,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
               <p v-if="option.series.length === 0" class="mp-unavailable">{{
                 t('settings.the-provider-has-no-configurable-series')
               }}</p>
-              <p v-else-if="optionConfig(option).seriesKeys.length === 0" class="mp-hint">{{
+              <p v-else-if="configFor(option).seriesKeys.length === 0" class="mp-hint">{{
                 t(
                   'settings.without-selected-series-this-manufacturer-is-excluded-from-automatic-recommendations'
                 )
@@ -360,7 +368,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
             <template v-else>
               <el-checkbox-group
                 v-if="option.series.length"
-                :model-value="optionConfig(option).seriesKeys"
+                :model-value="configFor(option).seriesKeys"
                 :aria-label="t('settings.series-preference', { label: String(option.label) })"
                 @change="setSeries(option, $event as string[])"
               >
@@ -371,7 +379,7 @@ function optionConfig(option: ManufacturerPreferenceOption): AutoRecommendationM
               <p v-if="option.series.length === 0" class="mp-unavailable">{{
                 t('settings.the-provider-has-no-configurable-series')
               }}</p>
-              <p v-else-if="optionConfig(option).seriesKeys.length === 0" class="mp-hint">{{
+              <p v-else-if="configFor(option).seriesKeys.length === 0" class="mp-hint">{{
                 t(
                   'settings.without-selected-series-this-manufacturer-is-excluded-from-automatic-recommendations'
                 )

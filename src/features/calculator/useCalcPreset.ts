@@ -4,6 +4,8 @@ import {
   loadCalcPresetFromStorage,
   saveCalcPresetToStorage,
   type CalcPresetPayload,
+  type LoadCalcPresetResult,
+  type SaveCalcPresetResult,
   type PresetField
 } from '@/features/calculator/calcPreset'
 
@@ -21,7 +23,11 @@ function savedStatus(savedAt: number | null): string {
 export function useCalcPreset(
   namespace: () => string,
   draft: () => CalcPresetPayload,
-  fields: () => PresetField[]
+  fields: () => PresetField[],
+  modePolicy?: {
+    prepareSave?: (payload: CalcPresetPayload) => void
+    validate: (payload: CalcPresetPayload) => void
+  }
 ) {
   const status = ref<'initial' | 'saved' | 'empty' | 'invalid' | 'storage'>('initial')
   const savedAt = ref<number | null>(null)
@@ -39,8 +45,15 @@ export function useCalcPreset(
   const hasPreset = ref(false)
   const canRestore = ref(false)
 
-  function readPreset() {
-    const result = loadCalcPresetFromStorage(namespace(), draft(), fields())
+  function readPreset(): LoadCalcPresetResult {
+    let result = loadCalcPresetFromStorage(namespace(), draft(), fields())
+    if (result.ok && modePolicy) {
+      try {
+        modePolicy.validate(result.payload)
+      } catch (error) {
+        result = { ok: false, reason: 'invalid', error }
+      }
+    }
     if (result.ok) {
       savedAt.value = result.savedAt
       status.value = 'saved'
@@ -62,8 +75,17 @@ export function useCalcPreset(
     return result
   }
 
-  function writePreset() {
-    const result = saveCalcPresetToStorage(namespace(), draft(), fields())
+  function writePreset(): SaveCalcPresetResult {
+    const payload = draft()
+    if (modePolicy) {
+      try {
+        modePolicy.prepareSave?.(payload)
+        modePolicy.validate(payload)
+      } catch (error) {
+        return { ok: false, reason: 'invalid', error }
+      }
+    }
+    const result = saveCalcPresetToStorage(namespace(), payload, fields())
     if (result.ok) {
       savedAt.value = result.savedAt
       status.value = 'saved'
@@ -73,10 +95,6 @@ export function useCalcPreset(
     return result
   }
 
-  function refreshPreset() {
-    return readPreset()
-  }
-
   watch(namespace, readPreset, { immediate: true })
-  return { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset }
+  return { presetStatus, hasPreset, canRestore, readPreset, writePreset, refreshPreset: readPreset }
 }

@@ -24,3 +24,21 @@ export function classifyNumber(text: string): NumericState {
   if (PARTIAL_NUMBER_RE.test(t) && !/^[eE]/.test(t)) return 'partial'
   return 'invalid'
 }
+
+/** Finite SI product, without silently erasing a nonzero value by underflow. */
+export function finiteScaledNumber(value: number, scale: number): number | null {
+  const scaled = value * scale
+  return Number.isFinite(scaled) && (value === 0 || scaled !== 0) ? scaled : null
+}
+
+/** Convert complete numeric input between units without losing a finite SI quantity. */
+export function convertFiniteUnit(
+  value: number,
+  oldScale: number,
+  newScale: number
+): number | null {
+  const si = finiteScaledNumber(value, oldScale)
+  if (si === null) return null
+  const next = si / newScale
+  return Number.isFinite(next) && (value === 0 || next !== 0) ? next : null
+}

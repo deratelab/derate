@@ -4,11 +4,12 @@ import type { EdaBomPreset } from '@/features/materials/files/eda-bom'
 import type { ImportLayout } from '@/features/materials/files/parser'
 import {
   previewBomColumns,
+  conflictingBomColumns,
+  type BomColumnRole,
   type BomColumn,
   type BomColumnOverrides
 } from '@/features/materials/files/bom-columns'
 import type { ImportedSheet } from '@/features/materials/files/contract'
-import type { BomFieldRole } from '@/features/materials/part-number/bom-field-roles'
 
 export type BomImportLayout = ImportLayout & { preset?: EdaBomPreset }
 export type BomImportRequest =
@@ -19,8 +20,10 @@ export type BomImportRequest =
       resolve: (value: BomColumnOverrides | null) => void
     }
 
-export const roleChoices: readonly (readonly [BomFieldRole, PlainLocaleMessageKey])[] = [
+export const roleChoices: readonly (readonly [BomColumnRole, PlainLocaleMessageKey])[] = [
   ['unknown', 'materials.ignore-column'],
+  ['assemblyInclude', 'materials.assembly-inclusion-column'],
+  ['assemblyExclude', 'materials.assembly-exclusion-column'],
   ['category', 'materials.category'],
   ['series', 'materials.series'],
   ['manufacturer', 'materials.manufacturer'],
@@ -69,11 +72,12 @@ export function useBomImportDialogs() {
   }
   function confirmBomColumns(
     sheet: ImportedSheet,
-    preset?: EdaBomPreset
+    preset?: EdaBomPreset,
+    columns = previewBomColumns(sheet, preset)
   ): Promise<BomColumnOverrides | null> {
     if (disposed || request.value) return Promise.resolve(null)
     return new Promise((resolve) => {
-      request.value = { stage: 'columns', columns: previewBomColumns(sheet, preset), resolve }
+      request.value = { stage: 'columns', columns, resolve }
     })
   }
   function settleLayout(value: BomImportLayout) {
@@ -84,7 +88,7 @@ export function useBomImportDialogs() {
   }
   function settleColumns(value: BomColumnOverrides) {
     const current = request.value
-    if (current?.stage !== 'columns') return
+    if (current?.stage !== 'columns' || conflictingBomColumns(current.columns, value).length) return
     request.value = null
     current.resolve(value)
   }

@@ -91,7 +91,10 @@ export async function readWorkbook(
         bytes.byteOffset === 0 &&
         bytes.byteLength === buffer.byteLength
         ? buffer
-        : new Uint8Array(bytes).buffer
+        : new Uint8Array(bytes).buffer,
+      // BOM reads values and number formats, never Excel input controls.
+      // ExcelJS would expand sqref data-validation ranges one address at a time.
+      { ignoreNodes: ['dataValidations'] }
     )
   } catch {
     throw new Error('xlsx-container-invalid')
@@ -109,6 +112,7 @@ export async function readWorkbook(
     lastCol = 0
   let populatedCells = 0
   const needsCacheMetadata = new Set<string>()
+  const populatedAddresses = new Set<string>()
   sheet.eachRow((row, r) => {
     row.eachCell((cell, c) => {
       if (cell.isMerged && cell.master.address !== cell.address) return
@@ -116,8 +120,9 @@ export async function readWorkbook(
       const value = formula ? cell.result : cell.value
       // Ignore pure-style blank cells (e.g., whole-row formatting extending to XFD).
       if (!formula && cell.value == null) return
+      populatedAddresses.add(cell.address)
       populatedCells += 1
-      if (populatedCells > FILE_LIMITS.cells) throw new Error('file-shape-limit')
+      if (populatedCells > FILE_LIMITS.cells) throw new Error('file-shape-limit:cells')
       if (value instanceof Date || (formula && value == null) || hasEscapedText(value)) {
         needsCacheMetadata.add(cell.address)
       }
@@ -127,8 +132,27 @@ export async function readWorkbook(
       lastCol = Math.max(lastCol, c)
     })
   })
+  // ExcelJS may omit inline rich cells or alter raw scalar strings. A single
+  // bounded metadata pass recovers them and any needed dates/shared caches.
+  const { recoverScalarCaches } = await import('./xlsx-cache-metadata')
+  const recovered = recoverScalarCaches(bytes, sheet.id, needsCacheMetadata)
+  for (const address of recovered.keys()) {
+    if (populatedAddresses.has(address)) continue
+    const match = /^([A-Z]{1,3})(\d{1,7})$/.exec(address)
+    if (!match) throw new Error('xlsx-container-invalid')
+    const r = Number(match[2])
+    const c = [...match[1]].reduce((value, letter) => value * 26 + letter.charCodeAt(0) - 64, 0)
+    if (r < 1 || r > 1_048_576 || c < 1 || c > 16_384) throw new Error('xlsx-container-invalid')
+    populatedCells++
+    if (populatedCells > FILE_LIMITS.cells) throw new Error('file-shape-limit:cells')
+    firstRow = Math.min(firstRow, r)
+    firstCol = Math.min(firstCol, c)
+    lastRow = Math.max(lastRow, r)
+    lastCol = Math.max(lastCol, c)
+  }
   if (lastRow === 0) return { header: [], columnCount: 0, rows: [], diagnostics: [] }
-  checkShape(lastRow, lastCol)
+  // Limit the actual used rectangle before allocating rows × columns. Absolute
+  // coordinates are retained and do not themselves consume business quota.
   checkShape(lastRow - firstRow + 1, lastCol - firstCol + 1)
   if (layout.headerRow !== undefined) {
     if (
@@ -139,11 +163,6 @@ export async function readWorkbook(
       throw new Error('file-header-invalid')
     firstRow = layout.headerRow
   }
-  let recovered: ReadonlyMap<string, number | string> | undefined
-  if (needsCacheMetadata.size) {
-    const { recoverScalarCaches } = await import('./xlsx-cache-metadata')
-    recovered = recoverScalarCaches(bytes, sheet.id, needsCacheMetadata)
-  }
   const diagnostics = new Set<string>()
   const columnCount = lastCol - firstCol + 1
   const date1904 = workbook.properties.date1904 === true
@@ -151,13 +170,16 @@ export async function readWorkbook(
     const column = col - firstCol
     const location = firstCol === 1 ? { column } : { column, sourceColumn: col }
     const cell = sheet.getCell(row, col)
-    if ((cell.isMerged && cell.master.address !== cell.address) || cell.value == null) {
+    if (
+      (cell.isMerged && cell.master.address !== cell.address) ||
+      (cell.value == null && !recovered.has(cell.address))
+    ) {
       return { ...location, name, rawValue: null, display: '', empty: true }
     }
     const formula = cell.formula
     // An absent cache is an empty cell; never calculate a formula or treat an
     // empty cache as numeric zero. Explicit cached 0/false/'' stay distinct.
-    const value = recovered?.get(cell.address) ?? (formula ? cell.result : cell.value)
+    const value = recovered.get(cell.address) ?? (formula ? cell.result : cell.value)
     if (formula && value == null) {
       return { ...location, name, rawValue: null, display: '', empty: true }
     }

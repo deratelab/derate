@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
+import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
@@ -75,13 +76,15 @@ const {
         <div class="card-head">
           <div
             class="mode-switch"
-            role="tablist"
+            role="radiogroup"
+            @keydown="navigateRadioGroup"
             :aria-label="t('calculator.resistor-calculation-mode')"
           >
             <button
               type="button"
-              role="tab"
-              :aria-selected="mode === 'divider'"
+              role="radio"
+              :aria-checked="mode === 'divider'"
+              :tabindex="mode === 'divider' ? 0 : -1"
               data-testid="rn-mode-divider"
               @click="mode = 'divider'"
             >
@@ -89,8 +92,9 @@ const {
             </button>
             <button
               type="button"
-              role="tab"
-              :aria-selected="mode === 'current-limit'"
+              role="radio"
+              :aria-checked="mode === 'current-limit'"
+              :tabindex="mode === 'current-limit' ? 0 : -1"
               data-testid="rn-mode-limit"
               @click="mode = 'current-limit'"
             >
@@ -98,8 +102,9 @@ const {
             </button>
             <button
               type="button"
-              role="tab"
-              :aria-selected="mode === 'current-sense'"
+              role="radio"
+              :aria-checked="mode === 'current-sense'"
+              :tabindex="mode === 'current-sense' ? 0 : -1"
               data-testid="rn-mode-sense"
               @click="mode = 'current-sense'"
             >
@@ -211,13 +216,7 @@ const {
               <select
                 :aria-label="t('calculator.target-current-unit')"
                 :value="scales.iTarget"
-                @change="
-                  changeScale(
-                    limitCond,
-                    'iTarget',
-                    Number(($event.target as HTMLSelectElement).value)
-                  )
-                "
+                @change="changeScale(limitCond, 'iTarget', $event.target as HTMLSelectElement)"
               >
                 <option v-for="u in curUnits" :key="u.scale" :value="u.scale">{{ u.label }}</option>
               </select>
@@ -252,13 +251,7 @@ const {
               <select
                 :aria-label="t('calculator.sense-voltage-unit')"
                 :value="scales.vSenseTarget"
-                @change="
-                  changeScale(
-                    senseCond,
-                    'vSenseTarget',
-                    Number(($event.target as HTMLSelectElement).value)
-                  )
-                "
+                @change="changeScale(senseCond, 'vSenseTarget', $event.target as HTMLSelectElement)"
               >
                 <option v-for="u in senseVoltUnits" :key="u.scale" :value="u.scale">{{
                   u.label
@@ -321,9 +314,7 @@ const {
                   <select
                     :aria-label="t('calculator.r1-unit')"
                     :value="scales.r1"
-                    @change="
-                      changeScale(parts, 'r1', Number(($event.target as HTMLSelectElement).value))
-                    "
+                    @change="changeScale(parts, 'r1', $event.target as HTMLSelectElement)"
                   >
                     <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
                       u.label
@@ -380,9 +371,7 @@ const {
                   <select
                     :aria-label="t('calculator.r2-unit')"
                     :value="scales.r2"
-                    @change="
-                      changeScale(parts, 'r2', Number(($event.target as HTMLSelectElement).value))
-                    "
+                    @change="changeScale(parts, 'r2', $event.target as HTMLSelectElement)"
                   >
                     <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
                       u.label
@@ -457,9 +446,7 @@ const {
                 <select
                   :aria-label="t('calculator.current-limiting-resistance-unit')"
                   :value="scales.rLimit"
-                  @change="
-                    changeScale(parts, 'rLimit', Number(($event.target as HTMLSelectElement).value))
-                  "
+                  @change="changeScale(parts, 'rLimit', $event.target as HTMLSelectElement)"
                 >
                   <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
                     u.label
@@ -537,9 +524,7 @@ const {
                 <select
                   :aria-label="t('calculator.sense-resistance-unit')"
                   :value="scales.rSense"
-                  @change="
-                    changeScale(parts, 'rSense', Number(($event.target as HTMLSelectElement).value))
-                  "
+                  @change="changeScale(parts, 'rSense', $event.target as HTMLSelectElement)"
                 >
                   <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
                     u.label

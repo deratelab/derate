@@ -309,15 +309,18 @@ export class MaterialApplication extends MaterialSelection {
     overrides?: BomColumnOverrides,
     preset?: EdaBomPreset
   ): Promise<readonly string[]> {
-    if (overrides) validateBomOverrides(sheet, overrides, preset)
+    const columnRoles = validateBomOverrides(sheet, overrides ?? {}, preset)
     const rows: BusinessRow[] = sheet.rows.map((row) => {
-      const adapted = preset ? prepareEdaBomRow(row, preset, overrides) : undefined
-      const eda = adapted && {
-        preset,
-        excluded: adapted.excluded,
-        issues: adapted.issues,
-        allowAutomatic: adapted.allowAutomatic
-      }
+      const adapted = prepareEdaBomRow(row, preset, overrides, columnRoles)
+      const eda =
+        preset || adapted.hasPlacement || adapted.hasMpn || adapted.issues.length
+          ? {
+              preset,
+              excluded: adapted.excluded,
+              issues: adapted.issues,
+              allowAutomatic: adapted.allowAutomatic
+            }
+          : undefined
       return {
         id: `${source.id}:${row.rowNumber}`,
         entry: 'import',
@@ -326,7 +329,7 @@ export class MaterialApplication extends MaterialSelection {
           rowNumber: row.rowNumber,
           cells: row.cells,
           diagnostics: sheet.diagnostics,
-          ...(overrides ? { columnRoles: overrides } : {}),
+          columnRoles,
           ...(eda ? { eda } : {}),
           input: eda?.excluded
             ? undefined
@@ -335,14 +338,7 @@ export class MaterialApplication extends MaterialSelection {
                 input: {
                   context: 'STRUCTURED_BOM_FIELDS',
                   category,
-                  fields:
-                    adapted?.fields ??
-                    row.cells.flatMap((cell) => {
-                      const role = overrides?.[cell.column]
-                      return role === 'unknown'
-                        ? []
-                        : [{ name: role ?? cell.name, value: cell.display }]
-                    })
+                  fields: adapted.fields
                 }
               }
         }),

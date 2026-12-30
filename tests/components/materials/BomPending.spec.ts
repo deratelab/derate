@@ -4,6 +4,9 @@ import { shallowMount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { locale, setLocale } from '@/composables/useLocale'
 import { matchNotice, pendingReason, publicationNotice, stoppedNotice } from '@/views/tools/part-number/panels/bomMessages'
+import BomImportDialog from '@/views/tools/part-number/BomImportDialog.vue'
+import { previewBomColumns } from '@/features/materials/files/bom-columns'
+import { parseImport } from '@/features/materials/files/parser'
 import BomMatchPanel from '@/views/tools/part-number/panels/BomMatchPanel.vue'
 import SelectionResultPanel from '@/views/tools/part-number/panels/SelectionResultPanel.vue'
 import { emptyWorkbenchSnapshot } from '@/features/materials/workbench-session'
@@ -36,7 +39,7 @@ describe('BOM pending navigation', () => {
 
   it('filters and focuses the next issue across pages without changing selected row IDs', async () => {
     const rows: BomRowView[] = Array.from({ length: 102 }, (_, index) => ({
-      id: 'row-' + index, ordinal: index + 1, raw: 'synthetic', category: 'resistor',
+      id: 'row-' + index, ordinal: index + 1, designator: '', excluded: false, abnormal: false, hasRun: true, raw: 'synthetic', category: 'resistor',
       status: index === 101 ? 'pending' : 'verified', matchedPartNumber: '', selectionIdentity: '',
       selectionTrust: index === 101 ? null : 'catalog-verified', matchedDescription: '',
       candidateCount: 0, hasSelection: index !== 101, canRun: true, pending: index === 101
@@ -49,7 +52,8 @@ describe('BOM pending navigation', () => {
       attachTo: document.body,
       props: { rows, draft, candidateRun: null },
       global: { stubs: {
-        ElDialog: true, ElEmpty: true, ElIcon: true, ElInput: true, ElOption: true,
+        ElDialog: true, ElDropdown: true, ElDropdownItem: true, ElDropdownMenu: true,
+        ElEmpty: true, ElIcon: true, ElInput: true, ElOption: true,
         ElPagination: true, ElPopover: true, ElSelect: true, ElTableColumn: true, ElTag: true, ElTooltip: true,
         ElButton: { template: '<button><slot /></button>' },
         ElCheckbox: { props: ['modelValue'], emits: ['update:modelValue'], template: '<button @click="$emit(\'update:modelValue\', !modelValue)"><slot /></button>' },
@@ -63,7 +67,7 @@ describe('BOM pending navigation', () => {
       expect(wrapper.emitted('visible-rows')?.at(-1)?.[0]).toEqual(['row-100','row-101'])
       expect(document.activeElement?.getAttribute('data-bom-issue-id')).toBe('row-101')
       expect(scroll).toHaveBeenCalled()
-      await wrapper.get('[data-testid=bom-pending-only]').trigger('click')
+      await wrapper.get('[data-testid=bom-pending-only] input').setValue(true)
       await nextTick()
       expect(wrapper.emitted('visible-rows')?.at(-1)?.[0]).toEqual(['row-101'])
       expect(draft.selected).toEqual(['row-0'])
@@ -138,4 +142,23 @@ it('omits the hidden-column warning list when no selection carries a DCR warning
   try {
     expect(wrapper.find('.selection-warning').exists()).toBe(false)
   } finally { wrapper.unmount() }
+})
+
+
+it('keeps duplicate critical columns open and accepts visible Comment Notes without toggling', async () => {
+  const sheet = await parseImport(new TextEncoder().encode('MPN,MPN,Notes,Comment,Fitted\nA,B,first,second,DNP'), 'csv')
+  const wrapper = shallowMount(BomImportDialog, {
+    props: {request:{stage:'columns',columns:previewBomColumns(sheet),resolve:vi.fn()}},
+    global:{stubs:{ElDialog:{template:'<div><slot/><slot name="footer"/></div>'},ElButton:{template:'<button><slot/></button>'}}}
+  })
+  try {
+    expect(wrapper.get('[data-testid="bom-import-column-conflict"]').text()).toContain('MPN (#1)')
+    expect(wrapper.get('[data-testid="bom-import-column-conflict"]').text()).toContain('MPN (#2)')
+    await wrapper.get('[data-testid="bom-import-confirm"]').trigger('click')
+    expect(wrapper.emitted('columns')).toBeUndefined()
+    await wrapper.findAll('select')[1].setValue('unknown')
+    expect(wrapper.find('[data-testid="bom-import-column-conflict"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="bom-import-confirm"]').trigger('click')
+    expect(wrapper.emitted('columns')?.[0]?.[0]).toMatchObject({0:'manufacturerPartNumber',1:'unknown',2:'remark',3:'remark',4:'assemblyInclude'})
+  } finally {wrapper.unmount()}
 })

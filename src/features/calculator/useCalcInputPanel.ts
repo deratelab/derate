@@ -98,7 +98,6 @@ export function useCalcInputPanel(
     readDraft: controller.exportRawDraft,
     onUpdateModelValue,
     onUpdateUnitScales,
-    onDraftValidity,
     presetStatus: controller.presetStatus,
     hasPreset: controller.hasPreset,
     canRestore: controller.canRestore,

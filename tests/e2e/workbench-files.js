@@ -78,7 +78,7 @@ module.exports = async function verifyFiles(page, receipt, out) {
       }
       if (command === 'material_file_export') {
         const action = probe.saves.shift()
-        if (action === 'fail') throw new Error('isolated-save-failed')
+        if (action === 'fail') throw new Error('isolated-save-failed: /home/synthetic/private/user-secret.xlsx')
         if (action === 'hold') return new Promise((resolve, reject) => { probe.pendingSave = { resolve, reject } })
         if (action === 'cancel') return false
       }
@@ -122,7 +122,7 @@ module.exports = async function verifyFiles(page, receipt, out) {
     await p.addBytes('legacy-mislabeled', legacyBytes, '伪装.xlsx', 'xlsx')
   }, { bomBytes, legacyBytes })
   const choose = async token => page.evaluate(token => window.__filesProbe.choices.push(token), token)
-  const clickImport = async () => bom().locator('.bom-upload[role=button]').click()
+  const clickImport = async () => bom().getByTestId('bom-select-file').click()
   for (const token of ['legacy-xls', 'legacy-mislabeled']) {
     const before = await page.evaluate(() => window.__filesProbe.importWorkers)
     await choose(token); await clickImport()
@@ -133,13 +133,30 @@ module.exports = async function verifyFiles(page, receipt, out) {
   }
   receipt.cases.push({ entry: 'legacy-xls-suffix-and-ole-signature-before-file-worker', ok: true })
   await choose('bad'); await clickImport()
-  await bom().getByText(/file-delimited-invalid/).waitFor()
+  await bom().getByText(/分隔文本格式无效/).waitFor()
+  assert.equal(await bom().getByText(/file-delimited-invalid/).count(), 0)
+  const setMaterialLocale = language => page.evaluate(async lang => {
+    const { setLocale } = await import('/src/composables/useLocale.ts')
+    setLocale(lang)
+  }, language)
+  await setMaterialLocale('en-US')
+  await bom().getByText(/Invalid delimited text/).waitFor()
+  assert.equal(await bom().getByText(/分隔文本格式无效/).count(), 0)
+  await setMaterialLocale('zh-CN')
   assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 0)
   await choose('valid'); await clickImport()
   await bom().getByText(/已导入 1 行/).waitFor()
-  assert.equal(await bom().getByText(/file-delimited-invalid/).count(), 0)
-  await choose(null); await clickImport()
+  await setMaterialLocale('en-US')
+  await bom().getByText(/Rows imported 1/).waitFor()
+  await setMaterialLocale('zh-CN')
+  assert.equal(await bom().getByText(/分隔文本格式无效/).count(), 0)
+  await choose(null)
+  const picker = bom().getByTestId('bom-select-file')
+  await picker.focus()
+  const cancelCalls = await page.evaluate(() => window.__filesProbe.chooseCalls)
+  await picker.press('Enter')
   await bom().getByText('已取消导入', { exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => window.__filesProbe.chooseCalls), cancelCalls + 1)
   assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 1)
   receipt.cases.push({ entry: 'bad-file-success-picker-cancel-real-worker-no-catalog', ok: true })
 
@@ -152,7 +169,7 @@ module.exports = async function verifyFiles(page, receipt, out) {
   // An in-flight native picker survives navigation. The current UI intentionally
   // disables duplicate upload (the FileService's lower-level active-job rejection
   // remains independently tested). Use a real pointer click, not force/dispatchEvent.
-  const upload = bom().locator('.bom-upload[role=button]')
+  const upload = bom().getByTestId('bom-select-file')
   assert.equal(await upload.getAttribute('aria-disabled'), 'true')
   assert.equal(await upload.getAttribute('tabindex'), '-1')
   const pending = await page.evaluate(() => ({
@@ -208,7 +225,8 @@ module.exports = async function verifyFiles(page, receipt, out) {
   receipt.cases.push({ entry: 'actual-copy-button-real-tsv-worker-matrix-and-literal-field', ...copied })
   await page.evaluate(() => { window.__filesProbe.failClipboard = true })
   await drawer.getByTestId('copy-button').click()
-  await drawer.getByTestId('selection-output-error').filter({ hasText: /isolated-clipboard-denied/ }).waitFor()
+  await drawer.getByTestId('selection-output-error').filter({ hasText: /复制失败，请重试或手动复制/ }).waitFor()
+  assert.equal(await drawer.getByText(/isolated-clipboard-denied/).count(), 0)
   assert.equal(await drawer.getByTestId('selection-output-notice').count(), 0)
   await page.evaluate(() => { window.__filesProbe.failClipboard = false })
   await drawer.getByTestId('copy-button').click()
@@ -238,11 +256,16 @@ module.exports = async function verifyFiles(page, receipt, out) {
   assert.deepEqual(persisted.map((entry) => entry.name), ['选型清单.csv', '选型清单.xlsx'])
   assert(persisted.every((entry) => entry.bytes > 0))
   await save('xlsx', 'fail')
-  await page.getByText(/isolated-save-failed/).waitFor()
+  await page.getByText(/操作未完成，请重试/).waitFor()
+  const safeDiagnostic = page.getByTestId('material-error-diagnostic')
+  await safeDiagnostic.locator('summary').click()
+  assert.equal(await page.getByText(/user-secret.xlsx|isolated-save-failed/).count(), 0)
+  assert.equal(await safeDiagnostic.getAttribute('open'), '')
+  assert.match(await safeDiagnostic.innerText(), /目标目录可写/)
   assert.equal(await page.getByText(/已导出 csv/).count(), 0)
   await save('csv', 'cancel')
   await page.getByText('已取消导出', { exact: true }).waitFor()
-  assert.equal(await page.getByText(/isolated-save-failed/).count(), 0)
+  assert.equal(await page.getByText(/操作未完成，请重试/).count(), 0)
   await page.screenshot({ path: require('node:path').join(out, 'settings-files-feedback.png'), fullPage: true })
   receipt.cases.push({ entry: 'csv-success-xlsx-failure-save-cancel-current-feedback', ok: true })
   await drawer.locator('.el-drawer__close-btn').click()
@@ -337,6 +360,111 @@ module.exports = async function verifyFiles(page, receipt, out) {
   assert.deepEqual(roundtrip.map(row => row.slice(0,4)), [[true,'1','first','2'],[false,'1','second','3']])
   assert.ok(roundtrip.every(row => row[4]))
   receipt.cases.push({ entry: 'actual-eda-tsv-worker-layout-cancel-match-export-reimport', rows: roundtrip.length })
+  // Real file picker bridge, mapping dialog, file and business Worker, and batch publication.
+  await inspect('async (_settings,s) => s.application.clear()')
+  await page.evaluate(() => window.__filesProbe.addBytes('placement-and-source-review', new TextEncoder().encode(
+    'Reference,Value,Comment,Fitted,DNP,MPN,Package,Tolerance,Power\n' +
+    'R1,10kΩ,OK,DNP,,,0603,±1%,0.1W\n' +
+    'R2,10kΩ,OK,yes,yes,,0603,±1%,0.1W\n' +
+    'R3,10kΩ,LOT2026,yes,no,,0603,±1%,0.1W\n' +
+    'R4,10kΩ,OK,yes,no,UNKNOWN1234,0603,±1%,0.1W'
+  ), 'placement-review-synthetic.csv', 'csv'))
+  await choose('placement-and-source-review')
+  await clickImport()
+  const reviewDialog = page.getByRole('dialog', { name: '确认 BOM 列角色' })
+  await reviewDialog.getByText(/Comment 默认作为备注/).waitFor()
+  assert.equal(await reviewDialog.locator('select').nth(2).inputValue(), 'remark')
+  assert.equal(await reviewDialog.locator('select').nth(3).inputValue(), 'assemblyInclude')
+  assert.equal(await reviewDialog.locator('select').nth(4).inputValue(), 'assemblyExclude')
+  await reviewDialog.getByTestId('bom-import-confirm').click()
+  await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 4)
+  await bom().getByRole('button', { name: '批量匹配', exact: true }).click()
+  await page.waitForFunction(() => {
+    const rows = window.__wbGetService().workspace.current.rows
+    return rows.length === 4 && rows.slice(1).every(r => r.lastRun && r.lastRun.state !== 'running') &&
+      rows[2].selection !== null
+  })
+  const scopeRows = await inspect('(_settings,s) => s.workspace.current.rows.map(row => ({ excluded: row.source.eda?.excluded ?? false, issues: row.source.eda?.issues ?? [], trust: row.selection?.trust ?? null, input: Boolean(row.source.input), review: row.lastRun?.summary.inputEvidence?.automaticSourceIdentity ?? null, pn: row.selection?.fact.entry.partNumber ?? null }))')
+  assert.equal(scopeRows[0].excluded, true)
+  assert.equal(scopeRows[0].input, false)
+  assert(scopeRows[1].issues.includes('placement-state-ambiguous'))
+  assert.equal(scopeRows[1].trust, null)
+  assert.equal(scopeRows[2].trust, 'unverified')
+  assert.equal(scopeRows[3].trust, null)
+  assert(scopeRows[3].issues.includes('manufacturer-value-review-required'))
+  await page.screenshot({ path: path.join(out, 'placement-and-source-review.png'), fullPage: true })
+  receipt.cases.push({ entry: 'ordinary-placement-comment-explicit-source-real-worker', rows: scopeRows })
+  await inspect('async (_settings,s) => s.application.clear()')
+  await page.evaluate(() => window.__filesProbe.addBytes('qualified-headers', new TextEncoder().encode(
+    'Reference,Value,Comment (备注),非DNP,DNP原因\nR1,10kΩ,OK,yes,缺货'
+  ), 'qualified-headers.csv', 'csv'))
+  await choose('qualified-headers')
+  await clickImport()
+  await reviewDialog.getByText(/Comment 默认作为备注/).waitFor()
+  assert.deepEqual(await reviewDialog.locator('select').evaluateAll(items => items.slice(2).map(item => item.value)),
+    ['remark', 'unknown', 'unknown'])
+  await reviewDialog.getByTestId('bom-import-confirm').click()
+  await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 1)
+  const source = await inspect('(_settings,s) => s.workspace.current.rows[0].source')
+  assert.deepEqual(source.eda?.issues ?? [], [])
+  assert(source.input.input.fields.some(field => field.name === 'remark' && field.value === 'OK'))
+  receipt.cases.push({ entry: 'qualified-placement-and-comment-confirmation', ok: true })
+  // CSV layout: the real layout dialog and FileService Worker choose the physical header, isolate
+  // failed delimiter probes, and leave the workspace unchanged on a truly oversized table.
+  await inspect('async (_settings,s) => s.application.clear()')
+  await page.evaluate(async () => {
+    const p = window.__filesProbe
+    await p.add('csv-repeated-header', 'Board\nReference,Value\nR1,10k\nReference,Value\nR2,1k')
+    await p.add('csv-long-description', 'MPN,Description\nR123,' + 'a;'.repeat(256))
+    await p.add('csv-oversized-real-semicolon', ['MPN', 'Description', ...Array.from({length:255}, (_,i) => 'H' + i)].join(';') + '\n' + Array(257).fill('x').join(';'))
+    const formula = '=' + 'a'.repeat(16383)
+    const exported = await window.__wbGetService().files.export(['Notes'], [[formula]], 'csv')
+    if (!exported.diagnostics.includes('formula-like-text-prefixed')) throw Error('missing formula protection diagnostic')
+    await p.addBytes('csv-max-formula', exported.bytes, 'csv-max-formula.csv', 'csv')
+  })
+  await choose('csv-repeated-header')
+  await clickImport()
+  await bom().getByText(/表头不明确/).waitFor()
+  assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 0)
+  await choose('csv-repeated-header')
+  await bom().getByRole('button', { name: '自定义导入', exact: true }).click()
+  const physicalLayout = page.getByRole('dialog', { name: '读取文件布局' })
+  await physicalLayout.getByLabel(/物理表头行/).fill('2')
+  assert.equal(await physicalLayout.getByLabel('文本分隔符').inputValue(), '')
+  await physicalLayout.getByRole('button', { name: '确认', exact: true }).click()
+  const physicalColumns = page.getByRole('dialog', { name: '确认 BOM 列角色' })
+  await physicalColumns.getByTestId('bom-import-confirm').click()
+  await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 3)
+  const admitted = await inspect('(_settings,s) => s.workspace.current.rows.map(row => [row.source.rowNumber, ...row.source.cells.map(c => c.display)])')
+  assert.deepEqual(admitted, [[3,'R1','10k'],[4,'Reference','Value'],[5,'R2','1k']])
+  await choose('csv-long-description')
+  await clickImport()
+  await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 4)
+  const exact = await inspect('(_settings,s) => s.workspace.current.rows.at(-1).source.cells.map(c => c.display)')
+  assert.deepEqual(exact, ['R123', 'a;'.repeat(256)])
+  await choose('csv-oversized-real-semicolon')
+  await clickImport()
+  await bom().getByText(/表格超过 256 列/).waitFor()
+  assert.equal(await inspect('(_settings,s) => s.workspace.current.rows.length'), 4)
+  await choose('csv-max-formula')
+  await clickImport()
+  await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 5)
+  const formula = await inspect('(_settings,s) => s.workspace.current.rows.at(-1).source.cells[0].display')
+  assert.equal(formula, "'=" + 'a'.repeat(16383))
+  receipt.cases.push({ entry: 'csv-manual-physical-header-independent-probe-and-formula-roundtrip', physicalRows: admitted.map(r => r[0]), descriptionUnits: exact[1].length, protectedUnits: formula.length, oversizedShapeRejected: true })
+  // XLSX: same real browser FileService export/parse Workers with maximum legal decoded
+  // text and a SpreadsheetML literal that has a larger encoded representation.
+  await page.evaluate(async () => {
+    const exported = await window.__wbGetService().files.export(['Description','Notes'], [['电'.repeat(16384), '_x0041_'.repeat(2340)]], 'xlsx')
+    await window.__filesProbe.addBytes('xlsx-max-text', exported.bytes, 'xlsx-max-text.xlsx', 'xlsx')
+  })
+  await choose('xlsx-max-text')
+  await clickImport()
+  await page.waitForFunction(() => window.__wbGetService().workspace.current.rows.length === 6)
+  const decodedXlsx = await inspect('(_settings,s) => s.workspace.current.rows.at(-1).source.cells.map(c => c.display)')
+  assert.deepEqual(decodedXlsx, ['电'.repeat(16384), '_x0041_'.repeat(2340)])
+  receipt.cases.push({ entry:'xlsx-decoded-text-limit-and-literal-escape-real-file-worker', utf16Units: decodedXlsx.map(v => v.length) })
+
   await page.evaluate(() => { Storage.prototype.setItem = window.__filesStorageWrite })
   await page.locator('.ws-sidebar .ws-settings').click()
   await page.getByRole('button', { name: '厂家偏好', exact: true }).click()

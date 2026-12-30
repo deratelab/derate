@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { currentUnits } from './calculator-units'
 import { t } from '@/composables/useLocale'
+import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
@@ -117,13 +118,7 @@ const {
               <select
                 :aria-label="t('calculator.load-current-unit')"
                 :value="scales.iout"
-                @change="
-                  changeScale(
-                    conditions,
-                    'iout',
-                    Number(($event.target as HTMLSelectElement).value)
-                  )
-                "
+                @change="changeScale(conditions, 'iout', $event.target as HTMLSelectElement)"
               >
                 <option v-for="u in currentUnits" :key="u.scale" :value="u.scale">{{
                   u.label
@@ -156,11 +151,17 @@ const {
       >
         <div class="card-head">
           <h3>{{ t('calculator.2-ic-parameters') }}</h3>
-          <div class="mode-switch" role="tablist" :aria-label="t('calculator.ldo-output-mode')">
+          <div
+            class="mode-switch"
+            role="radiogroup"
+            @keydown="navigateRadioGroup"
+            :aria-label="t('calculator.ldo-output-mode')"
+          >
             <button
               type="button"
-              role="tab"
-              :aria-selected="chip.mode === 'fixed'"
+              role="radio"
+              :aria-checked="chip.mode === 'fixed'"
+              :tabindex="chip.mode === 'fixed' ? 0 : -1"
               data-testid="ldo-mode-fixed"
               @click="setMode('fixed')"
             >
@@ -168,8 +169,9 @@ const {
             </button>
             <button
               type="button"
-              role="tab"
-              :aria-selected="chip.mode === 'adjustable'"
+              role="radio"
+              :aria-checked="chip.mode === 'adjustable'"
+              :tabindex="chip.mode === 'adjustable' ? 0 : -1"
               data-testid="ldo-mode-adjustable"
               @click="setMode('adjustable')"
             >
@@ -206,9 +208,7 @@ const {
               <select
                 :aria-label="t('calculator.quiescent-current-unit')"
                 :value="scales.iq"
-                @change="
-                  changeScale(chip, 'iq', Number(($event.target as HTMLSelectElement).value))
-                "
+                @change="changeScale(chip, 'iq', $event.target as HTMLSelectElement)"
               >
                 <option v-for="u in iqUnits" :key="u.scale" :value="u.scale">{{ u.label }}</option>
               </select>
@@ -410,9 +410,7 @@ const {
                   <select
                     :aria-label="t('calculator.input-capacitor-unit')"
                     :value="scales.cin"
-                    @change="
-                      changeScale(parts, 'cin', Number(($event.target as HTMLSelectElement).value))
-                    "
+                    @change="changeScale(parts, 'cin', $event.target as HTMLSelectElement)"
                   >
                     <option v-for="u in capUnits" :key="u.scale" :value="u.scale">{{
                       u.label
@@ -480,9 +478,7 @@ const {
                   <select
                     :aria-label="t('calculator.output-capacitor-unit')"
                     :value="scales.cout"
-                    @change="
-                      changeScale(parts, 'cout', Number(($event.target as HTMLSelectElement).value))
-                    "
+                    @change="changeScale(parts, 'cout', $event.target as HTMLSelectElement)"
                   >
                     <option v-for="u in capUnits" :key="u.scale" :value="u.scale">{{
                       u.label
@@ -553,9 +549,7 @@ const {
                     <select
                       :aria-label="t('calculator.rt-unit')"
                       :value="scales.rt"
-                      @change="
-                        changeScale(parts, 'rt', Number(($event.target as HTMLSelectElement).value))
-                      "
+                      @change="changeScale(parts, 'rt', $event.target as HTMLSelectElement)"
                     >
                       <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
                         u.label
@@ -609,9 +603,7 @@ const {
                     <select
                       :aria-label="t('calculator.rb-unit')"
                       :value="scales.rb"
-                      @change="
-                        changeScale(parts, 'rb', Number(($event.target as HTMLSelectElement).value))
-                      "
+                      @change="changeScale(parts, 'rb', $event.target as HTMLSelectElement)"
                     >
                       <option v-for="u in resUnits" :key="u.scale" :value="u.scale">{{
                         u.label

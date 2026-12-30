@@ -137,7 +137,7 @@ const {
               v-if="field.unitOptions"
               :aria-label="field.label + t('calculator.unit')"
               :value="scales[field.key]"
-              @change="changeScale(field.key, Number(($event.target as HTMLSelectElement).value))"
+              @change="changeScale(field.key, $event.target as HTMLSelectElement)"
             >
               <option v-for="unit in field.unitOptions" :key="unit.scale" :value="unit.scale">
                 {{ unit.label }}
@@ -321,9 +321,7 @@ const {
                   v-if="field.unitOptions"
                   :aria-label="field.label + t('calculator.unit')"
                   :value="scales[field.key]"
-                  @change="
-                    changeScale(field.key, Number(($event.target as HTMLSelectElement).value))
-                  "
+                  @change="changeScale(field.key, $event.target as HTMLSelectElement)"
                 >
                   <option v-for="unit in field.unitOptions" :key="unit.scale" :value="unit.scale">{{
                     unit.label

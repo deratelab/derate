@@ -62,6 +62,41 @@ describe('candidate-selection', () => {
     )
   }
 
+
+  it('retains the opaque page on ordinary candidate paging while rechecking the current run', async () => {
+    const decisions = installPagedCandidates(true)
+    const original = mocks.computation.run.getMockImplementation()!
+    mocks.computation.run.mockImplementation(async (run) => ({
+      ...await original(run), opaqueCount: decisions.length
+    }))
+    mocks.computation.opaquePage.mockImplementation(async (_id, offset, limit) =>
+      decisions.slice(offset, offset + limit).map(({fact}) => fact)
+    )
+    const page = await mountPage()
+    const category = await openMlccQuery(page)
+    const service = getMaterialService()
+    const session = materialSessionView(service.workspace)
+    const current = () => session.categoryRuns.mlcc.fuzzy!
+    expect(current().opaqueFacts).toHaveLength(20)
+    const initial = current().opaqueFacts
+    expect(mocks.computation.opaquePage).toHaveBeenCalledTimes(1)
+    await groupPage(category, 'next', '9–16')
+    await groupPage(category, 'previous', '1–8')
+    expect(current().opaqueFacts).toEqual(initial)
+    expect(mocks.computation.opaquePage).toHaveBeenCalledTimes(1)
+    const firstId = current().view.id
+    await category.findAll('button').find(button => button.text() === '搜索')!.trigger('click')
+    await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(2))
+    await vi.waitFor(() => {
+      expect(current().view.id).not.toBe(firstId)
+      expect(current().opaqueFacts).toHaveLength(20)
+    })
+    expect(mocks.computation.opaquePage).toHaveBeenCalledTimes(2)
+    await service.application.clear()
+    await flushPromises()
+    expect(session.categoryRuns.mlcc.fuzzy).toBeNull()
+  })
+
   it('disables 加入选型结果 when there are zero candidates or no checked rows across smart and category panels', async () => {
     mocks.computation.run.mockImplementationOnce(async (run: { id: string }) => ({
       ...completedView(),
@@ -415,6 +450,182 @@ describe('candidate-selection', () => {
     expect(group().find('[data-testid="candidate-pagination"]').text()).toContain('9–16')
   })
 
+  it('does not publish a held page after the displayed run is replaced by a check, and can retry paging', async () => {
+    installPagedCandidates()
+    const display = mocks.computation.displayPage.getMockImplementation()!
+    let release!: () => void
+    let hold = true
+    mocks.computation.displayPage.mockImplementation(async (...args) => {
+      if (hold && args[3].compatible === 8)
+        await new Promise<void>((resolve) => {
+          release = resolve
+        })
+      return display(...args)
+    })
+    const page = await mountPage()
+    const smart = await openMlccQuery(page)
+    const checkbox = () =>
+      smart.get<HTMLInputElement>('[data-testid="candidate-results"] input[type="checkbox"]')
+    await smart
+      .find('[data-group="compatible"]')
+      .findAll('button')
+      .find((b) => b.text() === '下一页')!
+      .trigger('click')
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    await checkbox().setValue(true)
+    hold = false
+    release()
+    await flushPromises()
+    expect(smart.get('[data-testid="candidate-pagination"]').text()).toContain('1–8')
+    expect(checkbox().element.checked).toBe(true)
+    await groupPage(smart, 'next', '9–16')
+    await groupPage(smart, 'previous', '1–8')
+    expect(checkbox().element.checked).toBe(true)
+  })
+
+  it.each(['cancel and reselect', 'replace the displayed page'] as const)(
+    'vetoes an old final-selection intent when the user %s while the Worker page is held',
+    async (action) => {
+      const decisions = installPagedCandidates()
+      let release!: (value: readonly BusinessDecision[]) => void
+      let hold = false
+      mocks.computation.page.mockImplementation(async (_id, offset, limit) =>
+        hold && offset === 0 && limit === decisions.length && !release
+          ? new Promise<readonly BusinessDecision[]>((resolve) => {
+              release = resolve
+            })
+          : decisions.slice(offset, offset + limit)
+      )
+      const page = await mountPage()
+      const smart = await openMlccQuery(page)
+      const check = () =>
+        smart.get<HTMLInputElement>('[data-testid="candidate-results"] input[type="checkbox"]')
+      await check().setValue(true)
+      const session = materialSessionView(getMaterialService().workspace)
+      const before = session.categoryRuns.mlcc.fuzzy!
+      hold = true
+      await smart
+        .findAll('button')
+        .find((b) => b.text() === '加入选型结果')!
+        .trigger('click')
+      await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+      if (action === 'cancel and reselect') {
+        await check().setValue(false)
+        await check().setValue(true)
+        expect([...session.categoryRuns.mlcc.fuzzy!.manualChecks]).toEqual([...before.manualChecks])
+      } else {
+        await groupPage(smart, 'next', '9–16')
+        expect(session.categoryRuns.mlcc.fuzzy?.view.id).toBe(before.view.id)
+        expect([...session.categoryRuns.mlcc.fuzzy!.manualChecks]).toEqual([...before.manualChecks])
+      }
+      expect(session.categoryRuns.mlcc.fuzzy).not.toBe(before)
+      hold = false
+      release(decisions)
+      await flushPromises()
+      expect(
+        getMaterialService().workspace.current.rows.filter((row) => row.selection)
+      ).toHaveLength(0)
+      expect(session.notice.value).not.toContain('已加入')
+      if (action === 'cancel and reselect')
+        expect(page.text()).toContain('候选或会话已变化。请刷新匹配后重试。')
+    }
+  )
+
+  it('preserves a held selection intent when an independent displayed run changes its checks', async () => {
+    const decisions = installPagedCandidates()
+    const page = await mountPage()
+    await page.get('[data-testid="material-tab-spec"]').trigger('click')
+    await flushPromises()
+    const spec = page.get('[data-testid="material-view-spec"]')
+    await spec.get('[data-testid="spec-category-mlcc"]').trigger('click')
+    await flushPromises()
+    await spec.get('input[placeholder="如 100nF / 10uF / 100pF"]').setValue('100nF')
+    await spec
+      .findAll('button')
+      .find((b) => b.text() === '匹配选型')!
+      .trigger('click')
+    await vi.waitFor(() =>
+      expect(spec.find('[data-testid="candidate-results"]').exists()).toBe(true)
+    )
+    const smart = await openMlccQuery(page)
+    await smart.get('[data-testid="candidate-results"] input[type="checkbox"]').setValue(true)
+    const service = getMaterialService()
+    const session = materialSessionView(service.workspace)
+    const fuzzy = session.categoryRuns.mlcc.fuzzy!
+    const match = session.categoryRuns.mlcc.match!
+    let release!: (value: readonly BusinessDecision[]) => void
+    mocks.computation.page.mockImplementation(async (_id, offset, limit) =>
+      offset === 0 && limit === decisions.length && !release
+        ? new Promise<readonly BusinessDecision[]>((resolve) => {
+            release = resolve
+          })
+        : decisions.slice(offset, offset + limit)
+    )
+    await smart
+      .findAll('button')
+      .find((b) => b.text() === '加入选型结果')!
+      .trigger('click')
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    await page.get('[data-testid="material-tab-spec"]').trigger('click')
+    await flushPromises()
+    await spec.get('[data-testid="candidate-results"] input[type="checkbox"]').setValue(true)
+    expect(session.categoryRuns.mlcc.match).not.toBe(match)
+    expect(session.categoryRuns.mlcc.fuzzy).toBe(fuzzy)
+    release(decisions)
+    await vi.waitFor(() =>
+      expect(service.workspace.current.rows.filter((row) => row.selection)).toHaveLength(1)
+    )
+    const selected = service.workspace.current.rows.find((row) => row.selection)!
+    expect(selected.source.selectionOf).toBe(fuzzy.rowId)
+    await vi.waitFor(() => expect(session.notice.value).toBe('已加入 1 条选型结果'))
+  })
+
+  it.each(['bulk', 'single'] as const)(
+    'does not announce success from a superseded %s acknowledgement after preserving a valid committed row',
+    async (kind) => {
+      installPagedCandidates()
+      const page = await mountPage()
+      const smart = await openMlccQuery(page)
+      const check = () =>
+        smart.get<HTMLInputElement>('[data-testid="candidate-results"] input[type="checkbox"]')
+      await check().setValue(true)
+      const service = getMaterialService()
+      const session = materialSessionView(service.workspace)
+      const original = service.application.addSelection.bind(service.application)
+      let release!: () => void
+      const spy = vi
+        .spyOn(service.application, 'addSelection')
+        .mockImplementation(async (...args) => {
+          const id = await original(...args)
+          await new Promise<void>((resolve) => {
+            release = resolve
+          })
+          return id
+        })
+      try {
+        const label = kind === 'bulk' ? '加入选型结果' : '加入结果'
+        await smart
+          .findAll('button')
+          .find((b) => b.text() === label)!
+          .trigger('click')
+        await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+        const alreadyCommitted = service.workspace.current.rows.filter((row) => row.selection)
+        expect(alreadyCommitted).toHaveLength(1)
+        await check().setValue(false)
+        release()
+        await flushPromises()
+        expect(service.workspace.current.rows.filter((row) => row.selection)).toEqual(
+          alreadyCommitted
+        )
+        expect(session.notice.value).not.toContain('已加入')
+        expect(page.text()).toContain('候选或会话已变化。请刷新匹配后重试。')
+      } finally {
+        release?.()
+        spy.mockRestore()
+      }
+    }
+  )
+
   it('vetoes an in-flight bulk selection when the user changes a check before final publication', async () => {
     const decisions = installPagedCandidates()
     let resolve!: (value: readonly BusinessDecision[]) => void
@@ -438,7 +649,8 @@ describe('candidate-selection', () => {
     await vi.waitFor(() => expect(resolve).toBeTypeOf('function'))
     await checkbox.setValue(false)
     resolve(decisions)
-    await vi.waitFor(() => expect(page.text()).toContain('session-checks-superseded'))
+    await vi.waitFor(() => expect(page.text()).toContain('候选或会话已变化。请刷新匹配后重试。'))
+    expect(page.text()).not.toContain('session-checks-superseded')
     expect(getMaterialService().workspace.current.rows.every((row) => row.selection === null)).toBe(
       true
     )
@@ -488,7 +700,7 @@ describe('candidate-selection', () => {
       .trigger('click')
     await vi.waitFor(() => expect(mocks.computation.run).toHaveBeenCalledTimes(2))
     await vi.waitFor(() =>
-      expect(smart.find('[data-testid="fuzzy-source"]').text()).toContain('100nF 0603 X7R')
+      expect(smart.get('[data-testid="fuzzy-source"] button').attributes('aria-label')).toContain('100nF 0603 X7R')
     )
     const source = getMaterialService().workspace.current.rows.find(
       (row) => row.entry === 'text' && !row.selection

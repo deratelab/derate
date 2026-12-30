@@ -57,7 +57,7 @@ module.exports = async function verifyLocalFeedback(page, receipt) {
   await dialog.waitFor()
   const descInput = dialog.getByTestId('feedback-description')
   const prefilled = await descInput.inputValue()
-  assert.ok(prefilled.includes('电感') && prefilled.includes('模糊搜索'), '应自动预填当前上下文草稿')
+  assert.ok(prefilled.includes('电感') && prefilled.includes('品类模糊'), '应自动预填当前上下文草稿')
   const diagCheckbox = dialog.locator('[data-testid="feedback-include-diagnostics"] input[type="checkbox"]')
   assert.equal(await diagCheckbox.isChecked(), false, '脱敏运行诊断默认必须未勾选')
   assert.equal(await dialog.getByTestId('feedback-offline-note').isVisible(), true)

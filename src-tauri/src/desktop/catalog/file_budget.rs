@@ -5,16 +5,30 @@ use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::fs::File;
 use std::io::{Cursor, Read};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 pub const MAX_FILE_BYTES: usize = 24 * 1024 * 1024;
 const MAX_EXPANDED: u64 = 64 * 1024 * 1024;
 const MAX_MEMBER: u64 = 16 * 1024 * 1024;
-const MAX_ROWS: u64 = 20_000;
-const MAX_COLS: u64 = 256;
-const MAX_CELLS: u64 = 250_000;
-const MAX_XML_TEXT: usize = 16_384;
+// Archive resource limits, not the selected sheet's business shape. Two maximally
+// populated business sheets fit the cell budget; dense styles still cost nodes.
+const MAX_RESOURCE_ROWS: u64 = 250_000;
+const MAX_RESOURCE_COLUMNS: u64 = 250_000;
+const MAX_RESOURCE_CELLS: u64 = 500_000;
+// Raw XML token bytes may exceed decoded UTF-16 units for UTF-8, XML entities
+// and SpreadsheetML escapes. Keep a bounded token independent of the Worker limit.
+const MAX_XML_TOKEN_BYTES: usize = 256 * 1024;
+
+pub(in crate::desktop) fn open_import_file(path: &Path) -> Result<(File, String), String> {
+    let name = path
+        .file_name()
+        .and_then(|value| value.to_str())
+        .ok_or("file-name-invalid")?;
+    let file = File::open(path).map_err(|_| "file-read-failed")?;
+    Ok((file, name.to_owned()))
+}
 
 struct Grant {
     file: File,
@@ -47,7 +61,7 @@ impl FileGrants {
             return Err("file-grant-limit".into());
         }
         import_extension(&name, allow_tsv)?;
-        let metadata = file.metadata().map_err(|e| e.to_string())?;
+        let metadata = file.metadata().map_err(|_| "file-read-failed")?;
         if !metadata.is_file() || metadata.len() > MAX_FILE_BYTES as u64 {
             return Err("file-limit".into());
         }
@@ -159,7 +173,7 @@ pub fn read_import(
     let mut buffer = [0u8; 8192];
     loop {
         check_cancel(cancel)?;
-        let count = file.read(&mut buffer).map_err(|e| e.to_string())?;
+        let count = file.read(&mut buffer).map_err(|_| "file-read-failed")?;
         if count == 0 {
             break;
         }
@@ -188,7 +202,10 @@ pub fn read_import(
 const MAX_SHEET_ROWS: u64 = 1_048_576;
 const MAX_SHEET_COLS: u64 = 16_384; // XFD
 
-fn parse_cell_address(address: &[u8]) -> Result<(u64, u64), String> {
+type CellCoordinate = (u64, u64);
+type CellRange = (CellCoordinate, CellCoordinate);
+
+fn parse_cell_address(address: &[u8]) -> Result<CellCoordinate, String> {
     let mut column = 0u64;
     let mut row = 0u64;
     let mut numeric = false;
@@ -214,24 +231,51 @@ fn parse_cell_address(address: &[u8]) -> Result<(u64, u64), String> {
     Ok((row, column))
 }
 
-fn check_data_cell_bounds(row: u64, column: u64) -> Result<(), String> {
-    if row > MAX_ROWS || column > MAX_COLS || row * column > MAX_CELLS {
-        return Err("xlsx-dimension-limit".into());
+fn physical_index(value: &[u8], max: u64) -> Result<u64, String> {
+    if value.is_empty() || !value.iter().all(u8::is_ascii_digit) {
+        return Err("xlsx-cell-reference-invalid".into());
     }
-    Ok(())
+    let index = std::str::from_utf8(value)
+        .ok()
+        .and_then(|text| text.parse::<u64>().ok())
+        .ok_or("xlsx-cell-reference-invalid")?;
+    if index == 0 || index > max {
+        return Err("xlsx-cell-reference-invalid".into());
+    }
+    Ok(index)
 }
 
-fn inspect_xml(data: &[u8], worksheet: bool, cancel: &AtomicBool) -> Result<u64, String> {
+fn physical_range(value: &[u8]) -> Result<CellRange, String> {
+    let mut endpoints = value.split(|byte| *byte == b':');
+    let first = parse_cell_address(endpoints.next().unwrap_or_default())?;
+    let last = endpoints
+        .next()
+        .map(parse_cell_address)
+        .transpose()?
+        .unwrap_or(first);
+    if endpoints.next().is_some() {
+        return Err("xlsx-cell-reference-invalid".into());
+    }
+    Ok((first, last))
+}
+
+#[derive(Default)]
+struct XmlResources {
+    cells: u64,
+    rows: u64,
+    columns: u64,
+    merged_cells: u64,
+}
+
+fn inspect_xml(data: &[u8], cancel: &AtomicBool) -> Result<XmlResources, String> {
     // OOXML is normally UTF-8. Reject unknown encodings before passing bytes to a JS parser.
     let text = std::str::from_utf8(data).map_err(|_| "xlsx-encoding-unsupported")?;
     let mut reader = Reader::from_str(text);
     let mut depth = 0usize;
-    let mut count = 0u64;
-    let mut rows = 0u64;
+    let mut worksheet = false;
+    let mut resources = XmlResources::default();
     let mut row_cells = 0u64;
     let mut events = 0u64;
-    let mut active_cell_coord: Option<(u64, u64)> = None;
-    let mut active_cell_depth: usize = 0;
     loop {
         events += 1;
         if events.is_multiple_of(512) {
@@ -258,48 +302,86 @@ fn inspect_xml(data: &[u8], worksheet: bool, cancel: &AtomicBool) -> Result<u64,
                     .rsplit(|b| *b == b':')
                     .next()
                     .unwrap_or_default();
+                // Relationship parts and other OOXML resources have distinct roots.
+                // Identify worksheet data by structure, not a path prefix which a
+                // legitimate relationship may use for a differently named part.
+                if depth == 0 {
+                    worksheet = local == b"worksheet";
+                }
                 if worksheet && local == b"row" {
-                    rows += 1;
+                    resources.rows += 1;
                     row_cells = 0;
-                    if rows > MAX_ROWS {
+                    if resources.rows > MAX_RESOURCE_ROWS {
                         return Err("xlsx-row-limit".into());
                     }
                 }
                 if worksheet && local == b"c" {
-                    count += 1;
+                    resources.cells += 1;
                     row_cells += 1;
-                    if count > MAX_CELLS || row_cells > MAX_COLS {
+                    resources.columns = resources.columns.max(row_cells);
+                    if resources.cells + resources.merged_cells > MAX_RESOURCE_CELLS
+                        || row_cells > MAX_SHEET_COLS
+                    {
                         return Err("xlsx-cell-limit".into());
                     }
                 }
-                if let Some((r, c)) =
-                    active_cell_coord.take_if(|_| worksheet && matches!(local, b"v" | b"f" | b"is"))
-                {
-                    check_data_cell_bounds(r, c)?;
-                }
                 let mut attributes = 0;
-                let mut cell_coord = None;
+                let (mut col_min, mut col_max, mut merge_ref) = (None, None, None);
                 for attribute in element.attributes() {
                     attributes += 1;
                     if attributes > 64 {
                         return Err("xlsx-attribute-limit".into());
                     }
                     let attribute = attribute.map_err(|_| "xlsx-xml-invalid")?;
-                    if attribute.value.len() > MAX_XML_TEXT {
+                    if attribute.value.len() > MAX_XML_TOKEN_BYTES {
                         return Err("xlsx-text-limit".into());
                     }
                     if worksheet && attribute.key.as_ref() == b"r" && local == b"c" {
-                        cell_coord = Some(parse_cell_address(&attribute.value)?);
+                        let (_, column) = parse_cell_address(&attribute.value)?;
+                        resources.columns = resources.columns.max(column);
                     }
-                    if worksheet && local == b"dimension" && attribute.key.as_ref() == b"ref" {
-                        let mut endpoints = 0usize;
-                        for endpoint in attribute.value.split(|b| *b == b':') {
-                            endpoints += 1;
-                            if endpoints > 2 {
-                                return Err("xlsx-cell-reference-invalid".into());
+                    if worksheet && local == b"row" && attribute.key.as_ref() == b"r" {
+                        physical_index(&attribute.value, MAX_SHEET_ROWS)?;
+                    }
+                    if worksheet && local == b"col" {
+                        match attribute.key.as_ref() {
+                            b"min" => {
+                                col_min = Some(physical_index(&attribute.value, MAX_SHEET_COLS)?)
                             }
-                            parse_cell_address(endpoint)?;
+                            b"max" => {
+                                col_max = Some(physical_index(&attribute.value, MAX_SHEET_COLS)?)
+                            }
+                            _ => {}
                         }
+                    }
+                    if worksheet && attribute.key.as_ref() == b"ref" {
+                        if local == b"dimension" {
+                            physical_range(&attribute.value)?;
+                        } else if local == b"mergeCell" {
+                            merge_ref = Some(physical_range(&attribute.value)?);
+                        }
+                    }
+                }
+                if worksheet && local == b"col" {
+                    let (Some(min), Some(max)) = (col_min, col_max) else {
+                        return Err("xlsx-cell-reference-invalid".into());
+                    };
+                    if min > max {
+                        return Err("xlsx-cell-reference-invalid".into());
+                    }
+                    // ExcelJS creates every column up to max, even for pure styles.
+                    resources.columns = resources.columns.max(max);
+                }
+                if worksheet && local == b"mergeCell" {
+                    let Some(((r1, c1), (r2, c2))) = merge_ref else {
+                        return Err("xlsx-cell-reference-invalid".into());
+                    };
+                    let area = (r1.abs_diff(r2) + 1) * (c1.abs_diff(c2) + 1);
+                    resources.merged_cells += area;
+                    resources.columns = resources.columns.max(c1.max(c2));
+                    // ExcelJS expands merge ranges before selected-sheet business checks.
+                    if resources.cells + resources.merged_cells > MAX_RESOURCE_CELLS {
+                        return Err("xlsx-cell-limit".into());
                     }
                 }
                 if start {
@@ -307,25 +389,23 @@ fn inspect_xml(data: &[u8], worksheet: bool, cancel: &AtomicBool) -> Result<u64,
                     if depth > 128 {
                         return Err("xlsx-depth-limit".into());
                     }
-                    if worksheet && local == b"c" {
-                        active_cell_coord = cell_coord;
-                        active_cell_depth = depth;
-                    }
                 }
             }
             Event::End(_) => {
-                if active_cell_coord.is_some() && depth == active_cell_depth {
-                    active_cell_coord = None;
-                }
                 depth = depth.saturating_sub(1);
             }
             Event::Text(value) => {
-                if value.len() > MAX_XML_TEXT {
+                if value.len() > MAX_XML_TOKEN_BYTES {
                     return Err("xlsx-text-limit".into());
                 }
             }
             Event::CData(value) => {
-                if value.len() > MAX_XML_TEXT {
+                if value.len() > MAX_XML_TOKEN_BYTES {
+                    return Err("xlsx-text-limit".into());
+                }
+            }
+            Event::GeneralRef(value) => {
+                if value.len() > MAX_XML_TOKEN_BYTES {
                     return Err("xlsx-text-limit".into());
                 }
             }
@@ -334,7 +414,7 @@ fn inspect_xml(data: &[u8], worksheet: bool, cancel: &AtomicBool) -> Result<u64,
         }
     }
     check_cancel(cancel)?;
-    Ok(count)
+    Ok(resources)
 }
 
 pub fn preflight_xlsx(bytes: &[u8], cancel: &AtomicBool) -> Result<Preflight, String> {
@@ -358,6 +438,7 @@ pub fn preflight_xlsx(bytes: &[u8], cancel: &AtomicBool) -> Result<Preflight, St
         members: archive.len(),
         ..Preflight::default()
     };
+    let mut archive_resources = XmlResources::default();
     for index in 0..archive.len() {
         check_cancel(cancel)?;
         let mut file = archive
@@ -404,9 +485,19 @@ pub fn preflight_xlsx(bytes: &[u8], cancel: &AtomicBool) -> Result<Preflight, St
             data.extend_from_slice(&buffer[..count]);
         }
         if name.ends_with(".xml") || name.ends_with(".rels") {
-            report.cells += inspect_xml(&data, name.starts_with("xl/worksheets/"), cancel)?;
-            if report.cells > MAX_CELLS {
+            let resources = inspect_xml(&data, cancel)?;
+            report.cells += resources.cells;
+            archive_resources.merged_cells += resources.merged_cells;
+            archive_resources.rows += resources.rows;
+            archive_resources.columns += resources.columns;
+            if report.cells + archive_resources.merged_cells > MAX_RESOURCE_CELLS {
                 return Err("xlsx-cell-limit".into());
+            }
+            if archive_resources.rows > MAX_RESOURCE_ROWS {
+                return Err("xlsx-row-limit".into());
+            }
+            if archive_resources.columns > MAX_RESOURCE_COLUMNS {
+                return Err("xlsx-column-limit".into());
             }
         }
     }
@@ -420,6 +511,70 @@ pub fn preflight_xlsx(bytes: &[u8], cancel: &AtomicBool) -> Result<Preflight, St
 mod tests {
     use super::*;
     use std::io::Write;
+    #[test]
+    fn exact_public_payload_boundary_and_growth_after_grant() {
+        const LIMIT: usize = 25_165_824;
+        let path = std::env::temp_dir().join(format!("derate-budget-{}.csv", uuid::Uuid::new_v4()));
+        let mut file = File::options()
+            .create_new(true)
+            .write(true)
+            .open(&path)
+            .unwrap();
+        // Same valid synthetic CSV composition as the TS codec boundary test.
+        file.write_all(b"\xef\xbb\xbf\"Notes\"").unwrap();
+        let regular = format!("\r\n\"{}\"", "a".repeat(8188));
+        let available = LIMIT - 10;
+        for _ in 0..available / 8192 {
+            file.write_all(regular.as_bytes()).unwrap();
+        }
+        let last = format!("\r\n\"{}\"", "b".repeat(available % 8192 - 4));
+        file.write_all(last.as_bytes()).unwrap();
+        assert_eq!(file.metadata().unwrap().len(), LIMIT as u64);
+        drop(file);
+
+        let cancel = AtomicBool::new(false);
+        let mut grants = FileGrants::default();
+        let token = grants
+            .grant(File::open(&path).unwrap(), "boundary.csv".into(), "main")
+            .unwrap();
+        let artifact = grants.consume(&token, "main", &cancel).unwrap();
+        assert_eq!(artifact.bytes.len(), LIMIT);
+        assert_eq!(artifact.format, "csv");
+        assert!(artifact.bytes.starts_with(b"\xef\xbb\xbf\"Notes\""));
+        assert!(artifact.bytes.ends_with(last.as_bytes()));
+        assert_eq!(
+            artifact.sha256,
+            "54a1f248fd413bfc17f594ed7fb640841f8fc71f020824964a4736cfcc312e72"
+        );
+
+        // Grant checks the length at selection; read still rechecks a file
+        // whose size increased by one before consume.
+        let token = grants
+            .grant(File::open(&path).unwrap(), "boundary.csv".into(), "main")
+            .unwrap();
+        let file = File::options().write(true).open(&path).unwrap();
+        file.set_len((LIMIT + 1) as u64).unwrap();
+        drop(file);
+        let oversized = grants.grant(File::open(&path).unwrap(), "boundary.csv".into(), "main");
+        let grown = grants.consume(&token, "main", &cancel);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(oversized.unwrap_err(), "file-limit");
+        assert_eq!(grown.unwrap_err(), "file-limit");
+    }
+
+    #[test]
+    fn unreadable_body_returns_a_stable_error() {
+        let path = std::env::temp_dir().join(format!("{}.csv", uuid::Uuid::new_v4()));
+        let write_only = File::options()
+            .write(true)
+            .create_new(true)
+            .open(&path)
+            .unwrap();
+        let result = read_import(write_only, "parts.csv".into(), &AtomicBool::new(false));
+        std::fs::remove_file(path).unwrap();
+        assert_eq!(result.unwrap_err(), "file-read-failed");
+    }
+
     fn workbook(sheet: &str) -> Vec<u8> {
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
         for (name, value) in [
@@ -447,23 +602,242 @@ mod tests {
                 "{valid}"
             );
         }
-        // Invalid syntax, DTD, far-out populated cells, and actual cell-limit violations fail closed.
+        // Physical coordinates and DTD remain native resource guards; a valid far-out
+        // data cell is assessed against the selected rectangle only by the Worker.
         for sheet in [
             "<worksheet><dimension ref=\"A1:ZZZ999999\"/></worksheet>",
             "<!DOCTYPE x [<!ENTITY y SYSTEM 'file:///etc/passwd'>]><worksheet/>",
             "<worksheet><row><c r=\"ZZZ999999\"/></row></worksheet>",
-            "<worksheet><row r=\"1\"><c r=\"XFD1\"><v>1</v></c></row></worksheet>",
+            "<worksheet><row r=\"1048577\"/></worksheet>",
         ] {
             assert!(
                 preflight_xlsx(&workbook(sheet), &cancel).is_err(),
                 "{sheet}"
             );
         }
+        assert!(preflight_xlsx(
+            &workbook("<worksheet><row r=\"1\"><c r=\"XFD1\"><v>1</v></c></row></worksheet>"),
+            &cancel
+        )
+        .is_ok());
         assert_eq!(
             preflight_xlsx(&workbook("<worksheet/>"), &AtomicBool::new(true)).unwrap_err(),
             "cancelled"
         );
     }
+    #[test]
+    fn native_xlsx_resource_preflight_allows_offset_data_and_encoded_business_text() {
+        let cancel = AtomicBool::new(false);
+        let sheet = format!(
+            "<worksheet><dimension ref=\"AA30000:AB30001\"/><row r=\"30000\"><c r=\"AA30000\" t=\"str\"><v>Notes</v></c></row><row r=\"30001\"><c r=\"AA30001\" t=\"str\"><v>{}</v></c><c r=\"AB30001\" t=\"str\"><v>{}</v></c></row></worksheet>",
+            "电".repeat(16_384),
+            "_x005F_x0041_".repeat(2_340)
+        );
+        assert_eq!(preflight_xlsx(&workbook(&sheet), &cancel).unwrap().cells, 3);
+        // More than 256 actual style nodes are resource-accounted, not business columns.
+        let dense_style = format!(
+            "<worksheet><row>{}</row></worksheet>",
+            "<c s=\"1\"/>".repeat(257)
+        );
+        assert_eq!(
+            preflight_xlsx(&workbook(&dense_style), &cancel)
+                .unwrap()
+                .cells,
+            257
+        );
+    }
+
+    #[test]
+    fn native_xlsx_cumulative_resource_limits_are_not_per_sheet_business_limits() {
+        fn sheets(cells: &[usize]) -> Vec<u8> {
+            let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            let options = zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Deflated);
+            for (name, value) in [
+                ("[Content_Types].xml", "<Types/>"),
+                ("xl/workbook.xml", "<workbook/>"),
+            ] {
+                zip.start_file(name, options).unwrap();
+                zip.write_all(value.as_bytes()).unwrap();
+            }
+            for (index, count) in cells.iter().enumerate() {
+                zip.start_file(format!("xl/custom-sheet-{index}.xml"), options)
+                    .unwrap();
+                zip.write_all(b"<worksheet>").unwrap();
+                // No explicit coordinates: implicit rows/cells still consume native resources.
+                let row = format!("<row>{}</row>", "<c s=\"1\"/>".repeat(100));
+                for _ in 0..count / 100 {
+                    zip.write_all(row.as_bytes()).unwrap();
+                }
+                zip.write_all(
+                    format!(
+                        "<row>{}</row></worksheet>",
+                        "<c s=\"1\"/>".repeat(count % 100)
+                    )
+                    .as_bytes(),
+                )
+                .unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        }
+        let cancel = AtomicBool::new(false);
+        assert_eq!(
+            preflight_xlsx(&sheets(&[250_000, 250_000]), &cancel)
+                .unwrap()
+                .cells,
+            500_000
+        );
+        assert_eq!(
+            preflight_xlsx(&sheets(&[250_000, 250_001]), &cancel).unwrap_err(),
+            "xlsx-cell-limit"
+        );
+        // Empty/style-only rows do not consume the 20k business data budget,
+        // but cumulative physical row-node resources remain bounded.
+        let empty_rows = format!("<worksheet>{}</worksheet>", "<row/>".repeat(20_001));
+        assert_eq!(
+            preflight_xlsx(&workbook(&empty_rows), &cancel)
+                .unwrap()
+                .cells,
+            0
+        );
+        let excessive_rows = format!(
+            "<worksheet>{}</worksheet>",
+            "<row/>".repeat(MAX_RESOURCE_ROWS as usize + 1)
+        );
+        assert_eq!(
+            preflight_xlsx(&workbook(&excessive_rows), &cancel).unwrap_err(),
+            "xlsx-row-limit"
+        );
+        let too_wide = format!(
+            "<worksheet><row>{}</row></worksheet>",
+            "<c/>".repeat(16_385)
+        );
+        assert_eq!(
+            preflight_xlsx(&workbook(&too_wide), &cancel).unwrap_err(),
+            "xlsx-cell-limit"
+        );
+        let large_token = format!(
+            "<worksheet><row><c><v>{}</v></c></row></worksheet>",
+            "a".repeat(MAX_XML_TOKEN_BYTES + 1)
+        );
+        assert_eq!(
+            preflight_xlsx(&workbook(&large_token), &cancel).unwrap_err(),
+            "xlsx-text-limit"
+        );
+        let long_reference = format!(
+            "<worksheet><row><c><v>&{};</v></c></row></worksheet>",
+            "a".repeat(MAX_XML_TOKEN_BYTES + 1)
+        );
+        assert_eq!(
+            preflight_xlsx(&workbook(&long_reference), &cancel).unwrap_err(),
+            "xlsx-text-limit"
+        );
+    }
+
+    #[test]
+    fn native_xlsx_bounds_predecode_merge_and_column_expansion() {
+        let cancel = AtomicBool::new(false);
+        let valid = "<worksheet><cols><col min=\"1\" max=\"16384\" style=\"1\"/></cols><row r=\"30000\" spans=\"27:28\"><c r=\"AA30000\"><v>1</v></c></row><mergeCells><mergeCell ref=\"AA30000:AB30001\"/></mergeCells></worksheet>";
+        assert_eq!(preflight_xlsx(&workbook(valid), &cancel).unwrap().cells, 1);
+        // Stale row spans are only presentation hints; ExcelJS allocates actual cells, not spans.
+        assert!(preflight_xlsx(&workbook("<worksheet><row r=\"1\" spans=\"1:17000\"><c r=\"A1\"><v>1</v></c></row></worksheet>"), &cancel).is_ok());
+        for invalid in [
+            "<worksheet><mergeCells><mergeCell ref=\"A1:XFD1048576\"/></mergeCells></worksheet>",
+            "<worksheet><mergeCells><mergeCell ref=\"A1:J30000\"/><mergeCell ref=\"K1:T30000\"/></mergeCells></worksheet>",
+        ] { assert_eq!(preflight_xlsx(&workbook(invalid), &cancel).unwrap_err(),"xlsx-cell-limit"); }
+        for invalid in [
+            "<worksheet><cols><col min=\"1\" max=\"4294967295\"/></cols></worksheet>",
+            "<worksheet><cols><col min=\"7\" max=\"1\"/></cols></worksheet>",
+            "<worksheet><mergeCell ref=\"A1:XFE1\"/></worksheet>",
+        ] {
+            assert_eq!(
+                preflight_xlsx(&workbook(invalid), &cancel).unwrap_err(),
+                "xlsx-cell-reference-invalid"
+            );
+        }
+        fn many_sheets(count: usize, content: &str) -> Vec<u8> {
+            let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
+            for (name, value) in [
+                ("[Content_Types].xml", "<Types/>"),
+                ("xl/workbook.xml", "<workbook/>"),
+            ] {
+                zip.start_file(name, zip::write::SimpleFileOptions::default())
+                    .unwrap();
+                zip.write_all(value.as_bytes()).unwrap();
+            }
+            for index in 0..count {
+                zip.start_file(
+                    format!("xl/sheet-{index}.xml"),
+                    zip::write::SimpleFileOptions::default(),
+                )
+                .unwrap();
+                zip.write_all(content.as_bytes()).unwrap();
+            }
+            zip.finish().unwrap().into_inner()
+        }
+        let cols = "<worksheet><cols><col min=\"1\" max=\"16384\" style=\"1\"/></cols></worksheet>";
+        assert!(preflight_xlsx(&many_sheets(15, cols), &cancel).is_ok());
+        assert_eq!(
+            preflight_xlsx(&many_sheets(16, cols), &cancel).unwrap_err(),
+            "xlsx-column-limit"
+        );
+        let merge =
+            "<worksheet><mergeCells><mergeCell ref=\"A1:J30000\"/></mergeCells></worksheet>";
+        assert_eq!(
+            preflight_xlsx(&many_sheets(2, merge), &cancel).unwrap_err(),
+            "xlsx-cell-limit"
+        );
+    }
+
+    #[test]
+    fn native_xlsx_worker_roundtrip_fixtures_preserve_the_exact_input_bytes() {
+        use base64::Engine as _;
+        let fixtures: [(&str, &[u8], &str); 4] = [
+            (
+                "xlsx-budget-export.xlsx",
+                include_bytes!("../../../../tests/fixtures/materials/xlsx-budget-export.xlsx"),
+                "3e941c77f05b703bb2b38f044573b50b808fa59c1bec28b5980a8bef84f6a867",
+            ),
+            (
+                "xlsx-budget-caches.xlsx",
+                include_bytes!("../../../../tests/fixtures/materials/xlsx-budget-caches.xlsx"),
+                "9868a9bdb86f6eb60d925002bd23d99ce8b7e0b1d8ad57f0c04057b082dee605",
+            ),
+            (
+                "xlsx-budget-over-han.xlsx",
+                include_bytes!("../../../../tests/fixtures/materials/xlsx-budget-over-han.xlsx"),
+                "ff6a63dc54b6c0ee14dd9ff6d58979a77242d7dbfdfd80e3d3816d24a3f4937e",
+            ),
+            (
+                "xlsx-budget-over-emoji.xlsx",
+                include_bytes!("../../../../tests/fixtures/materials/xlsx-budget-over-emoji.xlsx"),
+                "8b8ca51b5136142cfebfcb7b5ba7e9ca5f2a259c7cb0990788accb20663939f2",
+            ),
+        ];
+        for (name, bytes, digest) in fixtures {
+            let path = std::env::temp_dir()
+                .join(format!("derate-xlsx-fixture-{}.xlsx", uuid::Uuid::new_v4()));
+            std::fs::write(&path, bytes).unwrap();
+            let artifact = read_import(
+                File::open(&path).unwrap(),
+                name.to_owned(),
+                &AtomicBool::new(false),
+            );
+            std::fs::remove_file(path).unwrap();
+            let artifact = artifact.unwrap();
+            assert_eq!(artifact.format, "xlsx");
+            assert_eq!(artifact.bytes, bytes);
+            assert_eq!(artifact.sha256, digest);
+            // Captured by default. Explicit --nocapture transports these exact
+            // synthetic returned bytes to the separate real Worker probe.
+            println!(
+                "XLSX_NATIVE_RECEIPT {name} {} {}",
+                artifact.sha256,
+                base64::engine::general_purpose::STANDARD.encode(&artifact.bytes)
+            );
+        }
+    }
+
     #[test]
     fn bogus_eocd_count_is_rejected_and_single_disk_zip64_is_accepted() {
         let cancel = AtomicBool::new(false);

@@ -118,5 +118,6 @@ export {
   type PartDatabaseEntry,
   type RuleCategory,
   type SpecScoreField,
-  type SpecScoreItem
+  type SpecScoreItem,
+  type ReferenceReason
 } from './types'

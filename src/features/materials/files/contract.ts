@@ -1,6 +1,8 @@
+import { MAX_FILE_BYTES } from '@/shared/spreadsheet'
+
 /** File-resource invariants shared by the text and workbook codecs. */
 export const FILE_LIMITS = Object.freeze({
-  bytes: 24 * 1024 * 1024,
+  bytes: MAX_FILE_BYTES,
   rows: 20_000,
   columns: 256,
   cells: 250_000,
@@ -38,11 +40,7 @@ export function checkText(value: string): string {
 }
 
 export function checkShape(rows: number, columns: number): void {
-  if (
-    rows > FILE_LIMITS.rows ||
-    columns > FILE_LIMITS.columns ||
-    rows * columns > FILE_LIMITS.cells
-  ) {
-    throw new Error('file-shape-limit')
-  }
+  if (rows > FILE_LIMITS.rows) throw new Error('file-shape-limit:rows')
+  if (columns > FILE_LIMITS.columns) throw new Error('file-shape-limit:columns')
+  if (rows * columns > FILE_LIMITS.cells) throw new Error('file-shape-limit:cells')
 }

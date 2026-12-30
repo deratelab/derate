@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import MaterialErrorDiagnostic from './MaterialErrorDiagnostic.vue'
 import { t } from '@/composables/useLocale'
 /**
  * BOM 批量匹配（恢复 437062ba BomMatchPanel/BomInput/BomRows 的主布局）。
@@ -9,13 +10,15 @@ import { t } from '@/composables/useLocale'
  */
 import { computed, nextTick, ref, toRefs, watch } from 'vue'
 import type { BomInputDraft } from '../sessionView'
-import { ArrowDown, ArrowUp, UploadFilled } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowUp, Close, MoreFilled, UploadFilled } from '@element-plus/icons-vue'
+import { copyMaterialField } from './materialCopy'
 import type { RuleCategory as PartCategory } from '@/domain/part-number'
 import CandidateResults from './CandidateResults.vue'
 import CandidatePoolPaging from './CandidatePoolPaging.vue'
 import type { BusinessCandidateRow } from './businessCandidateDisplay'
 import {
   candidatePoolSummary,
+  canSelectBomRow,
   type BomCandidateOption,
   type BomRowView,
   type UiRun
@@ -31,19 +34,21 @@ const props = withDefaults(
     draft?: BomInputDraft
     candidateRun: UiRun | null
     candidateRowId?: string
-    candidateOptions?: Record<string, BomCandidateOption[]>
+    detailOpen?: boolean
+    candidateOptions?: (rowId: string) => readonly BomCandidateOption[]
     active?: boolean
     edaReviewAvailable?: boolean
     busy?: boolean
     importing?: boolean
     running?: boolean
     error?: string
+    errorDiagnostic?: boolean
     notice?: string
   }>(),
   {
     draft: () => ({ typeMode: 'auto', text: '', inputCollapsed: false, selected: [] }),
     candidateRowId: '',
-    candidateOptions: () => ({}),
+    candidateOptions: () => [],
     active: true,
     edaReviewAvailable: false,
     busy: false,
@@ -56,6 +61,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{
   (e: 'visible-rows', ids: readonly string[]): void
+  (e: 'open-options', id: string): void
   (e: 'batch-match', text: string, category: PartCategory | null): void
   (e: 'export-eda-review'): void
   (e: 'import-mapped', category: PartCategory | null): void
@@ -65,6 +71,7 @@ const emit = defineEmits<{
   (e: 'auto-row', id: string): void
   (e: 'auto-selected', ids: string[]): void
   (e: 'manual-apply', id: string, partNumber: string): void
+  (e: 'clear-target', id: string): void
   (e: 'apply-candidate', id: string, identity: string): void
   (e: 'open-candidates', id: string): void
   (e: 'add', row: BusinessCandidateRow): void
@@ -72,6 +79,7 @@ const emit = defineEmits<{
   (e: 'toggle', row: BusinessCandidateRow): void
   (e: 'next-page' | 'previous-page'): void
   (e: 'close-candidates'): void
+  (e: 'close-detail'): void
 }>()
 
 const { typeMode, text, inputCollapsed, selected } = toRefs(props.draft)
@@ -83,12 +91,39 @@ const category = computed<PartCategory | null>(() =>
 )
 const pageSize = 100
 const page = ref(1)
-const pendingOnly = ref(false)
+const filter = ref<'all' | 'pending' | 'abnormal'>('all')
+const filterCounts = computed(() => ({
+  all: props.rows.length,
+  pending: props.rows.filter((row) => row.pending).length,
+  abnormal: props.rows.filter((row) => row.abnormal).length
+}))
+const filters = computed(
+  () =>
+    [
+      {
+        value: 'all',
+        title: t('materials.bom-filter-all', { count: String(filterCounts.value.all) }),
+        testId: 'bom-filter-all'
+      },
+      {
+        value: 'pending',
+        title: t('materials.bom-filter-pending', { count: String(filterCounts.value.pending) }),
+        testId: 'bom-pending-only'
+      },
+      {
+        value: 'abnormal',
+        title: t('materials.bom-filter-abnormal', { count: String(filterCounts.value.abnormal) }),
+        testId: 'bom-filter-abnormal'
+      }
+    ] as const
+)
 const filteredRows = computed(() =>
-  pendingOnly.value ? props.rows.filter((row) => row.pending) : props.rows
+  filter.value === 'all'
+    ? props.rows
+    : props.rows.filter((row) => row[filter.value === 'pending' ? 'pending' : 'abnormal'])
 )
 const pageCount = computed(() => Math.max(1, Math.ceil(filteredRows.value.length / pageSize)))
-watch(pendingOnly, () => {
+watch(filter, () => {
   page.value = 1
 })
 const panel = ref<HTMLElement>()
@@ -116,8 +151,8 @@ const focusedIssue = ref('')
 async function nextPending(): Promise<void> {
   const rows = filteredRows.value
   const current = rows.findIndex((row) => row.id === focusedIssue.value)
-  const next = rows.findIndex((row, index) => index > current && row.pending)
-  const index = next < 0 ? rows.findIndex((row) => row.pending) : next
+  const next = rows.findIndex((row, index) => index > current && (row.pending || row.abnormal))
+  const index = next < 0 ? rows.findIndex((row) => row.pending || row.abnormal) : next
   if (index < 0) return
   focusedIssue.value = rows[index].id
   page.value = Math.floor(index / pageSize) + 1
@@ -131,12 +166,17 @@ async function nextPending(): Promise<void> {
 const visibleRows = computed(() =>
   filteredRows.value.slice((page.value - 1) * pageSize, page.value * pageSize)
 )
-const visibleIds = computed(() =>
-  JSON.stringify(props.active ? visibleRows.value.map((row) => row.id) : [])
-)
+const visibleIds = computed(() => (props.active ? visibleRows.value.map((row) => row.id) : []))
 watch(
   visibleIds,
-  () => emit('visible-rows', props.active ? visibleRows.value.map((row) => row.id) : []),
+  (ids, previous) => {
+    if (
+      !previous ||
+      ids.length !== previous.length ||
+      ids.some((id, index) => id !== previous[index])
+    )
+      emit('visible-rows', ids)
+  },
   { immediate: true }
 )
 const selectedIds = computed(() => new Set(selected.value))
@@ -150,8 +190,29 @@ const verifiedCount = computed(
 const draftedCount = computed(
   () => props.rows.filter((row) => row.selectionTrust === 'unverified').length
 )
+const selectableRows = computed(() => props.rows.filter(canSelectBomRow))
+const selectableIds = computed(() => new Set(selectableRows.value.map((row) => row.id)))
+const filteredSelectable = computed(() => filteredRows.value.filter(canSelectBomRow))
+const visibleSelectable = computed(() => visibleRows.value.filter(canSelectBomRow))
+const filteredSelectableIds = computed(() => new Set(filteredSelectable.value.map((row) => row.id)))
+const outsideFilter = computed(
+  () => selected.value.filter((id) => !filteredSelectableIds.value.has(id)).length
+)
+const selectedOnPage = computed(
+  () => visibleSelectable.value.filter((row) => selectedIds.value.has(row.id)).length
+)
 const allSelected = computed(
-  () => props.rows.length > 0 && selected.value.length === props.rows.length
+  () =>
+    visibleSelectable.value.length > 0 && selectedOnPage.value === visibleSelectable.value.length
+)
+const partiallySelected = computed(() => selectedOnPage.value > 0 && !allSelected.value)
+watch(
+  selectableIds,
+  (ids) => {
+    const next = selected.value.filter((id) => ids.has(id))
+    if (next.length !== selected.value.length) selected.value = next
+  },
+  { immediate: true }
 )
 
 function batchMatch(): void {
@@ -166,32 +227,118 @@ function importFile(): void {
   emit('import-file', category.value)
 }
 function toggleRow(id: string): void {
+  if (props.busy || !selectableIds.value.has(id)) return
   selected.value = selectedIds.value.has(id)
     ? selected.value.filter((item) => item !== id)
     : [...selected.value, id]
 }
-function toggleAll(): void {
-  selected.value = allSelected.value ? [] : props.rows.map((row) => row.id)
+function togglePage(): void {
+  if (props.busy) return
+  const ids = new Set(visibleSelectable.value.map((row) => row.id))
+  selected.value = allSelected.value
+    ? selected.value.filter((id) => !ids.has(id))
+    : [...new Set([...selected.value, ...ids])]
+}
+function selectFiltered(): void {
+  if (props.busy) return
+  selected.value = [...new Set([...selected.value, ...filteredSelectableIds.value])]
 }
 function autoSelected(): void {
-  if (selected.value.length) emit('auto-selected', [...selected.value])
+  if (props.busy) return
+  const ids = selected.value.filter((id) => selectableIds.value.has(id))
+  if (ids.length) emit('auto-selected', ids)
+}
+function clearTarget(row: BomRowView): void {
+  if (!props.busy && canSelectBomRow(row) && row.hasSelection) emit('clear-target', row.id)
+}
+let candidateTrigger: HTMLElement | null = null
+let detailTrigger: HTMLElement | null = null
+let rowTextTrigger: HTMLElement | null = null
+const detailClose = ref<HTMLButtonElement>()
+const rowTextId = ref('')
+const rowText = computed(() => props.rows.find((row) => row.id === rowTextId.value))
+function restoreFocus(target: HTMLElement | null): void {
+  if (target?.isConnected && !(target as HTMLButtonElement).disabled) target.focus()
+  else panel.value?.querySelector<HTMLElement>('[data-testid=bom-filter-all] input')?.focus()
+}
+function openCandidates(row: BomRowView, event: MouseEvent): void {
+  candidateTrigger = event.currentTarget as HTMLElement
+  emit('open-candidates', row.id)
 }
 function closeCandidateDialog(value: boolean): void {
   if (!value) emit('close-candidates')
 }
-function optionsOf(id: string): BomCandidateOption[] {
-  return props.candidateOptions[id] ?? []
+function restoreCandidateFocus(): void {
+  restoreFocus(candidateTrigger)
+  candidateTrigger = null
+}
+async function showCandidateDetail(row: BusinessCandidateRow): Promise<void> {
+  detailTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null
+  emit('detail', row)
+  await nextTick()
+  detailClose.value?.focus()
+}
+async function hideCandidateDetail(): Promise<void> {
+  emit('close-detail')
+  await nextTick()
+  restoreFocus(detailTrigger)
+  detailTrigger = null
+}
+function rowAction(command: string, row: BomRowView): void {
+  if (command === 'rerun') {
+    if (!props.busy && canSelectBomRow(row)) emit('run-row', row.id)
+  } else if (command === 'text') {
+    rowTextTrigger =
+      Array.from(panel.value?.querySelectorAll<HTMLElement>('[data-bom-menu-id]') ?? []).find(
+        (element) => element.getAttribute('data-bom-menu-id') === row.id
+      ) ?? null
+    rowTextId.value = row.id
+  }
+}
+function restoreRowTextFocus(): void {
+  restoreFocus(rowTextTrigger)
+  rowTextTrigger = null
+}
+function optionsOf(row: BomRowView): readonly BomCandidateOption[] {
+  const options = props.candidateOptions(row.id)
+  // The displayed current target needs its fallback even outside the first
+  // candidate page; reserve one of the eight choices rather than growing it.
+  return row.selectionIdentity &&
+    !options.some((option) => option.identity === row.selectionIdentity)
+    ? options.slice(0, 7)
+    : options
+}
+function selectionTrustText(row: BomRowView): string {
+  return row.selectionTrust === 'catalog-verified'
+    ? t('materials.bom-status-verified')
+    : row.selectionTrust === 'history-only'
+      ? t('materials.source-history-record')
+      : t('materials.bom-status-draft')
 }
 function selectedLabelOf(row: BomRowView): string {
   if (!row.selectionIdentity) return ''
-  const found = optionsOf(row.id).find((item) => item.identity === row.selectionIdentity)
+  const found = optionsOf(row).find((item) => item.identity === row.selectionIdentity)
   return found?.label || row.matchedPartNumber || ''
 }
-function onTargetChange(row: BomRowView, value: string): void {
-  if (!value) return
-  const option = optionsOf(row.id).find((item) => item.identity === value)
-  if (option) emit('apply-candidate', row.id, option.identity)
-  else emit('manual-apply', row.id, value)
+const candidatePlacementBlocked = computed(() =>
+  props.rows.some((row) => row.id === props.candidateRowId && row.placementBlocked)
+)
+type CandidateTarget = { identity: string }
+function onTargetChange(row: BomRowView, value: string | CandidateTarget): void {
+  if (!value || props.busy || !canSelectBomRow(row)) return
+  // Element Plus allow-create emits typed strings. Real options (including
+  // the selected fallback) are objects keyed by stable candidate identity.
+  // A stale object is never reinterpreted as a manually entered MPN.
+  if (typeof value === 'string') {
+    if (value.trim()) emit('manual-apply', row.id, value)
+    return
+  }
+  if (value.identity === row.selectionIdentity) return
+  if (optionsOf(row).some((option) => option.identity === value.identity))
+    emit('apply-candidate', row.id, value.identity)
+}
+function onOptionsVisible(row: BomRowView, open: boolean): void {
+  if (open && !props.busy && canSelectBomRow(row)) emit('open-options', row.id)
 }
 </script>
 
@@ -218,7 +365,7 @@ function onTargetChange(row: BomRowView, value: string): void {
       >
       <el-popover placement="bottom-start" :width="460" trigger="click">
         <template #reference>
-          <el-button size="small">{{ t('materials.view-examples') }}</el-button>
+          <el-button size="small">{{ t('materials.bom-help') }}</el-button>
         </template>
         <div class="bom-example">
           <p class="bom-example-title">{{ t('materials.example-bom-lines-click-to-insert') }}</p>
@@ -232,11 +379,6 @@ function onTargetChange(row: BomRowView, value: string): void {
             <code>{{ example }}</code>
           </button>
         </div>
-      </el-popover>
-      <el-popover placement="bottom-start" :width="560" trigger="click">
-        <template #reference>
-          <el-button size="small">{{ t('materials.format-guide') }}</el-button>
-        </template>
         <div class="bom-format">
           <p class="bom-format-title">{{ t('materials.upload-file-format') }}</p>
           <p class="bom-format-text">
@@ -275,30 +417,30 @@ function onTargetChange(row: BomRowView, value: string): void {
           </el-icon>
         </el-button>
       </div>
-      <div v-show="!inputCollapsed" class="section-body">
-        <div
-          class="bom-upload"
-          :class="{ 'is-dragging': dragging }"
-          role="button"
-          :tabindex="importing ? -1 : 0"
-          :aria-disabled="importing"
-          @click="importFile"
-          @keyup.enter="importFile"
-          @keydown.space.prevent
-          @keyup.space.prevent="importFile"
-          @dragenter="enterDrop"
-          @dragover="enterDrop"
-          @dragleave="leaveDrop"
-          @drop.prevent="finishDrop"
-        >
+      <div
+        v-show="!inputCollapsed"
+        class="section-body bom-upload"
+        :class="{ 'is-dragging': dragging }"
+        @dragenter="enterDrop"
+        @dragover="enterDrop"
+        @dragleave="leaveDrop"
+        @drop.prevent="finishDrop"
+      >
+        <div class="bom-upload-header">
           <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-          <div class="el-upload__text"
-            >{{ t('materials.drag-a-file-here-or') }}
-            <em>{{ t('materials.click-to-upload') }}</em></div
+          <span>{{ t('materials.bom-drop-or-paste') }}</span>
+          <el-button
+            data-testid="bom-select-file"
+            size="small"
+            :disabled="importing"
+            :aria-disabled="importing"
+            :tabindex="importing ? -1 : 0"
+            @click="importFile"
+            >{{ t('materials.bom-select-file') }}</el-button
           >
-          <div class="el-upload__tip">
-            {{ t('materials.import-one-xlsx-or-csv-file-convert-legacy-xls-first') }}
-          </div>
+          <span class="el-upload__tip">{{
+            t('materials.import-one-xlsx-or-csv-file-convert-legacy-xls-first')
+          }}</span>
         </div>
         <el-input
           v-model="text"
@@ -312,6 +454,7 @@ function onTargetChange(row: BomRowView, value: string): void {
     </div>
 
     <p v-if="error" class="bom-error" role="alert">{{ error }}</p>
+    <MaterialErrorDiagnostic context="bom" v-if="error && errorDiagnostic" />
     <p v-if="notice" class="bom-notice" role="status">{{ notice }}</p>
 
     <div v-if="rows.length" class="bom-results" data-testid="bom-results">
@@ -332,22 +475,36 @@ function onTargetChange(row: BomRowView, value: string): void {
           </span>
         </div>
         <span class="results-actions">
-          <el-checkbox v-model="pendingOnly" data-testid="bom-pending-only">{{
-            t('materials.pending-only')
-          }}</el-checkbox>
+          <fieldset class="bom-filters" :aria-label="t('materials.bom-filter')">
+            <label v-for="item in filters" :key="item.value" :data-testid="item.testId">
+              <input v-model="filter" type="radio" :value="item.value" name="bom-row-filter" />
+              <span>{{ item.title }}</span>
+            </label>
+          </fieldset>
+          <span class="results-hint" data-testid="bom-filter-overlap">{{
+            t('materials.bom-filter-overlap')
+          }}</span>
           <el-button
             size="small"
             data-testid="bom-next-issue"
-            :disabled="!rows.some((row) => row.pending)"
+            :disabled="!filteredRows.some((row) => row.pending || row.abnormal)"
             @click="nextPending"
             >{{ t('materials.next-issue') }}</el-button
           >
-          <span class="results-selected">{{
-            t('materials.rows-selected', { length: String(selected.length) })
-          }}</span>
-          <el-button size="small" :disabled="busy || rows.length === 0" @click="toggleAll">{{
-            t('materials.select-entire-batch')
-          }}</el-button>
+          <span class="results-selected"
+            >{{ t('materials.rows-selected', { length: String(selected.length) }) }} ·
+            {{
+              t('materials.rows-selected-outside-filter', { length: String(outsideFilter) })
+            }}</span
+          >
+          <el-button
+            size="small"
+            :disabled="busy || !filteredSelectable.length"
+            @click="selectFiltered"
+            >{{
+              t('materials.select-entire-batch', { count: String(filteredSelectable.length) })
+            }}</el-button
+          >
           <el-button size="small" :disabled="busy || !selected.length" @click="selected = []">{{
             t('materials.clear-selection')
           }}</el-button>
@@ -373,39 +530,38 @@ function onTargetChange(row: BomRowView, value: string): void {
         scrollbar-always-on
         :scrollbar-tabindex="0"
       >
-        <el-table-column width="46" align="center">
+        <el-table-column width="38" align="center">
           <template #header>
             <el-checkbox
               :model-value="allSelected"
+              :indeterminate="partiallySelected"
+              :disabled="busy || !visibleSelectable.length"
               :aria-label="t('materials.select-all-bom-rows')"
-              @change="toggleAll"
+              @change="togglePage"
             />
           </template>
           <template #default="{ row }">
             <el-checkbox
               :model-value="selectedIds.has(row.id)"
+              :disabled="busy || !canSelectBomRow(row)"
               :aria-label="t('materials.select-source-row', { ordinal: String(row.ordinal) })"
               @change="toggleRow(row.id)"
             />
           </template>
         </el-table-column>
-        <el-table-column label="#" width="52">
-          <template #default="{ row }"
-            ><span class="wb-tabular">{{ row.ordinal }}</span></template
-          >
-        </el-table-column>
-        <el-table-column :label="t('materials.category')" width="100">
+        <el-table-column :label="t('materials.reference-designator')" min-width="76">
           <template #default="{ row }">
-            <el-tag v-if="row.recognized === true" size="small" type="info">{{
-              row.category
-            }}</el-tag>
-            <el-tag v-else size="small" type="warning">{{ t('materials.unrecognized') }}</el-tag>
+            <div class="bom-primary" :title="row.designator">{{ row.designator || '—' }}</div>
+            <small class="wb-tabular bom-secondary">#{{ row.ordinal }}</small>
           </template>
         </el-table-column>
-        <el-table-column :label="t('materials.raw-data')" min-width="200" show-overflow-tooltip>
-          <template #default="{ row }">{{ row.raw }}</template>
+        <el-table-column :label="t('materials.raw-data')" min-width="146">
+          <template #default="{ row }">
+            <div class="bom-raw-preview" :title="row.raw">{{ row.raw }}</div>
+            <small class="bom-secondary">{{ row.category }}</small>
+          </template>
         </el-table-column>
-        <el-table-column :label="t('materials.matched-part-number')" min-width="340">
+        <el-table-column :label="t('materials.matched-part-number')" min-width="208">
           <template #default="{ row }">
             <div class="bom-target-cell">
               <el-tooltip
@@ -416,69 +572,75 @@ function onTargetChange(row: BomRowView, value: string): void {
               >
                 <div class="bom-target-select-wrap wb-tabular">
                   <el-select
-                    :model-value="row.selectionIdentity || ''"
+                    :model-value="row.selectionIdentity ? { identity: row.selectionIdentity } : ''"
+                    value-key="identity"
+                    :disabled="busy || !canSelectBomRow(row)"
                     popper-class="bom-target-popper"
                     filterable
                     allow-create
                     default-first-option
-                    clearable
                     size="small"
                     :placeholder="
-                      optionsOf(row.id).length
+                      optionsOf(row).length
                         ? t('materials.choose-candidate-or-enter-part-number')
                         : t('materials.enter-a-part-number-to-verify')
                     "
-                    @change="(value: string) => onTargetChange(row, value)"
+                    @change="(value: string | CandidateTarget) => onTargetChange(row, value)"
+                    @visible-change="(open: boolean) => onOptionsVisible(row, open)"
                   >
                     <el-option
-                      v-for="option in optionsOf(row.id)"
+                      v-for="option in optionsOf(row)"
                       :key="option.identity"
                       :label="option.label"
-                      :value="option.identity"
+                      :value="{ identity: option.identity }"
                     >
                       <span class="bom-option-label" :title="option.label">{{ option.label }}</span>
                     </el-option>
                     <el-option
                       v-if="
                         row.selectionIdentity &&
-                        !optionsOf(row.id).some(
-                          (option) => option.identity === row.selectionIdentity
-                        )
+                        !optionsOf(row).some((option) => option.identity === row.selectionIdentity)
                       "
                       :label="row.matchedPartNumber"
-                      :value="row.selectionIdentity"
+                      :value="{ identity: row.selectionIdentity }"
                     />
                   </el-select>
                 </div>
               </el-tooltip>
-              <el-tag
+              <el-button
                 v-if="row.hasSelection"
+                :data-testid="'bom-clear-target-' + row.id"
+                :disabled="busy || !canSelectBomRow(row)"
                 size="small"
-                :type="row.selectionTrust === 'catalog-verified' ? 'success' : 'info'"
-                :title="
-                  row.selectionTrust === 'catalog-verified'
-                    ? t('materials.verified-catalog-part-selected')
-                    : t('materials.current-selection-is-an-unverified-draft')
-                "
-                >{{ t('materials.current-target') }}</el-tag
-              >
+                text
+                :icon="Close"
+                :title="t('materials.clear-bom-target')"
+                :aria-label="t('materials.clear-bom-target')"
+                @click="clearTarget(row)"
+              />
             </div>
+            <small
+              v-if="row.hasSelection && row.status !== selectionTrustText(row)"
+              class="bom-secondary"
+              >{{ selectionTrustText(row) }}</small
+            >
+            <div
+              v-if="row.matchedDescription"
+              class="bom-secondary bom-description"
+              :title="row.matchedDescription"
+              >{{ row.matchedDescription }}</div
+            >
           </template>
         </el-table-column>
-        <el-table-column
-          :label="t('materials.part-description')"
-          min-width="180"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">{{ row.matchedDescription || '—' }}</template>
-        </el-table-column>
-        <el-table-column :label="t('materials.status')" min-width="150">
+        <el-table-column :label="t('materials.status')" min-width="155">
           <template #default="{ row }">
             <span
               :data-bom-issue-id="row.id"
               tabindex="-1"
+              @focus="focusedIssue = row.id"
               class="bom-status wb-trust-badge"
               :data-trust-tone="row.trustTone"
+              :data-bom-abnormal="row.abnormal"
               >{{ row.status }}</span
             >
             <div v-if="row.pendingReason && row.pendingReason !== row.status" class="bom-warning">{{
@@ -489,32 +651,50 @@ function onTargetChange(row: BomRowView, value: string): void {
             }}</span>
           </template>
         </el-table-column>
-        <el-table-column :label="t('materials.actions')" width="230" fixed="right">
+        <el-table-column :label="t('materials.actions')" width="150">
           <template #default="{ row }">
-            <el-button
-              size="small"
-              link
-              type="primary"
-              :disabled="busy || !row.canRun"
-              @click="emit('run-row', row.id)"
-              >{{ t('materials.re-evaluate') }}</el-button
-            >
-            <el-button
-              size="small"
-              link
-              type="primary"
-              :disabled="busy || !row.canRun"
-              @click="emit('open-candidates', row.id)"
-              >{{ t('materials.view-candidates') }}</el-button
-            >
-            <el-button
-              size="small"
-              link
-              type="primary"
-              :disabled="busy || !row.canRun"
-              @click="emit('auto-row', row.id)"
-              >{{ t('materials.auto-select') }}</el-button
-            >
+            <div class="bom-row-actions">
+              <el-button
+                size="small"
+                link
+                type="primary"
+                :disabled="busy || !canSelectBomRow(row)"
+                @click="openCandidates(row, $event)"
+                >{{ t('materials.view-candidates') }}</el-button
+              >
+              <el-button
+                size="small"
+                link
+                type="primary"
+                :disabled="busy || !row.canRun || row.placementBlocked"
+                @click="emit('auto-row', row.id)"
+                >{{ t('materials.auto-select') }}</el-button
+              >
+              <el-dropdown
+                trigger="click"
+                :persistent="false"
+                @command="(command: string) => rowAction(command, row)"
+              >
+                <el-button
+                  size="small"
+                  text
+                  :icon="MoreFilled"
+                  :data-bom-menu-id="row.id"
+                  :aria-label="t('materials.bom-row-actions')"
+                  :title="t('materials.bom-row-actions')"
+                />
+                <template #dropdown>
+                  <el-dropdown-menu>
+                    <el-dropdown-item command="rerun" :disabled="busy || !canSelectBomRow(row)">{{
+                      t('materials.re-evaluate')
+                    }}</el-dropdown-item>
+                    <el-dropdown-item command="text">{{
+                      t('materials.bom-view-full-row')
+                    }}</el-dropdown-item>
+                  </el-dropdown-menu>
+                </template>
+              </el-dropdown>
+            </div>
           </template>
         </el-table-column>
       </el-table>
@@ -540,31 +720,99 @@ function onTargetChange(row: BomRowView, value: string): void {
       width="92%"
       :append-to-body="false"
       @update:model-value="closeCandidateDialog"
+      @closed="restoreCandidateFocus"
     >
       <template v-if="candidateRun">
         <p class="bom-candidate-source">
           {{ t('materials.row-bom-match-panel', { candidateRowId: String(candidateRowId) }) }} ·
           {{ candidatePoolSummary(candidateRun.view) }}
         </p>
-        <CandidateResults
-          :rows="candidateRun.rows"
-          @add="emit('add', $event)"
-          @detail="emit('detail', $event)"
-          @toggle="emit('toggle', $event)"
-        />
-        <CandidatePoolPaging
-          v-if="candidateRun.hasMore || candidateRun.hasPrevious"
-          :offset="candidateRun.offset"
-          :loaded-count="candidateRun.rows.length"
-          :total-count="candidateRun.totalCount"
-          :available-count="candidateRun.view.availableCount"
-          :complete="candidateRun.view.complete"
-          :has-more="candidateRun.hasMore"
-          :has-previous="candidateRun.hasPrevious"
-          :busy="busy"
-          @next-page="emit('next-page')"
-          @previous-page="emit('previous-page')"
-        />
+        <div class="bom-candidate-layout" :class="{ 'has-detail': detailOpen }">
+          <div class="bom-candidate-list" v-show="!detailOpen">
+            <CandidateResults
+              :rows="candidateRun.rows"
+              :selectable="!candidatePlacementBlocked && !busy"
+              :allow-add="!candidatePlacementBlocked && !busy"
+              @add="!busy && !candidatePlacementBlocked && emit('add', $event)"
+              @detail="showCandidateDetail"
+              @toggle="!busy && emit('toggle', $event)"
+            />
+            <CandidatePoolPaging
+              v-if="candidateRun.hasMore || candidateRun.hasPrevious"
+              :offset="candidateRun.offset"
+              :loaded-count="candidateRun.rows.length"
+              :total-count="candidateRun.totalCount"
+              :available-count="candidateRun.view.availableCount"
+              :complete="candidateRun.view.complete"
+              :has-more="candidateRun.hasMore"
+              :has-previous="candidateRun.hasPrevious"
+              :busy="busy"
+              @next-page="emit('next-page')"
+              @previous-page="emit('previous-page')"
+            />
+          </div>
+          <section
+            v-if="detailOpen"
+            class="bom-candidate-detail"
+            data-testid="details-aside"
+            :aria-label="t('materials.candidate-details')"
+          >
+            <div class="bom-detail-heading">
+              <h3>{{ t('materials.candidate-details') }}</h3>
+              <button
+                ref="detailClose"
+                type="button"
+                class="bom-detail-close"
+                :aria-label="t('materials.close-details')"
+                @click="hideCandidateDetail"
+                >{{ t('materials.close') }}</button
+              >
+            </div>
+            <slot name="candidate-detail"></slot>
+          </section>
+        </div>
+      </template>
+    </el-dialog>
+    <el-dialog
+      :model-value="Boolean(rowText)"
+      :title="t('materials.bom-view-full-row')"
+      width="min(680px, 92%)"
+      @update:model-value="
+        (open: boolean) => {
+          if (!open) rowTextId = ''
+        }
+      "
+      @closed="restoreRowTextFocus"
+    >
+      <template v-if="rowText">
+        <p>{{ [rowText.designator, `#${rowText.ordinal}`].filter(Boolean).join(' · ') }}</p>
+        <div class="bom-detail-heading">
+          <strong>{{ t('materials.raw-data') }}</strong>
+          <el-button
+            size="small"
+            data-testid="bom-copy-raw"
+            :aria-label="t('materials.copy-full-original-description')"
+            @click="copyMaterialField(rowText.raw, 'materials.raw-data')"
+            >{{ t('materials.copy') }}</el-button
+          >
+        </div>
+        <pre class="bom-full-text" tabindex="0" data-testid="bom-full-raw">{{ rowText.raw }}</pre>
+        <div class="bom-detail-heading">
+          <strong>{{ t('materials.matched-part-number') }}</strong>
+          <el-button
+            size="small"
+            data-testid="bom-copy-mpn"
+            :aria-label="t('materials.copy-full-part-number')"
+            :disabled="!rowText.matchedPartNumber"
+            @click="copyMaterialField(rowText.matchedPartNumber, 'materials.part-number')"
+            >{{ t('materials.copy') }}</el-button
+          >
+        </div>
+        <pre class="bom-full-text" tabindex="0" data-testid="bom-full-mpn">{{
+          rowText.matchedPartNumber
+        }}</pre>
+        <p>{{ [rowText.category, rowText.matchedDescription].filter(Boolean).join(' · ') }}</p>
+        <p>{{ [rowText.status, rowText.pendingReason].filter(Boolean).join(' · ') }}</p>
       </template>
     </el-dialog>
   </div>
@@ -629,7 +877,6 @@ function onTargetChange(row: BomRowView, value: string): void {
 .bom-upload {
   padding: 10px;
   text-align: center;
-  cursor: pointer;
   border: 1px dashed var(--el-border-color);
   border-radius: var(--tool-radius-sm, 4px);
 }
@@ -657,12 +904,8 @@ function onTargetChange(row: BomRowView, value: string): void {
 }
 
 .el-icon--upload {
-  font-size: 28px;
+  font-size: 20px;
   color: var(--el-text-color-placeholder);
-}
-
-.el-upload__text em {
-  color: var(--el-color-primary);
 }
 
 .el-upload__tip {
@@ -682,6 +925,8 @@ function onTargetChange(row: BomRowView, value: string): void {
 }
 
 .bom-results {
+  container-type: inline-size;
+  min-width: 0;
   margin-top: 14px;
 }
 
@@ -715,6 +960,7 @@ function onTargetChange(row: BomRowView, value: string): void {
 
 .results-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
   align-items: center;
 }
@@ -731,7 +977,7 @@ function onTargetChange(row: BomRowView, value: string): void {
 
 .bom-target-select-wrap {
   flex: 1;
-  min-width: 240px;
+  min-width: 0;
 }
 
 .bom-target-select-wrap .el-select {
@@ -767,5 +1013,98 @@ function onTargetChange(row: BomRowView, value: string): void {
   margin: 0 0 8px;
   font-size: 12.5px;
   color: var(--el-text-color-secondary);
+}
+
+.bom-upload-header,
+.bom-detail-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.bom-detail-heading {
+  justify-content: space-between;
+}
+
+.bom-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.bom-filters label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  cursor: pointer;
+  color: var(--el-text-color-primary);
+}
+
+.bom-filters input {
+  accent-color: var(--tool-wb-accent);
+}
+
+.bom-filters input:focus-visible,
+.bom-detail-close:focus-visible {
+  outline: 2px solid var(--tool-wb-accent);
+  outline-offset: 2px;
+}
+
+.bom-primary,
+.bom-raw-preview,
+.bom-description {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.bom-secondary {
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+}
+
+.bom-row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+}
+
+.bom-row-actions :deep(.el-button + .el-button) {
+  margin-left: 0;
+}
+
+.bom-target-cell :deep(.el-button) {
+  margin-left: 0;
+  padding: 4px;
+}
+
+.bom-full-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 12rem;
+  overflow: auto;
+  background: var(--tool-wb-surface);
+  margin: 4px 0 12px;
+  padding: 8px;
+}
+
+.bom-detail-close {
+  background: var(--tool-wb-surface);
+  border: 1px solid var(--tool-wb-border);
+  color: var(--tool-wb-text-primary);
+  padding: 4px 10px;
+  border-radius: var(--tool-radius-sm);
+  cursor: pointer;
+}
+
+@container (max-width: 900px) {
+  .bom-description {
+    display: none;
+  }
 }
 </style>

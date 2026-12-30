@@ -1,138 +1,233 @@
 import { describe, expect, it } from 'vitest'
 import {
-  CALC_PRESET_PREFIX,
-  buildCalcPresetKey,
   loadCalcPresetFromStorage,
-  parseCalcPreset,
   resolveCalcPresetNamespace,
   saveCalcPresetToStorage,
-  serializeCalcPreset,
-  validatePresetCandidate
+  type CalcPresetPayload,
+  type PresetField
 } from '@/features/calculator/calcPreset'
 
-describe('buildCalcPresetKey 预设 key 构造', () => {
-  it('按 calc-preset:{namespace} 拼装', () => {
-    expect(buildCalcPresetKey('Tool_buck-calculator')).toBe('calc-preset:Tool_buck-calculator')
-    expect(buildCalcPresetKey('circuit-calc-buck')).toBe('calc-preset:circuit-calc-buck')
-  })
-
-  it('前缀常量与拼装结果一致', () => {
-    expect(buildCalcPresetKey('x')).toBe(`${CALC_PRESET_PREFIX}:x`)
-  })
-})
-
-describe('serializeCalcPreset / parseCalcPreset 往返', () => {
-  const values = { vin: 12, vout: 3.3, mode: 'calc-fc' }
-  const unitScales = { fsw: 1e3, l: 1e-6 }
-
-  it('序列化后可完整解析还原', () => {
-    const raw = serializeCalcPreset(values, unitScales)
-    expect(raw).not.toBeNull()
-    const parsed = parseCalcPreset(raw)
-    expect(parsed).toEqual({ values, unitScales })
-  })
-
-  it('空 namespace / 非法入参序列化返回 null', () => {
-    expect(serializeCalcPreset(null as never, unitScales)).toBeNull()
-    expect(serializeCalcPreset(values, null as never)).toBeNull()
-  })
-
-  it('非法 JSON / 缺字段解析返回 null', () => {
-    expect(parseCalcPreset(null)).toBeNull()
-    expect(parseCalcPreset('not-json')).toBeNull()
-    expect(parseCalcPreset('{"version":1}')).toBeNull()
-    expect(parseCalcPreset('{"values":{},"unitScales":{}}')).toEqual({ values: {}, unitScales: {} })
-  })
-
-  it('带版本号与保存时间戳，向前兼容', () => {
-    const raw = serializeCalcPreset(values, unitScales)
-    const obj = JSON.parse(raw as string)
-    expect(obj.version).toBe(1)
-    expect(typeof obj.savedAt).toBe('number')
-    // 额外字段不影响解析
-    expect(parseCalcPreset(raw)).toEqual({ values, unitScales })
-  })
-})
-
-
-describe('完整工具上下文校验', () => {
-  const fields = [
-    { key: 'mode', type: 'select' as const, options: [{ value: 'calc-fc' }, { value: 'calc-l' }] },
-    { key: 'l', unitOptions: [{ scale: 1e-6 }, { scale: 1 }] },
-    { key: 'fc', unitOptions: [{ scale: 1e3 }, { scale: 1 }] }
-  ]
-  const base = { values: { mode: 'calc-fc', l: 10, fc: 100 }, unitScales: { l: 1e-6, fc: 1e3 } }
-  it('合法零、完整数字字符串及当前模式隐藏字段仍完整读取', () => {
-    expect(validatePresetCandidate(base, fields)).toBe(true)
-    expect(validatePresetCandidate({ ...base, values: { ...base.values, l: '0.00e-400', fc: '1e2' } }, fields)).toBe(true)
-  })
-  it.each([
-    { values: { ...base.values, mode: 'oops' } }, { values: { ...base.values, fc: '1e' } },
-    { values: { ...base.values, l: '1e-400' } }, { values: { ...base.values, l: Infinity } },
-    { unitScales: { ...base.unitScales, l: 7 } }, { unitScales: { ...base.unitScales, unknown: 1 } },
-    { values: { ...base.values, l: { nested: 1 } } }
-  ])('拒绝不适用候选 %j', patch => {
-    expect(validatePresetCandidate({ ...base, ...patch } as never, fields)).toBe(false)
-  })
-  it('容器数组与未知版本被拒绝，附加元数据不需迁移', () => {
-    expect(parseCalcPreset(JSON.stringify({ version: 1, values: [], unitScales: {} }))).toBeNull()
-    expect(parseCalcPreset(JSON.stringify({ version: 1, values: {}, unitScales: [] }))).toBeNull()
-    expect(parseCalcPreset(JSON.stringify({ version: 2, ...base }))).toBeNull()
-    expect(parseCalcPreset(JSON.stringify({ version: 1, ...base, metadata: { preserve: true } }))).toEqual(base)
-    expect(serializeCalcPreset([] as never, {})).toBeNull()
-  })
-})
-
-describe('统一预设命名空间与存储读写流程', () => {
-  const fields = [
-    { key: 'vin', unitOptions: [{ scale: 1 }] },
-    { key: 'fsw', unitOptions: [{ scale: 1e3 }, { scale: 1e6 }] }
-  ]
-  const current = { values: { vin: 12, fsw: 500 }, unitScales: { vin: 1, fsw: 1e3 } }
-
-  it('按路由名、路径、回退路径与默认名推导命名空间', () => {
-    expect(resolveCalcPresetNamespace({ name: 'BuckCalc', path: '/tools/circuit-calc/buck' })).toBe('BuckCalc')
-    expect(resolveCalcPresetNamespace({ path: '/tools/circuit-calc/buck' })).toBe('tools-circuit-calc-buck')
-    expect(resolveCalcPresetNamespace({ path: '/' }, '/tools/circuit-calc/boost')).toBe('tools-circuit-calc-boost')
-    expect(resolveCalcPresetNamespace(undefined)).toBe('calculator')
-  })
-
-  it('区分缺失、损坏、存储异常与合法合并恢复', () => {
-    const map = new Map<string, string>()
-    const storage = {
+const namespace = 'Tool_buck-calculator'
+const storageKey = 'calc-preset:Tool_buck-calculator'
+const fields: PresetField[] = [
+  { key: 'mode', type: 'select', options: [{ value: 'calc-fc' }, { value: 'calc-l' }] },
+  { key: 'l', unitOptions: [{ scale: 1e-6 }, { scale: 1 }] },
+  { key: 'fc', unitOptions: [{ scale: 1e3 }, { scale: 1 }] }
+]
+const base = { values: { mode: 'calc-fc', l: 10, fc: 100 }, unitScales: { l: 1e-6, fc: 1e3 } }
+function memoryStorage() {
+  const map = new Map<string, string>()
+  return {
+    map,
+    storage: {
       getItem: (key: string) => map.get(key) ?? null,
       setItem: (key: string, value: string) => void map.set(key, value)
     }
+  }
+}
 
-    expect(loadCalcPresetFromStorage('buck', current, fields, storage)).toEqual({ ok: false, reason: 'empty' })
-    expect(
-      saveCalcPresetToStorage('buck', { values: { vin: '1e', fsw: 500 }, unitScales: { vin: 1, fsw: 1e3 } }, fields, storage)
-    ).toEqual({ ok: false, reason: 'invalid' })
+describe('真实预设存储契约', () => {
+  it('写入既定命名空间、v1 时间戳、字段与倍率，从独立草稿完整恢复', () => {
+    const { map, storage } = memoryStorage()
+    const result = saveCalcPresetToStorage(namespace, base, fields, storage)
+    expect(result).toEqual({ ok: true, savedAt: expect.any(Number) })
+    expect([...map.keys()]).toEqual([storageKey])
+    const raw = map.get(storageKey)!
+    const savedAt = JSON.parse(raw).savedAt
+    expect(JSON.parse(raw)).toEqual({ version: 1, savedAt, ...base })
+    expect(savedAt).toBeGreaterThan(0)
+    const current = { values: { mode: 'calc-l', l: 2, fc: 5 }, unitScales: { l: 1, fc: 1 } }
+    expect(loadCalcPresetFromStorage(namespace, current, fields, storage)).toEqual({
+      ok: true,
+      payload: base,
+      savedAt
+    })
+    expect(map.get(storageKey)).toBe(raw)
+    expect(loadCalcPresetFromStorage('circuit-calc-buck', current, fields, storage)).toEqual({
+      ok: false,
+      reason: 'empty'
+    })
+  })
 
-    const saved = saveCalcPresetToStorage('buck', current, fields, storage)
-    expect(saved).toEqual({ ok: true, savedAt: expect.any(Number) })
-    const serialized = map.get(buildCalcPresetKey('buck'))!
-    expect(
-      loadCalcPresetFromStorage('buck', { values: { vin: 5, fsw: 100 }, unitScales: { vin: 1, fsw: 1e6 } }, fields, storage)
-    ).toEqual({ ok: true, payload: current, savedAt: JSON.parse(serialized).savedAt })
-    expect(map.get(buildCalcPresetKey('buck'))).toBe(serialized)
+  it('拒绝非对象载荷而不改写已有存储', () => {
+    const { map, storage } = memoryStorage()
+    map.set(storageKey, 'prior')
+    for (const payload of [
+      { ...base, values: null },
+      { ...base, unitScales: null },
+      { ...base, values: [] }
+    ]) {
+      expect(saveCalcPresetToStorage(namespace, payload as never, undefined, storage)).toEqual({
+        ok: false,
+        reason: 'serialize'
+      })
+      expect(map.get(storageKey)).toBe('prior')
+    }
+  })
 
+  it('拒绝损坏 JSON、缺字段、数组容器、未知版本；原始存储不被改写', () => {
+    const { map, storage } = memoryStorage()
+    expect(loadCalcPresetFromStorage(namespace, base, fields, storage)).toEqual({
+      ok: false,
+      reason: 'empty'
+    })
+    for (const raw of [
+      '',
+      'not-json',
+      '{"version":1}',
+      JSON.stringify({ version: 1, values: [], unitScales: {} }),
+      JSON.stringify({ version: 1, values: {}, unitScales: [] }),
+      JSON.stringify({ version: 2, ...base })
+    ]) {
+      map.set(storageKey, raw)
+      expect(loadCalcPresetFromStorage(namespace, base, fields, storage)).toEqual({
+        ok: false,
+        reason: 'invalid'
+      })
+      expect(map.get(storageKey)).toBe(raw)
+    }
+  })
+
+  it('旧版无版本/时间或部分字段保留，附加元数据和原始字面值不被迁移', () => {
+    const { map, storage } = memoryStorage()
+    for (const saved of [
+      { values: {}, unitScales: {} },
+      { values: { fc: '1e2' }, unitScales: { fc: 1e3 }, metadata: { preserve: true } }
+    ]) {
+      const raw = JSON.stringify(saved)
+      map.set(storageKey, raw)
+      const expected = {
+        values: { ...base.values, ...saved.values },
+        unitScales: { ...base.unitScales, ...saved.unitScales }
+      }
+      expect(loadCalcPresetFromStorage(namespace, base, fields, storage)).toEqual({
+        ok: true,
+        payload: expected,
+        savedAt: null
+      })
+      expect(map.get(storageKey)).toBe(raw)
+    }
     for (const savedAt of [undefined, 'invalid', 1e16]) {
-      const previous = JSON.stringify({ ...current, version: 1, savedAt })
-      map.set(buildCalcPresetKey('buck'), previous)
-      expect(loadCalcPresetFromStorage('buck', current, fields, storage))
-        .toEqual({ ok: true, payload: current, savedAt: null })
-      expect(map.get(buildCalcPresetKey('buck'))).toBe(previous)
+      const raw = JSON.stringify({ ...base, version: 1, savedAt })
+      map.set(storageKey, raw)
+      expect(loadCalcPresetFromStorage(namespace, base, fields, storage)).toEqual({
+        ok: true,
+        payload: base,
+        savedAt: null
+      })
+      expect(map.get(storageKey)).toBe(raw)
     }
+    const raw = JSON.stringify({ version: 1, ...base, metadata: { preserve: true } })
+    map.set(storageKey, raw)
+    expect(loadCalcPresetFromStorage(namespace, base, fields, storage)).toEqual({
+      ok: true,
+      payload: base,
+      savedAt: null
+    })
+    expect(map.get(storageKey)).toBe(raw)
+  })
+})
 
-    map.set(buildCalcPresetKey('buck'), '{corrupt')
-    expect(loadCalcPresetFromStorage('buck', current, fields, storage)).toEqual({ ok: false, reason: 'invalid' })
+describe('完整工具上下文校验通过实际保存与恢复执行', () => {
+  it('合法零、完整数字字符串及当前模式隐藏字段无损往返', () => {
+    const { map, storage } = memoryStorage()
+    for (const payload of [
+      base,
+      { ...base, values: { ...base.values, l: '0.00e-400', fc: '1e2' } }
+    ]) {
+      const result = saveCalcPresetToStorage(namespace, payload, fields, storage)
+      expect(result.ok).toBe(true)
+      const raw = map.get(storageKey)!
+      expect(loadCalcPresetFromStorage(namespace, base, fields, storage)).toEqual({
+        ok: true,
+        payload,
+        savedAt: JSON.parse(raw).savedAt
+      })
+      expect(map.get(storageKey)).toBe(raw)
+    }
+  })
+  it.each([
+    { values: { ...base.values, mode: 'oops' } },
+    { values: { ...base.values, fc: '1e' } },
+    { values: { ...base.values, l: '1e-400' } },
+    { values: { ...base.values, l: Infinity } },
+    { unitScales: { ...base.unitScales, l: 7 } },
+    { unitScales: { ...base.unitScales, unknown: 1 } },
+    { values: { ...base.values, l: { nested: 1 } } },
+    { values: { ...base.values, l: '1e-323' } },
+    { values: { ...base.values, fc: 1e308 } }
+  ])('不适用候选拒绝保存，损坏倍率或数值拒绝恢复 %j', (patch) => {
+    const { map, storage } = memoryStorage()
+    const result = saveCalcPresetToStorage(namespace, base, fields, storage)
+    expect(result.ok).toBe(true)
+    const previous = map.get(storageKey)!
+    const payload = { ...base, ...patch } as CalcPresetPayload
+    expect(saveCalcPresetToStorage(namespace, payload, fields, storage)).toEqual({
+      ok: false,
+      reason: 'invalid'
+    })
+    expect(map.get(storageKey)).toBe(previous)
+    const raw = JSON.stringify({ version: 1, ...payload })
+    map.set(storageKey, raw)
+    expect(loadCalcPresetFromStorage(namespace, base, fields, storage)).toEqual({
+      ok: false,
+      reason: 'invalid'
+    })
+    expect(map.get(storageKey)).toBe(raw)
+  })
+})
 
+describe('统一命名空间与存储故障边界', () => {
+  it('按路由名、路径、回退路径与默认名推导命名空间', () => {
+    expect(resolveCalcPresetNamespace({ name: 'BuckCalc', path: '/tools/circuit-calc/buck' })).toBe(
+      'BuckCalc'
+    )
+    expect(resolveCalcPresetNamespace({ path: '/tools/circuit-calc/buck' })).toBe(
+      'tools-circuit-calc-buck'
+    )
+    expect(resolveCalcPresetNamespace({ path: '/' }, '/tools/circuit-calc/boost')).toBe(
+      'tools-circuit-calc-boost'
+    )
+    expect(resolveCalcPresetNamespace(undefined)).toBe('calculator')
+  })
+
+  it('区分存储读写异常与合法局部合并恢复，不覆盖旧值', () => {
+    const { map, storage } = memoryStorage()
+    const raw = JSON.stringify({ version: 1, savedAt: 1, values: { fc: 7 }, unitScales: { fc: 1 } })
+    map.set(storageKey, raw)
+    const current = {
+      values: { ...base.values, l: '0.10' },
+      unitScales: { ...base.unitScales, l: 1 }
+    }
+    expect(loadCalcPresetFromStorage(namespace, current, fields, storage)).toEqual({
+      ok: true,
+      savedAt: 1,
+      payload: {
+        values: { ...current.values, fc: 7 },
+        unitScales: { ...current.unitScales, fc: 1 }
+      }
+    })
+    expect(map.get(storageKey)).toBe(raw)
+    const readError = new Error('denied')
+    const writeError = new Error('quota')
     const failingStorage = {
-      getItem: () => { throw new Error('denied') },
-      setItem: () => { throw new Error('quota') }
+      getItem: () => {
+        throw readError
+      },
+      setItem: () => {
+        throw writeError
+      }
     }
-    expect(loadCalcPresetFromStorage('buck', current, fields, failingStorage)).toMatchObject({ ok: false, reason: 'storage' })
-    expect(saveCalcPresetToStorage('buck', current, fields, failingStorage)).toMatchObject({ ok: false, reason: 'storage' })
+    expect(loadCalcPresetFromStorage(namespace, base, fields, failingStorage)).toEqual({
+      ok: false,
+      reason: 'storage',
+      error: readError
+    })
+    expect(saveCalcPresetToStorage(namespace, base, fields, failingStorage)).toEqual({
+      ok: false,
+      reason: 'storage',
+      error: writeError
+    })
+    expect(map.get(storageKey)).toBe(raw)
   })
 })

@@ -1,3 +1,4 @@
+import { equal } from '@/shared/immutable'
 import {
   normalizeDielectricKey,
   resolveManufacturerId,
@@ -65,6 +66,34 @@ export function defaultAutoRecommendationManufacturerConfig(): AutoRecommendatio
 }
 
 const pack = (parts: readonly string[]): string => JSON.stringify(parts)
+
+export type AutoRecommendationSource = 'catalog' | 'rules' | 'bundled'
+
+/** Parse the source independently from textual key canonicalization. The
+ * scope of a valid rule/bundled key is known even if it uses JSON whitespace;
+ * a noncanonical Catalog key cannot be safely joined to nested series IDs. */
+export function parseAutoRecommendationManufacturerKey(
+  category: PartCategory,
+  key: string
+): { source: AutoRecommendationSource; id: string; canonical: boolean } | null {
+  let value: unknown
+  try {
+    value = JSON.parse(key)
+  } catch {
+    return null
+  }
+  if (!Array.isArray(value) || value.length !== 3 || value[0] !== category) return null
+  const [, source, id] = value
+  if (
+    (source !== 'catalog' && source !== 'rules' && source !== 'bundled') ||
+    typeof id !== 'string' ||
+    !id.trim()
+  )
+    return null
+  return { source, id, canonical: pack([category, source, id]) === key }
+}
+
+const compareKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
 
 function unknownIdentity(category: PartCategory, label: string): AutoRecommendationIdentity {
   return {
@@ -151,15 +180,18 @@ export function decideAutoRecommendation(
   const config = identity.manufacturerKey
     ? snapshot.config[identity.category][identity.manufacturerKey]
     : undefined
-  // Legacy numeric and display-named old keys are not a proof of continuity.
-  // Until explicitly reconciled, an old restrictive category must not widen.
+  // Only unresolved historical restrictions guard the Catalog category.
+  // Current rule/bundled choices belong to independent sources and never
+  // constrain a Catalog manufacturer, including the same manufacturer.
   if (
-    identity.manufacturerKey?.startsWith(pack([identity.category, 'catalog']).slice(0, -1) + ',') &&
-    Object.entries(snapshot.config[identity.category]).some(
-      ([key, value]) =>
-        value.mode === 'selected' &&
-        !key.startsWith(pack([identity.category, 'catalog']).slice(0, -1) + ',')
-    )
+    identity.manufacturerKey &&
+    parseAutoRecommendationManufacturerKey(identity.category, identity.manufacturerKey)?.source ===
+      'catalog' &&
+    Object.entries(snapshot.config[identity.category]).some(([key, value]) => {
+      if (value.mode !== 'selected') return false
+      const parsed = parseAutoRecommendationManufacturerKey(identity.category, key)
+      return parsed === null || (parsed.source === 'catalog' && !parsed.canonical)
+    })
   )
     return { allowed: false, reason: 'identity-unknown', key: identity.key }
   if (!config || config.mode === 'all')
@@ -186,7 +218,10 @@ export function canonicalizeAutoRecommendationConfig(
     const value = source[category]
     if (typeof value !== 'object' || value === null || Array.isArray(value)) return null
     const manufacturers = value as Record<string, unknown>
-    for (const [manufacturerKey, rawConfig] of Object.entries(manufacturers)) {
+    const canonicalManufacturers: [string, AutoRecommendationManufacturerConfig][] = []
+    for (const [manufacturerKey, rawConfig] of Object.entries(manufacturers).sort(([a], [b]) =>
+      compareKey(a, b)
+    )) {
       if (
         manufacturerKey.length === 0 ||
         manufacturerKey.length > 1024 ||
@@ -208,21 +243,35 @@ export function canonicalizeAutoRecommendationConfig(
         Array.isArray(rawSeriesDielectrics)
       )
         return null
-      const seriesDielectricKeys: Record<string, string[]> = {}
+      const dielectrics: [string, string[]][] = []
       for (const [seriesKey, values] of Object.entries(
         rawSeriesDielectrics as Record<string, unknown>
-      )) {
+      ).sort(([a], [b]) => compareKey(a, b))) {
         if (seriesKey.length === 0 || seriesKey.length > 1024 || !validList(values)) return null
-        if (category === 'mlcc') seriesDielectricKeys[seriesKey] = [...new Set(values)].sort()
+        if (category === 'mlcc' && values.length)
+          dielectrics.push([seriesKey, [...new Set(values)].sort()])
       }
-      config[category][manufacturerKey] = {
-        mode: record.mode,
-        seriesKeys: [...new Set(seriesKeys)].sort(),
-        seriesDielectricKeys: Object.fromEntries(
-          Object.entries(seriesDielectricKeys).sort(([a], [b]) => a.localeCompare(b))
-        )
-      }
+      const series = [...new Set(seriesKeys)].sort()
+      // Empty default is implicit. Nonempty hidden/history selections are kept
+      // even in all mode, and a selected-empty entry remains restrictive.
+      if (record.mode === 'all' && series.length === 0 && dielectrics.length === 0) continue
+      canonicalManufacturers.push([
+        manufacturerKey,
+        {
+          mode: record.mode,
+          seriesKeys: series,
+          seriesDielectricKeys: Object.fromEntries(dielectrics)
+        }
+      ])
     }
+    config[category] = Object.fromEntries(canonicalManufacturers)
   }
   return config
+}
+
+/** Shared semantic equivalence for editor, save and storage synchronization. */
+export function equivalentAutoRecommendationConfig(left: unknown, right: unknown): boolean {
+  const a = canonicalizeAutoRecommendationConfig(left)
+  const b = canonicalizeAutoRecommendationConfig(right)
+  return a !== null && b !== null && equal(a, b)
 }

@@ -1,10 +1,9 @@
 import { t } from '@/composables/useLocale'
-import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { CandidateGroupKey } from '@/features/materials/candidate-display'
 import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import { formatCatalogUserError } from '@/features/catalog-records/read'
+import { candidateReadFeedback } from './materialFeedback'
 import type { RuleCategory as PartCategory } from '@/domain/part-number'
 import { isDefaultChecked, type BusinessCandidateRow } from './panels/businessCandidateDisplay'
 import { createCandidateGroupView, type CategoryRunKind, type UiRun } from './panels/ui-run'
@@ -22,7 +21,6 @@ export function useCandidateRuns({
   getActiveRun
 }: CandidateRunPort) {
   const { smartRun, smartParseRun, bomCandidateRun, categoryRuns, error, notice } = sessionView
-  const checkRevision = ref(0)
 
   // ── 查询/候选视图 ──
   function candidateRowsOf(
@@ -88,7 +86,9 @@ export function useCandidateRuns({
     const decisions =
       !grouped && view.availableCount ? await application.page(rowId, offset, limit) : []
     const opaqueOffset = previous?.opaqueOffset ?? 0
-    const opaqueFacts = view.opaqueCount ? await application.opaquePage(rowId, opaqueOffset) : []
+    const opaqueFacts = view.opaqueCount
+      ? (previous?.opaqueFacts ?? (await application.opaquePage(rowId, opaqueOffset)))
+      : []
     if (
       workspace.current.rows.find((row) => row.id === rowId)?.lastRun?.id !== view.id ||
       application.view(rowId)?.id !== view.id
@@ -130,13 +130,15 @@ export function useCandidateRuns({
     const run = getActiveRun()
     if (!run) return
     const revision = ++run.pageRevision
+    const feedback = candidateReadFeedback(error, run.view.id)
     try {
       const facts = await application.opaquePage(run.rowId, offset)
       if (getActiveRun() !== run || revision !== run.pageRevision) return
+      feedback.succeeded()
       publishPage(run, { ...run, opaqueFacts: facts, opaqueOffset: offset })
     } catch (reason) {
       if (getActiveRun() === run && revision === run.pageRevision) {
-        error.value = formatCatalogUserError(reason)
+        feedback.failed(reason)
       }
     }
   }
@@ -176,7 +178,6 @@ export function useCandidateRuns({
       rows: nextRows,
       groups: nextGroups
     })
-    checkRevision.value++
   }
   async function pageRun(run: UiRun, offset: number): Promise<void> {
     const revision = ++run.pageRevision
@@ -208,18 +209,10 @@ export function useCandidateRuns({
 
   async function addCheckedRun(run: UiRun | null, rows: BusinessCandidateRow[]): Promise<void> {
     if (!run) return
-    const choiceKey = JSON.stringify(
-      [...run.manualChecks].sort(([left], [right]) => left.localeCompare(right))
-    )
-    const assertCurrent = () => {
-      if (
-        JSON.stringify(
-          [...run.manualChecks].sort(([left], [right]) => left.localeCompare(right))
-        ) !== choiceKey
-      )
-        throw new Error('session-checks-superseded')
-      assertDisplayedRun(run)
-    }
+    // Every check and page publication replaces the displayed run reference.
+    // Even cancel-then-reselect invalidates the previous intent, without hashing
+    // the shared cross-page map or penalizing a different run's checks.
+    const assertCurrent = () => assertDisplayedRun(run)
     await act(async (isCurrent) => {
       assertCurrent()
       const selected = new Map(
@@ -241,7 +234,7 @@ export function useCandidateRuns({
       }
       if (needed.size) throw new Error('selected-candidate-unavailable')
       if (!selected.size) {
-        ElMessage.warning('请先勾选候选')
+        ElMessage.warning(t('materials.select-candidates-first'))
         return
       }
       for (const row of selected.values()) {
@@ -253,9 +246,13 @@ export function useCandidateRuns({
           row.recommendation,
           assertCurrent
         )
+        // A valid historical write may have completed before a late reply, but
+        // the superseded intent must not write again or announce success.
+        assertCurrent()
       }
       if (!isCurrent()) return
-      notice.value = t('materials.added-selection-count', { count: String(selected.size) })
+      const count = String(selected.size)
+      notice.value = () => t('materials.added-selection-count', { count })
     })
   }
 
@@ -270,13 +267,14 @@ export function useCandidateRuns({
         row.recommendation,
         () => assertDisplayedRun(run)
       )
+      assertDisplayedRun(run)
       if (!isCurrent()) return
-      notice.value = t('materials.added') + row.decision.fact.entry.partNumber
+      const partNumber = row.decision.fact.entry.partNumber
+      notice.value = () => t('materials.added') + partNumber
     })
   }
 
   return {
-    checkRevision,
     candidateRowsOf,
     loadRun,
     currentRun,

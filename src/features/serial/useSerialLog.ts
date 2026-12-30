@@ -4,6 +4,7 @@ import { ElMessage, type ScrollbarInstance } from 'element-plus'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import { saveSerialLog } from './useSerialPort'
 import { serialRecordsToText } from './serial-log'
+import { serialErrorMessage } from './serial-error'
 import type { useSerialToolStoreWithOut, SerialRecordItem } from './serialTool'
 
 export function useSerialLog(serialStore: ReturnType<typeof useSerialToolStoreWithOut>) {
@@ -31,7 +32,7 @@ export function useSerialLog(serialStore: ReturnType<typeof useSerialToolStoreWi
     const result = await writeTextToClipboard(recordText(item))
     if (unmounted) return
     if (result.ok) ElMessage.success(t('serial.record-copied'))
-    else ElMessage.error(t('serial.copy-failed') + result.reason)
+    else ElMessage.error(t('serial.copy-failed') + t('serial.error-copy-failed'))
   }
 
   /** 自动滚动到底部（仅在开关开启时生效） */
@@ -77,13 +78,24 @@ export function useSerialLog(serialStore: ReturnType<typeof useSerialToolStoreWi
     const defaultName = `串口日志_${fileTimestamp()}.txt`
     try {
       const savedPath = await saveSerialLog(text, defaultName)
+      if (unmounted) return
       if (savedPath === null) {
         ElMessage.info(t('serial.export-cancelled'))
         return
       }
-      ElMessage.success(t('serial.log-exported-to', { savedPath: String(savedPath) }))
+      if (
+        typeof savedPath !== 'string' ||
+        !savedPath ||
+        savedPath === '.' ||
+        savedPath === '..' ||
+        /[\\/]/.test(savedPath)
+      ) {
+        ElMessage.error(serialErrorMessage('serial.log-export-failed', 'serial-log-name-invalid'))
+        return
+      }
+      ElMessage.success(t('serial.log-exported-to', { savedPath }))
     } catch (error) {
-      ElMessage.error(t('serial.log-export-failed') + (error as Error).message)
+      if (!unmounted) ElMessage.error(serialErrorMessage('serial.log-export-failed', error))
     }
   }
   return {

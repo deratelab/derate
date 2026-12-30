@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { t } from '@/composables/useLocale'
+import { t, type PlainLocaleMessageKey } from '@/composables/useLocale'
+import { materialErrorMessage } from '../materialFeedback'
 /**
  * 统一输入证据诊断（恢复自 437062ba SpecUnderstandingDetails 的布局）。
  *
@@ -50,25 +51,66 @@ function fieldLabel(field: string): string {
     case 'tcr':
       return 'TCR'
     default:
-      return field
+      return t('materials.unrecognized')
   }
 }
 
-/** 判定诊断可能是字符串或有限结构；只格式化已有字段，不补造原因。 */
+const diagnosticKeys: Readonly<Record<string, PlainLocaleMessageKey>> = {
+  AMBIGUOUS_CATEGORY: 'materials.diagnostic-category-ambiguous',
+  CROSS_CATEGORY_LABEL: 'materials.diagnostic-category-conflict',
+  FIXED_CATEGORY_CONFLICT: 'materials.diagnostic-category-conflict',
+  CATEGORY_CONFLICT_SOURCE_PN: 'materials.diagnostic-source-category',
+  FIELD_CONFLICT: 'materials.diagnostic-field-conflict',
+  FIELD_SOURCE_DIFF: 'materials.diagnostic-field-different',
+  PN_FALLBACK_CONFLICT: 'materials.diagnostic-fallback-conflict',
+  INVALID_FIELD: 'materials.diagnostic-invalid-field',
+  MISSING_CORE_PARAMETER: 'materials.diagnostic-missing-core',
+  UNCONFIRMED_PN: 'materials.diagnostic-unconfirmed-pn',
+  UNVERIFIED_SOURCE_PN: 'materials.diagnostic-unconfirmed-pn',
+  SOURCE_MANUFACTURER_MISMATCH: 'materials.diagnostic-manufacturer-conflict',
+  SERIES_CONFLICT: 'materials.diagnostic-series-conflict',
+  SERIES_CONDITION_CONFLICT: 'materials.diagnostic-series-conflict',
+  UNVERIFIED_RESIDUAL: 'materials.diagnostic-unverified-residual',
+  UNSUPPORTED_DEVICE_TYPE: 'materials.diagnostic-unsupported-device',
+  TCR_NOT_APPLIED: 'materials.diagnostic-tcr-not-applied',
+  CATALOG_MANUFACTURER_AMBIGUOUS: 'materials.diagnostic-catalog-ambiguous',
+  CATALOG_TOMBSTONE: 'materials.diagnostic-catalog-revoked'
+}
+function safeValue(value: unknown): string | undefined {
+  return typeof value === 'string' &&
+    value.length <= 128 &&
+    !/^[A-Za-z]:[\\/]|^\/|[\r\n\u0000]/.test(value)
+    ? value
+    : undefined
+}
+/** The original typed evidence remains in the run. Display only known diagnostic kinds and safe field labels. */
 function diagnosticText(value: unknown): string {
-  if (typeof value === 'string') return value
-  if (!value || typeof value !== 'object') return String(value)
+  if (typeof value === 'string')
+    return value === 'category-conflict'
+      ? t('materials.diagnostic-category-conflict')
+      : materialErrorMessage(value)
+  if (!value || typeof value !== 'object')
+    return t('materials.feedback-unrecognized-output-warning')
   const record = value as Record<string, unknown>
-  if (typeof record.message === 'string') return record.message
-  if (typeof record.detail === 'string') {
-    const field = typeof record.field === 'string' ? `${fieldLabel(record.field)}：` : ''
-    return `${field}${record.detail}`
-  }
-  if (typeof record.kind === 'string') {
-    const field = typeof record.field === 'string' ? `${fieldLabel(record.field)} ` : ''
-    return `${field}${record.kind}`
-  }
-  return JSON.stringify(value)
+  const key =
+    typeof record.kind === 'string' && Object.hasOwn(diagnosticKeys, record.kind)
+      ? diagnosticKeys[record.kind]
+      : undefined
+  if (!key) return t('materials.feedback-unrecognized-output-warning')
+  const field = typeof record.field === 'string' ? fieldLabel(record.field) + ': ' : ''
+  const left = safeValue(record.description ?? record.required)
+  const right = safeValue(record.partNumber ?? record.declared)
+  return (
+    field +
+    t(key) +
+    (left !== undefined &&
+    right !== undefined &&
+    ['FIELD_CONFLICT', 'FIELD_SOURCE_DIFF', 'SERIES_CONDITION_CONFLICT'].includes(
+      String(record.kind)
+    )
+      ? ' ' + t('materials.diagnostic-value-pair', { left, right })
+      : '')
+  )
 }
 </script>
 
@@ -113,7 +155,7 @@ function diagnosticText(value: unknown): string {
     </ul>
     <p v-if="blocked" class="su-blocked" :data-testid="`${prefix}-blocked`" role="status">
       {{ t('materials.specification-matching-stopped')
-      }}{{ evidence.blockReason ?? t('materials.input-needs-clarification') }}
+      }}{{ t('materials.input-needs-clarification') }}
     </p>
   </div>
   <div
@@ -137,7 +179,7 @@ function diagnosticText(value: unknown): string {
     </ul>
     <p v-if="blocked" class="su-blocked" :data-testid="`${prefix}-blocked`" role="status">
       {{ t('materials.specification-matching-stopped')
-      }}{{ evidence.blockReason ?? t('materials.input-needs-clarification') }}
+      }}{{ t('materials.input-needs-clarification') }}
     </p>
   </div>
   <ul

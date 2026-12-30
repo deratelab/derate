@@ -3,9 +3,8 @@ import { t } from '@/composables/useLocale'
 /**
  * 只读展示规则解析或 Catalog 已核验身份的投影，不持有业务状态。
  */
-import { ElMessage } from 'element-plus'
 import { CopyDocument } from '@element-plus/icons-vue'
-import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
+import { copyMaterialText } from './materialCopy'
 import { compactResistanceText } from '@/features/materials/part-number/part-summary'
 import type { ParsedIdentityView } from './businessCandidateDisplay'
 
@@ -33,15 +32,10 @@ function paramsOf(params: { name: string; value: string; description?: string }[
   )
 }
 
-async function copyDescription(): Promise<void> {
+function copyDescription() {
   const text = props.summary
   if (!text) return
-  const outcome = await writeTextToClipboard(text)
-  if (outcome.ok) {
-    ElMessage.success(t('materials.copied-part-description'))
-    return
-  }
-  ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
+  return copyMaterialText(text, () => t('materials.copied-part-description'))
 }
 </script>
 

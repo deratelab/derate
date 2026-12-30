@@ -43,6 +43,7 @@ export function deferred<T>(): Deferred<T> {
 interface ListenReg {
   id: number
   event: string
+  sessionId: string
   handler: (payload?: unknown) => void
   d: Deferred<() => void>
   unsubscribed: boolean
@@ -53,10 +54,11 @@ interface ListenReg {
 interface Ctl {
   seq: number
   events: Array<{ seq: number; kind: string }>
-  openCalls: Array<{ port: string; d: Deferred<string> }>
+  openCalls: Array<{ port: string; sessionId: string; d: Deferred<string> }>
   closeCalls: number
-  readCalls: Array<Deferred<{ text: string; hex: string; overflow: number }>>
-  sendCalls: Array<{ data: string; hex: boolean; d: Deferred<string> }>
+  closeSessionIds: string[]
+  readCalls: Array<Deferred<{ text: string; hex: string; overflow: number }> & { sessionId: string }>
+  sendCalls: Array<{ sessionId: string; data: string; hex: boolean; d: Deferred<string> }>
   listenRegs: ListenReg[]
   activeListeners: Set<number>
   mark(kind: string): number
@@ -80,6 +82,8 @@ export function countOf(kind: string): number {
 interface IpcControl {
   /** close_serial_port 实现；默认成功。 */
   closeImpl: () => Promise<string>
+  scanImpl: () => Promise<unknown[]>
+  saveImpl: () => Promise<string | null>
   /** 这些 event 的 listen 注册直接 reject（模拟注册失败）。 */
   listenFail: Set<string>
 }
@@ -89,6 +93,8 @@ export let ipcCtl: IpcControl
 export function installIpc(overrides: Partial<IpcControl> = {}): void {
   ipcCtl = {
     closeImpl: () => Promise.resolve('串口已关闭'),
+    scanImpl: () => Promise.resolve([]),
+    saveImpl: () => Promise.resolve(null),
     listenFail: new Set<string>(),
     ...overrides
   }
@@ -99,31 +105,32 @@ export function installIpc(overrides: Partial<IpcControl> = {}): void {
     mark(`invoke:${cmd}`)
     switch (cmd) {
       case 'scan_serial_ports':
-        return Promise.resolve([])
+        return ipcCtl.scanImpl()
       case 'open_serial_port': {
         const d = deferred<string>()
         d.promise.then(
           () => mark('resolve:open_serial_port'),
           () => mark('reject:open_serial_port')
         )
-        ctl.openCalls.push({ port: String(args?.portName ?? ''), d })
+        ctl.openCalls.push({ port: String((args?.config as { portName?: string } | undefined)?.portName ?? ''), sessionId: String(args?.sessionId ?? ''), d })
         return d.promise
       }
       case 'close_serial_port':
         ctl.closeCalls += 1
+        ctl.closeSessionIds.push(String(args?.sessionId ?? ''))
         return ipcCtl.closeImpl()
       case 'read_serial_data': {
         const d = deferred<{ text: string; hex: string; overflow: number }>()
-        ctl.readCalls.push(d)
+        ctl.readCalls.push(Object.assign(d, { sessionId: String(args?.sessionId ?? '') }))
         return d.promise
       }
       case 'send_serial_data': {
         const d = deferred<string>()
-        ctl.sendCalls.push({ data: String(args?.data ?? ''), hex: Boolean(args?.hex), d })
+        ctl.sendCalls.push({ sessionId: String(args?.sessionId ?? ''), data: String(args?.data ?? ''), hex: Boolean(args?.hex), d })
         return d.promise
       }
       case 'save_serial_log':
-        return Promise.resolve(null)
+        return ipcCtl.saveImpl()
       default:
         return Promise.reject(new Error(`unsupported IPC: ${cmd}`))
     }
@@ -135,7 +142,7 @@ export function installIpc(overrides: Partial<IpcControl> = {}): void {
       return Promise.reject(new Error(`listen ${event} failed`))
     }
     const id = (listenId += 1)
-    const reg: ListenReg = { id, event, handler, d: deferred<() => void>(), unsubscribed: false, handled: false }
+    const reg: ListenReg = { id, event, sessionId: ctl.openCalls.at(-1)?.sessionId ?? '', handler, d: deferred<() => void>(), unsubscribed: false, handled: false }
     ctl.listenRegs.push(reg)
     mark(`listen:${event}`)
     // 只有成功 resolve 才拿到真实句柄 → 才计入 active；reject 的注册没有句柄可释放
@@ -157,6 +164,7 @@ beforeEach(() => {
     events: [],
     openCalls: [],
     closeCalls: 0,
+    closeSessionIds: [],
     readCalls: [],
     sendCalls: [],
     listenRegs: [],
@@ -175,6 +183,8 @@ afterEach(() => {
 })
 
 export type ToolVm = Record<string, unknown> & {
+  scanPorts: () => Promise<void>
+  exportLog: () => Promise<void>
   connectPort: () => Promise<void>
   disconnectPort: () => Promise<void>
   sendSerialData: () => Promise<void>
@@ -262,7 +272,7 @@ export async function connectSuccess(
 export function fireDataEvent(): void {
   const reg = ctl.listenRegs.find((r) => r.event === 'serial-data')
   expect(reg, 'data 监听已注册').toBeTruthy()
-  reg!.handler()
+  reg!.handler({ payload: reg!.sessionId })
 }
 
 export async function settle(times = 5): Promise<void> {

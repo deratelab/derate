@@ -49,9 +49,6 @@ fn pause(deadline: Instant) -> Result<()> {
     );
     timely(deadline)
 }
-fn wide(text: &str) -> Vec<u16> {
-    win32::wide(OsStr::new(text))
-}
 fn errno() -> i32 {
     io::Error::last_os_error()
         .raw_os_error()
@@ -261,7 +258,7 @@ fn create_pipe_instance(name: &str, max_instances: u32, first: bool) -> Result<O
     // byte, WAIT, REJECT_REMOTE_CLIENTS; no inherited handle, overlapped I/O.
     let handle = unsafe {
         CreateNamedPipeW(
-            wide(name).as_ptr(),
+            win32::wide(OsStr::new(name)).as_ptr(),
             open_mode,
             0x0000_0008,
             max_instances,
@@ -369,7 +366,7 @@ impl Channel {
         if !is_valid_pipe_name(name) {
             return Err(denied());
         }
-        let name = wide(name);
+        let name = win32::wide(OsStr::new(name));
         let pipe = loop {
             timely(deadline)?;
             // SAFETY: fixed local UUID pipe grammar, GENERIC_READ|WRITE, OPEN_EXISTING,

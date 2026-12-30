@@ -4,7 +4,8 @@ import { computed, onMounted } from 'vue'
 import { useSerialToolStoreWithOut } from './serialTool'
 import { useSerialLog } from './useSerialLog'
 import { useSerialSendHistory } from './useSerialSendHistory'
-import { MAX_SEND_BYTES, useSerialToolSession } from './useSerialToolSession'
+import { useSerialToolSession } from './useSerialToolSession'
+import { MAX_SEND_BYTES } from './serial-helper'
 
 defineOptions({ name: 'SerialPortTool' })
 
@@ -27,7 +28,9 @@ const {
 } = useSerialLog(serialStore)
 const {
   availablePorts,
+  connection,
   isConnected,
+  canSend,
   isScanning,
   isLoopRunning,
   scanPorts,
@@ -80,7 +83,10 @@ onMounted(() => {
         <div class="card-header">
           <div class="card-header-left">
             <span>{{ t('serial.serial-configuration') }}</span>
-            <el-tag :type="isConnected ? 'success' : 'info'" size="small" effect="light">
+            <el-tag v-if="isConnected && !canSend" type="warning" size="small" effect="light">
+              {{ t('serial.close-pending') }}
+            </el-tag>
+            <el-tag v-else :type="isConnected ? 'success' : 'info'" size="small" effect="light">
               {{
                 isConnected
                   ? serialStore.portConfig.port
@@ -161,9 +167,15 @@ onMounted(() => {
           <el-button v-if="!isConnected" type="primary" @click="connectPort">{{
             t('serial.open-port')
           }}</el-button>
-          <el-button v-else type="danger" @click="disconnectPort">{{
-            t('serial.close-port')
-          }}</el-button>
+          <el-button
+            v-else
+            type="danger"
+            :loading="connection === 'closing'"
+            @click="disconnectPort"
+            >{{
+              connection === 'retry' ? t('serial.retry-close') : t('serial.close-port')
+            }}</el-button
+          >
         </el-form-item>
       </el-form>
     </el-card>
@@ -267,7 +279,7 @@ onMounted(() => {
           class="send-input"
           :aria-label="t('serial.send-payload')"
           :placeholder="sendPlaceholder"
-          :disabled="!isConnected"
+          :disabled="!canSend"
           clearable
           :maxlength="serialStore.sendMode === 'ascii' ? MAX_SEND_BYTES : undefined"
           :show-word-limit="serialStore.sendMode === 'ascii'"
@@ -306,7 +318,7 @@ onMounted(() => {
         </el-select>
         <el-button
           type="primary"
-          :disabled="!isConnected || !serialStore.sendData"
+          :disabled="!canSend || !serialStore.sendData"
           @click="sendSerialData"
         >
           {{ t('serial.send') }}
@@ -339,7 +351,7 @@ onMounted(() => {
             type="primary"
             plain
             size="small"
-            :disabled="!isConnected || !serialStore.sendData"
+            :disabled="!canSend || !serialStore.sendData"
             @click="startLoopSend"
           >
             {{ t('serial.repeat-send') }}

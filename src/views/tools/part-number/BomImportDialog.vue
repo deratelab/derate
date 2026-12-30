@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { t } from '@/composables/useLocale'
 import { roleChoices, type BomImportRequest, type BomImportLayout } from './bomImportDialogs'
-import type { BomColumnOverrides } from '@/features/materials/files/bom-columns'
-import type { BomFieldRole } from '@/features/materials/part-number/bom-field-roles'
+import {
+  conflictingBomColumns,
+  type BomColumnOverrides,
+  type BomColumnRole
+} from '@/features/materials/files/bom-columns'
 
 const props = defineProps<{ request: BomImportRequest | null }>()
 const emit = defineEmits<{
@@ -12,13 +15,27 @@ const emit = defineEmits<{
   (e: 'columns', value: BomColumnOverrides): void
 }>()
 const state = reactive({ preset: '', encoding: '', separator: '', worksheet: '', header: '' })
-const roles = reactive<Record<number, BomFieldRole>>({})
+const roles = reactive<Record<number, BomColumnRole>>({})
 watch(
   () => props.request,
   () => {
     Object.assign(state, { preset: '', encoding: '', separator: '', worksheet: '', header: '' })
     for (const key of Object.keys(roles)) delete roles[Number(key)]
   }
+)
+const form = ref<HTMLFormElement>()
+function focusConflict() {
+  form.value?.querySelector<HTMLSelectElement>('select[aria-invalid="true"]')?.focus()
+}
+const conflicts = computed(() =>
+  props.request?.stage === 'columns' ? conflictingBomColumns(props.request.columns, roles) : []
+)
+const conflictText = computed(() =>
+  conflicts.value
+    .map(
+      (column) => `${column.header || t('materials.empty-import-header')} (#${column.sourceColumn})`
+    )
+    .join(', ')
 )
 const headerRow = computed(() => (state.header.trim() ? Number(state.header) : undefined))
 const valid = computed(
@@ -36,7 +53,16 @@ function submit() {
       headerRow: headerRow.value,
       preset: (state.preset || undefined) as BomImportLayout['preset']
     })
-  } else emit('columns', { ...roles })
+  } else {
+    if (conflicts.value.length) return
+    // Confirmation explicitly accepts the visible default Comment/Notes mapping.
+    emit(
+      'columns',
+      Object.fromEntries(
+        props.request.columns.map((column) => [column.index, roles[column.index] ?? column.role])
+      )
+    )
+  }
 }
 </script>
 
@@ -59,6 +85,7 @@ function submit() {
   >
     <form
       v-if="request"
+      ref="form"
       data-testid="bom-import-form"
       class="bom-import-form"
       @submit.prevent="submit"
@@ -101,10 +128,23 @@ function submit() {
         /></label>
       </template>
       <template v-else>
+        <p v-if="request.columns.some((column) => column.requiresConfirmation)" role="status">{{
+          t('materials.comment-role-confirmation')
+        }}</p>
+        <p v-if="conflicts.length" role="alert" data-testid="bom-import-column-conflict"
+          >{{ t('materials.import-duplicate-column-role', { columns: conflictText }) }}
+          <el-button
+            text
+            size="small"
+            data-testid="locate-column-conflict"
+            @click="focusConflict"
+            >{{ t('materials.feedback-locate-conflict') }}</el-button
+          ></p
+        >
         <label v-for="column in request.columns" :key="column.index">
           {{
             t('materials.import-column-sample', {
-              index: String(column.index + 1),
+              index: String(column.sourceColumn),
               header: column.header || t('materials.empty-import-header'),
               sample: column.sample
                 ? t('materials.import-column-sample-suffix', { sample: column.sample })
@@ -113,8 +153,9 @@ function submit() {
           }}
           <select
             :value="roles[column.index] ?? column.role"
+            :aria-invalid="conflicts.some((conflict) => conflict.index === column.index)"
             @change="
-              roles[column.index] = ($event.target as HTMLSelectElement).value as BomFieldRole
+              roles[column.index] = ($event.target as HTMLSelectElement).value as BomColumnRole
             "
           >
             <option v-for="[key, text] in roleChoices" :key="key" :value="key">{{
@@ -131,7 +172,7 @@ function submit() {
       <el-button
         data-testid="bom-import-confirm"
         type="primary"
-        :disabled="request?.stage === 'layout' && !valid"
+        :disabled="request?.stage === 'layout' ? !valid : conflicts.length > 0"
         @click="submit"
         >{{ t('materials.confirm') }}</el-button
       >

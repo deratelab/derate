@@ -33,10 +33,19 @@ import {
   type SmartQueryIntent
 } from './sessionView'
 import { getMaterialService } from '@/features/materials'
+import type { BusinessInput } from '@/features/materials/engine'
 import { getCatalogApplication, type CatalogApplicationState } from '@/features/catalog'
 import { formatCatalogUserError, isCatalogErrorMessage } from '@/features/catalog-records/read'
-import { XLS_UNSUPPORTED } from '@/shared/spreadsheet'
-import { PART_CATEGORY_LABELS } from '@/domain/part-number'
+import {
+  localizedNoticeRef,
+  materialErrorMessage,
+  materialRawError,
+  materialErrorCode,
+  hasSafeErrorDiagnostic,
+  feedbackValue,
+  type MaterialError
+} from './materialFeedback'
+import { categoryText } from './materialPresentation'
 import { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 
 export function usePartSelectionWorkspace() {
@@ -56,7 +65,7 @@ export function usePartSelectionWorkspace() {
   const feedbackTitle = computed(() => t('materials.report-missing-specifications'))
   const feedbackContext = ref<FeedbackContext>({ workspace: 'part-selection' })
   const feedbackInitialDescription = ref('')
-  const srStatus = ref('')
+  const srStatus = localizedNoticeRef()
 
   function feedbackCatalogState() {
     const state = catalogState.value.summary?.state
@@ -73,14 +82,18 @@ export function usePartSelectionWorkspace() {
     const category = options.category || 'unknown'
     const categoryLabel =
       category === 'resistor' || category === 'mlcc' || category === 'inductor'
-        ? PART_CATEGORY_LABELS[category]
+        ? categoryText(category)
         : category === 'unknown'
-          ? '未识别品类'
+          ? t('materials.unrecognized')
           : category
     const modeLabel =
-      options.mode === 'smart' ? '智能选型' : options.mode === 'spec_form' ? '规格匹配' : '模糊搜索'
+      options.mode === 'smart'
+        ? t('materials.smart-selection')
+        : options.mode === 'spec_form'
+          ? t('materials.specification-matching')
+          : t('materials.category-fuzzy-search')
     const submittedLine = options.submittedText?.trim()
-      ? `查询条件：${options.submittedText.trim()}\n`
+      ? t('materials.feedback-submitted', { text: options.submittedText.trim() }) + '\n'
       : ''
     feedbackContext.value = {
       workspace: 'part-selection',
@@ -90,9 +103,14 @@ export function usePartSelectionWorkspace() {
       catalog_state: feedbackCatalogState()
     }
     feedbackInitialDescription.value =
-      `场景：${categoryLabel} · ${modeLabel}（返回 ${options.candidateCount ?? 0} 条候选）\n` +
+      t('materials.feedback-scene', {
+        category: categoryLabel,
+        mode: modeLabel,
+        count: String(options.candidateCount ?? 0)
+      }) +
+      '\n' +
       submittedLine +
-      '补充说明（可删改）：请说明期望匹配的封装、参数或厂商系列。'
+      t('materials.feedback-description')
     feedbackVisible.value = true
   }
   const route = useRoute()
@@ -105,7 +123,6 @@ export function usePartSelectionWorkspace() {
     workspaceLoaded,
     error,
     notice,
-    status,
     activeActions,
     visitedPages,
     specCategory,
@@ -129,7 +146,6 @@ export function usePartSelectionWorkspace() {
   } = sessionView
   const busy = computed(() => activeActions.value > 0)
   const {
-    checkRevision,
     candidateRowsOf,
     loadRun,
     currentRun,
@@ -168,6 +184,7 @@ export function usePartSelectionWorkspace() {
   const actions = { sessionView, application, busy, act, loadRun, currentRun }
   const {
     activeSmartDraft,
+    formInput,
     activeSmartRecentQueries,
     clearSmartRecent,
     resetCategoryForm,
@@ -183,6 +200,7 @@ export function usePartSelectionWorkspace() {
     bomRows,
     bomOptionsView,
     setVisibleBomRows,
+    openBomOptions,
     bomImportDialogs,
     importing,
     hasEdaRows,
@@ -197,6 +215,7 @@ export function usePartSelectionWorkspace() {
     closeBomCandidates,
     autoBomRow,
     autoBomSelected,
+    clearBomTarget,
     applyBomCandidate,
     manualApplyBom
   } = useBomSelection(actions, { files, saveSelectionExport, candidateRowsOf })
@@ -255,10 +274,7 @@ export function usePartSelectionWorkspace() {
     return smartMode.parseCategory
   })
 
-  const activeSmartHasChecked = computed(() => {
-    void checkRevision.value
-    return hasCheckedCandidates(activeSmartRun.value)
-  })
+  const activeSmartHasChecked = computed(() => hasCheckedCandidates(activeSmartRun.value))
 
   const activeSpecRun = computed<UiRun | null>(
     () => categoryRuns[activeSpecCategory.value].match ?? null
@@ -266,6 +282,21 @@ export function usePartSelectionWorkspace() {
   const activeSpecSubmitted = computed(
     () => categorySubmitted[activeSpecCategory.value].match ?? ''
   )
+  const activeSpecDraftChanged = computed(() => {
+    const run = activeSpecRun.value
+    const submitted = run
+      ? (workspace.row(run.rowId)?.source.input as BusinessInput | undefined)
+      : undefined
+    const draft = formInput(activeSpecCategory.value)
+    if (!submitted || submitted.kind !== 'form' || draft.kind !== 'form') return true
+    return (
+      submitted.input.category !== draft.input.category ||
+      Object.entries(draft.input.fields).some(
+        ([key, value]) =>
+          Object.entries(submitted.input.fields).find(([field]) => field === key)?.[1] !== value
+      )
+    )
+  })
   const activeSpecRawError = computed(() => categoryErrors[activeSpecCategory.value].match)
 
   const currentUiRun = computed<UiRun | null>(() => {
@@ -370,7 +401,7 @@ export function usePartSelectionWorkspace() {
         }))
       }
       if (!isCurrent()) return
-      notice.value = t('materials.added-power-reference-selection')
+      notice.value = () => t('materials.added-power-reference-selection')
     })
   }
   const catalogRecoveryRequired = computed(
@@ -387,13 +418,15 @@ export function usePartSelectionWorkspace() {
     () =>
       catalogRecoveryRequired.value || catalogUnavailable.value || Boolean(catalogActionError.value)
   )
-  function displayActionError(raw: string): string {
-    if (!isCatalogErrorMessage(raw))
-      return raw === XLS_UNSUPPORTED || raw === 'Error: ' + XLS_UNSUPPORTED
-        ? t('materials.legacy-xls-is-not-supported-convert-it-to-xlsx-or')
-        : raw
-    const message = formatCatalogUserError(raw)
-    return hasCatalogAlert.value && message === catalogHealthReason.value ? '' : message
+  function displayActionError(error: MaterialError): string {
+    const raw = feedbackValue(error)
+    const message = materialErrorMessage(raw)
+    return typeof raw === 'string' &&
+      isCatalogErrorMessage(materialErrorCode(raw)) &&
+      hasCatalogAlert.value &&
+      message === catalogHealthReason.value
+      ? ''
+      : message
   }
   const displayError = computed(() => displayActionError(error.value))
   const workspaceStatus = computed(() =>
@@ -407,7 +440,6 @@ export function usePartSelectionWorkspace() {
   function refresh(): void {
     document.value = workspace.current
     workspaceLoaded.value = true
-    status.value = '当前会话'
   }
   async function act(
     action: (isCurrent: () => boolean, isSessionCurrent: () => boolean) => Promise<void>,
@@ -429,12 +461,12 @@ export function usePartSelectionWorkspace() {
       workspaceLoaded.value = true
       await action(isCurrent, () => generation === workspace.generationToken)
     } catch (reason) {
-      const text = String(reason)
+      const text = materialRawError(reason)
       if (isCurrent()) {
         if (onError) onError(text)
         else error.value = text
       }
-      if (text.includes('catalog-recovery-required')) {
+      if (materialErrorCode(text) === 'catalog-recovery-required') {
         catalog.requireRecovery(text)
         await catalog.loadFacts(true).catch(() => {})
       }
@@ -563,7 +595,8 @@ export function usePartSelectionWorkspace() {
       }
       stop = unlisten
     })().catch((reason) => {
-      if (mounted && listenerRevision === sessionView.feedbackRevision) error.value = String(reason)
+      if (mounted && listenerRevision === sessionView.feedbackRevision)
+        error.value = materialRawError(reason)
     })
   })
 
@@ -587,7 +620,6 @@ export function usePartSelectionWorkspace() {
     document,
     error,
     notice,
-    status,
     visitedPages,
     smartMode,
     forms,
@@ -627,6 +659,7 @@ export function usePartSelectionWorkspace() {
     bomRows,
     bomOptionsView,
     setVisibleBomRows,
+    openBomOptions,
     bomImportDialogs,
     importing,
     hasEdaRows,
@@ -640,6 +673,7 @@ export function usePartSelectionWorkspace() {
     closeBomCandidates,
     autoBomRow,
     autoBomSelected,
+    clearBomTarget,
     applyBomCandidate,
     manualApplyBom,
     activeLinkageSession,
@@ -655,6 +689,7 @@ export function usePartSelectionWorkspace() {
     activeSmartHasChecked,
     activeSpecRun,
     activeSpecSubmitted,
+    activeSpecDraftChanged,
     activeSpecRawError,
     currentUiRun,
     recommendationChanged,
@@ -681,6 +716,7 @@ export function usePartSelectionWorkspace() {
     catalogActionError,
     hasCatalogAlert,
     displayActionError,
+    hasSafeErrorDiagnostic,
     displayError,
     workspaceStatus,
     openSmartMissingSpecFeedback,

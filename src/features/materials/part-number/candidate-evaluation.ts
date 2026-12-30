@@ -40,6 +40,24 @@ const semantics: Readonly<Partial<Record<PartCategory, CategoryEvaluation>>> = O
   mlcc: mlccSemantics,
   inductor: inductorSemantics
 })
+/** Compare only independently supplied fields, before any source value is used to fill gaps. */
+export function compareSubmittedSource(request: CandidateRequest | null, fact: BusinessFact) {
+  const definition = semantics[fact.entry.category]
+  const comparison =
+    request && definition ? computeCandidateFacts(definition, request, fact.entry) : undefined
+  const conflicts =
+    comparison?.capabilityReasons.filter((reason) => reason.actual !== 'unknown') ?? []
+  const voltage = comparison?.voltageReference
+  if (voltage?.status === 'unsatisfied' && voltage.mwvV !== null) {
+    conflicts.push({
+      field: 'voltage',
+      actual: String(voltage.mwvV),
+      required: String(voltage.requestedV),
+      text: 'working voltage exceeds MWV'
+    })
+  }
+  return { comparison, conflicts }
+}
 export type { BusinessFact } from '@/domain/part-number'
 export interface BusinessDecision {
   readonly fact: BusinessFact
