@@ -2316,7 +2316,7 @@ test('workbench: BOM current attempt, retained target and complete review reason
 })
 
 // Exercise the visible BOM workflow through native IPC frames and actual Workers.
-test('workbench: BOM phase actions and native review journey', async ({page,browser,baseURL,tauriMock},testInfo)=>{
+test('workbench: BOM toolbar actions and native review journey', async ({page,browser,baseURL,tauriMock},testInfo)=>{
   test.setTimeout(180_000)
   page.setDefaultTimeout(20_000)
   const errors=[],cases=[]
@@ -2347,7 +2347,7 @@ test('workbench: BOM phase actions and native review journey', async ({page,brow
   const bom=page.getByTestId('material-view-bom')
   await bom.waitFor()
   await page.waitForFunction(()=>window.__wbReady===true)
-  const mpn='BOM-PHASE-VERIFIED-100R-LONG-PART-NUMBER-0001'
+  const mpn='BOM-TOOLBAR-100R-LONG-PART-NUMBER-0001'
   const designator='R1234567890123456789012345678901234567890'
   const rawCells=[designator,'100Ω',mpn,'0603','±1%','0.1W','yes','no','Exact source; long designator and part number']
   await page.evaluate(async({mpn,rawCells})=>{
@@ -2360,7 +2360,7 @@ test('workbench: BOM phase actions and native review journey', async ({page,brow
     const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
     const fixture=syntheticCatalogSnapshot([catalogPairFixture('resistor',0,{
       mpn,specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
-    })],{generation:3,snapshotKey:'bom-phase-fixture'})
+    })],{generation:3,snapshotKey:'bom-toolbar-fixture'})
     const prior=window.__TAURI_INTERNALS__.invoke
     window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
     await getCatalogApplication().loadFacts(true)
@@ -2377,7 +2377,7 @@ test('workbench: BOM phase actions and native review journey', async ({page,brow
     setLocale('en-US');setTheme('light')
   },{mpn,rawCells})
   const initial=await bom.locator('.bom-toolbar').evaluate(toolbar=>[...toolbar.querySelectorAll('button')].map(button=>({text:button.textContent.trim(),primary:button.classList.contains('el-button--primary')})))
-  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-phase-initial.json'),JSON.stringify(initial,null,2))
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-toolbar-initial.json'),JSON.stringify(initial,null,2))
   const batch=bom.getByTestId('bom-batch-match')
   const menu=bom.getByTestId('bom-workspace-actions')
   const primary=locator=>locator.evaluate(el=>el.classList.contains('el-button--primary'))
@@ -2442,7 +2442,7 @@ test('workbench: BOM phase actions and native review journey', async ({page,brow
     assert.equal(await primary(bom.getByTestId('bom-next-issue')),true)
     assert.equal(await bom.getByTestId('bom-apply-verified-selected').isDisabled(),true)
     assert.equal(await primary(bom.getByTestId('bom-apply-verified-selected')),false)
-    cases.push({entry:'native-frame-mapped-file-real-match-phase',workers:await page.evaluate(()=>window.__bomUiProbe.workers),rows:await page.evaluate(()=>window.__bomUiProbe.service.workspace.current.rows.map(r=>({state:r.lastRun?.state,trust:r.selection?.trust,excluded:r.source.eda?.excluded})))})
+    cases.push({entry:'native-frame-mapped-file-real-match-workflow',workers:await page.evaluate(()=>window.__bomUiProbe.workers),rows:await page.evaluate(()=>window.__bomUiProbe.service.workspace.current.rows.map(r=>({state:r.lastRun?.state,trust:r.selection?.trust,excluded:r.source.eda?.excluded})))})
   })
   const ids=await page.evaluate(()=>window.__bomUiProbe.service.workspace.current.rows.map(r=>r.id))
   const row=i=>bom.locator('tbody tr').filter({has:page.locator('[data-bom-issue-id="'+ids[i]+'"]')})
@@ -2510,5 +2510,5 @@ test('workbench: BOM phase actions and native review journey', async ({page,brow
     cases.push({entry:'actual-review-export-and-history-import-untrusted',review,history})
   })
   assert.deepEqual(errors,[])
-  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-phase-journey.json'),JSON.stringify({verdict:'PASS',...browserIdentity(browser),cases,pageErrors:errors},null,2))
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-workflow-journey.json'),JSON.stringify({verdict:'PASS',...browserIdentity(browser),cases,pageErrors:errors},null,2))
 })
