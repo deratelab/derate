@@ -1915,3 +1915,24 @@ it('rechecks live context and replacement state even after a successful cached d
   expect(await h.application.autoApply(id)).toMatchObject({ outcome: 'blocked' })
   expect(h.workspace.row(id)?.selection).toBeNull()
 })
+
+it('preserves candidate review but blocks both automatic modes and batch output when designators repeat or cannot be counted', async()=>{
+  const h=harness(undefined,undefined,undefined,[],materialRules)
+  const sheet=await parseImport(new TextEncoder().encode('Reference,Qty,Value,Footprint,Comment\n"R1-R3,R3",3,10kΩ,0603,check\n"R01,R1",2,10kΩ,0603,check\nR4-R6,2,10kΩ,0603,check'), 'csv')
+  const original=await h.application.importSheet({...source,id:'designators-comment'},sheet,'resistor',undefined,'kicad')
+  const ids=await h.application.importSheet({...source,id:'designators-confirmed'},sheet,'resistor',{4:'remark'},'kicad')
+  expect(bomRowReviewIssues(h.workspace.row(original[0])!)).toEqual(['comment-role-ambiguous','reference-designator-duplicate'])
+  expect(ids.map(id=>bomRowReviewIssues(h.workspace.row(id)!))).toEqual([['reference-designator-duplicate'],['reference-designator-unresolved'],['quantity-reference-conflict']])
+  for(const id of ids){
+    const view=await h.application.runRow(id)
+    expect(view.blocked).toBe(false)
+    expect(view.availableCount).toBeGreaterThan(0)
+    expect(await h.application.defaultIdentity(id)).toBeUndefined()
+    for(const mode of ['catalog-verified','bom-default'] as const) expect(await h.application.autoApply(id,mode)).toMatchObject({outcome:'blocked',reason:bomRowReviewIssues(h.workspace.row(id)!)[0]})
+    expect(h.workspace.row(id)?.selection).toBeNull()
+  }
+  const result=await h.application.applyBomRows(ids)
+  expect(result.blocked).toBe(ids.length)
+  expect(result.rowReasons).toEqual(Object.fromEntries(ids.map(id=>[id,{reason:bomRowReviewIssues(h.workspace.row(id)!)[0]}])))
+  expect(ids.map(id=>h.workspace.row(id)?.source.cells)).toEqual(sheet.rows.map(row=>row.cells))
+})

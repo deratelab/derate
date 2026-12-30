@@ -145,3 +145,70 @@ it('applies explicit placement words before column-polarity booleans and preserv
   expect(matrix.rows[0][matrix.headers.indexOf('DNP')]).toBe('review')
   expect(JSON.parse(matrix.rows[0][matrix.headers.indexOf('Source Cells')])).toEqual(sheet.rows[0].cells)
 })
+
+describe('Reference designator and quantity evidence', () => {
+  it.each([
+    ['R1-R3', '3', []],
+    ['R1,R2,R3', '3', []],
+    ['R1 R2;R3', '3', []],
+    ['R1 - R3', '3', []],
+    ['R1-R1', '1', []],
+    ['R01-R03', '3', []],
+    ['R09-R10', '2', []],
+    ['R01-R10,R10', '10', ['reference-designator-duplicate']],
+    ['R01-R03,R4', '4', ['reference-designator-unresolved']],
+    ['; ,', '1', ['reference-designator-unresolved']],
+    ['；，', '0', ['reference-designator-unresolved']],
+    ['R1,C1', '2', []],
+    ['R1,R2,R2,R3', '3', ['reference-designator-duplicate']],
+    ['R1-R3,R3', '3', ['reference-designator-duplicate']],
+    ['R1-R3,R3', '4', ['reference-designator-duplicate', 'quantity-reference-conflict']],
+    ['R1-R3', '2', ['quantity-reference-conflict']],
+    ['R3-R1', '3', ['reference-designator-unresolved']],
+    ['R1-C3', '3', ['reference-designator-unresolved']],
+    ['R01,R1', '2', ['reference-designator-unresolved']],
+    ['U1A,U1B', '2', ['reference-designator-unresolved']],
+    ['R01,R01,R1', '3', ['reference-designator-duplicate', 'reference-designator-unresolved']],
+    ['R1,R1,U1A', '3', ['reference-designator-duplicate', 'reference-designator-unresolved']],
+    ['R9007199254740992-R9007199254740993', '2', []],
+    ['R9007199254740992-R9007199254740993,R9007199254740993', '2', ['reference-designator-duplicate']],
+    ['R1', 'unknown', ['quantity-format-unresolved']],
+    ['R1-R3', '', []]
+  ] as const)('assesses raw designators %s and quantity %s independently', async (refs, qty, issues) => {
+    const { row, adapted } = await prepare(`Reference,Qty,Value,Notes\n"${refs}",${qty},10kΩ,"note; do not parse R9"`, 'kicad')
+    expect(row.cells[0].rawValue).toBe(refs)
+    expect(adapted.fields).toContainEqual({name:'referenceDesignator',value:refs})
+    if (qty) expect(adapted.fields).toContainEqual({name:'quantity',value:qty})
+    expect(adapted.fields).toContainEqual({name:'remark',value:'note; do not parse R9'})
+    expect(adapted.issues).toEqual(issues)
+    expect(adapted.allowAutomatic).toBe(issues.length===0)
+    expect(adapted.excluded).toBe(false)
+  })
+
+  it('detects repetition without a quantity column and merges enormous ranges without expanding designators', async()=>{
+    const input='Reference,Value\n"R1,R1",10kΩ\n"R1-R10000000,R9999999-R10000005",10kΩ\n"R1-R10000000,R10000001-R10000005",10kΩ\n";,",10kΩ'
+    const sheet=await parseImport(new TextEncoder().encode(input),'csv')
+    expect(sheet.rows.map(row=>prepareEdaBomRow(row).issues)).toEqual([
+      ['reference-designator-duplicate'], ['reference-designator-duplicate'], [], ['reference-designator-unresolved']
+    ])
+    expect(sheet.rows.map(row=>row.cells[0].rawValue)).toEqual(['R1,R1','R1-R10000000,R9999999-R10000005','R1-R10000000,R10000001-R10000005',';,'])
+  })
+
+  it.each(['csv','xlsx'] as const)('retains physical row, raw reference and quantity and every review reason through %s codecs', async format=>{
+    const source=await exportTable(['Reference','Qty','Value','Comment'],[
+      ['R01-R03','3','10kΩ','note; intact'], ['R1-R3,R3','4','10kΩ','review'], ['U1A,U1B','2','10kΩ','review']
+    ],format)
+    const sheet=await parseImport(source.bytes,format)
+    const adapted=sheet.rows.map(row=>prepareEdaBomRow(row,'kicad',{3:'remark'}))
+    expect(adapted.map(x=>x.issues)).toEqual([[],['reference-designator-duplicate','quantity-reference-conflict'],['reference-designator-unresolved']])
+    const reviewed=edaReviewTable(sheet.rows.map((row,i)=>({rowNumber:row.rowNumber,cells:row.cells,artifactId:'synthetic-review',preset:'kicad',excluded:adapted[i].excluded,issues:adapted[i].issues,selectedPartNumber:''})))
+    const result=await exportTable(reviewed.headers,reviewed.rows,format)
+    const after=await parseImport(result.bytes,format)
+    const cell=(i:number,name:string)=>after.rows[i].cells.find(c=>c.name===name)?.display
+    expect([0,1,2].map(i=>cell(i,'Designator'))).toEqual(['R01-R03','R1-R3,R3','U1A,U1B'])
+    expect([0,1,2].map(i=>cell(i,'Quantity'))).toEqual(['3','4','2'])
+    expect([0,1,2].map(i=>cell(i,'Physical Source Row'))).toEqual(['2','3','4'])
+    expect([0,1,2].map(i=>cell(i,'Review Reasons'))).toEqual(['','reference-designator-duplicate; quantity-reference-conflict','reference-designator-unresolved'])
+    expect([0,1,2].map(i=>JSON.parse(cell(i,'Source Cells')!))).toEqual(sheet.rows.map(row=>row.cells))
+  })
+})

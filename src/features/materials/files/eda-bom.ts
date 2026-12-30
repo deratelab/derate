@@ -1,6 +1,7 @@
 import { resolveBomFieldRole, type BomFieldRole } from '../part-number/bom-field-roles'
 import { normalizeLabelKey } from '@/shared/labels'
-import type { SourceRow } from './contract'
+import type { SourceCell, SourceRow } from './contract'
+import { assessBomDesignators } from './bom-designators'
 import {
   assemblyColumnRole,
   assessPlacement,
@@ -54,8 +55,8 @@ export function prepareEdaBomRow(
   const fields: { name: string; value: string }[] = []
   const issues = new Set<string>()
   const assembly: { role: AssemblyColumnRole; value: string }[] = []
-  let references = ''
-  let quantity = ''
+  const references: string[] = []
+  const quantities: SourceCell[] = []
   let hasValue = false
   let hasMpn = false
   for (const cell of row.cells) {
@@ -78,8 +79,8 @@ export function prepareEdaBomRow(
         fields.push({ name: cell.name, value: cell.display })
       continue
     }
-    if (role === 'referenceDesignator') references = text
-    if (role === 'quantity') quantity = text
+    if (role === 'referenceDesignator' && text) references.push(text)
+    if (role === 'quantity' && text) quantities.push(cell)
     if (role === 'manufacturerPartNumber') hasMpn = true
     if (role === 'value') hasValue = true
     if (role === 'package') {
@@ -92,15 +93,7 @@ export function prepareEdaBomRow(
       }
     } else fields.push({ name: role, value: cell.display })
   }
-  if (references && quantity) {
-    const parts = references.split(/[\s,;]+/).filter(Boolean)
-    if (
-      !/^\d+$/.test(quantity) ||
-      parts.some((part) => !/^[A-Z]+\d+$/i.test(part)) ||
-      new Set(parts.map((part) => part.toLowerCase())).size !== Number(quantity)
-    )
-      issues.add('quantity-reference-conflict')
-  }
+  for (const issue of assessBomDesignators(references, quantities)) issues.add(issue)
   // Neither ordinary nor EDA imports can verify an independent MPN/value pair. A
   // settled trusted run may resolve this issue; the original cells remain immutable.
   if (hasMpn && hasValue) issues.add('manufacturer-value-review-required')
