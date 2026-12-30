@@ -225,6 +225,122 @@ export function bomImportCases(): void {
     expect(JSON.parse(cell(0,'Source Cells')!)).toEqual(sheet.rows[0].cells)
   })
 
+  it('keeps verified prior targets pending and abnormal when a replacement is failed, unprocessed or cancelled', async () => {
+    const page=await mountPage()
+    const bom=await openBomFiles(page)
+    const {application,workspace}=getMaterialService()
+    const sheet=await parseImport(new TextEncoder().encode('Reference,Value,Footprint\nR1,10k,0603'),'csv')
+    const [id]=await application.importSheet({id:'prior-target',name:'fixture.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
+    mocks.computation.run.mockImplementation(async (run:{id:string})=>({...completedView(),id:run.id,availableCount:1,totalCount:1}))
+    await application.runRow(id)
+    const fact=catalogFactFixture('resistor').fact
+    const selection={userSelection:'selected' as const,trust:'catalog-verified' as const,manual:false,fact,reason:'synthetic verified prior',comparison:{hardMatched:true,capabilityReasons:[],specMatch:null}}
+    await workspace.applyVerified({rowId:id,automatic:true,factIdentity:fact.identity,runId:workspace.row(id)!.lastRun!.id},selection)
+    await flushPromises()
+    const visible=()=> (bom.props('rows') as {id:string;pending:boolean;abnormal:boolean;trustTone:string;status:string;hasRun:boolean;candidateCount:number;matchedPartNumber:string}[]).find(row=>row.id===id)!
+    expect(visible()).toMatchObject({pending:false,abnormal:false,trustTone:'verified',hasRun:true,matchedPartNumber:fact.entry.partNumber})
+    mocks.computation.run.mockRejectedValueOnce(new Error('single-bom-worker-failed'))
+    await expect(application.runRow(id)).rejects.toThrow('single-bom-worker-failed')
+    await flushPromises()
+    expect(visible()).toMatchObject({pending:true,abnormal:true,trustTone:'warning',hasRun:false,candidateCount:0,matchedPartNumber:fact.entry.partNumber})
+    expect(workspace.row(id)?.selection).toEqual(selection)
+    await application.runRow(id)
+    const held=deferred<ReturnType<typeof completedView>>()
+    mocks.computation.run.mockImplementationOnce(()=>held.promise)
+    const pending=application.runRow(id)
+    const cancelled=expect(pending).rejects.toThrow('cancelled')
+    await vi.waitFor(()=>expect(workspace.runningJobs(id)).toHaveLength(1))
+    application.cancel(id)
+    held.resolve(completedView())
+    await cancelled
+    await flushPromises()
+    expect(visible()).toMatchObject({pending:true,abnormal:true,trustTone:'warning',hasRun:false,candidateCount:0,matchedPartNumber:fact.entry.partNumber})
+    await application.runRow(id)
+    const completed=workspace.row(id)!.lastRun!
+    for(const [state,replacementOutcome] of [['completed','failed'],['completed','unprocessed'],['cancelled',undefined],['interrupted',undefined]] as const){
+      await workspace.update(doc=>({...doc,rows:doc.rows.map(row=>row.id===id?{...row,lastRun:{...completed,state,summary:{...completed.summary,...(replacementOutcome ? {replacementOutcome} : {})}}}:row)}))
+      await flushPromises()
+      expect(visible()).toMatchObject({pending:true,abnormal:true,trustTone:'warning',hasRun:false,candidateCount:0,matchedPartNumber:fact.entry.partNumber})
+      expect(visible().status).not.toBe('已核验')
+    }
+    await application.runRow(id)
+    await flushPromises()
+    expect(visible()).toMatchObject({pending:false,abnormal:false,trustTone:'verified',hasRun:true,matchedPartNumber:fact.entry.partNumber})
+  })
+
+  it('keeps every source review reason visible and exports the same codes with an independent DCR warning', async()=>{
+    const page=await mountPage()
+    const bom=await openBomFiles(page)
+    const {application,workspace,files}=getMaterialService()
+    const sheet=await parseImport(new TextEncoder().encode('Reference,Qty,Value,Comment\n"L1,L1",3,10uH,unmapped note'),'csv')
+    const [id]=await application.importSheet({id:'multi-review',name:'fixture.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'inductor',{},'kicad')
+    mocks.computation.run.mockImplementation(async (run:{id:string})=>({...completedView(),id:run.id,availableCount:1,totalCount:1}))
+    await application.runRow(id)
+    const fact=catalogFactFixture('inductor').fact
+    const selected={...fact,entry:{...fact.entry,catalogInductorFacts:{dcrOhm:0}}}
+    await workspace.update(doc=>({...doc,rows:doc.rows.map(row=>row.id===id?{...row,selection:{userSelection:'selected' as const,trust:'unverified' as const,manual:true,reason:'manual review',fact:selected}}:row)}))
+    await flushPromises()
+    const visible=()=> (bom.props('rows') as {reasonCodes?:string[];reviewReasons?:string[];pendingReason?:string;warning?:string;pending:boolean;abnormal:boolean}[])[0]
+    const sourceIssues=(workspace.row(id)!.source.eda as {issues:string[]}).issues
+    expect(sourceIssues).toEqual(expect.arrayContaining(['comment-role-ambiguous','reference-designator-duplicate','quantity-reference-conflict']))
+    expect(visible()).toMatchObject({reasonCodes:[...sourceIssues,'zero-dcr'],pending:true,abnormal:true})
+    expect(visible().reviewReasons).toHaveLength(sourceIssues.length)
+    expect(visible().pendingReason).not.toContain('直流电阻')
+    expect(visible().warning).toContain('直流电阻')
+    setLocale('en-US')
+    await flushPromises()
+    expect(visible().reviewReasons?.join(' ')).toMatch(/Comment.*duplicate.*quantity/i)
+    expect(visible().warning).toContain('DC resistance')
+    const codec=vi.spyOn(files,'export').mockImplementation((header,rows,format)=>exportTable(header,rows,format))
+    bom.vm.$emit('export-eda-review')
+    await vi.waitFor(()=>expect(mocks.save.mock.lastCall?.[0]).toBe('derate-bom-review.csv'))
+    codec.mockRestore()
+    const exported=await parseImport(mocks.save.mock.lastCall![1],'csv')
+    const cell=(name:string)=>exported.rows[0].cells.find(item=>item.name===name)?.display
+    expect(cell('Review Reasons')).toBe([...sourceIssues,'zero-dcr'].join('; '))
+    expect(JSON.parse(cell('Source Cells')!)).toEqual(sheet.rows[0].cells)
+    setLocale('zh-CN')
+  })
+
+  it('resolves only the current manual-choice reason and exports each physical BOM source once',async()=>{
+    const page=await mountPage()
+    const bom=await openBomFiles(page)
+    const {application,workspace,files}=getMaterialService()
+    const sheet=await parseImport(new TextEncoder().encode('Reference,Value,Footprint\nR1,100Ω,0603\nR2,100Ω,0603'),'csv')
+    const ids=await application.importSheet({id:'choice-review',name:'fixture.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor',{},'kicad')
+    const fact=catalogFactFixture('resistor').fact
+    const decision={fact,comparison:{hardMatched:true,capabilityReasons:[],specMatch:null,matchedItems:[]},compatible:true,relevance:'strong' as const,textScore:1,eligibleForVerifiedSelection:false,automaticApplication:false as const}
+    mocks.computation.run.mockImplementation(async (run:{id:string})=>({...completedView(),id:run.id,availableCount:1,totalCount:1,evaluatedCount:1}))
+    mocks.computation.page.mockResolvedValue([decision])
+    for(const id of ids) await application.runRow(id)
+    const auto=vi.spyOn(application,'autoApply').mockResolvedValueOnce({outcome:'blocked',checked:1,reason:'equivalent'}).mockResolvedValueOnce({outcome:'blocked',checked:1,reason:'missing-evidence',field:'power'})
+    const visible=(id:string)=>(bom.props('rows') as {id:string;reasonCodes:string[]}[]).find(row=>row.id===id)!
+    for(let i=0;i<ids.length;i++){
+      const id=ids[i]
+      bom.vm.$emit('auto-row',id)
+      await vi.waitFor(()=>expect(visible(id).reasonCodes).toEqual([i===0?'equivalent':'missing-evidence']))
+      bom.vm.$emit('visible-rows',ids)
+      bom.vm.$emit('open-options',id)
+      const options=()=> (bom.props('candidateOptions') as (id:string)=>readonly {identity:string}[])(id)
+      await vi.waitFor(()=>expect(options()[0]?.identity).toBe(fact.identity))
+      bom.vm.$emit('apply-candidate',id,fact.identity)
+      await vi.waitFor(()=>expect(workspace.row(id)?.selection?.trust).toBe('unverified'))
+      await flushPromises()
+    }
+    expect(visible(ids[0]).reasonCodes).toEqual([])
+    expect(visible(ids[1]).reasonCodes).toEqual(['missing-evidence'])
+    const derived=await application.addSelection(ids[0],decision,'separate candidate result')
+    expect(workspace.row(derived)?.source.selectionOf).toBe(ids[0])
+    const codec=vi.spyOn(files,'export').mockImplementation((h,r,f)=>exportTable(h,r,f))
+    bom.vm.$emit('export-eda-review')
+    await vi.waitFor(()=>expect(mocks.save.mock.lastCall?.[0]).toBe('derate-bom-review.csv'))
+    codec.mockRestore()
+    const exported=await parseImport(mocks.save.mock.lastCall![1],'csv')
+    expect(exported.rows).toHaveLength(2)
+    expect(exported.rows.map(row=>row.cells.find(item=>item.name==='Review Reasons')?.display)).toEqual(['','missing-evidence'])
+    auto.mockRestore()
+  })
+
   it('does not create an unowned column dialog after leaving the page during an ambiguous import', async () => {
     const first = await mountPage()
     const bom = await openBomFiles(first)
@@ -381,15 +497,18 @@ export function bomImportCases(): void {
     await expect(service.application.runRow(rows[0].id)).rejects.toThrow('synthetic-rerun-failure')
     await flushPromises()
     expect(service.workspace.row(rows[0].id)?.lastRun?.id).toBe(current)
-    // A single-row failure retains its old run; a new open may read it, but cannot reuse pre-rerun cache.
-    open(rows[0].id)
-    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenCalledTimes(5))
-    await service.workspace.update(doc=>({...doc,rows:doc.rows.map(row=>row.id===rows[0].id&&row.lastRun?
-      {...row,lastRun:{...row.lastRun,summary:{...row.lastRun.summary,replacementOutcome:'failed'}}}:row)}))
-    await flushPromises()
+    // A retained old pool remains available for history, but is not a current option source.
+    expect(service.workspace.row(rows[0].id)?.lastRun?.summary.replacementOutcome).toBe('failed')
+    expect(service.application.view(rows[0].id)?.id).toBe(current)
     open(rows[0].id);await flushPromises()
-    expect(mocks.computation.page).toHaveBeenCalledTimes(5)
+    expect(mocks.computation.page).toHaveBeenCalledTimes(4)
     expect(options(rows[0].id)).toEqual([])
+    await service.application.runRow(rows[0].id);await flushPromises()
+    const next=service.workspace.row(rows[0].id)?.lastRun?.id
+    expect(next).not.toBe(current)
+    open(rows[0].id)
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenLastCalledWith(next,0,8))
+    expect(mocks.computation.page).toHaveBeenCalledTimes(5)
     auto.mockRestore()
   }, 15000)
 
@@ -488,8 +607,13 @@ export function bomImportCases(): void {
     heldRun.reject(new Error('synthetic-retained-run'))
     await rejected; await flushPromises()
     expect(service.application.view(id)?.id).toBe(first.id)
+    expect(service.workspace.row(id)?.lastRun?.summary.replacementOutcome).toBe('failed')
+    bom.vm.$emit('open-options',id);await flushPromises()
+    expect(mocks.computation.page).toHaveBeenCalledTimes(1)
+    expect(options()).toEqual([])
+    const next=await service.application.runRow(id);await flushPromises()
     bom.vm.$emit('open-options',id)
-    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenCalledTimes(2))
+    await vi.waitFor(()=>expect(mocks.computation.page).toHaveBeenLastCalledWith(next.id,0,8))
     await flushPromises()
     expect(options()).toHaveLength(1)
   })

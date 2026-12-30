@@ -646,6 +646,9 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
             <div v-if="row.pendingReason && row.pendingReason !== row.status" class="bom-warning">{{
               row.pendingReason
             }}</div>
+            <div v-if="row.warning && row.warning !== row.pendingReason" class="bom-warning">{{
+              row.warning
+            }}</div>
             <span v-if="row.candidateCount" class="bom-candidate-count wb-tabular">{{
               t('materials.candidates', { candidateCount: String(row.candidateCount) })
             }}</span>
@@ -666,7 +669,7 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
                 size="small"
                 link
                 type="primary"
-                :disabled="busy || !row.canRun || row.placementBlocked"
+                :disabled="busy || !canSelectBomRow(row)"
                 @click="emit('auto-row', row.id)"
                 >{{ t('materials.auto-select') }}</el-button
               >
@@ -812,7 +815,19 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
           rowText.matchedPartNumber
         }}</pre>
         <p>{{ [rowText.category, rowText.matchedDescription].filter(Boolean).join(' · ') }}</p>
-        <p>{{ [rowText.status, rowText.pendingReason].filter(Boolean).join(' · ') }}</p>
+        <p>{{ rowText.status }}</p>
+        <ul v-if="rowText.reviewReasons?.length" data-testid="bom-full-review-reasons">
+          <li v-for="(reason, index) in rowText.reviewReasons" :key="index">{{ reason }}</li>
+        </ul>
+        <p
+          v-else-if="
+            rowText.pendingReason &&
+            rowText.pendingReason !== rowText.status &&
+            rowText.pendingReason !== rowText.warning
+          "
+          >{{ rowText.pendingReason }}</p
+        >
+        <p v-if="rowText.warning" class="bom-warning">{{ rowText.warning }}</p>
       </template>
     </el-dialog>
   </div>

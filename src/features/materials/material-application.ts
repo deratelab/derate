@@ -1,3 +1,4 @@
+import { isBomInputRow } from './bom-row-review'
 import { equal } from '@/shared/immutable'
 import { prepareEdaBomRow, type EdaBomPreset } from './files/eda-bom'
 import { validateBomOverrides, type BomColumnOverrides } from './files/bom-columns'
@@ -529,21 +530,54 @@ export class MaterialApplication extends MaterialSelection {
     } catch (error) {
       if (!published) await this.pools.retire(id).catch(() => {})
       if (!this.disposed && this.workspace.isRunning(id)) {
-        await this.workspace.update((doc) => ({
-          ...doc,
-          jobs: doc.jobs.map((job) =>
-            job.id === id
-              ? {
-                  ...job,
-                  state:
-                    error instanceof Error && error.message === 'cancelled'
+        const cancelled = aborted || (error instanceof Error && error.message === 'cancelled')
+        await this.workspace.update((doc) => {
+          this.assertGeneration(generation)
+          if (!this.workspace.isRunning(id, doc)) throw new Error('workspace-superseded')
+          return {
+            ...doc,
+            rows:
+              input.kind === 'bom'
+                ? doc.rows.map((row) => {
+                    if (row.id !== rowId || !isBomInputRow(row)) return row
+                    // A failed replacement retains the last accepted pool as history,
+                    // but cannot present or authorize it as this attempt's result.
+                    if (
+                      !cancelled &&
+                      row.lastRun &&
+                      this.pools.get(rowId)?.view.id === row.lastRun.id
+                    )
+                      return {
+                        ...row,
+                        lastRun: {
+                          ...row.lastRun,
+                          summary: { ...row.lastRun.summary, replacementOutcome: 'failed' }
+                        }
+                      }
+                    const state = cancelled ? ('cancelled' as const) : ('failed' as const)
+                    return {
+                      ...row,
+                      lastRun: { id, state, summary: { outcome: state, complete: false } }
+                    }
+                  })
+                : doc.rows,
+            jobs: doc.jobs.map((job) =>
+              job.id === id
+                ? {
+                    ...job,
+                    state: (
+                      input.kind === 'bom'
+                        ? cancelled
+                        : error instanceof Error && error.message === 'cancelled'
+                    )
                       ? 'cancelled'
                       : 'failed',
-                  summary: { error: error instanceof Error ? error.message : String(error) }
-                }
-              : job
-          )
-        }))
+                    summary: { error: error instanceof Error ? error.message : String(error) }
+                  }
+                : job
+            )
+          }
+        })
       }
       throw error
     } finally {

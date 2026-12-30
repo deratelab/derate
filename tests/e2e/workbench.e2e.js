@@ -2125,3 +2125,164 @@ test('workbench: physical MLCC form and CSV through real Worker', async ({page, 
   assert.deepEqual(errors,[])
   fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-size-receipt.json'),JSON.stringify({...browserIdentity(browser),results,csv},null,2))
 })
+
+test('workbench: BOM current attempt, retained target and complete review reasons', async ({page,browser,baseURL,tauriMock},testInfo)=>{
+  test.setTimeout(180000)
+  page.setDefaultTimeout(30000)
+  await page.setViewportSize({width:1440,height:1000})
+  const errors=[],cases=[]
+  page.on('pageerror',error=>errors.push(error.message))
+  await tauriMock(()=>{
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
+    window.__rowReviewExports=[]
+    return {invoke:async(cmd,args)=>{
+      if(cmd==='plugin:app|version')return 'browser-bridge'
+      if(cmd==='plugin:event|listen')return 1
+      if(cmd==='catalog_local_hold')return 'fixture-empty'
+      if(cmd==='catalog_local_release')return null
+      if(cmd==='catalog_local_summary')return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',projectionBytes:0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      if(cmd==='material_file_export'){
+        window.__rowReviewExports.push(Array.from(args instanceof Uint8Array?args:new Uint8Array(args)))
+        return true
+      }
+      return null
+    }}
+  })
+  await page.goto(baseURL+'/tools/part-number-routing/workbench.html?route='+encodeURIComponent('/tools/part-number/selector?view=bom'),{waitUntil:'commit'})
+  const bom=page.getByTestId('material-view-bom')
+  await bom.waitFor()
+  const ids=await page.evaluate(async()=>{
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    const {getCatalogApplication}=await import('/src/features/catalog/index.ts')
+    const {catalogPairFixture}=await import('/tests/features/catalog/record-fixture.ts')
+    const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
+    const fixture=syntheticCatalogSnapshot([catalogPairFixture('resistor',0,{
+      mpn:'SYNTHETIC-REVIEW-100',specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
+    })],{generation:3,snapshotKey:'row-review-fixture'})
+    const prior=window.__TAURI_INTERNALS__.invoke
+    window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
+    await getCatalogApplication().loadFacts(true)
+    const service=window.__reviewService=getMaterialService()
+    const {parseImport}=await import('/src/features/materials/files/parser.ts')
+    const source='Reference,Qty,Value,Footprint,Comment,MPN\nR1,1,100Ω,0603,,SYNTHETIC-REVIEW-100\nR2,1,100Ω,0603,,SYNTHETIC-REVIEW-100\n"R3,R3",3,10k,0603,unmapped,\nR5-R4,2,10k,0603,,'
+    const sheet=await parseImport(new TextEncoder().encode(source),'csv')
+    window.__reviewSource=sheet.rows
+    const ids=await service.application.importSheet({id:'row-review',name:'fixture.csv',sha256:'a'.repeat(64),format:'csv',evidence:{}},sheet,'resistor',{},'kicad')
+    for (const id of ids.slice(0,2)){
+      await service.application.runRow(id)
+      const chosen=await service.application.autoApply(id)
+      if(chosen.outcome!=='selected')throw new Error('verified fixture must select '+JSON.stringify(chosen))
+    }
+    return ids
+  })
+  const row=i=>bom.locator('tbody tr').filter({has:page.locator('[data-bom-issue-id="'+ids[i]+'"]')})
+  const state=i=>row(i).locator('.bom-status')
+  for(const i of [0,1])assert.equal(await state(i).getAttribute('data-trust-tone'),'verified')
+  const singleFailure=await page.evaluate(async id=>{
+    const app=window.__reviewService.application,port=app.computation
+    const original=port.run.bind(port)
+    port.run=()=>Promise.reject(new Error('synthetic-single-worker-failure'))
+    try {await app.runRow(id);throw new Error('expected single-row failure')}
+    catch(error){return error.message}
+    finally{port.run=original}
+  },ids[0])
+  assert.equal(singleFailure,'synthetic-single-worker-failure')
+  await page.waitForFunction(id=>document.querySelector('[data-bom-issue-id="'+id+'"]')?.getAttribute('data-trust-tone')==='warning',ids[0])
+  assert.equal(await state(0).getAttribute('data-bom-abnormal'),'true')
+  assert.match(await state(0).innerText(),/保留/)
+  assert.equal(await row(0).locator('.bom-candidate-count').count(),0)
+  await bom.getByTestId('bom-pending-only').click()
+  await row(0).waitFor()
+  await bom.getByTestId('bom-filter-all').click()
+  await page.evaluate(async id=>{await window.__reviewService.application.runRow(id)},ids[0])
+  await page.waitForFunction(id=>document.querySelector('[data-bom-issue-id="'+id+'"]')?.getAttribute('data-trust-tone')==='verified',ids[0])
+  cases.push({entry:'single-worker-failure-keeps-prior-target-and-retry'})
+  const failed=await page.evaluate(async ids=>{
+    const app=window.__reviewService.application
+    const port=app.computation
+    const original=port.run.bind(port)
+    let reject=true
+    port.run=(...args)=>{if(reject){reject=false;return Promise.reject(new Error('synthetic-worker-transport-failure'))}return original(...args)}
+    try {return (await app.runBomBatch('',null,ids.slice(0,2))).summary}
+    finally{port.run=original}
+  },ids)
+  assert.equal(failed.failed,1);assert.equal(failed.unprocessed,1)
+  await page.waitForFunction(ids=>ids.slice(0,2).every(id=>document.querySelector('[data-bom-issue-id="'+id+'"]')?.getAttribute('data-trust-tone')==='warning'),ids)
+  for(const i of [0,1]){
+    assert.equal(await state(i).getAttribute('data-bom-abnormal'),'true')
+    assert.match(await state(i).innerText(),/保留/)
+    assert.match(await row(i).innerText(),/SYNTHETIC-REVIEW-100/)
+    assert.equal(await row(i).locator('.bom-candidate-count').count(),0)
+  }
+  await bom.getByTestId('bom-pending-only').click()
+  assert.equal(await bom.locator('tbody tr').count(),4)
+  await bom.getByTestId('bom-filter-abnormal').click()
+  assert.equal(await bom.locator('tbody tr').count(),4)
+  cases.push({entry:'failed-unprocessed-old-verified-pending-abnormal',summary:failed})
+  await page.evaluate(ids=>{
+    const app=window.__reviewService.application,port=app.computation
+    const original=port.run.bind(port)
+    port.run=async (...args)=>{
+      const result=await original(...args)
+      await new Promise(resolve=>{window.__rowCancelRelease=resolve})
+      return result
+    }
+    window.__rowCancelled=app.runBomBatch('',null,ids.slice(0,2)).finally(()=>{port.run=original})
+  },ids)
+  await page.waitForFunction(()=>typeof window.__rowCancelRelease==='function')
+  const cancelled=await page.evaluate(async id=>{
+    window.__reviewService.application.cancel(id)
+    window.__rowCancelRelease()
+    return (await window.__rowCancelled).summary
+  },ids[0])
+  assert.equal(cancelled.cancelled,2)
+  await page.waitForFunction(ids=>ids.slice(0,2).every(id=>document.querySelector('[data-bom-issue-id="'+id+'"]')?.textContent.includes('已取消')),ids)
+  for(const i of [0,1])assert.equal(await state(i).getAttribute('data-trust-tone'),'warning')
+  cases.push({entry:'cancelled-old-verified',summary:cancelled})
+  await page.evaluate(async ids=>{
+    const app=window.__reviewService.application
+    for(const id of ids.slice(0,2))await app.runRow(id)
+    const {setLocale}=await import('/src/composables/useLocale.ts')
+    setLocale('en-US')
+  },ids)
+  await page.waitForFunction(ids=>ids.slice(0,2).every(id=>!document.querySelector('[data-bom-issue-id="'+id+'"]')),ids)
+  assert.equal(await bom.locator('tbody tr').count(),2)
+  await bom.getByTestId('bom-filter-all').click()
+  for(const i of [0,1])assert.equal(await state(i).getAttribute('data-trust-tone'),'verified')
+  cases.push({entry:'successful-retry-clears-attempt-warning'})
+  await row(2).getByRole('button',{name:'More actions',exact:true}).click()
+  await page.getByRole('menuitem',{name:'View full source and part number',exact:true}).click()
+  const reasons=page.getByTestId('bom-full-review-reasons')
+  await reasons.waitFor()
+  assert.match(await reasons.innerText(),/Comment column mapping/)
+  assert.match(await reasons.innerText(),/Duplicate or overlapping reference designators/)
+  assert.match(await reasons.innerText(),/Quantity conflicts/)
+  assert.match(await page.getByTestId('bom-full-raw').innerText(),/R3,R3/)
+  await page.keyboard.press('Escape')
+  await reasons.waitFor({state:'hidden'})
+  await row(3).getByRole('button',{name:'More actions',exact:true}).click()
+  await page.getByRole('menuitem',{name:'View full source and part number',exact:true}).click()
+  await reasons.waitFor()
+  assert.match(await reasons.innerText(),/Reference designator format/)
+  await page.keyboard.press('Escape')
+  await reasons.waitFor({state:'hidden'})
+  await bom.getByRole('button',{name:'Export review sheet',exact:true}).click()
+  await page.waitForFunction(()=>window.__rowReviewExports.length===1)
+  const exported=await page.evaluate(async()=>{
+    const bytes=Uint8Array.from(window.__rowReviewExports[0])
+    const len=new DataView(bytes.buffer).getUint32(4,true)
+    const {parseImport}=await import('/src/features/materials/files/parser.ts')
+    const sheet=await parseImport(bytes.subarray(8+len),'csv')
+    const cell=(row,name)=>row.cells.find(cell=>cell.name===name)?.display
+    return {rows:sheet.rows.map(row=>({reasons:cell(row,'Review Reasons'),raw:JSON.parse(cell(row,'Source Cells'))})),source:window.__reviewSource.map(row=>row.cells)}
+  })
+  assert.equal(exported.rows.length,4)
+  assert.match(exported.rows[2].reasons,/comment-role-ambiguous/)
+  assert.match(exported.rows[2].reasons,/reference-designator-duplicate/)
+  assert.match(exported.rows[2].reasons,/quantity-reference-conflict/)
+  assert.match(exported.rows[3].reasons,/reference-designator-unresolved/)
+  assert.deepEqual(exported.rows.map(r=>r.raw),exported.source)
+  cases.push({entry:'specific-visible-all-source-reasons-and-export',codes:exported.rows.map(r=>r.reasons)})
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-current-attempt-receipt.json'),JSON.stringify({...browserIdentity(browser),cases,errors},null,2))
+})

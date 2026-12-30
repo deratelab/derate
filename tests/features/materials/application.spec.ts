@@ -1050,6 +1050,38 @@ describe('candidate pool ownership and delayed selections', () => {
     expect(h.workspace.current.rows.find((row) => row.id === replacedRow)?.selection?.trust).toBe('unverified')
   })
 
+  it('does not authorize a BOM draft against the retained pool after a failed replacement', async () => {
+    const decision=target()
+    const h=preferenceHarness({decisions:[decision],facts:[decision.fact],namespace:catalogNamespace})
+    const {rowId}=await h.application.submit({kind:'bom',input:{context:'FULL_BOM_ROW',category:'resistor',text:'10kΩ 0603'}})
+    const derived=await h.application.addSelection(rowId,decision,'derived BOM candidate')
+    const old=h.application.view(rowId)
+    let rejectRun!: (reason: Error)=>void
+    const held=new Promise<BusinessRunView>((_,reject)=>{rejectRun=reject})
+    const fail=vi.spyOn(h.computation,'run').mockImplementationOnce(()=>held)
+    const replacement=h.application.runRow(rowId)
+    const failed=expect(replacement).rejects.toThrow('worker-replacement-failed')
+    await vi.waitFor(()=>expect(h.workspace.runningJobs(rowId)).toHaveLength(1))
+    expect(await h.application.defaultIdentity(rowId)).toBeUndefined()
+    expect(await h.application.autoApply(rowId)).toMatchObject({outcome:'blocked'})
+    await expect(h.application.applyStoredVerifiedSelection(derived)).rejects.toThrow('session-selection-superseded')
+    rejectRun(new Error('worker-replacement-failed'))
+    await failed
+    fail.mockRestore()
+    expect(h.application.view(rowId)).toBe(old)
+    expect(await h.application.page(rowId,0,8)).toContainEqual(decision) // historical explanation remains
+    expect(await h.application.defaultIdentity(rowId)).toBeUndefined()
+    expect(await h.application.autoApply(rowId)).toMatchObject({outcome:'blocked'})
+    await expect(h.application.applyStoredVerifiedSelection(derived)).rejects.toThrow('session-selection-superseded')
+    await expect(h.application.saveDraft(rowId,decision,'old target')).rejects.toThrow('session-selection-superseded')
+    expect(h.workspace.row(derived)?.selection?.trust).toBe('unverified')
+    expect(h.workspace.row(rowId)?.selection).toBeNull()
+    await h.application.runRow(rowId)
+    await expect(h.application.applyStoredVerifiedSelection(derived)).rejects.toThrow('selection-source-run-unavailable')
+    await h.application.applyVerified(rowId,decision)
+    expect(h.workspace.row(rowId)?.selection?.trust).toBe('catalog-verified')
+  })
+
   it('releases retained results on disposal and rejects late target verification', async () => {
     const decision = target()
     const h = preferenceHarness({ decisions: [decision], namespace: catalogNamespace })

@@ -48,6 +48,8 @@ export interface BomRowView {
   pending?: boolean
   warning?: string
   pendingReason?: string
+  reviewReasons?: readonly string[]
+  reasonCodes?: readonly string[]
   matchedDescription: string
   candidateCount: number
   hasSelection: boolean

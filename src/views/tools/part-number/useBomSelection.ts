@@ -4,7 +4,7 @@ import {
   materialOutputDiagnostic,
   materialErrorCode
 } from './materialFeedback'
-import { bomRowReviewIssues } from '@/features/materials/bom-row-review'
+import { isBomSourceRow } from '@/features/materials/bom-row-review'
 import { placementPreventsSelection } from '@/features/materials/part-number/bom-placement'
 import { categoryText } from './materialPresentation'
 import { t } from '@/composables/useLocale'
@@ -19,18 +19,14 @@ import { computed, onScopeDispose, ref, shallowReactive, shallowRef, watch } fro
 import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
-import {
-  canonicalManufacturerName,
-  inductorDcrWarning,
-  type RuleCategory as PartCategory
-} from '@/domain/part-number'
+import { canonicalManufacturerName, type RuleCategory as PartCategory } from '@/domain/part-number'
 import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
 import {
   dcrWarningText,
   entrySummaryFor,
-  selectionTone,
   type BusinessCandidateRow
 } from './panels/businessCandidateDisplay'
+import { currentBomRun, projectBomRowState, resolvedByManualChoice } from './panels/bomRowState'
 import { canSelectBomRow, type BomCandidateOption, type BomRowView } from './panels/ui-run'
 import { type SelectionActions } from './selectionActions'
 
@@ -141,16 +137,10 @@ export function useBomSelection(
     optionCache.clear()
   }
   function currentOptionRun(rowId: string): BusinessRunView | undefined {
-    if (!visibleSet.has(rowId) || runningRowIds.value.has(rowId)) return
+    if (!visibleSet.has(rowId)) return
     const row = rowsById.value.get(rowId)
-    const view = application.view(rowId)
-    if (
-      !row?.source.input ||
-      placementPreventsSelection(row.source) ||
-      !view?.availableCount ||
-      row.lastRun?.id !== view.id ||
-      row.lastRun.summary.replacementOutcome
-    )
+    const view = currentBomRun(row, application.view(rowId), runningRowIds.value.has(rowId))
+    if (!row?.source.input || placementPreventsSelection(row.source) || !view?.availableCount)
       return
     return view
   }
@@ -201,116 +191,63 @@ export function useBomSelection(
       )} · ${entrySummaryFor(row.decision) || t('materials.specs-not-provided')}`
     }))
   }
+  function rowState(
+    row: (typeof document.value.rows)[number],
+    recognized = bomCategoryOf(row) !== null
+  ) {
+    return projectBomRowState(
+      row,
+      application.view(row.id),
+      runningRowIds.value.has(row.id),
+      recognized,
+      bomRowReasons.value[row.id]
+    )
+  }
   const liveBomRows = computed<BomRowView[]>(() => {
-    return document.value.rows
-      .filter(
-        (row) =>
-          (row.entry === 'bom' || row.entry === 'import') &&
-          typeof row.source.selectionOf !== 'string'
-      )
-      .map((row, index) => {
-        const run = application.view(row.id)
-        const selection = row.selection
-        const lastRun = row.lastRun
-        const running = runningRowIds.value.has(row.id)
-        const eda = row.source.eda as { excluded: boolean; issues: readonly string[] } | undefined
-        const issues = bomRowReviewIssues(row)
-        const status = eda?.excluded
-          ? t('materials.bom-status-dnp')
-          : !running && (!lastRun || lastRun.state === 'completed') && issues.length
-            ? t('materials.bom-status-review')
-            : running
-              ? t('materials.bom-status-running')
-              : lastRun?.summary.replacementOutcome === 'failed'
-                ? t('materials.bom-status-failed-kept')
-                : lastRun?.summary.replacementOutcome === 'unprocessed'
-                  ? t('materials.bom-status-unprocessed-kept')
-                  : lastRun?.state === 'partial'
-                    ? t('materials.bom-status-partial')
-                    : lastRun?.state === 'failed'
-                      ? lastRun.summary.outcome === 'failed'
-                        ? t('materials.bom-status-failed')
-                        : t('materials.bom-status-blocked')
-                      : lastRun?.state === 'cancelled'
-                        ? t('materials.bom-status-cancelled')
-                        : lastRun?.state === 'interrupted'
-                          ? t('materials.bom-status-unprocessed')
-                          : selection?.trust === 'catalog-verified'
-                            ? t('materials.bom-status-verified')
-                            : selection?.trust === 'unverified'
-                              ? t('materials.bom-status-draft')
-                              : selection?.trust === 'history-only'
-                                ? t('materials.source-history-record')
-                                : lastRun?.state === 'completed'
-                                  ? t('materials.bom-status-completed')
-                                  : t('materials.bom-status-pending')
-        const category = bomCategoryOf(row)
-        const hasRunWarning =
-          lastRun?.state === 'failed' ||
-          lastRun?.state === 'partial' ||
-          lastRun?.summary.replacementOutcome === 'failed'
-        const dcrWarning = selection
-          ? inductorDcrWarning(selection.fact.entry, selection.fact.evidence.invalidDcr === true)
-          : null
-        const pending =
-          !eda?.excluded &&
-          (selection?.trust !== 'catalog-verified' ||
-            hasRunWarning ||
-            issues.length > 0 ||
-            Boolean(dcrWarning))
-        const recorded = bomRowReasons.value[row.id]
-        const rowReason =
-          recorded && recorded.runId === lastRun?.id
-            ? recorded.issue
-            : typeof lastRun?.summary.reason === 'string'
-              ? { reason: lastRun.summary.reason }
-              : issues.length
-                ? { reason: issues[0] }
-                : undefined
-        return {
-          id: row.id,
-          ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
-          designator: bomDesignator(row),
-          excluded: eda?.excluded === true,
-          hasRun: Boolean(run && lastRun?.id === run.id && !lastRun.summary.replacementOutcome),
-          abnormal: Boolean(
-            issues.length ||
-              hasRunWarning ||
-              dcrWarning ||
-              lastRun?.summary.replacementOutcome ||
-              lastRun?.state === 'cancelled' ||
-              lastRun?.state === 'interrupted'
-          ),
-          raw: bomRaw(row),
-          category: category ?? t('materials.unrecognized'),
-          recognized: category !== null,
-          status,
-          pending,
-          warning: dcrWarningText(dcrWarning),
-          pendingReason: pending
-            ? dcrWarningText(dcrWarning) || (rowReason ? pendingReason(rowReason) : status)
-            : '',
-          matchedPartNumber: selection?.fact.entry.partNumber ?? '',
-          selectionIdentity: selection?.fact.identity ?? '',
-          selectionTrust: selection?.trust ?? null,
-          trustTone:
-            !category || issues.length || hasRunWarning ? 'warning' : selectionTone(selection),
-          matchedDescription: selection ? buildEntrySummary(selection.fact.entry) : '',
-          candidateCount: run && lastRun?.id === run.id ? run.availableCount : 0,
-          hasSelection: Boolean(selection),
-          canRun: Boolean(row.source.input),
-          placementBlocked: placementPreventsSelection(row.source)
-        }
-      })
+    return document.value.rows.filter(isBomSourceRow).map((row, index) => {
+      const selection = row.selection
+      const category = bomCategoryOf(row)
+      const {
+        statusKey,
+        reviewReasons: descriptors,
+        dcrWarning,
+        ...state
+      } = rowState(row, category !== null)
+      const status = t(statusKey)
+      const reviewReasons = descriptors.map(pendingReason)
+      const warning = dcrWarningText(dcrWarning)
+      return {
+        ...state,
+        id: row.id,
+        ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
+        designator: bomDesignator(row),
+        raw: bomRaw(row),
+        category: category ?? t('materials.unrecognized'),
+        recognized: category !== null,
+        status,
+        reviewReasons,
+        warning,
+        pendingReason: state.pending
+          ? reviewReasons[0] || warning || status
+          : reviewReasons[0] || '',
+        matchedPartNumber: selection?.fact.entry.partNumber ?? '',
+        selectionIdentity: selection?.fact.identity ?? '',
+        selectionTrust: selection?.trust ?? null,
+        matchedDescription: selection ? buildEntrySummary(selection.fact.entry) : ''
+      }
+    })
   })
   // The table keeps its initial running rows during a batch. Worker progress still
   // commits to the workspace; avoid rebuilding 100 expensive table rows on each flush.
   const batchRows = shallowRef<BomRowView[] | null>(null)
   const bomRows = computed(() => batchRows.value ?? liveBomRows.value)
   function requireRowRun(rowId: string): BusinessRunView {
-    const existing = application.view(rowId)
-    if (!existing || existing.blocked || rowsById.value.get(rowId)?.lastRun?.id !== existing.id)
-      throw new Error('row-pool-not-loaded')
+    const existing = currentBomRun(
+      rowsById.value.get(rowId),
+      application.view(rowId),
+      runningRowIds.value.has(rowId)
+    )
+    if (!existing || existing.blocked) throw new Error('row-pool-not-loaded')
     return existing
   }
 
@@ -505,8 +442,8 @@ export function useBomSelection(
   }
   function usableBomRun(rowId: string, viewing = false): BusinessRunView | undefined {
     const row = rowsById.value.get(rowId)
-    const run = application.view(rowId)
-    if (!run || row?.lastRun?.id !== run.id || row.lastRun.summary.replacementOutcome) {
+    const run = currentBomRun(row, application.view(rowId), runningRowIds.value.has(rowId))
+    if (!run) {
       bomNotice.value = () => t('materials.match-bom-before-selecting')
       return
     }
@@ -617,6 +554,15 @@ export function useBomSelection(
       'bom'
     )
   }
+  function clearResolvedChoiceReason(rowId: string, runId: string): void {
+    const recorded = bomRowReasons.value[rowId]
+    if (
+      rowsById.value.get(rowId)?.lastRun?.id === runId &&
+      recorded?.runId === runId &&
+      resolvedByManualChoice(recorded.issue.reason)
+    )
+      recordBomRowReasons([rowId], {})
+  }
   async function applyBomCandidate(rowId: string, identity: string): Promise<void> {
     if (busy.value || !liveBomRows.value.some((row) => row.id === rowId && canSelectBomRow(row)))
       return
@@ -626,7 +572,7 @@ export function useBomSelection(
     if (!row) return
     await act(
       async (isCurrent) => {
-        requireRowRun(rowId)
+        const run = requireRowRun(rowId)
         await application.saveDraft(
           rowId,
           row.decision,
@@ -634,6 +580,7 @@ export function useBomSelection(
           row.recommendation
         )
         if (!isCurrent()) return
+        clearResolvedChoiceReason(rowId, run.id)
         bomNotice.value = () => t('materials.bom-target-applied-as-a-draft')
       },
       (reason) => (bomError.value = reason),
@@ -645,7 +592,8 @@ export function useBomSelection(
       return
     await act(
       async (isCurrent) => {
-        if (!usableBomRun(rowId)) return
+        const run = usableBomRun(rowId)
+        if (!run) return
         const found = await application.verifyAndApplySelection(
           rowId,
           partNumber,
@@ -653,6 +601,7 @@ export function useBomSelection(
         )
 
         if (!isCurrent()) return
+        clearResolvedChoiceReason(rowId, run.id)
         const verifiedPartNumber = String(found.fact.entry.partNumber)
         bomNotice.value = () =>
           t('materials.checked-and-applied-as-a-draft-catalog-verification-is-a', {
@@ -663,7 +612,9 @@ export function useBomSelection(
       'bom'
     )
   }
-  const hasEdaRows = computed(() => document.value.rows.some((row) => row.source.eda))
+  const hasEdaRows = computed(() =>
+    document.value.rows.some((row) => isBomSourceRow(row) && row.source.eda)
+  )
   async function exportEdaReview(): Promise<void> {
     await act(
       async (isCurrent, isSessionCurrent) => {
@@ -672,6 +623,7 @@ export function useBomSelection(
             | Pick<AuditedEdaRow, 'preset' | 'excluded' | 'issues'>
             | undefined
           if (
+            !isBomSourceRow(row) ||
             !eda ||
             !Array.isArray(row.source.cells) ||
             typeof row.source.rowNumber !== 'number' ||
@@ -681,7 +633,7 @@ export function useBomSelection(
           return [
             {
               ...eda,
-              issues: bomRowReviewIssues(row),
+              issues: rowState(row).reasonCodes,
               cells: row.source.cells as AuditedEdaRow['cells'],
               rowNumber: row.source.rowNumber,
               artifactId: row.source.artifactId,

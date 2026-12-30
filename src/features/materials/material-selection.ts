@@ -1,4 +1,4 @@
-import { bomRowReviewIssues } from './bom-row-review'
+import { bomRowReviewIssues, isBomInputRow, isCurrentBomRun } from './bom-row-review'
 import { placementPreventsSelection } from './part-number/bom-placement'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { hydrateCurrentCatalogFact } from '@/features/catalog/read'
@@ -50,10 +50,24 @@ export abstract class MaterialSelection {
     this.automaticRuns.clear()
   }
 
-  private assertSelectionContext(rowId: string, view: BusinessRunView): void {
+  private bomAttemptUnavailable(rowId: string, view: BusinessRunView): boolean {
+    const row = this.workspace.row(rowId)
+    return (
+      isBomInputRow(row) &&
+      !isCurrentBomRun(row, view.id, this.workspace.runningJobs(rowId).length > 0)
+    )
+  }
+  private assertBomAttempt(rowId: string, view: BusinessRunView): void {
+    if (this.bomAttemptUnavailable(rowId, view)) throw new Error('session-selection-superseded')
+  }
+  private assertPoolContext(rowId: string, view: BusinessRunView): void {
     this.pools.assertOwner(rowId, view)
     const key = this.pools.get(rowId)?.catalogKey
     if (this.context().catalogRules?.key !== key) throw new Error('catalog-local-refresh-required')
+  }
+  private assertSelectionContext(rowId: string, view: BusinessRunView): void {
+    this.assertPoolContext(rowId, view)
+    this.assertBomAttempt(rowId, view)
   }
   /** Manual, derived and automatic confirmations share one transaction. */
   private async confirm(
@@ -116,9 +130,11 @@ export abstract class MaterialSelection {
     view: BusinessRunView,
     identity: string
   ): Promise<BusinessDecision | undefined> {
-    for await (const page of readCandidatePages(this.computation, view, () =>
+    this.assertBomAttempt(rowId, view)
+    for await (const page of readCandidatePages(this.computation, view, () => {
       this.pools.assertOwner(rowId, view)
-    )) {
+      this.assertBomAttempt(rowId, view)
+    })) {
       const found = page.find((candidate) => candidate.fact.identity === identity)
       if (found) return found
     }
@@ -306,6 +322,7 @@ export abstract class MaterialSelection {
     if (!owner || owner.view.id !== row.lastRun?.id || owner.view.blocked)
       throw new Error('row-pool-not-loaded')
     const { view } = owner
+    this.assertBomAttempt(rowId, view)
     const expectedSelection = row.selection
     const found = await this.computation.verifyTarget(view.id, partNumber)
     this.pools.assertOwner(rowId, view)
@@ -473,8 +490,17 @@ export abstract class MaterialSelection {
   async defaultIdentity(rowId: string): Promise<string | undefined> {
     const view = this.view(rowId)
     const captured = this.pools.get(rowId)?.preference
-    if (!view?.complete || !view.request || view.blocked || !captured) return
-    const current = () => this.assertSelectionContext(rowId, view)
+    if (
+      !view?.complete ||
+      !view.request ||
+      view.blocked ||
+      !captured ||
+      this.bomAttemptUnavailable(rowId, view)
+    )
+      return
+    // Read-only default discovery never authorizes. Preserve the existing stale
+    // Catalog/pool checks; an obsolete BOM attempt simply has no default.
+    const current = () => this.assertPoolContext(rowId, view)
     const eligible = () => {
       const row = this.workspace.row(rowId)
       const live = this.context()
@@ -490,11 +516,11 @@ export abstract class MaterialSelection {
       )
     }
     current()
-    if (!eligible()) return
+    if (this.bomAttemptUnavailable(rowId, view) || !eligible()) return
     const { winner, judgment } = await this.choice(rowId, view, false, current)
     // The Worker can reuse a completed scan, never the live application authorization.
     current()
-    if (!eligible()) return
+    if (this.bomAttemptUnavailable(rowId, view) || !eligible()) return
     if (
       winner &&
       judgment.state !== 'pending' &&
@@ -535,7 +561,8 @@ export abstract class MaterialSelection {
     const issue = target && bomRowReviewIssues(target)[0]
     if (eda?.excluded || issue)
       return { outcome: 'blocked', checked: 0, reason: issue ?? 'placement-state-ambiguous' }
-    if (!view || !view.complete || view.blocked) return { outcome: 'blocked', checked: 0 }
+    if (!view || !view.complete || view.blocked || this.bomAttemptUnavailable(rowId, view))
+      return { outcome: 'blocked', checked: 0 }
     const lastRun = target?.lastRun
     if (
       !target?.request ||
