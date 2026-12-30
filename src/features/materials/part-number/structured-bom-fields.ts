@@ -202,6 +202,9 @@ export function applyStructuredField(
       }
       const v = parseVoltageValue(value)
       if (v <= 0) {
+        draft.invalidVoltage = true
+        draft.query.voltage = undefined
+        draft.capabilityExtra.voltage = undefined
         if (draft.c.category === 'resistor') {
           draft.query.requestErrors.push({
             code: 'UNSUPPORTED_VOLTAGE_FORMAT',

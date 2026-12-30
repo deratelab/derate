@@ -267,6 +267,7 @@ export function walkDescription(
   let pendingDcr = false
   let negativeCoreSeen = false
   let invalidCoreExpressionSeen = false
+  let invalidVoltageSeen = false
 
   const recordStructured = (field: SpecFieldName, display: string): void => {
     walk.fieldOrigins.push({ field, source: 'description', display })
@@ -332,7 +333,10 @@ export function walkDescription(
         applyScalar('voltage', token, { voltage }, () => {
           query.voltage = voltage
         })
-      } else invalidField('voltage', token)
+      } else {
+        invalidField('voltage', token)
+        invalidVoltageSeen = true
+      }
       continue
     }
     // Underscore is legal inside source identifiers, but malformed fragments
@@ -689,6 +693,10 @@ export function walkDescription(
     query.unitlessValue = undefined
     walk.hasCoreValue = false
     walk.fieldOrigins = walk.fieldOrigins.filter((origin) => origin.field !== 'value')
+  }
+  if (invalidVoltageSeen) {
+    query.voltage = undefined
+    walk.fieldOrigins = walk.fieldOrigins.filter((origin) => origin.field !== 'voltage')
   }
   return walk
 }

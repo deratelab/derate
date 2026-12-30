@@ -123,6 +123,7 @@ export interface Draft {
   manufacturerIndex: ReadonlySet<string>
   /** 仅记录、不参与候选匹配的能力字段 */
   capabilityExtra: { tcr?: string; temperature?: string; voltage?: number }
+  invalidVoltage?: boolean
   specParts: string[]
   packageCandidates: PackageCandidate[]
 }

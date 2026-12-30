@@ -460,7 +460,7 @@ function finalize(draft: Draft): InputClassification {
   c.capability = {
     tolerance: query.tolerance,
     power: query.power,
-    voltage: draft.capabilityExtra.voltage ?? query.voltage,
+    voltage: draft.invalidVoltage ? undefined : (draft.capabilityExtra.voltage ?? query.voltage),
     dcr: query.dcrLimit,
     current: query.current,
     temperature: query.temperature,

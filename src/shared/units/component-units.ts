@@ -243,7 +243,7 @@ export function parseVoltage(text: string): number {
 /** 明确独立电压值：完整消费一个有限正值，不从表达式、注记或型号中截取。 */
 export function parseVoltageValue(text: string): number {
   const atom = normalizeSpecAtomWidth(text) ?? text.trim()
-  const m = atom.match(/^(\d+(?:\.\d+)?|\.\d+)\s*(k?V)(?:DC)?$/i)
+  const m = atom.match(/^(\d+(?:\.\d+)?)\s*(k?V)(?:DC)?$/i)
   if (!m) return 0
   const value = voltageInVolts(m[1], m[2])
   return Number.isFinite(value) && value > 0 ? value : 0
