@@ -63,6 +63,7 @@
     "return-to-part-selection": "Return to part selection"
   },
   "materials": {
+    "description-unavailable": "No description",
     "bom-help": "Formats and examples",
     "bom-drop-or-paste": "Drop one file or paste BOM text",
     "bom-select-file": "Choose file",
@@ -471,6 +472,7 @@
     "source-bundled-reference": "Bundled reference",
     "source-history-record": "Historical record",
     "source-local-catalog": "Local Catalog 1.0",
+    "source-local-catalog-compact": "Local Catalog",
     "source-manual-record": "Manual record",
     "source-rule-parsed": "Rule parsed",
     "source-unconfirmed": "Unconfirmed source",

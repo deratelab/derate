@@ -936,10 +936,15 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
           })
         )
       )
+    for (const row of visibleRows) {
+      assert(!row[3].includes('厂商=') && !row[3].includes('系列='), 'part description must not leak raw parsed serialization: ' + row[3])
+      assert(!row[3].includes('功率='), 'part description must not leak rule-derived power dump: ' + row[3])
+    }
     assert(
       visibleRows.some(
         (row) =>
           row[2] === 'RC0603FR-0710KL' &&
+          row[3] === '0603 10kΩ ±1%' &&
           row[4] === '10kΩ 0603 ±1% 1/10W' &&
           row[6] === '5' &&
           row[8] === '2'
@@ -1084,4 +1089,138 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     fs.writeFileSync(RUN_DIR + '/browser-receipt.json', JSON.stringify(receipt, null, 2))
     throw error
   }
+})
+
+test('routing: stable specification grid retains clear and keyboard focus', async ({
+  page,
+  baseURL,
+  tauriMock
+}) => {
+  await tauriMock(() => ({
+    invoke: async (command) => {
+      if (command === 'plugin:app|version') return 'browser-bridge'
+      if (command === 'plugin:event|listen') return 1
+      if (command === 'plugin:event|unlisten') return null
+      if (command === 'plugin:window|is_maximized') return false
+      if (command === 'catalog_local_hold') return 'fixture-empty-lease'
+      if (command === 'catalog_local_release') return null
+      if (command === 'catalog_local_summary') return {
+        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+        projectionBytes: 0, mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
+      }
+      throw new Error('unexpected native call: ' + command)
+    }
+  }))
+  const diagnostics = []
+  page.on('pageerror', (error) => diagnostics.push(error.message))
+  await page.goto(baseURL + '/tools/part-number-routing/workbench.html?route=/tools/part-number/selector', {
+    waitUntil: 'commit'
+  })
+  await page.waitForFunction(() => window.__wbReady === true)
+  await page.getByTestId('material-tab-spec').click()
+  const form = page.locator('.spec-form')
+  const rects = () =>
+    form.evaluate((el) =>
+      [...el.querySelectorAll('.el-form-item')].map((item) => {
+        const { x, y, width, height } = item.getBoundingClientRect()
+        return [x, y, width, height]
+      })
+    )
+  for (const [category, widths, value] of [
+    ['resistor', [1440, 1280, 1120, 1080], '10k'],
+    ['mlcc', [1285], '50V']
+  ]) {
+    await page.getByTestId('spec-category-' + category).click()
+    const input =
+      category === 'resistor'
+        ? form.locator('.el-input__inner').first()
+        : form.locator('.el-input__inner').last()
+    for (const width of widths) {
+      await page.setViewportSize({ width, height: 800 })
+      await input.fill(value)
+      await input.blur()
+      await page.mouse.move(1, 1)
+      const expected = await rects()
+      const box = await input.boundingBox()
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+      const frames = await form.evaluate(async (el) => {
+        const frames = []
+        for (let count = 0; count < 60; count++) {
+          await new Promise(requestAnimationFrame)
+          frames.push(
+            [...el.querySelectorAll('.el-form-item')].map((item) => {
+              const { x, y, width, height } = item.getBoundingClientRect()
+              return [x, y, width, height]
+            })
+          )
+        }
+        return frames
+      })
+      for (const frame of frames) assert.deepEqual(frame, expected)
+      await input.focus()
+      assert.deepEqual(await rects(), expected)
+      await page.keyboard.press('Tab')
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await input.evaluate((el) => el === document.activeElement), true)
+      assert.equal(await input.evaluate((el) => getComputedStyle(el).outlineStyle), 'none')
+      assert.notEqual(
+        await input.evaluate(
+          (el) => getComputedStyle(el.closest('.el-input__wrapper')).outlineStyle
+        ),
+        'none'
+      )
+      assert.ok(!(await input.evaluate(el => getComputedStyle(el.closest('.el-input__wrapper')).boxShadow)).includes('inset'),'focus must not retain a second inset border')
+      await page.emulateMedia({ forcedColors: 'active' })
+      assert.notEqual(await input.evaluate(el => getComputedStyle(el.closest('.el-input__wrapper')).outlineStyle), 'none')
+      assert.equal(await input.evaluate(el => el === document.activeElement), true)
+      await page.emulateMedia({ forcedColors: 'none' })
+      await input.hover()
+      await input.locator('..').locator('.el-input__clear').click()
+      assert.equal(await input.inputValue(), '')
+      await input.fill(value)
+      assert.equal(await input.inputValue(), value)
+      await input.blur()
+    }
+  }
+  // Verify mode tabs vs category strip visual hierarchy and el-select + error focus states
+  const hierarchy = await page.evaluate(() => {
+    const mode = getComputedStyle(document.querySelector('.ps-workspace-nav [aria-selected="true"]'))
+    const cat = getComputedStyle(document.querySelector('.spec-category-strip [aria-checked="true"]'))
+    return {
+      modeTopBorder: mode.borderTopWidth,
+      modeBottomBorder: mode.borderBottomWidth,
+      catTopBorder: cat.borderTopWidth
+    }
+  })
+  assert.equal(hierarchy.modeTopBorder, '0px')
+  assert.notEqual(hierarchy.modeBottomBorder, '0px')
+  assert.notEqual(hierarchy.catTopBorder, '0px')
+  const selectWrapper = form.locator('.el-select__wrapper').first()
+  const beforeSelectRects = await rects()
+  await selectWrapper.click()
+  await page.locator('.el-select-dropdown__item').first().waitFor({ state: 'visible' })
+  assert.deepEqual(await rects(), beforeSelectRects)
+  assert.notEqual(await selectWrapper.evaluate((el) => getComputedStyle(el).outlineStyle), 'none')
+  assert.equal(
+    await selectWrapper.locator('input').evaluate((el) => getComputedStyle(el).outlineStyle),
+    'none'
+  )
+  await page.keyboard.press('Escape')
+  const errorHalo = await form.evaluate((el) => {
+    const item = el.querySelector('.el-form-item')
+    const inputEl = item.querySelector('.el-input__inner')
+    const wrapper = item.querySelector('.el-input__wrapper')
+    inputEl.focus()
+    const normalShadow = getComputedStyle(wrapper).boxShadow
+    const normalOutline = getComputedStyle(wrapper).outlineColor
+    item.classList.add('is-error')
+    const errorShadow = getComputedStyle(wrapper).boxShadow
+    const errorOutline = getComputedStyle(wrapper).outlineColor
+    item.classList.remove('is-error')
+    inputEl.blur()
+    return { normalShadow, normalOutline, errorShadow, errorOutline }
+  })
+  assert.notEqual(errorHalo.errorOutline, errorHalo.normalOutline)
+  assert.notEqual(errorHalo.errorShadow, errorHalo.normalShadow)
+  assert.deepEqual(diagnostics, [])
 })

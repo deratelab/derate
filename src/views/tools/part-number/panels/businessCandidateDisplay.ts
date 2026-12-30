@@ -30,7 +30,7 @@ import {
 } from '@/domain/part-number'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import {
-  buildEntrySummary,
+  partDescription,
   buildResistorParseDescription,
   missingResistorParseFields
 } from '@/features/materials/part-number/part-summary'
@@ -52,22 +52,26 @@ export function candidateIdentity(row: BusinessCandidateRow): string {
 }
 
 export function entrySummaryFor(decision: BusinessDecision): string {
-  return buildEntrySummary(decision.fact.entry)
+  return partDescription(decision.fact.entry, decision.fact.source)
 }
 
 /** 来源只按 fact.source 映射，不从 PN/厂家/分数推断。 */
-export function sourceLabelOf(decision: BusinessDecision): string {
+export function sourceLabelOf(decision: BusinessDecision, compact = false): string {
   switch (decision.fact.source) {
     case 'catalog-local':
       return mayAuthorizeLocalCatalog(decision.fact)
         ? t('materials.source-verified-catalog')
-        : t('materials.source-local-catalog')
+        : compact
+          ? t('materials.source-local-catalog-compact')
+          : t('materials.source-local-catalog')
     case 'rule-parsed':
       return t('materials.source-rule-parsed')
     case 'rule-generated':
       return decision.fact.evidence.kind === 'rule-parsed'
         ? t('materials.source-rule-parsed')
-        : t('materials.local-rule-generated')
+        : compact
+          ? t('materials.rule-generated')
+          : t('materials.local-rule-generated')
     case 'manual-unverified':
       return t('materials.source-manual-record')
     case 'bundled-unverified':
@@ -531,7 +535,7 @@ export function candidateDetailsView(
     manufacturer: canonicalManufacturerName(entry.manufacturer, entry.category) || missing,
     category: categoryText(entry.category) || missing,
     series: entry.series || missing,
-    summary: entrySummaryFor(decision) || missing,
+    summary: entrySummaryFor(decision) || t('materials.description-unavailable'),
     isRecommended:
       recommendationState(decision, recommendation?.allowed !== false) === 'recommended',
     compatible: decision.compatible,
@@ -553,7 +557,7 @@ export function candidateDetailsView(
       text: reason.text
     })),
     specs: Object.entries(entry.specs ?? {}).map(([name, value]) => ({ name, value })),
-    description: entry.description || missing,
+    description: entrySummaryFor(decision) || t('materials.description-unavailable'),
     voltageReference: voltageRows(decision),
     specMatchScore: specMatchScoreText(decision),
     specMatchScoreLabel: fixed ? t('materials.combined-score-c') : t('materials.base-spec-match'),

@@ -63,6 +63,7 @@
     "return-to-part-selection": "返回物料选型"
   },
   "materials": {
+    "description-unavailable": "暂无描述",
     "bom-help": "格式与示例",
     "bom-drop-or-paste": "拖入一个文件或粘贴 BOM 文本",
     "bom-select-file": "选择文件",
@@ -471,6 +472,7 @@
     "source-bundled-reference": "随包参考",
     "source-history-record": "历史记录",
     "source-local-catalog": "本地 Catalog 1.0",
+    "source-local-catalog-compact": "本地器件库",
     "source-manual-record": "人工记录",
     "source-rule-parsed": "规则解析",
     "source-unconfirmed": "来源未确认",

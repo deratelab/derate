@@ -756,17 +756,23 @@ const detailPanelProps = computed(() => ({
 .ps-workspace-nav {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 12px 0;
+  gap: 4px;
+  margin: 4px 0 8px;
+  border-bottom: 1px solid var(--tool-wb-border);
 }
 
 .ps-workspace-nav button {
-  padding: 8px 14px;
+  position: relative;
+  padding: 7px 14px 8px;
+  margin-bottom: -1px;
+  font-size: 14px;
+  font-weight: 500;
   color: var(--tool-wb-text-secondary);
   cursor: pointer;
   background: transparent;
-  border: 1px solid var(--tool-wb-border);
-  border-radius: var(--tool-radius-control);
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--tool-radius-control) var(--tool-radius-control) 0 0;
 }
 
 .ps-workspace-nav button:hover {
@@ -777,8 +783,8 @@ const detailPanelProps = computed(() => ({
 .ps-workspace-nav button[aria-selected='true'] {
   font-weight: 600;
   color: var(--tool-wb-accent);
-  background: var(--tool-wb-selected);
-  border-color: var(--tool-wb-accent);
+  background: transparent;
+  border-bottom-color: var(--tool-wb-accent);
 }
 
 .ps-body {

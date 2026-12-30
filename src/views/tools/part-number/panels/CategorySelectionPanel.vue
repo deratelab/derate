@@ -64,9 +64,9 @@ const PASSIVE_CATEGORIES: readonly { id: PassiveWorkspaceCategory; label: string
 
 const RESERVED_IC_CATEGORIES: readonly { id: 'mcu' | 'dcdc' | 'ldo' | 'charger'; label: string }[] =
   [
-    { id: 'mcu', label: 'MCU' },
     { id: 'dcdc', label: 'DC-DC' },
     { id: 'ldo', label: 'LDO' },
+    { id: 'mcu', label: 'MCU' },
     {
       id: 'charger',
       get label() {
@@ -233,14 +233,22 @@ function runRecent(item: CategoryRecentQuery): void {
               :data-testid="`spec-category-reserved-${item.id}`"
               >{{ item.label }}</button
             >
-            <span
+            <el-tooltip
               v-else
-              class="spec-cat-btn spec-cat-btn--reserved"
-              aria-disabled="true"
-              :aria-label="t('materials.reserved-category', { category: item.label })"
-              :data-testid="`spec-category-reserved-${item.id}`"
-              >{{ item.label }}</span
+              :content="t('materials.reserved-category', { category: item.label })"
+              :trigger="['hover', 'focus']"
+              :trigger-keys="[]"
+              placement="top"
             >
+              <span
+                class="spec-cat-btn spec-cat-btn--reserved"
+                tabindex="0"
+                aria-disabled="true"
+                :aria-label="t('materials.reserved-category', { category: item.label })"
+                :data-testid="`spec-category-reserved-${item.id}`"
+                >{{ item.label }}</span
+              >
+            </el-tooltip>
           </template>
         </div>
       </div>
@@ -410,6 +418,7 @@ function runRecent(item: CategoryRecentQuery): void {
 .category-card {
   max-width: 100%;
   min-width: 0;
+  container: spec-card / inline-size;
   padding: var(--tool-card-padding);
   background: var(--tool-wb-surface, var(--el-bg-color));
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
@@ -422,8 +431,8 @@ function runRecent(item: CategoryRecentQuery): void {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
-  padding-bottom: 12px;
-  margin-bottom: 14px;
+  padding-bottom: 4px;
+  margin-bottom: 4px;
   border-bottom: 1px solid var(--tool-wb-border, var(--el-border-color-light));
 }
 

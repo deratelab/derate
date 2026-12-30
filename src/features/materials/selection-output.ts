@@ -1,4 +1,5 @@
 import { comparisonMatchState, inductorDcrWarning } from '@/domain/part-number'
+import { partDescription } from './part-number/part-summary'
 import { partToRow } from './part-number/selection-row'
 import { resolveBomFieldRole } from './part-number/bom-field-roles'
 import { SELECTION_COLUMN_DEFS, resolveEffectiveColumnKeys } from './part-number/selection-columns'
@@ -69,7 +70,10 @@ export function businessSelectionOutput(document: WorkbenchSnapshot) {
       raw: values['原始描述'],
       remark: values['备注'],
       qty: sourceValue('quantity'),
-      partDescription: entry.description,
+      partDescription: partDescription(
+        entry,
+        selection.trust === 'history-only' ? 'history-only' : selection.fact.source
+      ),
       bomSourceRow: typeof row.source.rowNumber === 'number' ? String(row.source.rowNumber) : ''
     }
     if (

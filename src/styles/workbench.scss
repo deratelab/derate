@@ -323,12 +323,11 @@ html.dark {
 .wb-trust-badge {
   display: inline-block;
   max-width: 100%;
-  overflow: hidden;
   padding: 0 4px;
   box-sizing: border-box;
   vertical-align: middle;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
   border: 1px dashed var(--tool-wb-control-border);
   border-radius: var(--tool-radius-sm);
   color: var(--tool-wb-text-muted);

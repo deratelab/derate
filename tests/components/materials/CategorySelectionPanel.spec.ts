@@ -21,6 +21,10 @@ const componentStubs = {
   ElButton: clickButtonStub(['text']),
   ElInput: true,
   ElIcon: true,
+  ElTooltip: {
+    props: ['content'],
+    template: '<span class="el-tooltip-stub" :data-tooltip-content="content"><slot /></span>'
+  },
   ElEmpty: {
     props: ['description'],
     template: '<div class="el-empty-stub"><p>{{ description }}</p><slot /></div>'

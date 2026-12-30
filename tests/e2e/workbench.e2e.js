@@ -1735,7 +1735,7 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
     const {catalogPairFixture}=await import('/tests/features/catalog/record-fixture.ts')
     const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
     const fixture=syntheticCatalogSnapshot([catalogPairFixture('resistor',0,{
-      mpn:'SYNTHETIC-RESISTOR-100',specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
+      mpn:'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001',specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
     })],{generation:4,snapshotKey:'page-ui-fixture'})
     const prior=window.__TAURI_INTERNALS__.invoke
     window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
@@ -1756,7 +1756,7 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
     const {parseImport}=await import('/src/features/materials/files/parser.ts')
     const input='Reference,Value,MPN,Package,Tolerance,Power\n'+Array.from({length:102},(_,i)=>
       i===3 ? ['R4','','UNKNOWN-NO-FACTS','','',''].join(',') :
-      ['R'+(i+1),i<2?'100Ω':'10kΩ',i===0?'SYNTHETIC-RESISTOR-100':'','0603','±1%','0.1W'].join(',')
+      ['R'+(i+1),i<2?'100Ω':'10kΩ',i===0?'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001':'','0603','±1%','0.1W'].join(',')
     ).join('\n')
     const sheet=await parseImport(new TextEncoder().encode(input),'csv')
     const ids=await app.importSheet({id:'page-ui',name:'synthetic.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
@@ -1780,6 +1780,15 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
   await test.step('first view and focus/Tab read zero; fallback selection cannot become manual MPN',async()=>{
     await input(0).waitFor()
     await settle()
+    const selectedLabel=row(0).locator('.bom-selected-label')
+    assert.equal(await selectedLabel.innerText(),'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001')
+    const selectedGeometry=await selectedLabel.evaluate(el=>{
+      const label=el.getBoundingClientRect(),wrapper=el.closest('.el-select__wrapper').getBoundingClientRect()
+      return {labelTop:label.top,labelBottom:label.bottom,wrapperTop:wrapper.top,wrapperBottom:wrapper.bottom,scroll:el.scrollWidth,width:el.clientWidth}
+    })
+    assert.ok(selectedGeometry.labelTop>=selectedGeometry.wrapperTop && selectedGeometry.labelBottom<=selectedGeometry.wrapperBottom,'selected long MPN must fit wrapper height')
+    assert.ok(selectedGeometry.labelTop-selectedGeometry.wrapperTop<=10,'selected label must not be pushed down by an empty input row')
+
     assert.deepEqual(await calls(),[])
     await input(0).focus()
     await page.keyboard.press('Tab')
@@ -1789,10 +1798,10 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
     assert.deepEqual(await calls(),[])
     await wrapper(0).click()
     await page.waitForFunction(()=>typeof window.__pageOptionProbe.held==='function')
-    const fallback=popper().getByRole('option',{name:'SYNTHETIC-RESISTOR-100',exact:true})
+    const fallback=popper().getByRole('option',{name:'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001',exact:true})
     await fallback.waitFor()
     await fallback.click()
-    assert.equal(await target(0),'SYNTHETIC-RESISTOR-100')
+    assert.equal(await target(0),'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001')
     assert.deepEqual(await page.evaluate(()=>window.__pageOptionProbe.manual),[])
     await page.evaluate(()=>{const done=window.__pageOptionProbe.held;window.__pageOptionProbe.held=null;done()})
     await settle()
@@ -1808,15 +1817,15 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
     await page.keyboard.press('ArrowDown')
     await popper().getByRole('option').first().waitFor()
     await page.waitForFunction(id=>window.__pageOptionProbe.pages.some(c=>c[0]===id),ids[1])
-    const picked=popper().getByRole('option').filter({hasText:'SYNTHETIC-RESISTOR-100'}).first()
+    const picked=popper().getByRole('option').filter({hasText:'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001'}).first()
     await picked.waitFor()
     await picked.click()
     await waitIdle()
-    assert.equal(await target(1),'SYNTHETIC-RESISTOR-100')
+    assert.equal(await target(1),'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001')
     const recorded=await page.evaluate(()=>window.__pageOptionProbe.drafts)
     assert.equal(recorded.length,1)
     assert.equal(recorded[0][0],ids[1])
-    assert.notEqual(recorded[0][1],'SYNTHETIC-RESISTOR-100')
+    assert.notEqual(recorded[0][1],'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001')
     assert.deepEqual(await page.evaluate(()=>window.__pageOptionProbe.manual),[])
     await wrapper(2).click()
     await popper().getByRole('option').first().waitFor()

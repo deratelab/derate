@@ -1,11 +1,15 @@
+import { materialRules } from '@/domain/part-number/rule-core'
+import { parsedBusinessFact } from './candidate-sources'
 import { canonicalPackageCode } from '@/shared/units'
 import {
   getPackageConfig,
   isGiantohmAgParsedPart,
   normalizeDielectricKey,
   parseOhm,
+  resolveManufacturerId,
   resolveGiantohmResistorSeries,
   shiftDecimal,
+  type BusinessFact,
   type ParsedPart,
   type PartDatabaseEntry
 } from '@/domain/part-number'
@@ -252,4 +256,50 @@ export function formatReactiveSummary(value: string): string {
             : -12
   const prefix: Record<number, string> = { 0: '', [-3]: 'm', [-6]: 'μ', [-9]: 'n', [-12]: 'p' }
   return shiftDecimal(scalar, -power) + prefix[power] + match[3]
+}
+
+/** Description projection only. Never mutate source facts or synthesize a rating from a request. */
+export function partDescription(entry: PartDatabaseEntry, source?: BusinessFact['source']): string {
+  const ruleDerived = source === 'rule-generated' || source === 'rule-parsed'
+  if (source === 'history-only' || (!ruleDerived && !isUnknownField(entry.description)))
+    return entry.description
+  const known = Object.fromEntries(
+    Object.entries(entry.specs).filter(([, value]) => !isUnknownField(value))
+  )
+  // Rule-generated and rule-parsed power is derived from package tables, not a verified rating.
+  if (ruleDerived) delete known.power
+  const summary = buildEntrySummary({ ...entry, description: '', specs: known })
+  if (summary) return summary
+  if (entry.category !== 'resistor' && entry.category !== 'mlcc' && entry.category !== 'inductor')
+    return ''
+  const manufacturer = resolveManufacturerId(entry.manufacturer, entry.category)
+  if (!manufacturer) return ''
+  const parsed = materialRules.parse?.({
+    kind: 'parse',
+    partNumber: entry.partNumber,
+    category: entry.category
+  })
+  if (!parsed || !parsed.complete || parsed.status !== 'matched' || parsed.matches.length !== 1)
+    return ''
+  const match = parsed.matches[0]
+  if (resolveManufacturerId(match.manufacturer, match.category) !== manufacturer) return ''
+  // The matched rule has no per-field provenance for derived ratings. Keep
+  // the encoded identifiers and main value only, not power/current/voltage.
+  const specs = parsedBusinessFact(match).entry.specs
+  const main =
+    entry.category === 'resistor'
+      ? formatResistanceSummary(specs.resistance ?? '')
+      : formatReactiveSummary(
+          (entry.category === 'mlcc' ? specs.capacitance : specs.inductance) ?? ''
+        )
+  const encoded = [
+    formatPackageSummary(specs.size ?? ''),
+    main,
+    specs.tolerance ?? '',
+    entry.category === 'mlcc' ? (specs.dielectric ?? '') : ''
+  ]
+    .filter((value) => !isUnknownField(value))
+    .join(' ')
+  // Neutral PN source notation is identical for display, copy and export.
+  return encoded ? 'PN: ' + encoded : ''
 }

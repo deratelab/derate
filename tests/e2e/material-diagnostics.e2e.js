@@ -61,6 +61,10 @@ test('material diagnostics: multilingual long MPN, zero DCR, package hints', asy
           const wrap=await cell.evaluate(el=>({whiteSpace:getComputedStyle(el).whiteSpace,overflowWrap:getComputedStyle(el).overflowWrap,clientWidth:el.clientWidth,scrollWidth:el.scrollWidth}))
           assert.equal(wrap.whiteSpace,'normal')
           assert.ok(wrap.clientWidth>=wrap.scrollWidth-1,'long MPN must not overflow cell')
+          const badge = await row.locator('.wb-trust-badge').first().evaluate(el=>({
+            width:el.clientWidth, contentWidth:el.scrollWidth, height:el.clientHeight, contentHeight:el.scrollHeight
+          }))
+          assert.ok(badge.contentWidth<=badge.width+1 && badge.contentHeight<=badge.height+1,'source badge must not clip')
           await row.getByTestId('pn-copy-'+record.mpn).click()
           assert.equal(await page.evaluate(()=>window.__probe.copied.at(-1)),record.mpn)
           const warning=row.getByTestId('candidate-dcr-warning')
@@ -72,6 +76,27 @@ test('material diagnostics: multilingual long MPN, zero DCR, package hints', asy
           assert.equal(await detailWarning.innerText(),messages['dcr-zero-warning'])
           await page.keyboard.press('Escape')
           await detailWarning.waitFor({state:'hidden'})
+          const selectionCheck = width===760 && language==='en-US' && theme==='dark'
+          if(selectionCheck){
+            await row.locator('label.el-checkbox').click()
+            await smart.getByRole('button',{name:messages['add-to-selection-results'],exact:true}).click()
+            await page.getByTestId('selection-drawer-toggle').click()
+            const selected=page.getByTestId('selection-result-table')
+            const selectedRow=selected.locator('tbody tr').filter({hasText:record.mpn}).first()
+            await selectedRow.waitFor()
+            const pn=selectedRow.locator('.pn-copy .cell-text')
+            assert.equal(await pn.innerText(),record.mpn)
+            const geometry=await selectedRow.evaluate(el=>{
+              const part=el.querySelector('.pn-copy'), badge=el.querySelector('.selection-trust'), text=part.querySelector('.cell-text')
+              return {partBottom:part.getBoundingClientRect().bottom,badgeTop:badge.getBoundingClientRect().top,textWidth:text.clientWidth,textScroll:text.scrollWidth,badgeWidth:badge.clientWidth,badgeScroll:badge.scrollWidth}
+            })
+            assert.ok(geometry.badgeTop>=geometry.partBottom,'trust badge must not crowd the MPN copy row')
+            assert.ok(geometry.textWidth>=geometry.textScroll-1 && geometry.badgeWidth>=geometry.badgeScroll-1)
+            await selectedRow.locator('.pn-copy .pn-copy-btn').click()
+            assert.equal(await page.evaluate(()=>window.__probe.copied.at(-1)),record.mpn)
+            await page.keyboard.press('Escape')
+            await selected.waitFor({state:'hidden'})
+          }
           await smart.getByTestId('smart-fuzzy-cat-mlcc').click()
           const cap=smart.getByRole('textbox').first()
           await cap.fill('987.654nF')
@@ -83,10 +108,10 @@ test('material diagnostics: multilingual long MPN, zero DCR, package hints', asy
           assert.equal(await cap.inputValue(),'987.654nF')
           const observed=await page.evaluate(()=>window.__probe)
           assert.ok(observed.workerRuns>=before.workerRuns+2)
-          assert.equal(observed.copied.length,before.copied+1)
+          assert.equal(observed.copied.length,before.copied+(selectionCheck?2:1))
           assert.ok(observed.calls.includes('catalog_local_part'))
           assert.deepEqual(errors,[])
-          const result={entry:'material-diagnostics-'+width+'-'+language+'-'+theme,width,language,theme,wrap,workerRuns:observed.workerRuns-before.workerRuns,localDetailCalls:observed.calls.filter(c=>c==='catalog_local_part').length-before.details,warning:messages['dcr-zero-warning'],hint:messages['mlcc-package-suggestion']}
+          const result={entry:'material-diagnostics-'+width+'-'+language+'-'+theme,width,language,theme,wrap,badge,selectionCheck,workerRuns:observed.workerRuns-before.workerRuns,localDetailCalls:observed.calls.filter(c=>c==='catalog_local_part').length-before.details,warning:messages['dcr-zero-warning'],hint:messages['mlcc-package-suggestion']}
           results.push(result)
           console.log('PASS '+JSON.stringify(result))
         }

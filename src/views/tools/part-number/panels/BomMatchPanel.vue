@@ -326,11 +326,6 @@ function selectionTrustText(row: BomRowView): string {
       ? t('materials.source-history-record')
       : t('materials.bom-status-draft')
 }
-function selectedLabelOf(row: BomRowView): string {
-  if (!row.selectionIdentity) return ''
-  const found = optionsOf(row).find((item) => item.identity === row.selectionIdentity)
-  return found?.label || row.matchedPartNumber || ''
-}
 const candidatePlacementBlocked = computed(() =>
   props.rows.some((row) => row.id === props.candidateRowId && row.placementBlocked)
 )
@@ -598,49 +593,45 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
         <el-table-column :label="t('materials.matched-part-number')" min-width="208">
           <template #default="{ row }">
             <div class="bom-target-cell">
-              <el-tooltip
-                :content="selectedLabelOf(row)"
-                placement="top"
-                :show-after="250"
-                :disabled="!selectedLabelOf(row)"
-              >
-                <div class="bom-target-select-wrap wb-tabular">
-                  <el-select
-                    :model-value="row.selectionIdentity ? { identity: row.selectionIdentity } : ''"
-                    value-key="identity"
-                    :disabled="busy || !canSelectBomRow(row)"
-                    popper-class="bom-target-popper"
-                    filterable
-                    allow-create
-                    default-first-option
-                    size="small"
-                    :placeholder="
-                      optionsOf(row).length
-                        ? t('materials.choose-candidate-or-enter-part-number')
-                        : t('materials.enter-a-part-number-to-verify')
-                    "
-                    @change="(value: string | CandidateTarget) => onTargetChange(row, value)"
-                    @visible-change="(open: boolean) => onOptionsVisible(row, open)"
+              <div class="bom-target-select-wrap wb-tabular">
+                <el-select
+                  :model-value="row.selectionIdentity ? { identity: row.selectionIdentity } : ''"
+                  value-key="identity"
+                  :disabled="busy || !canSelectBomRow(row)"
+                  popper-class="bom-target-popper"
+                  filterable
+                  allow-create
+                  default-first-option
+                  size="small"
+                  :placeholder="
+                    optionsOf(row).length
+                      ? t('materials.choose-candidate-or-enter-part-number')
+                      : t('materials.enter-a-part-number-to-verify')
+                  "
+                  @change="(value: string | CandidateTarget) => onTargetChange(row, value)"
+                  @visible-change="(open: boolean) => onOptionsVisible(row, open)"
+                >
+                  <template #label="{ label }">
+                    <span class="bom-selected-label">{{ row.matchedPartNumber || label }}</span>
+                  </template>
+                  <el-option
+                    v-for="option in optionsOf(row)"
+                    :key="option.identity"
+                    :label="option.label"
+                    :value="{ identity: option.identity }"
                   >
-                    <el-option
-                      v-for="option in optionsOf(row)"
-                      :key="option.identity"
-                      :label="option.label"
-                      :value="{ identity: option.identity }"
-                    >
-                      <span class="bom-option-label" :title="option.label">{{ option.label }}</span>
-                    </el-option>
-                    <el-option
-                      v-if="
-                        row.selectionIdentity &&
-                        !optionsOf(row).some((option) => option.identity === row.selectionIdentity)
-                      "
-                      :label="row.matchedPartNumber"
-                      :value="{ identity: row.selectionIdentity }"
-                    />
-                  </el-select>
-                </div>
-              </el-tooltip>
+                    <span class="bom-option-label" :title="option.label">{{ option.label }}</span>
+                  </el-option>
+                  <el-option
+                    v-if="
+                      row.selectionIdentity &&
+                      !optionsOf(row).some((option) => option.identity === row.selectionIdentity)
+                    "
+                    :label="row.matchedPartNumber"
+                    :value="{ identity: row.selectionIdentity }"
+                  />
+                </el-select>
+              </div>
               <el-button
                 v-if="row.hasSelection"
                 :data-testid="'bom-clear-target-' + row.id"
@@ -659,10 +650,10 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
               >{{ selectionTrustText(row) }}</small
             >
             <div
-              v-if="row.matchedDescription"
+              v-if="row.hasSelection"
               class="bom-secondary bom-description"
               :title="row.matchedDescription"
-              >{{ row.matchedDescription }}</div
+              >{{ row.matchedDescription || t('materials.description-unavailable') }}</div
             >
           </template>
         </el-table-column>
@@ -1090,8 +1081,30 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
   white-space: normal;
 }
 
+.bom-selected-label {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.bom-target-select-wrap
+  :deep(
+    .el-select__selection:has(.el-select__placeholder:not(.is-transparent) .bom-selected-label)
+      .el-select__input-wrapper
+  ) {
+  position: absolute;
+  inset: 0;
+}
+
+.bom-target-select-wrap
+  :deep(.el-select__placeholder:has(.bom-selected-label):not(.is-transparent)) {
+  position: static;
+  overflow: visible;
+  white-space: normal;
+  transform: none;
+}
+
 .bom-status {
-  display: block;
+  display: inline-block;
   font-size: 12px;
 }
 
@@ -1192,11 +1205,5 @@ function onOptionsVisible(row: BomRowView, open: boolean): void {
   padding: 4px 10px;
   border-radius: var(--tool-radius-sm);
   cursor: pointer;
-}
-
-@container (max-width: 900px) {
-  .bom-description {
-    display: none;
-  }
 }
 </style>

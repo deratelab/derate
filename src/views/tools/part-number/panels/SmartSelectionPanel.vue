@@ -734,6 +734,13 @@ function addChecked(): void {
 
 .smart-input:focus-within {
   outline: 2px solid var(--tool-wb-accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--tool-wb-accent) 18%, transparent);
+}
+
+@media (forced-colors: active) {
+  .smart-input:focus-within {
+    outline-color: Highlight;
+  }
 }
 
 .smart-input :deep(.el-textarea .el-textarea__inner:focus-visible) {

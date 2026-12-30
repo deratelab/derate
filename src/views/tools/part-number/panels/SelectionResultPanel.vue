@@ -312,17 +312,12 @@ function isHistory(index: number): boolean {
       <el-table-column
         v-if="isVisible('partNumber')"
         :label="t('materials.part-number')"
-        min-width="150"
-        show-overflow-tooltip
+        min-width="180"
       >
         <template #default="{ $index }">
           <span v-if="cellValue($index, 'partNumber')" class="pn-copy">
             <span class="cell-text wb-tabular">{{ cellValue($index, 'partNumber') }}</span>
-            <small
-              class="selection-trust wb-trust-badge"
-              :data-trust-tone="selectionTrustTone($index)"
-              >{{ selectionTrustText($index) }}</small
-            >
+
             <el-button
               link
               size="small"
@@ -342,6 +337,12 @@ function isHistory(index: number): boolean {
             </el-button>
           </span>
           <span v-else class="cell-empty">—</span>
+          <small
+            v-if="cellValue($index, 'partNumber')"
+            class="selection-trust wb-trust-badge"
+            :data-trust-tone="selectionTrustTone($index)"
+            >{{ selectionTrustText($index) }}</small
+          >
           <p v-if="selectionWarning($index)" class="selection-warning">{{
             selectionWarning($index)
           }}</p>
@@ -355,7 +356,7 @@ function isHistory(index: number): boolean {
       >
         <template #default="{ $index }">
           <span class="cell-text" :data-testid="`part-description-${$index}`">{{
-            cellValue($index, 'partDescription')
+            cellValue($index, 'partDescription') || t('materials.description-unavailable')
           }}</span>
         </template>
       </el-table-column>
@@ -617,7 +618,16 @@ function isHistory(index: number): boolean {
   min-width: 0;
 }
 
-.pn-copy .cell-text,
+.pn-copy .cell-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.selection-trust {
+  margin-top: 3px;
+}
+
 .raw-copy .cell-text {
   overflow: hidden;
   text-overflow: ellipsis;

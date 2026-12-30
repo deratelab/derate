@@ -73,7 +73,7 @@ const hasAnyValue = computed(() =>
 </script>
 
 <template>
-  <el-form :inline="true" size="default" class="spec-form" @submit.prevent="emit('match')">
+  <el-form label-position="top" size="default" class="spec-form" @submit.prevent="emit('match')">
     <!-- 电阻 -->
     <template v-if="category === 'resistor'">
       <el-form-item :label="t('materials.resistance')">
@@ -302,16 +302,50 @@ const hasAnyValue = computed(() =>
 </template>
 
 <style scoped>
-.spec-form :deep(.el-select) {
-  min-width: 148px;
+.spec-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 16px;
 }
 
-.spec-form .select-wide {
-  min-width: 148px;
+.spec-form :deep(.el-form-item) {
+  min-width: 0;
+  margin: 0;
+}
+
+.spec-form :deep(.el-form-item__label) {
+  height: auto;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.spec-form :deep(.el-input),
+.spec-form :deep(.el-select) {
+  width: 100%;
+  min-width: 0;
 }
 
 .spec-form-actions {
-  margin-right: 0;
+  align-self: end;
+}
+
+@container spec-card (min-width: 1120px) {
+  .spec-form {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container spec-card (max-width: 620px) {
+  .spec-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container spec-card (max-width: 350px) {
+  .spec-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .voltage-label {

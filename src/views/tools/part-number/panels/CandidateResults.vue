@@ -155,10 +155,9 @@ function scoreTitle(row: BusinessCandidateRow): string {
         <template #default="{ row }">
           <span class="pn-copy">
             <el-tooltip
-              :content="summaryOf(row) || row.decision.fact.entry.partNumber"
+              :content="summaryOf(row) || t('materials.description-unavailable')"
               placement="top"
               :show-after="200"
-              :disabled="!summaryOf(row)"
             >
               <span
                 class="pn-cell wb-tabular"
@@ -195,7 +194,9 @@ function scoreTitle(row: BusinessCandidateRow): string {
       </el-table-column>
       <el-table-column :label="t('materials.specification-summary')" min-width="210">
         <template #default="{ row }">
-          <span class="summary-cell">{{ summaryOf(row) || t('materials.not-provided') }}</span>
+          <span class="summary-cell">{{
+            summaryOf(row) || t('materials.description-unavailable')
+          }}</span>
           <span
             v-for="relation in candidateRelationRows(row.decision)"
             :key="relation.field"
@@ -262,9 +263,13 @@ function scoreTitle(row: BusinessCandidateRow): string {
           <span
             class="status-cell wb-trust-badge"
             :data-trust-tone="candidateSourceTone(row.decision)"
-            :title="candidateEvidenceOf(row.decision)?.summary"
+            :title="
+              [sourceLabelOf(row.decision), candidateEvidenceOf(row.decision)?.summary]
+                .filter(Boolean)
+                .join(' · ')
+            "
           >
-            {{ sourceLabelOf(row.decision)
+            {{ sourceLabelOf(row.decision, true)
             }}<template v-if="!mayAuthorizeLocalCatalog(row.decision.fact)">
               {{ t('materials.unverified') }}</template
             >

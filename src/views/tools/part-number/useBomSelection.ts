@@ -20,7 +20,7 @@ import type { MaterialService } from '@/features/materials/application-service'
 import type { BusinessInput, BusinessRunView } from '@/features/materials/engine'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { canonicalManufacturerName, type RuleCategory as PartCategory } from '@/domain/part-number'
-import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
+import { partDescription } from '@/features/materials/part-number/part-summary'
 import {
   dcrWarningText,
   entrySummaryFor,
@@ -233,7 +233,12 @@ export function useBomSelection(
         matchedPartNumber: selection?.fact.entry.partNumber ?? '',
         selectionIdentity: selection?.fact.identity ?? '',
         selectionTrust: selection?.trust ?? null,
-        matchedDescription: selection ? buildEntrySummary(selection.fact.entry) : ''
+        matchedDescription: selection
+          ? partDescription(
+              selection.fact.entry,
+              selection.trust === 'history-only' ? 'history-only' : selection.fact.source
+            )
+          : ''
       }
     })
   })
