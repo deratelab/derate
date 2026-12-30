@@ -30,12 +30,14 @@ import RcRingingGuide from './RcRingingGuide.vue'
 import RcParasiticCapacitanceEstimate from './RcParasiticCapacitanceEstimate.vue'
 import type { CalcResultGroup } from '@/features/calculator/presentation/common'
 import {
-  consumeCalculatorSnapshot,
-  consumeSelectionReturn,
   startCalculatorToSelectionLinkage,
   type BoundCalculatorPart
 } from '@/features/materials/calculator-linkage'
-import { getCalculatorSessionDraft } from './calculator-session-draft'
+import {
+  restoreCalculatorContext,
+  syncRestoredPanel,
+  type PanelSnapshotUi
+} from './calculator-restoration'
 
 defineOptions({ name: 'RcSnubberCalculator' })
 
@@ -292,7 +294,8 @@ async function linkSlot(slot: 'cs' | 'rs') {
     conditions: { ...ui },
     chip: {},
     parts: { unitScales: { ...unitScales } },
-    boundParts: { ...boundParts }
+    boundParts: { ...boundParts },
+    ui: { panelDraft: readDraft(), decoupledNotes: { ...decoupledNotes } }
   }
 
   if (slot === 'cs') {
@@ -354,56 +357,57 @@ async function linkSlot(slot: 'cs' | 'rs') {
   })
 }
 
-onMounted(() => {
-  const saved = consumeCalculatorSnapshot(CALCULATOR_ID)
-  let restoredRawDraft: RcSnubberSessionDraft | null = null
-  let changed = false
-  if (saved) {
-    Object.assign(ui, saved.conditions)
-    const savedParts = saved.parts as { unitScales?: Record<string, number> }
-    if (savedParts.unitScales) Object.assign(unitScales, savedParts.unitScales)
-    Object.assign(boundParts, saved.boundParts)
-    changed = true
-  } else {
-    const sessionDraft = getCalculatorSessionDraft<RcSnubberSessionDraft>(CALCULATOR_ID)
-    if (sessionDraft) {
-      Object.assign(ui, sessionDraft.values)
-      Object.assign(unitScales, sessionDraft.unitScales)
-      clearAllBindings()
-      Object.assign(boundParts, sessionDraft.boundParts)
-      Object.assign(decoupledNotes, sessionDraft.decoupledNotes)
-      restoredRawDraft = sessionDraft
-    }
-  }
-  const returned = consumeSelectionReturn(CALCULATOR_ID)
-  if (returned && (returned.slotKey === 'cs' || returned.slotKey === 'rs')) {
-    const selectedValue =
-      returned.slotKey === 'rs' ? returned.patch.resistanceOhm : returned.patch.capacitanceF
-    boundParts[returned.slotKey] = { ...returned.binding, selectedValue }
-    delete decoupledNotes[returned.slotKey]
-    const check = evaluateSnapshot()
-    if (!check.snapshot) {
-      const reason = check.error
-      delete boundParts[returned.slotKey]
-      ElMessage.error(t('calculator.candidate-not-bound') + reason)
-    }
-    changed = true
-  }
-  if (changed && inputPanel.value) {
-    inputPanel.value.applyExternalDraft({
-      values: { ...ui },
-      unitScales: { ...unitScales }
+onMounted(() =>
+  draftSession.restore(() => {
+    let raw: PanelDraft | undefined
+    let restored = false
+    let returnedSlot: 'cs' | 'rs' | undefined
+    restoreCalculatorContext<RcSnubberSessionDraft>({
+      calculatorId: CALCULATOR_ID,
+      draftKey: CALCULATOR_ID,
+      restoreSnapshot(saved) {
+        Object.assign(ui, saved.conditions)
+        const savedParts = saved.parts as { unitScales?: Record<string, number> }
+        if (savedParts.unitScales) Object.assign(unitScales, savedParts.unitScales)
+        const snapshotUi = saved.ui as PanelSnapshotUi<'cs' | 'rs'> | undefined
+        raw = snapshotUi?.panelDraft
+        if (raw) {
+          Object.assign(ui, raw.values)
+          Object.assign(unitScales, raw.unitScales)
+        }
+        clearAllBindings()
+        Object.assign(boundParts, saved.boundParts)
+        Object.assign(decoupledNotes, snapshotUi?.decoupledNotes)
+        restored = true
+      },
+      restoreDraft(draft) {
+        Object.assign(ui, draft.values)
+        Object.assign(unitScales, draft.unitScales)
+        clearAllBindings()
+        Object.assign(boundParts, draft.boundParts)
+        Object.assign(decoupledNotes, draft.decoupledNotes)
+        raw = draft
+      },
+      applyReturn(returned) {
+        if (returned.slotKey !== 'cs' && returned.slotKey !== 'rs') return
+        const selectedValue =
+          returned.slotKey === 'rs' ? returned.patch.resistanceOhm : returned.patch.capacitanceF
+        boundParts[returned.slotKey] = { ...returned.binding, selectedValue }
+        delete decoupledNotes[returned.slotKey]
+        returnedSlot = returned.slotKey
+        restored = true
+      }
     })
-  } else if (restoredRawDraft && inputPanel.value) {
-    inputPanel.value.restoreRawDraft({
-      values: { ...ui },
-      textFields: restoredRawDraft.textFields,
-      unitScales: { ...unitScales }
-    })
-  }
-  draftSession.activate()
-})
-
+    syncRestoredPanel(inputPanel.value, ui, unitScales, raw, [], restored)
+    if (returnedSlot) {
+      const check = evaluateSnapshot()
+      if (!check.snapshot) {
+        delete boundParts[returnedSlot]
+        ElMessage.error(t('calculator.candidate-not-bound') + check.error)
+      }
+    }
+  })
+)
 defineExpose({ ui, unitScales, linkSlot, canCopyResult })
 </script>
 

@@ -33,13 +33,11 @@ import {
 } from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
-  consumeCalculatorSnapshot,
-  consumeSelectionReturn,
   startCalculatorToSelectionLinkage,
   type BoundCalculatorPart,
   type CalculatorContextSnapshot
 } from '@/features/materials/calculator-linkage'
-import { getCalculatorSessionDraft } from './calculator-session-draft'
+import { restoreCalculatorContext } from './calculator-restoration'
 
 export function useLdoCalculator() {
   /**
@@ -474,7 +472,11 @@ export function useLdoCalculator() {
       chip: { ...chip },
       parts: { ...parts, scales: { ...scales } },
       boundParts: { ...boundParts },
-      ui: { linkedFb: linkedFb.value, fbAnchor: fbAnchor.value }
+      ui: {
+        linkedFb: linkedFb.value,
+        fbAnchor: fbAnchor.value,
+        decoupledNotes: { ...decoupledNotes }
+      }
     }
   }
 
@@ -584,29 +586,37 @@ export function useLdoCalculator() {
   }
 
   function applyReturnPayload(): void {
-    const snapshot = consumeCalculatorSnapshot(CALCULATOR_ID)
-    if (snapshot) {
-      Object.assign(conditions, snapshot.conditions)
-      Object.assign(chip, snapshot.chip)
-      const savedParts = snapshot.parts as Record<string, unknown>
-      if (savedParts.scales && typeof savedParts.scales === 'object') {
-        Object.assign(scales, savedParts.scales)
-      }
-      for (const key of ['cin', 'cout', 'cinVoltageV', 'coutVoltageV', 'rt', 'rb'] as const) {
-        const val = savedParts[key]
-        if (typeof val === 'string') parts[key] = val
-      }
-      for (const key of ['cin', 'cout', 'rt', 'rb'] as const) {
-        delete boundParts[key]
-        delete decoupledNotes[key]
-      }
-      Object.assign(boundParts, snapshot.boundParts)
-      const ui = snapshot.ui as { linkedFb?: boolean; fbAnchor?: FeedbackAnchor } | undefined
-      if (typeof ui?.linkedFb === 'boolean') linkedFb.value = ui.linkedFb
-      if (ui?.fbAnchor === 'rt' || ui?.fbAnchor === 'rb') fbAnchor.value = ui.fbAnchor
-    } else {
-      const sessionDraft = getCalculatorSessionDraft<LdoSessionDraft>(CALCULATOR_ID)
-      if (sessionDraft) {
+    restoreCalculatorContext<LdoSessionDraft>({
+      calculatorId: CALCULATOR_ID,
+      draftKey: CALCULATOR_ID,
+      restoreSnapshot(snapshot) {
+        Object.assign(conditions, snapshot.conditions)
+        Object.assign(chip, snapshot.chip)
+        const savedParts = snapshot.parts as Record<string, unknown>
+        if (savedParts.scales && typeof savedParts.scales === 'object') {
+          Object.assign(scales, savedParts.scales)
+        }
+        for (const key of ['cin', 'cout', 'cinVoltageV', 'coutVoltageV', 'rt', 'rb'] as const) {
+          const val = savedParts[key]
+          if (typeof val === 'string') parts[key] = val
+        }
+        for (const key of ['cin', 'cout', 'rt', 'rb'] as const) {
+          delete boundParts[key]
+          delete decoupledNotes[key]
+        }
+        Object.assign(boundParts, snapshot.boundParts)
+        const ui = snapshot.ui as
+          | {
+              linkedFb?: boolean
+              fbAnchor?: FeedbackAnchor
+              decoupledNotes?: LdoSessionDraft['decoupledNotes']
+            }
+          | undefined
+        Object.assign(decoupledNotes, ui?.decoupledNotes)
+        if (typeof ui?.linkedFb === 'boolean') linkedFb.value = ui.linkedFb
+        if (ui?.fbAnchor === 'rt' || ui?.fbAnchor === 'rb') fbAnchor.value = ui.fbAnchor
+      },
+      restoreDraft(sessionDraft) {
         Object.assign(conditions, sessionDraft.conditions)
         Object.assign(chip, sessionDraft.chip)
         Object.assign(parts, sessionDraft.parts)
@@ -616,39 +626,37 @@ export function useLdoCalculator() {
         for (const key of ['cin', 'cout', 'rt', 'rb'] as const) clearBinding(key)
         Object.assign(boundParts, sessionDraft.boundParts)
         Object.assign(decoupledNotes, sessionDraft.decoupledNotes)
-      }
-    }
+      },
+      applyReturn(returned) {
+        const slot = returned.slotKey as LdoSlotKey
+        const { patch, binding } = returned
 
-    const returned = consumeSelectionReturn(CALCULATOR_ID)
-    if (!returned) return
-    const slot = returned.slotKey as LdoSlotKey
-    const { patch, binding } = returned
-
-    // 严格局部合并：仅更新候选提供的电性字段，缺失字段保留原值
-    if (slot === 'cin' || slot === 'cout') {
-      if (patch.capacitanceF !== undefined) {
-        scales[slot] = patch.capacitanceF >= 1e-6 ? 1e-6 : 1e-9
-        parts[slot] = String(Number((patch.capacitanceF / scales[slot]).toPrecision(5)))
+        // 严格局部合并：仅更新候选提供的电性字段，缺失字段保留原值
+        if (slot === 'cin' || slot === 'cout') {
+          if (patch.capacitanceF !== undefined) {
+            scales[slot] = patch.capacitanceF >= 1e-6 ? 1e-6 : 1e-9
+            parts[slot] = String(Number((patch.capacitanceF / scales[slot]).toPrecision(5)))
+          }
+          if (patch.ratedVoltageV !== undefined) {
+            parts[slot === 'cin' ? 'cinVoltageV' : 'coutVoltageV'] = String(patch.ratedVoltageV)
+          }
+          boundParts[slot] = binding
+          delete decoupledNotes[slot]
+        } else if (slot === 'rt' || slot === 'rb') {
+          if (patch.resistanceOhm !== undefined) {
+            scales[slot] = patch.resistanceOhm >= 1e3 ? 1e3 : 1
+            parts[slot] = String(Number((patch.resistanceOhm / scales[slot]).toPrecision(5)))
+            // 反向带回真实阻值时关闭自动锁定配对，避免立即被覆盖
+            linkedFb.value = false
+          }
+          boundParts[slot] = binding
+          delete decoupledNotes[slot]
+        }
       }
-      if (patch.ratedVoltageV !== undefined) {
-        parts[slot === 'cin' ? 'cinVoltageV' : 'coutVoltageV'] = String(patch.ratedVoltageV)
-      }
-      boundParts[slot] = binding
-      delete decoupledNotes[slot]
-    } else if (slot === 'rt' || slot === 'rb') {
-      if (patch.resistanceOhm !== undefined) {
-        scales[slot] = patch.resistanceOhm >= 1e3 ? 1e3 : 1
-        parts[slot] = String(Number((patch.resistanceOhm / scales[slot]).toPrecision(5)))
-        // 反向带回真实阻值时关闭自动锁定配对，避免立即被覆盖
-        linkedFb.value = false
-      }
-      boundParts[slot] = binding
-      delete decoupledNotes[slot]
-    }
+    })
   }
 
-  applyReturnPayload()
-  draftSession.activate()
+  draftSession.restore(applyReturnPayload)
   return {
     capUnits,
     resUnits,

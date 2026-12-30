@@ -733,3 +733,110 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
     JSON.stringify({ verdict: 'PASS', cases, pageErrors: errors }, null, 2)
   )
 })
+
+test('locales: calculator session drafts across navigation and slot return', async ({page,baseURL:base,tauriMock},testInfo)=>{
+  test.setTimeout(150_000)
+  page.setDefaultTimeout(30000)
+  const cases=[],errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.setViewportSize({width:1440,height:900})
+  await tauriMock(()=>{
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
+    return {invoke:async cmd=>{
+      if(cmd==='plugin:app|version')return 'browser-bridge'
+      if(cmd==='plugin:event|listen')return 1
+      if(cmd==='catalog_local_hold')return 'fixture-empty'
+      if(cmd==='catalog_local_release')return null
+      if(cmd==='catalog_local_summary')return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',projectionBytes:0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      return null
+    }}
+  })
+  const root=base+'/tools/part-number-routing/workbench.html?route='
+  await page.goto(root+encodeURIComponent('/tools/circuit-calc/buck'),{waitUntil:'commit'})
+  await page.waitForFunction(()=>window.__wbReady===true)
+  const origin=await page.evaluate(()=>performance.timeOrigin)
+  const go=async route=>{
+    await page.evaluate(async route=>{
+      const router=document.querySelector('#app').__vue_app__.config.globalProperties.$router
+      const failure=await router.push(route)
+      if(failure)throw failure
+    },route)
+    assert.equal(await page.evaluate(()=>performance.timeOrigin),origin)
+  }
+  const plans=[
+    ['buck-design','/tools/circuit-calc/buck','input[data-field="vin"]','converter-validity-error'],
+    ['boost-design','/tools/circuit-calc/boost','input[data-field="vinMin"]','converter-validity-error'],
+    ['buck-ripple','/tools/circuit-calc/buck?mode=ripple','[data-field="vin"] .input-number input','calculator-validity-error'],
+    ['boost-ripple','/tools/circuit-calc/boost?mode=ripple','[data-field="vin"] .input-number input','calculator-validity-error'],
+    ['lc','/tools/circuit-calc/lc-filter','[data-field="l"] .input-number input','calculator-validity-error'],
+    ['rc','/tools/circuit-calc/rc-snubber','[data-field="fr"] .input-number input','calculator-validity-error'],
+    ['ldo','/tools/circuit-calc/ldo','input[data-field="iout"]','calculator-validity-error'],
+    ['resistor-network','/tools/circuit-calc/resistor-network','input[data-field="vin"]','calculator-validity-error'],
+    ['class-d','/tools/circuit-calc/class-d-lc','input[aria-label="设计负载"]',null]
+  ]
+  for(const [index,[name,route,selector,error]] of plans.entries()){
+    if(index>0)await go(route)
+    const input=page.locator(selector)
+    await input.waitFor()
+    const raw=(index+1)+'e-'
+    await input.fill(raw)
+    await (error?page.getByTestId(error):page.locator('.error[role="alert"]')).waitFor()
+    assert.equal(await input.inputValue(),raw,name)
+  }
+  await go('/tools/settings')
+  for(const [index,[name,route,selector,error]] of plans.entries()){
+    await go(route)
+    const input=page.locator(selector)
+    await input.waitFor()
+    const raw=(index+1)+'e-'
+    assert.equal(await input.inputValue(),raw,name)
+    await (error?page.getByTestId(error):page.locator('.error[role="alert"]')).waitFor()
+    cases.push({entry:'same-session-remount',context:name,raw,valid:false})
+  }
+  await go('/tools/circuit-calc/boost?mode=ripple')
+  const boost=page.getByTestId('ripple-workbench-boost')
+  await boost.waitFor()
+  await page.getByTestId('calc-preset-menu-trigger').click()
+  await page.getByTestId('calc-preset-reset').click()
+  const vin=boost.locator('[data-field="vin"] .input-number input')
+  await vin.fill('6.00')
+  await boost.locator('[data-field="cout"] .input-number input').fill('10.000')
+  await boost.getByTestId('ripple-link-cout').click()
+  await page.getByTestId('calculator-linkage-banner').waitFor()
+  await page.getByTestId('linkage-return-calculator').click()
+  await boost.waitFor()
+  assert.equal(await vin.inputValue(),'6.00')
+  assert.equal(await boost.locator('[data-field="cout"] .input-number input').inputValue(),'10.000')
+  cases.push({entry:'return-without-application-preserves-spelling'})
+  await boost.getByTestId('ripple-link-cout').click()
+  const spec=page.getByTestId('material-view-spec')
+  await page.getByTestId('calculator-linkage-banner').waitFor()
+  await spec.locator('.el-form-item').filter({hasText:'封装'}).locator('.el-select__wrapper').click()
+  await page.getByRole('option',{name:'0805',exact:true}).click()
+  await spec.getByRole('button',{name:'匹配选型',exact:true}).click()
+  await spec.getByTestId('candidate-bring-back').first().waitFor()
+  await spec.getByTestId('candidate-bring-back').first().click()
+  await boost.waitFor()
+  assert.equal(await vin.inputValue(),'6.00')
+  await boost.getByTestId('bound-part-mpn-cout').waitFor()
+  const bound=await boost.getByTestId('bound-part-mpn-cout').innerText()
+  await boost.locator('[data-field="cout"] .input-number input').fill('11.00')
+  await boost.getByTestId('bound-part-decoupled-cout').waitFor()
+  await go('/tools/settings')
+  await go('/tools/circuit-calc/boost?mode=ripple')
+  await boost.waitFor()
+  assert.equal(await vin.inputValue(),'6.00')
+  assert.equal(await boost.locator('[data-field="cout"] .input-number input').inputValue(),'11.00')
+  await boost.getByTestId('bound-part-decoupled-cout').waitFor()
+  assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('calc-preset:')).length),0)
+  cases.push({entry:'real-worker-slot-return-once',bound,untouched:'6.00',edited:'11.00'})
+  await page.goto(root+encodeURIComponent('/tools/circuit-calc/boost?mode=ripple'),{waitUntil:'commit'})
+  await page.getByTestId('ripple-workbench-boost').waitFor()
+  await page.waitForFunction(()=>window.__wbReady===true)
+  assert.equal(await page.locator('[data-field="vin"] .input-number input').inputValue(),'5')
+  assert.equal(await page.locator('[data-field="cout"] .input-number input').inputValue(),'47')
+  assert.equal(await page.getByTestId('bound-part-decoupled-cout').count(),0)
+  cases.push({entry:'document-restart-clears-memory-draft'})
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-calculator-session-drafts.json'),JSON.stringify({verdict:'PASS',cases,errors},null,2))
+})

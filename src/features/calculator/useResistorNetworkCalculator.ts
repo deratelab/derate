@@ -40,13 +40,11 @@ import {
   validatePowerDerating
 } from '@/domain/electrical'
 import {
-  consumeCalculatorSnapshot,
-  consumeSelectionReturn,
   startCalculatorToSelectionLinkage,
   type BoundCalculatorPart,
   type CalculatorContextSnapshot
 } from '@/features/materials/calculator-linkage'
-import { getCalculatorSessionDraft } from './calculator-session-draft'
+import { restoreCalculatorContext } from './calculator-restoration'
 
 export function useResistorNetworkCalculator() {
   /**
@@ -600,7 +598,11 @@ export function useResistorNetworkCalculator() {
       chip: {},
       parts: { ...parts, scales: { ...scales } },
       boundParts: { ...boundParts },
-      ui: { dividerLocked: dividerLocked.value, dividerAnchor: dividerAnchor.value }
+      ui: {
+        dividerLocked: dividerLocked.value,
+        dividerAnchor: dividerAnchor.value,
+        decoupledNotes: { ...decoupledNotes }
+      }
     }
   }
 
@@ -724,35 +726,43 @@ export function useResistorNetworkCalculator() {
   }
 
   function applyReturnPayload(): void {
-    const snapshot = consumeCalculatorSnapshot(CALCULATOR_ID)
-    if (snapshot) {
-      const cond = snapshot.conditions as Record<string, unknown>
-      if (typeof cond.mode === 'string') mode.value = cond.mode as ResistorNetworkMode
-      if (cond.series === 'E24' || cond.series === 'E96') series.value = cond.series
-      if (typeof cond.derating === 'string') derating.value = cond.derating
-      if (cond.dividerCond && typeof cond.dividerCond === 'object')
-        Object.assign(dividerCond, cond.dividerCond)
-      if (cond.limitCond && typeof cond.limitCond === 'object')
-        Object.assign(limitCond, cond.limitCond)
-      if (cond.senseCond && typeof cond.senseCond === 'object')
-        Object.assign(senseCond, cond.senseCond)
-      const savedParts = snapshot.parts as Record<string, unknown>
-      if (savedParts.scales && typeof savedParts.scales === 'object')
-        Object.assign(scales, savedParts.scales)
-      for (const key of ['r1', 'r2', 'rLimit', 'rSense'] as const) {
-        const val = savedParts[key]
-        if (typeof val === 'string') parts[key] = val
-        delete boundParts[key]
-        delete decoupledNotes[key]
-      }
-      Object.assign(boundParts, snapshot.boundParts)
-      const ui = snapshot.ui as { dividerLocked?: boolean; dividerAnchor?: 'r1' | 'r2' } | undefined
-      if (typeof ui?.dividerLocked === 'boolean') dividerLocked.value = ui.dividerLocked
-      if (ui?.dividerAnchor === 'r1' || ui?.dividerAnchor === 'r2')
-        dividerAnchor.value = ui.dividerAnchor
-    } else {
-      const sessionDraft = getCalculatorSessionDraft<ResistorNetworkSessionDraft>(CALCULATOR_ID)
-      if (sessionDraft) {
+    restoreCalculatorContext<ResistorNetworkSessionDraft>({
+      calculatorId: CALCULATOR_ID,
+      draftKey: CALCULATOR_ID,
+      restoreSnapshot(snapshot) {
+        const cond = snapshot.conditions as Record<string, unknown>
+        if (typeof cond.mode === 'string') mode.value = cond.mode as ResistorNetworkMode
+        if (cond.series === 'E24' || cond.series === 'E96') series.value = cond.series
+        if (typeof cond.derating === 'string') derating.value = cond.derating
+        if (cond.dividerCond && typeof cond.dividerCond === 'object')
+          Object.assign(dividerCond, cond.dividerCond)
+        if (cond.limitCond && typeof cond.limitCond === 'object')
+          Object.assign(limitCond, cond.limitCond)
+        if (cond.senseCond && typeof cond.senseCond === 'object')
+          Object.assign(senseCond, cond.senseCond)
+        const savedParts = snapshot.parts as Record<string, unknown>
+        if (savedParts.scales && typeof savedParts.scales === 'object')
+          Object.assign(scales, savedParts.scales)
+        for (const key of ['r1', 'r2', 'rLimit', 'rSense'] as const) {
+          const val = savedParts[key]
+          if (typeof val === 'string') parts[key] = val
+          delete boundParts[key]
+          delete decoupledNotes[key]
+        }
+        Object.assign(boundParts, snapshot.boundParts)
+        const ui = snapshot.ui as
+          | {
+              dividerLocked?: boolean
+              dividerAnchor?: 'r1' | 'r2'
+              decoupledNotes?: ResistorNetworkSessionDraft['decoupledNotes']
+            }
+          | undefined
+        Object.assign(decoupledNotes, ui?.decoupledNotes)
+        if (typeof ui?.dividerLocked === 'boolean') dividerLocked.value = ui.dividerLocked
+        if (ui?.dividerAnchor === 'r1' || ui?.dividerAnchor === 'r2')
+          dividerAnchor.value = ui.dividerAnchor
+      },
+      restoreDraft(sessionDraft) {
         mode.value = sessionDraft.mode
         series.value = sessionDraft.series
         derating.value = sessionDraft.derating
@@ -766,25 +776,24 @@ export function useResistorNetworkCalculator() {
         for (const key of ['r1', 'r2', 'rLimit', 'rSense'] as const) clearBinding(key)
         Object.assign(boundParts, sessionDraft.boundParts)
         Object.assign(decoupledNotes, sessionDraft.decoupledNotes)
+      },
+      applyReturn(returned) {
+        const slot = returned.slotKey
+        if (slot !== 'r1' && slot !== 'r2' && slot !== 'rLimit' && slot !== 'rSense') return
+        const { patch, binding } = returned
+        if (patch.resistanceOhm !== undefined) {
+          const r = patch.resistanceOhm
+          scales[slot] = r >= 1e6 ? 1e6 : r >= 1e3 ? 1e3 : r >= 1 || r === 0 ? 1 : 1e-3
+          parts[slot] = String(Number((r / scales[slot]).toPrecision(5)))
+          if (slot === 'r1' || slot === 'r2') dividerLocked.value = false
+        }
+        boundParts[slot] = binding
+        delete decoupledNotes[slot]
       }
-    }
-
-    const returned = consumeSelectionReturn(CALCULATOR_ID)
-    if (!returned) return
-    const slot = returned.slotKey as ResistorSlotKey
-    const { patch, binding } = returned
-    if (patch.resistanceOhm !== undefined) {
-      const r = patch.resistanceOhm
-      scales[slot] = r >= 1e6 ? 1e6 : r >= 1e3 ? 1e3 : r >= 1 || r === 0 ? 1 : 1e-3
-      parts[slot] = String(Number((r / scales[slot]).toPrecision(5)))
-      if (slot === 'r1' || slot === 'r2') dividerLocked.value = false
-    }
-    boundParts[slot] = binding
-    delete decoupledNotes[slot]
+    })
   }
 
-  applyReturnPayload()
-  draftSession.activate()
+  draftSession.restore(applyReturnPayload)
   return {
     resUnits,
     curUnits,

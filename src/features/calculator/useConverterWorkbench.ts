@@ -44,8 +44,6 @@ import {
 import { resolveCalcPresetNamespace } from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
-  consumeCalculatorSnapshot,
-  consumeSelectionReturn,
   startCalculatorToSelectionLinkage,
   type BoundCalculatorPart,
   type CalculatorContextSnapshot
@@ -58,6 +56,7 @@ import {
   type ConverterSubmode
 } from './converter-mode'
 import { getCalculatorSessionDraft, type CalculatorDraftKey } from './calculator-session-draft'
+import { restoreCalculatorContext } from './calculator-restoration'
 
 export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
   const boost = props.topology === 'boost'
@@ -721,7 +720,12 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
         }
       },
       boundParts: { ...boundParts },
-      ui: { linked: linked.value, anchor: anchor.value, activePart: activePart.value }
+      ui: {
+        linked: linked.value,
+        anchor: anchor.value,
+        activePart: activePart.value,
+        decoupledNotes: { ...decoupledNotes }
+      }
     }
   }
 
@@ -875,86 +879,100 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
 
   function restoreLinkageContext(allowSessionDraft = false) {
     if (submode.value !== 'design') return
-    const context = { topology: props.topology, submode: 'design' as const }
-    const snapshot = consumeCalculatorSnapshot(calculatorId, context)
-    if (snapshot) {
-      Object.assign(drafts, snapshot.conditions, snapshot.chip)
-      const savedParts = snapshot.parts as Record<string, unknown>
-      for (const k of [
-        'l',
-        'cin',
-        'cout',
-        'rt',
-        'rb',
-        'isat',
-        'irms',
-        'dcr',
-        'esrIn',
-        'esrOut'
-      ] as const) {
-        const val = savedParts[k]
-        if (typeof val === 'string') drafts[k] = val
-      }
-      if (savedParts.scales && typeof savedParts.scales === 'object') {
-        Object.assign(scales, savedParts.scales)
-      }
-      const savedCaps = savedParts.capacitors as Record<'cin' | 'cout', CapacitorDraft> | undefined
-      if (savedCaps?.cin) Object.assign(capacitors.cin, savedCaps.cin)
-      if (savedCaps?.cout) Object.assign(capacitors.cout, savedCaps.cout)
-      for (const k of ['l', 'cin', 'cout', 'rt', 'rb'] as const) clearSlotBinding(k)
-      Object.assign(boundParts, snapshot.boundParts)
-      const ui = snapshot.ui as
-        | { linked?: boolean; anchor?: FeedbackAnchor; activePart?: ConverterPartKey | null }
-        | undefined
-      if (typeof ui?.linked === 'boolean') linked.value = ui.linked
-      if (ui?.anchor === 'rt' || ui?.anchor === 'rb') anchor.value = ui.anchor
-      if (ui?.activePart) activePart.value = ui.activePart
-    } else if (allowSessionDraft) {
-      const sessionDraft = getCalculatorSessionDraft<ConverterDesignDraft>(designDraftKey)
-      if (sessionDraft) applyDesignSessionDraft(sessionDraft)
-    }
+    draftSession.restore(() =>
+      restoreCalculatorContext<ConverterDesignDraft>({
+        calculatorId,
+        draftKey: designDraftKey,
+        context: { topology: props.topology, submode: 'design' },
+        allowSessionDraft,
+        restoreSnapshot(snapshot) {
+          Object.assign(drafts, snapshot.conditions, snapshot.chip)
+          const savedParts = snapshot.parts as Record<string, unknown>
+          for (const k of [
+            'l',
+            'cin',
+            'cout',
+            'rt',
+            'rb',
+            'isat',
+            'irms',
+            'dcr',
+            'esrIn',
+            'esrOut'
+          ] as const) {
+            const val = savedParts[k]
+            if (typeof val === 'string') drafts[k] = val
+          }
+          if (savedParts.scales && typeof savedParts.scales === 'object') {
+            Object.assign(scales, savedParts.scales)
+          }
+          const savedCaps = savedParts.capacitors as
+            | Record<'cin' | 'cout', CapacitorDraft>
+            | undefined
+          if (savedCaps?.cin) Object.assign(capacitors.cin, savedCaps.cin)
+          if (savedCaps?.cout) Object.assign(capacitors.cout, savedCaps.cout)
+          for (const k of ['l', 'cin', 'cout', 'rt', 'rb'] as const) clearSlotBinding(k)
+          Object.assign(boundParts, snapshot.boundParts)
+          const ui = snapshot.ui as
+            | {
+                linked?: boolean
+                anchor?: FeedbackAnchor
+                activePart?: ConverterPartKey | null
+                decoupledNotes?: ConverterDesignDraft['decoupledNotes']
+              }
+            | undefined
+          if (typeof ui?.linked === 'boolean') linked.value = ui.linked
+          if (ui?.anchor === 'rt' || ui?.anchor === 'rb') anchor.value = ui.anchor
+          if (ui?.activePart !== undefined) activePart.value = ui.activePart
+          Object.assign(decoupledNotes, ui?.decoupledNotes)
+        },
+        restoreDraft: applyDesignSessionDraft,
+        applyReturn(returned) {
+          const slot = returned.slotKey
+          if (slot !== 'l' && slot !== 'cin' && slot !== 'cout' && slot !== 'rt' && slot !== 'rb')
+            return
+          const { patch, binding } = returned
 
-    const returned = consumeSelectionReturn(calculatorId, context)
-    if (!returned) return
-    const slot = returned.slotKey as ConverterPartKey
-    const { patch, binding } = returned
+          // 严格局部合并：仅更新候选实际提供的电性字段，缺失字段保留原值
+          if (slot === 'l') {
+            if (patch.inductanceH !== undefined) {
+              scales.l = patch.inductanceH >= 1e-3 ? 1e-3 : 1e-6
+              drafts.l = String(Number((patch.inductanceH / scales.l).toPrecision(5)))
+            }
+            if (patch.saturationCurrentA !== undefined) {
+              drafts.isat = String(Number(patch.saturationCurrentA.toPrecision(4)))
+            }
+            if (patch.rmsCurrentA !== undefined) {
+              drafts.irms = String(Number(patch.rmsCurrentA.toPrecision(4)))
+            }
+            if (patch.dcrOhm !== undefined) {
+              drafts.dcr = String(Number(patch.dcrOhm.toPrecision(4)))
+            }
+          } else if (slot === 'cin' || slot === 'cout') {
+            if (patch.capacitanceF !== undefined) {
+              scales[slot] = patch.capacitanceF >= 1e-6 ? 1e-6 : 1e-9
+              drafts[slot] = String(Number((patch.capacitanceF / scales[slot]).toPrecision(5)))
+            }
+            if (patch.esrOhm !== undefined) {
+              capacitors[slot].esrKnown = true
+              drafts[slot === 'cin' ? 'esrIn' : 'esrOut'] = String(
+                Number(patch.esrOhm.toPrecision(4))
+              )
+            }
+          } else if (slot === 'rt' || slot === 'rb') {
+            if (patch.resistanceOhm !== undefined) {
+              scales[slot] = patch.resistanceOhm >= 1e6 ? 1e6 : patch.resistanceOhm >= 1e3 ? 1e3 : 1
+              drafts[slot] = String(Number((patch.resistanceOhm / scales[slot]).toPrecision(5)))
+              linked.value = false
+            }
+          }
 
-    // 严格局部合并：仅更新候选实际提供的电性字段，缺失字段保留原值
-    if (slot === 'l') {
-      if (patch.inductanceH !== undefined) {
-        scales.l = patch.inductanceH >= 1e-3 ? 1e-3 : 1e-6
-        drafts.l = String(Number((patch.inductanceH / scales.l).toPrecision(5)))
-      }
-      if (patch.saturationCurrentA !== undefined) {
-        drafts.isat = String(Number(patch.saturationCurrentA.toPrecision(4)))
-      }
-      if (patch.rmsCurrentA !== undefined) {
-        drafts.irms = String(Number(patch.rmsCurrentA.toPrecision(4)))
-      }
-      if (patch.dcrOhm !== undefined) {
-        drafts.dcr = String(Number(patch.dcrOhm.toPrecision(4)))
-      }
-    } else if (slot === 'cin' || slot === 'cout') {
-      if (patch.capacitanceF !== undefined) {
-        scales[slot] = patch.capacitanceF >= 1e-6 ? 1e-6 : 1e-9
-        drafts[slot] = String(Number((patch.capacitanceF / scales[slot]).toPrecision(5)))
-      }
-      if (patch.esrOhm !== undefined) {
-        capacitors[slot].esrKnown = true
-        drafts[slot === 'cin' ? 'esrIn' : 'esrOut'] = String(Number(patch.esrOhm.toPrecision(4)))
-      }
-    } else if (slot === 'rt' || slot === 'rb') {
-      if (patch.resistanceOhm !== undefined) {
-        scales[slot] = patch.resistanceOhm >= 1e6 ? 1e6 : patch.resistanceOhm >= 1e3 ? 1e3 : 1
-        drafts[slot] = String(Number((patch.resistanceOhm / scales[slot]).toPrecision(5)))
-        linked.value = false
-      }
-    }
-
-    boundParts[slot] = binding
-    delete decoupledNotes[slot]
-    activePart.value = slot
-    persistDesignDraft()
+          boundParts[slot] = binding
+          delete decoupledNotes[slot]
+          activePart.value = slot
+        }
+      })
+    )
   }
 
   let designHydrated = false
@@ -963,11 +981,12 @@ export function useConverterWorkbench(props: { topology: 'buck' | 'boost' }) {
     restoreLinkageContext(true)
     designHydrated = true
   } else {
-    const sessionDraft = getCalculatorSessionDraft<ConverterDesignDraft>(designDraftKey)
-    if (sessionDraft) applyDesignSessionDraft(sessionDraft)
+    draftSession.restore(() => {
+      const sessionDraft = getCalculatorSessionDraft<ConverterDesignDraft>(designDraftKey)
+      if (sessionDraft) applyDesignSessionDraft(sessionDraft)
+    })
     designHydrated = true
   }
-  draftSession.activate()
 
   watch(submode, (next) => {
     if (next === 'design') {

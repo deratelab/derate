@@ -26,12 +26,10 @@ import {
 } from '@/features/calculator/calcPreset'
 import { useCalcPreset } from './useCalcPreset'
 import {
-  consumeCalculatorSnapshot,
-  consumeSelectionReturn,
   startCalculatorToSelectionLinkage,
   type BoundCalculatorPart
 } from '@/features/materials/calculator-linkage'
-import { getCalculatorSessionDraft } from './calculator-session-draft'
+import { restoreCalculatorContext } from './calculator-restoration'
 import ClassDNetwork from './ClassDNetwork.vue'
 import ClassDResponsePlot from './ClassDResponsePlot.vue'
 
@@ -334,52 +332,59 @@ async function linkSlot(slot: ClassDSlotKey) {
       conditions: { topology: topology.value, design: { ...design }, loads: [...loads.value] },
       chip: {},
       parts: { ...parts },
-      boundParts: { ...boundParts }
+      boundParts: { ...boundParts },
+      ui: { decoupledNotes: { ...decoupledNotes } }
     },
     navigator: currentNavigator()
   })
 }
 
-const initialSnapshot = consumeCalculatorSnapshot(CALCULATOR_ID)
-if (initialSnapshot) {
-  const cond = initialSnapshot.conditions as {
-    topology?: ClassDTopology
-    design?: typeof design
-    loads?: string[]
-  }
-  if (cond.topology) topology.value = cond.topology
-  if (cond.design) Object.assign(design, cond.design)
-  if (Array.isArray(cond.loads)) loads.value = [...cond.loads]
-  Object.assign(parts, initialSnapshot.parts)
-  clearAllBindings()
-  Object.assign(boundParts, initialSnapshot.boundParts)
-} else {
-  const sessionDraft = getCalculatorSessionDraft<ClassDSessionDraft>(CALCULATOR_ID)
-  if (sessionDraft) {
-    topology.value = sessionDraft.topology
-    Object.assign(design, sessionDraft.design)
-    Object.assign(parts, sessionDraft.parts)
-    loads.value = [...sessionDraft.loads]
-    clearAllBindings()
-    Object.assign(boundParts, sessionDraft.boundParts)
-    Object.assign(decoupledNotes, sessionDraft.decoupledNotes)
-  }
-}
-const initialReturned = consumeSelectionReturn(CALCULATOR_ID)
-if (initialReturned) {
-  const slot = initialReturned.slotKey as ClassDSlotKey
-  if (slot === 'l' && initialReturned.patch.inductanceH !== undefined) {
-    parts.l = String(Number((initialReturned.patch.inductanceH / 1e-6).toPrecision(5)))
-  } else if (
-    (slot === 'cbtl' || slot === 'cg') &&
-    initialReturned.patch.capacitanceF !== undefined
-  ) {
-    parts[slot] = String(Number((initialReturned.patch.capacitanceF / 1e-6).toPrecision(5)))
-  }
-  boundParts[slot] = initialReturned.binding
-  delete decoupledNotes[slot]
-}
-draftSession.activate()
+draftSession.restore(() =>
+  restoreCalculatorContext<ClassDSessionDraft>({
+    calculatorId: CALCULATOR_ID,
+    draftKey: CALCULATOR_ID,
+    restoreSnapshot(initialSnapshot) {
+      const cond = initialSnapshot.conditions as {
+        topology?: ClassDTopology
+        design?: typeof design
+        loads?: string[]
+      }
+      if (cond.topology) topology.value = cond.topology
+      if (cond.design) Object.assign(design, cond.design)
+      if (Array.isArray(cond.loads)) loads.value = [...cond.loads]
+      Object.assign(parts, initialSnapshot.parts)
+      clearAllBindings()
+      Object.assign(boundParts, initialSnapshot.boundParts)
+      const ui = initialSnapshot.ui as
+        | { decoupledNotes?: ClassDSessionDraft['decoupledNotes'] }
+        | undefined
+      Object.assign(decoupledNotes, ui?.decoupledNotes)
+    },
+    restoreDraft(sessionDraft) {
+      topology.value = sessionDraft.topology
+      Object.assign(design, sessionDraft.design)
+      Object.assign(parts, sessionDraft.parts)
+      loads.value = [...sessionDraft.loads]
+      clearAllBindings()
+      Object.assign(boundParts, sessionDraft.boundParts)
+      Object.assign(decoupledNotes, sessionDraft.decoupledNotes)
+    },
+    applyReturn(initialReturned) {
+      const slot = initialReturned.slotKey
+      if (slot !== 'l' && slot !== 'cbtl' && slot !== 'cg') return
+      if (slot === 'l' && initialReturned.patch.inductanceH !== undefined) {
+        parts.l = String(Number((initialReturned.patch.inductanceH / 1e-6).toPrecision(5)))
+      } else if (
+        (slot === 'cbtl' || slot === 'cg') &&
+        initialReturned.patch.capacitanceF !== undefined
+      ) {
+        parts[slot] = String(Number((initialReturned.patch.capacitanceF / 1e-6).toPrecision(5)))
+      }
+      boundParts[slot] = initialReturned.binding
+      delete decoupledNotes[slot]
+    }
+  })
+)
 
 function response(load: number) {
   return classDResponse(

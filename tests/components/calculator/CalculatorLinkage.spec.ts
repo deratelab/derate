@@ -12,7 +12,11 @@ import ClassDFilterDesigner from '@/features/calculator/ClassDFilterDesigner.vue
 import ResistorNetworkCalculator from '@/features/calculator/ResistorNetworkCalculator.vue'
 import RippleEstimator from '@/features/calculator/RippleEstimator.vue'
 import RcSnubberCalculator from '@/features/calculator/RcSnubberCalculator.vue'
-import { clearStagedCrossTopologyRipplePreset } from '@/features/calculator/converter-mode'
+import {
+  clearStagedCrossTopologyRipplePreset,
+  defaultRippleDraftForTopology,
+  stageCrossTopologyRipplePreset
+} from '@/features/calculator/converter-mode'
 import { clearCalculatorSessionDraft } from '@/features/calculator/calculator-session-draft'
 import CategorySelectionPanel from '@/views/tools/part-number/panels/CategorySelectionPanel.vue'
 import { PACKAGE_POWER_OPTIONS } from '@/domain/part-number/package-config'
@@ -59,7 +63,11 @@ function makePartialInductorDecision(dcrOhm?: number): BusinessDecision {
       series: 'swpa',
       seriesName: 'SWPA',
       specsSummary: '15uH Isat=4.5A',
-      specs: { inductanceH: 15e-6, saturationCurrentA: 4.5, ...(dcrOhm !== undefined ? { dcrOhm } : {}) },
+      specs: {
+        inductanceH: 15e-6,
+        saturationCurrentA: 4.5,
+        ...(dcrOhm !== undefined ? { dcrOhm } : {})
+      },
       archiveSha256: 'b'.repeat(64)
     }
   })
@@ -127,7 +135,7 @@ describe('计算器单位和预设草稿', () => {
     const error = vi.spyOn(ElMessage, 'error')
     await current.setValue('2.5e2')
     await clickPreset(ldo, 'save')
-    const key = Object.keys(localStorage).find(k => k.startsWith('calc-preset:'))!
+    const key = Object.keys(localStorage).find((k) => k.startsWith('calc-preset:'))!
     const saved = localStorage.getItem(key)!
     expect(JSON.parse(saved).values.iout).toBe(250)
     await current.setValue('1e-')
@@ -171,7 +179,9 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     expect(buck2.get<HTMLInputElement>('input[data-field="isat"]').element.value).toBe('4.5')
     expect(buck2.get<HTMLInputElement>('input[data-field="dcr"]').element.value).toBe('0.12')
     expect(buck2.get('[data-testid="bound-part-mpn-l"]').text()).toBe('SWPA5040S150MT')
-    expect(buck2.get('[data-testid="bound-part-trust-l"]').attributes('data-trust')).toBe('catalog-verified')
+    expect(buck2.get('[data-testid="bound-part-trust-l"]').attributes('data-trust')).toBe(
+      'catalog-verified'
+    )
     expect(buck2.get('[data-testid="bound-part-missing-l"]').text()).toContain('DCR')
 
     // 手动修改 Isat 后立即脱钩
@@ -180,24 +190,27 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     expect(buck2.get('[data-testid="bound-part-decoupled-l"]').text()).toContain('解除')
   })
 
-  it.each([BuckCalculator, BoostCalculator])('preserves explicit zero DCR with bilingual warning on converter return', async (calculator) => {
-    const before = setup(calculator)
-    await before.get('[data-part="l"]').trigger('click')
-    await before.get<HTMLInputElement>('input[data-field="dcr"]').setValue('0.12')
-    await before.get('[data-testid="converter-link-l"]').trigger('click')
-    await flushPromises()
-    before.unmount()
-    await commitCandidateBackToCalculator(makePartialInductorDecision(0))
-    const after = setup(calculator)
-    await nextTick()
-    expect(after.get<HTMLInputElement>('input[data-field="dcr"]').element.value).toBe('0')
-    const warning = after.get('[data-testid="bound-part-dcr-warning-l"]')
-    expect(warning.text()).toContain('当前按零直流电阻计算绕组直流损耗')
-    setLocale('en-US')
-    document.documentElement.classList.add('dark')
-    await nextTick()
-    expect(warning.text()).toContain('Winding DC loss is calculated with zero DCR')
-  })
+  it.each([BuckCalculator, BoostCalculator])(
+    'preserves explicit zero DCR with bilingual warning on converter return',
+    async (calculator) => {
+      const before = setup(calculator)
+      await before.get('[data-part="l"]').trigger('click')
+      await before.get<HTMLInputElement>('input[data-field="dcr"]').setValue('0.12')
+      await before.get('[data-testid="converter-link-l"]').trigger('click')
+      await flushPromises()
+      before.unmount()
+      await commitCandidateBackToCalculator(makePartialInductorDecision(0))
+      const after = setup(calculator)
+      await nextTick()
+      expect(after.get<HTMLInputElement>('input[data-field="dcr"]').element.value).toBe('0')
+      const warning = after.get('[data-testid="bound-part-dcr-warning-l"]')
+      expect(warning.text()).toContain('当前按零直流电阻计算绕组直流损耗')
+      setLocale('en-US')
+      document.documentElement.classList.add('dark')
+      await nextTick()
+      expect(warning.text()).toContain('Winding DC loss is calculated with zero DCR')
+    }
+  )
 
   it('LDO 固定/可调双模式切换、Vfb 改值实时重算 E96 分压并合法归档功率档', async () => {
     const ldo = setup(LdoCalculator)
@@ -248,7 +261,7 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     const rn = setup(ResistorNetworkCalculator)
     const field = rn.get<HTMLInputElement>('[data-field="derating"]')
     await clickPreset(rn, 'save')
-    const key = Object.keys(localStorage).find(k => k.startsWith('calc-preset:'))!
+    const key = Object.keys(localStorage).find((k) => k.startsWith('calc-preset:'))!
     const original = localStorage.getItem(key)!
     expect(original).toBeTruthy()
     await field.setValue('0.5')
@@ -302,7 +315,8 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
       page.unmount()
       await commitCandidateBackToCalculator({
         fact: {
-          source: 'rule-generated', evidence: {},
+          source: 'rule-generated',
+          evidence: {},
           entry: { partNumber: slot, manufacturer: 'Test', category, specs, keywords: [] }
         }
       } as unknown as BusinessDecision)
@@ -353,43 +367,49 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     expect(page.find('[data-testid="ripple-link-l"]').exists()).toBe(true)
   })
 
-  it.each(['cancelled', 'rejected'])('跨拓扑预设导航失败后不在下次进入时覆盖草稿 (%s)', async (failure) => {
-    const boost = setup(RippleEstimator, { topology: 'boost' })
-    await boost.get('[data-field="numCaps"] input').setValue('3')
-    await clickPreset(boost, 'save')
-    expect(JSON.parse(localStorage.getItem('calc-preset:Tool_ripple-estimator')!).values.numCaps).toBe(3)
-    boost.unmount()
-    clearCalculatorSessionDraft()
-    const { createRouter, createMemoryHistory } = await vi.importActual<typeof import('vue-router')>('vue-router')
-    const router = createRouter({
-      history: createMemoryHistory(),
-      routes: [
-        { path: '/tools/circuit-calc/buck', component: BuckCalculator },
-        { path: '/tools/circuit-calc/boost', component: BoostCalculator }
-      ]
-    })
-    await router.push('/tools/circuit-calc/buck?mode=ripple')
-    const push = vi.spyOn(router, 'push')
-    const onError = vi.fn()
-    router.onError(onError)
-    router.beforeEach(() => {
-      if (failure === 'rejected') throw new Error('navigation failed')
-      return false
-    })
-    const buck = mount(RippleEstimator, {
-      global: { plugins: [ElementPlus, router] }
-    })
-    mounted.push(buck)
-    vi.spyOn(ElMessageBox, 'confirm').mockResolvedValueOnce('confirm' as never)
-    await clickPreset(buck, 'restore')
-    await flushPromises()
-    expect(push).toHaveBeenCalledWith('/tools/circuit-calc/boost?mode=ripple')
-    expect(onError).toHaveBeenCalledTimes(failure === 'rejected' ? 1 : 0)
-    expect(buck.get<HTMLInputElement>('[data-field="numCaps"] input').element.value).toBe('1')
-    const later = setup(RippleEstimator, { topology: 'boost' })
-    await flushPromises()
-    expect(later.get<HTMLInputElement>('[data-field="numCaps"] input').element.value).toBe('1')
-  })
+  it.each(['cancelled', 'rejected'])(
+    '跨拓扑预设导航失败后不在下次进入时覆盖草稿 (%s)',
+    async (failure) => {
+      const boost = setup(RippleEstimator, { topology: 'boost' })
+      await boost.get('[data-field="numCaps"] input').setValue('3')
+      await clickPreset(boost, 'save')
+      expect(
+        JSON.parse(localStorage.getItem('calc-preset:Tool_ripple-estimator')!).values.numCaps
+      ).toBe(3)
+      boost.unmount()
+      clearCalculatorSessionDraft()
+      const { createRouter, createMemoryHistory } =
+        await vi.importActual<typeof import('vue-router')>('vue-router')
+      const router = createRouter({
+        history: createMemoryHistory(),
+        routes: [
+          { path: '/tools/circuit-calc/buck', component: BuckCalculator },
+          { path: '/tools/circuit-calc/boost', component: BoostCalculator }
+        ]
+      })
+      await router.push('/tools/circuit-calc/buck?mode=ripple')
+      const push = vi.spyOn(router, 'push')
+      const onError = vi.fn()
+      router.onError(onError)
+      router.beforeEach(() => {
+        if (failure === 'rejected') throw new Error('navigation failed')
+        return false
+      })
+      const buck = mount(RippleEstimator, {
+        global: { plugins: [ElementPlus, router] }
+      })
+      mounted.push(buck)
+      vi.spyOn(ElMessageBox, 'confirm').mockResolvedValueOnce('confirm' as never)
+      await clickPreset(buck, 'restore')
+      await flushPromises()
+      expect(push).toHaveBeenCalledWith('/tools/circuit-calc/boost?mode=ripple')
+      expect(onError).toHaveBeenCalledTimes(failure === 'rejected' ? 1 : 0)
+      expect(buck.get<HTMLInputElement>('[data-field="numCaps"] input').element.value).toBe('1')
+      const later = setup(RippleEstimator, { topology: 'boost' })
+      await flushPromises()
+      expect(later.get<HTMLInputElement>('[data-field="numCaps"] input').element.value).toBe('1')
+    }
+  )
 
   it('Boost 快速纹波模式感知双向联动、预设命名空间隔离、四态草稿隔离与非法 mode 回退', async () => {
     // 1. 未知/重复/非法 mode 安全回退至设计计算
@@ -409,7 +429,9 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     await buckFallback.get('[data-testid="converter-open-ripple"]').trigger('click')
     await nextTick()
     expect(buckFallback.find('[data-testid="ripple-workbench-buck"]').exists()).toBe(true)
-    expect(buckFallback.get('[data-testid="converter-back-design"]').text()).toContain('返回 Buck 设计计算')
+    expect(buckFallback.get('[data-testid="converter-back-design"]').text()).toContain(
+      '返回 Buck 设计计算'
+    )
     await buckFallback.get<HTMLInputElement>('[data-field="vin"] input').setValue('15')
     await buckFallback.get('[data-testid="converter-back-design"]').trigger('click')
     await nextTick()
@@ -483,9 +505,15 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     const boostRipple2 = setup(BoostCalculator)
     await nextTick()
     expect(boostRipple2.get('[data-testid="bound-part-mpn-cout"]').text()).toBe('MLCC_BOOST_100U')
-    expect(boostRipple2.get<HTMLInputElement>('[data-field="numCaps"] input').element.value).toBe('2')
-    expect(boostRipple2.get<HTMLInputElement>('[data-field="cout"] input').element.value).toBe('100')
-    expect(boostRipple2.get<HTMLInputElement>('[data-field="esr"] input').element.value).toBe('0.008')
+    expect(boostRipple2.get<HTMLInputElement>('[data-field="numCaps"] input').element.value).toBe(
+      '2'
+    )
+    expect(boostRipple2.get<HTMLInputElement>('[data-field="cout"] input').element.value).toBe(
+      '100'
+    )
+    expect(boostRipple2.get<HTMLInputElement>('[data-field="esr"] input').element.value).toBe(
+      '0.008'
+    )
     boostRipple2.unmount()
 
     // 4. 跨拓扑恢复旧纹波预设确认：取消保留当前输入，确认则切换至 Boost 快速纹波并原子恢复
@@ -513,7 +541,9 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     routeState.query = { mode: 'ripple' }
     const boostRestored = setup(BoostCalculator)
     await flushPromises()
-    expect(boostRestored.get<HTMLInputElement>('[data-field="numCaps"] input').element.value).toBe('2')
+    expect(boostRestored.get<HTMLInputElement>('[data-field="numCaps"] input').element.value).toBe(
+      '2'
+    )
     expect(boostRestored.get<HTMLInputElement>('[data-field="esr"] input').element.value).toBe('0')
     expect(boostRestored.get('[data-testid="ripple-effective-summary"]').text()).toContain('94uF')
   })
@@ -587,10 +617,14 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
 
   it('LDO 外围槽位布局按固定双列 / 可调 2×2 对齐，并统一槽位与集中操作区「去选型」文案与无障碍名', async () => {
     const ldo = setup(LdoCalculator)
-    expect(ldo.get('[data-testid="ldo-layer-conditions"]').text()).not.toContain('输入/输出与环境条件')
+    expect(ldo.get('[data-testid="ldo-layer-conditions"]').text()).not.toContain(
+      '输入/输出与环境条件'
+    )
     expect(ldo.get('[data-testid="ldo-slots-grid"]').attributes('data-layout')).toBe('two-by-two')
     expect(ldo.get('[data-testid="ldo-link-cin"]').text()).toBe('去选型')
-    expect(ldo.get('[data-testid="ldo-link-cin"]').attributes('aria-label')).toBe('输入电容 Cin 去选型')
+    expect(ldo.get('[data-testid="ldo-link-cin"]').attributes('aria-label')).toBe(
+      '输入电容 Cin 去选型'
+    )
     await ldo.get('[data-testid="ldo-mode-fixed"]').trigger('click')
     expect(ldo.get('[data-testid="ldo-slots-grid"]').attributes('data-layout')).toBe('two-column')
 
@@ -600,7 +634,9 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     expect(quickL.attributes('aria-label')).toBe('电感 L 去选型')
     await buck.get('[data-part="l"]').trigger('click')
     expect(buck.get('[data-testid="converter-link-l"]').text()).toBe('去选型')
-    expect(buck.get('[data-testid="converter-link-l"]').attributes('aria-label')).toBe('电感 L 去选型')
+    expect(buck.get('[data-testid="converter-link-l"]').attributes('aria-label')).toBe(
+      '电感 L 去选型'
+    )
 
     const lc = setup(LcFilterCalculator)
     expect(lc.get('.lc-linkage .lc-linkage-title').text()).toBe('外围元件联动选型')
@@ -707,4 +743,447 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
     const ldo2 = setup(LdoCalculator)
     expect(ldo2.get<HTMLInputElement>('input[data-field="vin"]').element.value).toBe('9')
   })
+})
+
+describe('raw calculator session restoration', () => {
+  it.each([
+    [
+      'Buck design',
+      BuckCalculator,
+      {},
+      'input[data-field="vin"]',
+      '[data-testid="converter-validity-error"]'
+    ],
+    [
+      'Boost design',
+      BoostCalculator,
+      {},
+      'input[data-field="vinMin"]',
+      '[data-testid="converter-validity-error"]'
+    ],
+    [
+      'Buck ripple',
+      RippleEstimator,
+      { topology: 'buck' },
+      '[data-field="vin"] input',
+      '[data-testid="calculator-validity-error"]'
+    ],
+    [
+      'Boost ripple',
+      RippleEstimator,
+      { topology: 'boost' },
+      '[data-field="vin"] input',
+      '[data-testid="calculator-validity-error"]'
+    ],
+    [
+      'LC',
+      LcFilterCalculator,
+      {},
+      '[data-field="l"] input',
+      '[data-testid="calculator-validity-error"]'
+    ],
+    [
+      'RC',
+      RcSnubberCalculator,
+      {},
+      '[data-field="fr"] input',
+      '[data-testid="calculator-validity-error"]'
+    ],
+    [
+      'LDO',
+      LdoCalculator,
+      {},
+      'input[data-field="iout"]',
+      '[data-testid="calculator-validity-error"]'
+    ],
+    [
+      'resistor network',
+      ResistorNetworkCalculator,
+      {},
+      'input[data-field="vin"]',
+      '[data-testid="calculator-validity-error"]'
+    ],
+    ['Class D', ClassDFilterDesigner, {}, 'input[aria-label="设计负载"]', '[role="alert"].error']
+  ] as const)(
+    'preserves the raw unfinished draft after remount and loses it only on session reset (%s)',
+    async (_name, component, props, selector, error) => {
+      const first = setup(component, props)
+      const original = first.get<HTMLInputElement>(selector).element.value
+      await first.get<HTMLInputElement>(selector).setValue('1e')
+      await flushPromises()
+      expect(first.find(error).exists()).toBe(true)
+      first.unmount()
+      const reopened = setup(component, props)
+      await flushPromises()
+      expect(reopened.get<HTMLInputElement>(selector).element.value).toBe('1e')
+      expect(reopened.find(error).exists()).toBe(true)
+      expect(Object.keys(localStorage).filter((k) => k.startsWith('calc-preset:'))).toEqual([])
+      reopened.unmount()
+      clearCalculatorSessionDraft()
+      const fresh = setup(component, props)
+      await flushPromises()
+      expect(fresh.get<HTMLInputElement>(selector).element.value).toBe(original)
+      expect(fresh.find(error).exists()).toBe(false)
+    }
+  )
+
+  it.each([
+    ['LC', LcFilterCalculator, {}, 'c', '0.1000', 'lc-link-l'],
+    ['RC', RcSnubberCalculator, {}, 'fr', '50.00', 'snubber-link-rs'],
+    ['Buck ripple', RippleEstimator, { topology: 'buck' }, 'vin', '19.00', 'ripple-link-l'],
+    ['Boost ripple', RippleEstimator, { topology: 'boost' }, 'vin', '5.00', 'ripple-link-l']
+  ] as const)(
+    'keeps untouched numeric spelling on a real single-slot round trip (%s)',
+    async (name, component, props, key, raw, button) => {
+      const before = setup(component, props)
+      await before.get<HTMLInputElement>(`[data-field="${key}"] input`).setValue(raw)
+      await flushPromises()
+      await before.get(`[data-testid="${button}"]`).trigger('click')
+      await flushPromises()
+      expect(getActiveCalculatorLinkage()).not.toBeNull()
+      before.unmount()
+      const decision =
+        name === 'RC'
+          ? ({
+              fact: {
+                source: 'rule-generated',
+                evidence: {},
+                entry: {
+                  partNumber: 'R-22',
+                  manufacturer: 'Test',
+                  category: 'resistor',
+                  specs: { resistance: '22Ω' },
+                  keywords: []
+                }
+              }
+            } as unknown as BusinessDecision)
+          : makePartialInductorDecision()
+      await commitCandidateBackToCalculator(decision)
+      const restored = setup(component, props)
+      await flushPromises()
+      expect(restored.get<HTMLInputElement>(`[data-field="${key}"] input`).element.value).toBe(raw)
+      if (name === 'RC')
+        expect(restored.get('[data-testid="bound-part-rs"]').text()).toContain('R-22')
+      else expect(restored.get<HTMLInputElement>('[data-field="l"] input').element.value).toBe('15')
+      restored.unmount()
+      const once = setup(component, props)
+      await flushPromises()
+      expect(once.get<HTMLInputElement>(`[data-field="${key}"] input`).element.value).toBe(raw)
+    }
+  )
+  it('retains an inactive unfinished LC input when returning only the capacitor slot', async () => {
+    const before = setup(LcFilterCalculator)
+    await before.get<HTMLInputElement>('[data-field="l"] input').setValue('1e')
+    before
+      .get('[data-field="mode"]')
+      .findComponent({ name: 'ElSelect' })
+      .vm.$emit('change', 'calc-l')
+    await flushPromises()
+    expect(before.find('[data-field="l"] input').exists()).toBe(false)
+    await before.get('[data-testid="lc-link-c"]').trigger('click')
+    expect(getActiveCalculatorLinkage()?.slotKey).toBe('c')
+    before.unmount()
+    await commitCandidateBackToCalculator({
+      fact: {
+        source: 'rule-generated',
+        evidence: {},
+        entry: {
+          partNumber: 'C-200',
+          manufacturer: 'Test',
+          category: 'mlcc',
+          specs: { capacitance: '200nF' },
+          keywords: []
+        }
+      }
+    } as unknown as BusinessDecision)
+    const restored = setup(LcFilterCalculator)
+    await flushPromises()
+    expect(restored.get<HTMLInputElement>('[data-field="c"] input').element.value).toBe('200')
+    restored
+      .get('[data-field="mode"]')
+      .findComponent({ name: 'ElSelect' })
+      .vm.$emit('change', 'calc-fc')
+    await flushPromises()
+    expect(restored.get<HTMLInputElement>('[data-field="l"] input').element.value).toBe('1e')
+    expect(restored.find('[data-testid="calculator-validity-error"]').exists()).toBe(true)
+  })
+})
+
+function draftReturnDecision(
+  category: 'resistor' | 'mlcc' | 'inductor',
+  capacitance = '22uF'
+): BusinessDecision {
+  if (category === 'inductor') return makePartialInductorDecision()
+  return {
+    fact: {
+      source: 'rule-generated',
+      evidence: {},
+      entry: {
+        partNumber: category === 'mlcc' ? 'CAP-SYNTHETIC' : 'RES-SYNTHETIC',
+        manufacturer: 'Test',
+        category,
+        specs:
+          category === 'mlcc'
+            ? { capacitance, voltage: '50V' }
+            : { resistance: '10kΩ', tolerance: '±1%' },
+        keywords: []
+      }
+    }
+  } as unknown as BusinessDecision
+}
+describe('slot-local binding restoration', () => {
+  it.each([
+    [
+      'Buck',
+      BuckCalculator,
+      {},
+      'converter-quick-link-l',
+      'l',
+      'inductor',
+      'input[data-field="l"]',
+      '16.00',
+      'converter-quick-link-cout',
+      'mlcc',
+      '22uF'
+    ],
+    [
+      'Boost',
+      BoostCalculator,
+      {},
+      'converter-quick-link-l',
+      'l',
+      'inductor',
+      'input[data-field="l"]',
+      '16.00',
+      'converter-quick-link-cout',
+      'mlcc',
+      '22uF'
+    ],
+    [
+      'Buck ripple',
+      RippleEstimator,
+      { topology: 'buck' },
+      'ripple-link-l',
+      'l',
+      'inductor',
+      '[data-field="l"] input',
+      '16.00',
+      'ripple-link-cout',
+      'mlcc',
+      '22uF'
+    ],
+    [
+      'Boost ripple',
+      RippleEstimator,
+      { topology: 'boost' },
+      'ripple-link-l',
+      'l',
+      'inductor',
+      '[data-field="l"] input',
+      '16.00',
+      'ripple-link-cout',
+      'mlcc',
+      '22uF'
+    ],
+    [
+      'LC',
+      LcFilterCalculator,
+      {},
+      'lc-link-l',
+      'l',
+      'inductor',
+      '[data-field="l"] input',
+      '16.00',
+      'lc-link-c',
+      'mlcc',
+      '0.1uF'
+    ],
+    [
+      'RC',
+      RcSnubberCalculator,
+      {},
+      'snubber-link-rs',
+      'rs',
+      'resistor',
+      '[data-field="fr"] input',
+      '60.00',
+      'snubber-link-cs',
+      'mlcc',
+      '330pF'
+    ],
+    [
+      'LDO',
+      LdoCalculator,
+      {},
+      'ldo-link-cin',
+      'cin',
+      'mlcc',
+      'input[data-field="cin"]',
+      '16.00',
+      'ldo-link-cout',
+      'mlcc',
+      '22uF'
+    ],
+    [
+      'resistor network',
+      ResistorNetworkCalculator,
+      {},
+      'rn-link-r1',
+      'r1',
+      'resistor',
+      'input[data-field="r1"]',
+      '16.00',
+      'rn-link-r2',
+      'resistor',
+      ''
+    ],
+    [
+      'Class D',
+      ClassDFilterDesigner,
+      {},
+      'classd-link-l',
+      'l',
+      'inductor',
+      'input[aria-label="实际电感"]',
+      '16.00',
+      'classd-link-cbtl',
+      'mlcc',
+      '0.1uF'
+    ]
+  ] as const)(
+    'preserves an unrelated decoupling note on a second real handoff (%s)',
+    async (
+      _name,
+      tool,
+      props,
+      first,
+      slot,
+      category,
+      field,
+      value,
+      second,
+      nextCategory,
+      capacitance
+    ) => {
+      let page = setup(tool, props)
+      await page.get(`[data-testid="${first}"]`).trigger('click')
+      await flushPromises()
+      expect(getActiveCalculatorLinkage()?.slotKey).toBe(slot)
+      page.unmount()
+      await commitCandidateBackToCalculator(draftReturnDecision(category))
+      page = setup(tool, props)
+      await flushPromises()
+      expect(page.find(`[data-testid="bound-part-mpn-${slot}"]`).exists()).toBe(true)
+      await page.get<HTMLInputElement>(field).setValue(value)
+      await flushPromises()
+      const note = page.get(`[data-testid="bound-part-decoupled-${slot}"]`).text()
+      expect(note).not.toBe('')
+      await page.get(`[data-testid="${second}"]`).trigger('click')
+      await flushPromises()
+      const returnedSlot = getActiveCalculatorLinkage()?.slotKey
+      expect(returnedSlot).toBeTruthy()
+      expect(returnedSlot).not.toBe(slot)
+      page.unmount()
+      await commitCandidateBackToCalculator(draftReturnDecision(nextCategory, capacitance))
+      page = setup(tool, props)
+      await flushPromises()
+      expect(page.find(`[data-testid="bound-part-mpn-${returnedSlot}"]`).exists()).toBe(true)
+      if (_name === 'Buck' || _name === 'Boost')
+        await page.get(`[data-part="${slot}"]`).trigger('click')
+      expect(page.get(`[data-testid="bound-part-decoupled-${slot}"]`).text()).toBe(note)
+      expect(page.get<HTMLInputElement>(field).element.value).toBe(value)
+    }
+  )
+
+  it('consumes a matching return only once when kept-alive ripple is reactivated', async () => {
+    routeState.query = { mode: 'ripple' }
+    const page = setup(BuckCalculator)
+    await page.get<HTMLInputElement>('[data-field="vin"] input').setValue('19.00')
+    await page.get('[data-testid="ripple-link-l"]').trigger('click')
+    await flushPromises()
+    await page.get('[data-testid="converter-back-design"]').trigger('click')
+    await flushPromises()
+    await commitCandidateBackToCalculator(makePartialInductorDecision())
+    await page.get('[data-testid="converter-open-ripple"]').trigger('click')
+    await flushPromises()
+    expect(page.get<HTMLInputElement>('[data-field="l"] input').element.value).toBe('15')
+    expect(page.get<HTMLInputElement>('[data-field="vin"] input').element.value).toBe('19.00')
+    await page.get<HTMLInputElement>('[data-field="l"] input').setValue('17.00')
+    await page.get('[data-testid="converter-back-design"]').trigger('click')
+    await page.get('[data-testid="converter-open-ripple"]').trigger('click')
+    await flushPromises()
+    expect(page.get<HTMLInputElement>('[data-field="l"] input').element.value).toBe('17.00')
+    expect(page.find('[data-testid="bound-part-decoupled-l"]').exists()).toBe(true)
+  })
+})
+
+it('isolates a live topology prop switch and preserves both original numeric drafts', async () => {
+  const page = mount(RippleEstimator, {
+    attachTo: document.body,
+    props: { topology: 'buck' },
+    global: { plugins: [ElementPlus] }
+  })
+  mounted.push(page)
+  await page.get<HTMLInputElement>('[data-field="vin"] input').setValue('1e')
+  await page.setProps({ topology: 'boost' })
+  await flushPromises()
+  expect(page.get<HTMLInputElement>('[data-field="vin"] input').element.value).toBe('5')
+  await page.get<HTMLInputElement>('[data-field="vin"] input').setValue('6.00')
+  await page.setProps({ topology: 'buck' })
+  await flushPromises()
+  expect(page.get<HTMLInputElement>('[data-field="vin"] input').element.value).toBe('1e')
+  expect(page.find('[data-testid="calculator-validity-error"]').exists()).toBe(true)
+  await page.setProps({ topology: 'boost' })
+  await flushPromises()
+  expect(page.get<HTMLInputElement>('[data-field="vin"] input').element.value).toBe('6.00')
+  expect(page.find('[data-testid="calculator-validity-error"]').exists()).toBe(false)
+})
+
+it('an explicit staged ripple preset supersedes the matching prior snapshot and selection return exactly once', async () => {
+  const before = setup(RippleEstimator, { topology: 'boost' })
+  await before.get('[data-testid="ripple-link-l"]').trigger('click')
+  await flushPromises()
+  before.unmount()
+  await commitCandidateBackToCalculator(makePartialInductorDecision())
+  const preset = defaultRippleDraftForTopology('boost')
+  preset.values.numCaps = 3
+  preset.values.l = 22
+  stageCrossTopologyRipplePreset('boost', preset)
+  const restored = setup(RippleEstimator, { topology: 'boost' })
+  await flushPromises()
+  expect(restored.get<HTMLInputElement>('[data-field="l"] input').element.value).toBe('22')
+  expect(restored.get<HTMLInputElement>('[data-field="numCaps"] input').element.value).toBe('3')
+  expect(restored.find('[data-testid="bound-part-mpn-l"]').exists()).toBe(false)
+  restored.unmount()
+  const again = setup(RippleEstimator, { topology: 'boost' })
+  await flushPromises()
+  expect(again.get<HTMLInputElement>('[data-field="l"] input').element.value).toBe('22')
+  expect(again.find('[data-testid="bound-part-mpn-l"]').exists()).toBe(false)
+})
+
+it('a finite but unrepresentable RC return fails verification without losing raw input or replaying the rejected binding', async () => {
+  const warning = vi.spyOn(ElMessage, 'error')
+  const before = setup(RcSnubberCalculator)
+  await before.get<HTMLInputElement>('[data-field="fr"] input').setValue('50.00')
+  await before.get('[data-testid="snubber-link-rs"]').trigger('click')
+  await flushPromises()
+  before.unmount()
+  const { fact } = catalogFactFixture('resistor', 0, {
+    overrides: {
+      mpn: 'R-EXTREME',
+      specs: { resistanceOhm: 1e308, tolerancePercent: 1, ratedPowerW: 0.1 }
+    }
+  })
+  const result = await commitCandidateBackToCalculator({ fact } as BusinessDecision)
+  expect(result?.patch.resistanceOhm).toBe(1e308)
+  const restored = setup(RcSnubberCalculator)
+  await flushPromises()
+  expect(warning).toHaveBeenCalledWith(expect.stringContaining('未绑定该候选'))
+  expect(restored.get<HTMLInputElement>('[data-field="fr"] input').element.value).toBe('50.00')
+  expect(restored.find('[data-testid="bound-part-mpn-rs"]').exists()).toBe(false)
+  restored.unmount()
+  const again = setup(RcSnubberCalculator)
+  await flushPromises()
+  expect(again.find('[data-testid="bound-part-mpn-rs"]').exists()).toBe(false)
+  expect(warning).toHaveBeenCalledTimes(1)
 })
