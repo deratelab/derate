@@ -227,7 +227,7 @@ it('isolates embedded reference provenance, not an MPN prefix, from ordinary gro
 it('preserves five fulfilled explicit requirements and an independent recorded 0.89 specification score', () => {
   const score = active.comparison.specMatch!
   const met = score.breakdown.find(item=>item.status==='met')!
-  const breakdown = ['value','package','tolerance','power','voltage'].map(field=>({
+  const breakdown = (['value','package','tolerance','power','voltage'] as const).map(field=>({
     ...met, field, requested:true, explicitlySubmitted:true, status:'met' as const, relation:'equal' as const
   }))
   const snapshot = {...active,comparison:{...active.comparison,specMatch:{...score,score:0.89,breakdown}}}

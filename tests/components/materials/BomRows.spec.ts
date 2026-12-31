@@ -146,8 +146,9 @@ it('distinguishes chosen candidate identity objects, current fallback and stale 
   })
   try {
     await flushPromises()
-    const target = w.get('.bom-target-select-wrap').getComponent({ name: 'ElSelect' })
-    expect(target.exists()).toBe(true)
+    const targetWrap = w.get('.bom-target-select-wrap')
+    expect(targetWrap.findComponent({ name: 'ElSelect' }).exists()).toBe(true)
+    const target = targetWrap.getComponent({ name: 'ElSelect' })
     expect(
       target.findAllComponents({ name: 'ElOption' }).map((option) => option.props('value'))
     ).toEqual([

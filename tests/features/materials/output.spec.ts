@@ -417,12 +417,22 @@ it('preserves structured CSV/XLSX source cells in raw export when Description co
       ...baseRow.selection!,
       fact: {
         ...baseRow.selection!.fact,
-        source: 'manual' as const,
+        source: 'manual-unverified' as const,
         entry: {
           ...baseRow.selection!.fact.entry,
           partNumber: 'CUSTOM-UNPARSED-001',
           description: '',
           specs: {}
+        },
+        evidence: {
+          kind: 'manual-input',
+          original: {
+            kind: 'manual',
+            partNumber: 'CUSTOM-UNPARSED-001',
+            manufacturer: baseRow.selection!.fact.entry.manufacturer,
+            category: baseRow.selection!.fact.entry.category
+          },
+          skuVerified: false
         }
       }
     }
