@@ -51,6 +51,22 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
   const importFrame = await structuredWorkbookFrame()
   const receipt = { ...browserIdentity(browser), cases: [] }
   const diagnostics = []
+  const waitForExactText = async (locator, expected, label) => {
+    try {
+      await locator
+        .filter({
+          hasText: new RegExp('^' + expected.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$')
+        })
+        .waitFor({ timeout: ACTION_TIMEOUT_MS })
+    } catch (error) {
+      const actual = await locator.innerText().catch(() => '<unavailable>')
+      throw new Error(
+        label + ': expected ' + JSON.stringify(expected) + ', actual ' + JSON.stringify(actual),
+        { cause: error }
+      )
+    }
+    assert.equal(await locator.innerText(), expected, label)
+  }
   try {
     await page.setViewportSize({ width: 1440, height: 1000 })
     page.on('pageerror', (error) => diagnostics.push(error.message))
@@ -355,7 +371,11 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     })
     assert.equal(explicitSource.source.input.input.text, 'CL10B104KB8NNNC')
     assert.equal(explicitSource.selection, null, 'review-required source PN must not be applied automatically')
-    assert.equal(await bomRows.nth(1).locator('.bom-status').innerText(), '需人工核对')
+    await waitForExactText(
+      bomRows.nth(1).locator('.bom-status'),
+      '需人工核对',
+      'row 2 review-required BOM status'
+    )
     assert.equal(await bomRows.nth(1).locator('[data-testid^="bom-clear-target-"]').count(), 0)
     progress('bom-rows-ready')
     assert((await bomRows.nth(5).innerText()).includes('0603'))
@@ -738,7 +758,11 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     for (const index of [1, 2, 4, 5, 6, 7, 8, 9, 10])
       assert.equal(initialImportedSelections[index], null, 'row ' + index + ' must remain unselected')
     for (const index of [1, 5, 9, 10])
-      assert.equal(await imported(index).locator('.bom-status').innerText(), '需人工核对')
+      await waitForExactText(
+        imported(index).locator('.bom-status'),
+        '需人工核对',
+        'imported row ' + index + ' review-required status'
+      )
     const conflict = await page.evaluate(async () => {
       const { getMaterialService } = await import('/src/features/materials/application-service.ts')
       const service = getMaterialService()
@@ -824,7 +848,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
         if (failure === 'blocked-run') {
           // A completed-but-blocked run is different from an unloaded pool.
           await bom.getByRole('status').filter({ hasText: '该行判定受阻，请查看诊断' }).waitFor()
-          assert.equal(await row.locator('.bom-status').innerText(), '判定受阻')
+          await waitForExactText(row.locator('.bom-status'), '判定受阻', 'blocked BOM row status')
           assert.equal(await bom.locator('.bom-error').count(), 0)
         } else {
           await bom.getByRole('alert').filter({

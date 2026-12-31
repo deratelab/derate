@@ -40,6 +40,46 @@ test('material diagnostics: multilingual long MPN, zero DCR, package hints', asy
     await page.waitForFunction(()=>window.__wbReady===true, { timeout: 90000 }).catch(async err=>{console.error((await page.locator('body').innerText()).slice(0,1200));throw err})
     const smart=page.getByTestId('material-view-smart')
     await smart.getByTestId('smart-intent-fuzzy').click()
+    const fuzzyRunId=async category=>page.evaluate(async value=>{
+      const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+      const {materialSessionView}=await import('/src/views/tools/part-number/sessionView.ts')
+      return materialSessionView(getMaterialService().workspace).categoryRuns[value].fuzzy?.view.id??null
+    },category)
+    const waitForFuzzyRun=async (category,text,previousRunId,entry)=>{
+      try{
+        await page.waitForFunction(async ({category,text,previousRunId})=>{
+          const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+          const {materialSessionView}=await import('/src/views/tools/part-number/sessionView.ts')
+          const view=materialSessionView(getMaterialService().workspace)
+          const run=view.categoryRuns[category].fuzzy
+          return view.activeActions.value===0 && view.smartMode.fuzzyCategory===category &&
+            view.categorySubmitted[category].fuzzy===text && Boolean(run) && run.view.id!==previousRunId
+        },{category,text,previousRunId},{timeout:90000})
+      }catch(error){
+        const state=await page.evaluate(async({category})=>{
+          const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+          const {materialSessionView}=await import('/src/views/tools/part-number/sessionView.ts')
+          const view=materialSessionView(getMaterialService().workspace)
+          return {
+            activeActions:view.activeActions.value,
+            fuzzyCategory:view.smartMode.fuzzyCategory,
+            submitted:view.categorySubmitted[category]?.fuzzy??null,
+            runId:view.categoryRuns[category].fuzzy?.view.id??null,
+            error:view.categoryErrors[category]?.fuzzy??''
+          }
+        },{category}).catch(reason=>({readError:String(reason)}))
+        throw new Error(entry+' '+category+' run did not publish: '+JSON.stringify({text,previousRunId,state}),{cause:error})
+      }
+    }
+    const waitForExactText=async (locator,expected,label)=>{
+      try{
+        await locator.filter({hasText:new RegExp('^'+expected.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$')}).waitFor({timeout:90000})
+      }catch(error){
+        const actual=await locator.innerText().catch(()=>'<unavailable>')
+        throw new Error(label+': expected '+JSON.stringify(expected)+', actual '+JSON.stringify(actual),{cause:error})
+      }
+      assert.equal(await locator.innerText(),expected,label)
+    }
     const results=[]
     for(const width of [1080,760]){
       await page.setViewportSize({width,height:750})
@@ -49,13 +89,21 @@ test('material diagnostics: multilingual long MPN, zero DCR, package hints', asy
         for(const theme of ['light','dark']){
           await page.evaluate(async value=>(await import('/src/composables/useDesktopTheme.ts')).setTheme(value),theme)
           await page.waitForFunction(value=>document.documentElement.classList.contains('dark')===(value==='dark'),theme)
+          const entry='material-diagnostics-'+width+'-'+language+'-'+theme
           const before=await page.evaluate(()=>({workerRuns:window.__probe.workerRuns,copied:window.__probe.copied.length,details:window.__probe.calls.filter(c=>c==='catalog_local_part').length}))
+          const previousInductorRun=await fuzzyRunId('inductor')
           await smart.getByTestId('smart-fuzzy-cat-inductor').click()
           const input=smart.getByRole('textbox').first()
           await input.fill('4.7uH 5030')
           await input.press('Control+Enter')
+          await waitForFuzzyRun('inductor','4.7uH 5030',previousInductorRun,entry)
           const example=smart.getByTestId('candidate-group-example')
           await example.waitFor()
+          try{
+            await smart.locator('[data-testid="candidate-group-example"][aria-expanded="false"]').waitFor({timeout:90000})
+          }catch(error){
+            throw new Error(entry+' example group did not reset: '+JSON.stringify({expanded:await example.getAttribute('aria-expanded').catch(()=>null)}),{cause:error})
+          }
           assert.equal(await example.getAttribute('aria-expanded'),'false')
           await example.click()
           const row=smart.locator('tbody tr').filter({hasText:record.mpn}).first()
@@ -101,12 +149,15 @@ test('material diagnostics: multilingual long MPN, zero DCR, package hints', asy
             await page.keyboard.press('Escape')
             await selected.waitFor({state:'hidden'})
           }
+          const previousMlccRun=await fuzzyRunId('mlcc')
           await smart.getByTestId('smart-fuzzy-cat-mlcc').click()
           const cap=smart.getByRole('textbox').first()
           await cap.fill('987.654nF')
           await cap.press('Control+Enter')
+          await waitForFuzzyRun('mlcc','987.654nF',previousMlccRun,entry)
           const hint=smart.getByTestId('mlcc-package-suggestion')
           await hint.waitFor()
+          await waitForExactText(hint,messages['mlcc-package-suggestion'],entry+' MLCC package suggestion')
           assert.equal(await hint.innerText(),messages['mlcc-package-suggestion'])
           assert.match(await hint.innerText(),/0201.*0402.*0603.*0805/)
           assert.equal(await cap.inputValue(),'987.654nF')
@@ -115,7 +166,7 @@ test('material diagnostics: multilingual long MPN, zero DCR, package hints', asy
           assert.equal(observed.copied.length,before.copied+(selectionCheck?2:1))
           assert.ok(observed.calls.includes('catalog_local_part'))
           assert.deepEqual(errors,[])
-          const result={entry:'material-diagnostics-'+width+'-'+language+'-'+theme,width,language,theme,wrap,badge,selectionCheck,workerRuns:observed.workerRuns-before.workerRuns,localDetailCalls:observed.calls.filter(c=>c==='catalog_local_part').length-before.details,warning:messages['dcr-zero-warning'],hint:messages['mlcc-package-suggestion']}
+          const result={entry,width,language,theme,wrap,badge,selectionCheck,workerRuns:observed.workerRuns-before.workerRuns,localDetailCalls:observed.calls.filter(c=>c==='catalog_local_part').length-before.details,warning:messages['dcr-zero-warning'],hint:messages['mlcc-package-suggestion']}
           results.push(result)
           console.log('PASS '+JSON.stringify(result))
         }
