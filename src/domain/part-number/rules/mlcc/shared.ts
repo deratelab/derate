@@ -52,16 +52,16 @@ export function parseCapacitanceCode(code: string): string {
   const c = code.toUpperCase().trim()
 
   if (c.includes('R')) {
-    const val = parseFloat(c.replace('R', '.'))
-    if (!Number.isNaN(val)) return formatCapacitance(val * 1e-12)
+    const decimal = c.replace('R', '.')
+    const val = Number(`${decimal}e-12`)
+    if (!Number.isNaN(val)) return formatCapacitance(val)
     return code
   }
 
   if (/^\d{3}$/.test(c)) {
     const mantissa = parseInt(c.slice(0, 2))
     const exponent = parseInt(c.slice(2))
-    const pF = mantissa * Math.pow(10, exponent)
-    return formatCapacitance(pF * 1e-12)
+    return formatCapacitance(Number(`${mantissa}e${exponent - 12}`))
   }
 
   return code

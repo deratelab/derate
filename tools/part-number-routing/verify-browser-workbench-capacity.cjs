@@ -227,7 +227,8 @@ async function main() {
               maxHeapBytes: performance.memory?.usedJSHeapSize ?? null,
               cancelledAt: null
             }
-            const jobsBefore = workspace.current.jobs.length
+            // Replacing pasted rows can retire the warm-up job in the same update.
+            const jobsBefore = new Set(workspace.current.jobs.map((job) => job.id))
             let active = true
             let lastFrame = measurement.start
             const watchFrame = (now) => {
@@ -258,7 +259,7 @@ async function main() {
             )
             const unsubscribe = workspace.subscribe(() => {
               const jobs = workspace.current.jobs
-              const job = jobs.length > jobsBefore ? jobs.at(-1) : undefined
+              const job = jobs.find((item) => !jobsBefore.has(item.id))
               if (measurement.first === null && Number(job?.summary.processed) > 0)
                 measurement.first = performance.now() - measurement.start
             })
@@ -339,7 +340,7 @@ async function main() {
               )
               importMs = performance.now() - importStarted
             }
-            const jobsBefore = workspace.current.jobs.length
+            const jobsBefore = new Set(workspace.current.jobs.map((job) => job.id))
             window.__capacityBegin({ budget, sampleTraffic, manualCancel })
             let result
             let error
@@ -357,7 +358,7 @@ async function main() {
                   let timer
                   const stop = workspace.subscribe(() => {
                     const jobs = workspace.current.jobs
-                    const last = jobs.length > jobsBefore ? jobs.at(-1) : undefined
+                    const last = jobs.find((job) => !jobsBefore.has(job.id))
                     if (!last || last.state === 'running') return
                     clearTimeout(timer)
                     stop()
@@ -403,7 +404,7 @@ async function main() {
               }
             }
             const active = workspace.current
-            const newest = active.jobs.length > jobsBefore ? active.jobs.at(-1) : null
+            const newest = active.jobs.find((job) => !jobsBefore.has(job.id))
             const rowSet = new Set(newest?.rowIds ?? [])
             const rows = active.rows.filter((row) => rowSet.has(row.id))
             const summary = result ?? newest?.summary ?? null
@@ -464,18 +465,63 @@ async function main() {
               const nextPage = view.querySelector('.el-pagination .btn-next')
               const previousPage = view.querySelector('.el-pagination .btn-prev')
               if (!nextPage || !previousPage) throw new Error('BOM pagination unavailable')
-              await waitFor(() => checkboxes().length === 100 && !checkboxes()[0].disabled)
+              await waitFor(() => checkboxes().length === 50 && !checkboxes()[0].disabled)
               checkboxes()[0].click()
+              nextPage.click()
+              await waitFor(() => checkboxes().length === 50 && !checkboxes()[0].checked)
               nextPage.click()
               await waitFor(() => checkboxes().length === 1 && !checkboxes()[0].disabled)
               checkboxes()[0].click()
               previousPage.click()
-              await waitFor(() => checkboxes().length === 100 && checkboxes()[0].checked)
+              await waitFor(() => checkboxes().length === 50 && !checkboxes()[0].checked)
+              previousPage.click()
+              await waitFor(() => checkboxes().length === 50 && checkboxes()[0].checked)
               const { materialSessionView } = await import('/src/views/tools/part-number/sessionView.ts')
               const selected = materialSessionView(workspace).bomDraft.selected
               if (selected.join(',') !== [rows[0].id, rows[100].id].join(','))
                 throw new Error('BOM cross-page selection changed physical row identity')
-              measurements.pagination = { pageSizes: [100, 1], retainedSelectedRows: selected.length }
+              measurements.pagination = { pageSizes: [50, 50, 1], retainedSelectedRows: selected.length }
+              const beforeGroup = workspace.current.rows.map(row => [row.id, row.selection?.fact.identity ?? null])
+              const related = view.querySelector('input[value="related"]')?.closest('label')
+              const physical = view.querySelector('input[value="rows"]')?.closest('label')
+              if (!related || !physical) throw new Error('BOM group review control unavailable')
+              const groupStart = performance.now()
+              related.click()
+              await waitFor(() => view.querySelector('.bom-review-groups button'))
+              const groups = [...view.querySelectorAll('.bom-review-groups > .el-button')]
+              groups[0].click()
+              await waitFor(() => view.querySelector('.bom-group-toolbar'))
+              const groupVisibleRows = checkboxes().length
+              const groupMs = performance.now() - groupStart
+              physical.click()
+              await waitFor(() => checkboxes().length === 50 && checkboxes()[0].checked)
+              if (JSON.stringify(workspace.current.rows.map(row => [row.id, row.selection?.fact.identity ?? null])) !== JSON.stringify(beforeGroup))
+                throw new Error('read-only group projection changed source/selection identity')
+              if (materialSessionView(workspace).bomDraft.selected.join(',') !== selected.join(','))
+                throw new Error('group projection changed checked identity')
+              measurements.groupReview = { visibleGroups: groups.length, visibleRows: groupVisibleRows, groupMs, sourceRows: beforeGroup.length, retainedSelectedRows: selected.length }
+              const searchInput = view.querySelector('[data-testid="bom-search"]')
+              if (searchInput) {
+                const filterStart = performance.now()
+                searchInput.value = '10k'
+                searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+                await waitFor(() => view.querySelector('[data-testid="bom-page-range"]'))
+                const filteredRange = view.querySelector('[data-testid="bom-page-range"]')?.textContent ?? ''
+                searchInput.value = ''
+                searchInput.dispatchEvent(new Event('input', { bubbles: true }))
+                await waitFor(() => checkboxes().length === 50)
+                measurements.filtering = { filterMs: performance.now() - filterStart, filteredRange }
+              }
+              const { businessSelectionOutput } = await import('/src/features/materials/selection-output.ts')
+              const initialExportMatrix = businessSelectionOutput(workspace.current)
+              if (initialExportMatrix.rows.length !== 0)
+                throw new Error('inline automatic BOM drafts should not enter selection export before adoption: ' + initialExportMatrix.rows.length)
+              const draftedIds = workspace.current.rows.filter((row) => row.selection).map((row) => row.id)
+              await application.adoptBomDrafts(draftedIds)
+              const exportMatrix = businessSelectionOutput(workspace.current)
+              if (exportMatrix.rows.length !== draftedIds.length)
+                throw new Error('full-set export row count mismatch: ' + exportMatrix.rows.length + ' vs ' + draftedIds.length)
+              measurements.exportCheck = { initialExportedRows: initialExportMatrix.rows.length, exportedRows: exportMatrix.rows.length, expectedRows: draftedIds.length }
             }
             await application.clear()
             return {

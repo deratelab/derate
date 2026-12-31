@@ -124,13 +124,9 @@ export function parseInductance(text: string): number {
   if (!text) return 0
   const m = text.match(/(\d+\.?\d*)\s*([μµu]H|mH|nH|H)/i)
   if (!m) return 0
-  const value = parseFloat(m[1])
-  // 统一 μ（U+03BC）与 µ（U+00B5）为 μ 再比较（同 parseCapacitance 的处理）
   const unit = m[2].toLowerCase().replace('µ', 'μ')
-  if (unit === 'mh') return value * 1e-3
-  if (unit === 'μh' || unit === 'uh') return value * 1e-6
-  if (unit === 'nh') return value * 1e-9
-  return value
+  const exponent = unit === 'mh' ? -3 : unit === 'μh' || unit === 'uh' ? -6 : unit === 'nh' ? -9 : 0
+  return Number(`${m[1]}e${exponent}`)
 }
 
 /** 解析 DCR 文本为 Ω（支持 mΩ/Ω，兼容「DCR：」前缀） */

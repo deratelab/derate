@@ -326,6 +326,12 @@ export function cctcTccPackingFor(
   return null
 }
 
+function pfStringToFarads(pf: string): number {
+  const match = /^(\d+(?:\.\d+)?)(?:[eE]([+-]?\d+))?$/.exec(pf.trim())
+  if (!match) return Number(pf) * 1e-12
+  return Number(`${match[1]}e${Number(match[2] ?? 0) - 12}`)
+}
+
 function factsForCell(
   block: CctcTccMatrixBlock,
   row: CctcTccMatrixRow,
@@ -344,7 +350,7 @@ function factsForCell(
     dielectric: block.dielectric,
     capacitanceCode: row.capacitanceCode,
     capacitancePf: row.capacitancePf,
-    capacitanceF: Number(row.capacitancePf) * 1e-12,
+    capacitanceF: pfStringToFarads(row.capacitancePf),
     voltageCode: cell.voltageCode,
     voltage: `${voltageV}V`,
     voltageV,

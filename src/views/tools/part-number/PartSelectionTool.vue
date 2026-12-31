@@ -15,6 +15,7 @@ import DisplaySettingsStatus from './panels/DisplaySettingsStatus.vue'
 import FeedbackDialog from '@/features/settings/FeedbackDialog.vue'
 import { usePartSelectionWorkspace } from './usePartSelectionWorkspace'
 defineOptions({ name: 'PartSelectionTool' })
+const resultExpanded = ref(false)
 const {
   feedbackVisible,
   feedbackTitle,
@@ -76,6 +77,15 @@ const {
   closeBomCandidates,
   autoBomRow,
   autoBomSelected,
+  adoptBomDraft,
+  adoptBomDrafts,
+  groupPreview,
+  groupProgress,
+  groupUndoAvailable,
+  previewBomGroup,
+  confirmBomGroup,
+  cancelBomGroup,
+  undoBomGroup,
   clearBomTarget,
   applyBomCandidate,
   manualApplyBom,
@@ -98,6 +108,7 @@ const {
   recommendationChanged,
   detailRow,
   detailOpen,
+  detailKey,
   detailWide,
   detailDrawerOpen,
   detailCatalog,
@@ -466,6 +477,9 @@ const detailPanelProps = computed(() => ({
             :active="mainMode === 'bom'"
             :eda-review-available="hasEdaRows"
             :rows="bomRows"
+            :group-preview="groupPreview"
+            :group-progress="groupProgress"
+            :group-undo-available="groupUndoAvailable"
             :candidate-run="bomCandidateRun"
             :candidate-row-id="bomCandidateRowId"
             :detail-open="bomDetail && detailOpen"
@@ -484,6 +498,12 @@ const detailPanelProps = computed(() => ({
             @run-row="runBomRow"
             @auto-row="autoBomRow"
             @auto-selected="autoBomSelected"
+            @adopt-draft="adoptBomDraft"
+            @adopt-selected="adoptBomDrafts"
+            @group-preview="previewBomGroup"
+            @group-confirm="confirmBomGroup"
+            @group-cancel="cancelBomGroup"
+            @group-undo="undoBomGroup"
             @open-candidates="openBomCandidates"
             @manual-apply="manualApplyBom"
             @clear-target="clearBomTarget"
@@ -499,7 +519,11 @@ const detailPanelProps = computed(() => ({
             "
           >
             <template #candidate-detail>
-              <CandidateDetails v-bind="detailPanelProps" @catalog-page="loadDetailCatalog" />
+              <CandidateDetails
+                :key="detailKey"
+                v-bind="detailPanelProps"
+                @catalog-page="loadDetailCatalog"
+              />
             </template>
           </BomMatchPanel>
         </section>
@@ -522,7 +546,11 @@ const detailPanelProps = computed(() => ({
           >
         </div>
         <div class="ps-details-body">
-          <CandidateDetails v-bind="detailPanelProps" @catalog-page="loadDetailCatalog" />
+          <CandidateDetails
+            :key="detailKey"
+            v-bind="detailPanelProps"
+            @catalog-page="loadDetailCatalog"
+          />
         </div>
       </aside>
     </div>
@@ -530,7 +558,7 @@ const detailPanelProps = computed(() => ({
     <el-drawer
       v-model="resultDrawerVisible"
       :title="t('materials.selection-results')"
-      size="92%"
+      :size="resultExpanded ? '100%' : '92%'"
       append-to-body
     >
       <p v-if="notice" class="ps-notice" role="status" data-testid="selection-output-notice">{{
@@ -550,6 +578,8 @@ const detailPanelProps = computed(() => ({
       <SelectionResultPanel
         :document="document"
         :visible-columns="resultColumnKeys"
+        :expanded="resultExpanded"
+        @toggle-expanded="resultExpanded = !resultExpanded"
         embedded
         @remove="removeSelection"
         @confirm="confirmSelection"
@@ -569,7 +599,11 @@ const detailPanelProps = computed(() => ({
       :before-close="onDetailDrawerBeforeClose"
       @update:model-value="onDetailDrawerChange"
     >
-      <CandidateDetails v-bind="detailPanelProps" @catalog-page="loadDetailCatalog" />
+      <CandidateDetails
+        :key="detailKey"
+        v-bind="detailPanelProps"
+        @catalog-page="loadDetailCatalog"
+      />
     </el-drawer>
 
     <BomImportDialog

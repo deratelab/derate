@@ -107,15 +107,36 @@ export function buildPartSummary(
 ): string {
   const byName = (name: string): string => parsed.params.find((p) => p.name === name)?.value || ''
   if (parsed.category === 'mlcc' && order === 'display') {
+    const sizeRaw = formatPackageSummary(byName('封装'))
+    const size = (sizeRaw.match(/^(01005|\d{4})(?=\s*\()/) || [])[1] || sizeRaw
     const dielectric = byName('介质')
     return [
-      byName('封装'),
-      byName('容值'),
+      size,
+      formatReactiveSummary(byName('容值')),
       byName('精度'),
       byName('耐压'),
       dielectric ? normalizeDielectricKey(dielectric) : ''
     ]
-      .filter(Boolean)
+      .filter((f) => !isUnknownField(f))
+      .join(' ')
+  }
+  if (parsed.category === 'inductor' && order === 'display') {
+    const sizeRaw = formatPackageSummary(byName('封装') || byName('尺寸'))
+    const size = (sizeRaw.match(/^(01005|\d{4})(?=\s*\()/) || [])[1] || sizeRaw
+    const dcr = byName('DCR')
+    const rated = byName('额定电流')
+    const sat = byName('饱和电流')
+    const rms = byName('温升电流') || byName('有效值电流')
+    return [
+      size,
+      formatReactiveSummary(byName('电感量') || byName('感值')),
+      byName('精度'),
+      !isUnknownField(dcr) ? formatResistanceSummary(dcr) : '',
+      !isUnknownField(rated) ? rated : '',
+      !isUnknownField(sat) ? `Isat ${sat}` : '',
+      !isUnknownField(rms) ? `Irms ${rms}` : ''
+    ]
+      .filter((f) => !isUnknownField(f))
       .join(' ')
   }
   const sizeRaw = byName('封装')
@@ -165,6 +186,96 @@ export function buildPackingText(sizeRaw: string): string {
  * 仅做展示层转换，不改动 entry.description 数据本身。
  */
 // export 保留既有 BOM 备注字段顺序；其他调用默认使用界面顺序。
+const IC_TOPOLOGY_SUMMARY: Record<string, string> = {
+  buck: 'Buck',
+  boost: 'Boost',
+  buck_boost: 'Buck-Boost'
+}
+
+const IC_CHEMISTRY_SUMMARY: Record<string, string> = {
+  li_ion: 'Li-Ion',
+  li_polymer: 'Li-Po',
+  lifepo4: 'LiFePO4'
+}
+
+function formatByteSummary(raw: string): string {
+  const bytes = Number(raw)
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2).replace(/\.?0+$/, '')}MB`
+  if (bytes >= 1024) return `${(bytes / 1024).toFixed(2).replace(/\.?0+$/, '')}KB`
+  return `${bytes}B`
+}
+
+function formatFreqSummary(raw: string): string {
+  const hz = Number(raw)
+  if (!Number.isFinite(hz) || hz <= 0) return ''
+  if (hz >= 1e9) return `${(hz / 1e9).toFixed(3).replace(/\.?0+$/, '')}GHz`
+  if (hz >= 1e6) return `${(hz / 1e6).toFixed(3).replace(/\.?0+$/, '')}MHz`
+  if (hz >= 1e3) return `${(hz / 1e3).toFixed(3).replace(/\.?0+$/, '')}kHz`
+  return `${hz}Hz`
+}
+
+function formatScaledUnitSummary(raw: string, unit: 'V' | 'A'): string {
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n <= 0) return ''
+  if (n >= 1) return `${Number(n.toFixed(3))}${unit}`
+  if (n >= 1e-3) return `${Number((n * 1e3).toFixed(3))}m${unit}`
+  return `${Number((n * 1e6).toFixed(3))}μ${unit}`
+}
+
+function buildIcEntrySummary(entry: PartDatabaseEntry): string {
+  const s = entry.specs ?? {}
+  const pkg = !isUnknownField(s.size ?? '')
+    ? formatPackageSummary(s.size).replace(/^JEDEC-/i, '')
+    : ''
+  if (entry.category === 'mcu') {
+    const flash = s.flashBytes ? formatByteSummary(s.flashBytes) : ''
+    const sram = s.sramBytes ? formatByteSummary(s.sramBytes) : ''
+    const freq = s.maxFrequencyHz ? formatFreqSummary(s.maxFrequencyHz) : ''
+    return [
+      pkg,
+      !isUnknownField(s.coreArchitecture ?? '') ? s.coreArchitecture.trim() : '',
+      flash ? `${flash} Flash` : '',
+      sram ? `${sram} RAM` : '',
+      freq
+    ]
+      .filter(Boolean)
+      .join(' ')
+  }
+  if (entry.category === 'dcdc') {
+    const topo = IC_TOPOLOGY_SUMMARY[s.topology ?? ''] ?? s.topology ?? ''
+    const vin = s.inputVoltageMaxV ? formatScaledUnitSummary(s.inputVoltageMaxV, 'V') : ''
+    const voutFixed = s.outputVoltageV ? formatScaledUnitSummary(s.outputVoltageV, 'V') : ''
+    const voutMin = s.outputVoltageMinV ? formatScaledUnitSummary(s.outputVoltageMinV, 'V') : ''
+    const voutMax = s.outputVoltageMaxV ? formatScaledUnitSummary(s.outputVoltageMaxV, 'V') : ''
+    const vout = voutFixed || (voutMin && voutMax ? `${voutMin}~${voutMax}` : voutMin || voutMax)
+    const iout = s.outputCurrentMaxA ? formatScaledUnitSummary(s.outputCurrentMaxA, 'A') : ''
+    return [pkg, topo, vin ? `Vin≤${vin}` : '', vout ? `Vout ${vout}` : '', iout]
+      .filter((v) => !isUnknownField(v))
+      .join(' ')
+  }
+  if (entry.category === 'ldo') {
+    const vin = s.inputVoltageMaxV ? formatScaledUnitSummary(s.inputVoltageMaxV, 'V') : ''
+    const vout = s.outputVoltageV ? formatScaledUnitSummary(s.outputVoltageV, 'V') : ''
+    const iout = s.outputCurrentTypA ? formatScaledUnitSummary(s.outputCurrentTypA, 'A') : ''
+    const drop = s.dropoutTypV ? formatScaledUnitSummary(s.dropoutTypV, 'V') : ''
+    return [pkg, vin ? `Vin≤${vin}` : '', vout, iout, drop ? `Vdo ${drop}` : '']
+      .filter(Boolean)
+      .join(' ')
+  }
+  if (entry.category === 'charger') {
+    const chem = IC_CHEMISTRY_SUMMARY[s.batteryChemistry ?? ''] ?? s.batteryChemistry ?? ''
+    const cells =
+      s.cellCount && Number.isFinite(Number(s.cellCount)) && Number(s.cellCount) > 0
+        ? `${Number(s.cellCount)}S`
+        : ''
+    const ichg = s.chargeCurrentMaxA ? formatScaledUnitSummary(s.chargeCurrentMaxA, 'A') : ''
+    const vterm = s.terminationVoltageV ? formatScaledUnitSummary(s.terminationVoltageV, 'V') : ''
+    return [pkg, chem, cells, ichg, vterm].filter((v) => !isUnknownField(v)).join(' ')
+  }
+  return ''
+}
+
 export function buildEntrySummary(
   entry: PartDatabaseEntry,
   order: 'display' | 'export' = 'display'
@@ -175,7 +286,9 @@ export function buildEntrySummary(
     entry.category === 'ldo' ||
     entry.category === 'charger'
   ) {
-    return entry.description || ''
+    return (
+      (!isUnknownField(entry.description) ? entry.description : '') || buildIcEntrySummary(entry)
+    )
   }
   if (entry.category === 'mlcc' && order === 'display') {
     const dielectric = entry.specs.dielectric ?? ''
@@ -190,18 +303,25 @@ export function buildEntrySummary(
       .join(' ')
     return summary || entry.description
   }
-  if (entry.category === 'inductor' && order === 'display')
+  if (entry.category === 'inductor' && order === 'display') {
+    const dcr = entry.specs.dcr ?? ''
+    const rated = entry.specs.ratedCurrent ?? ''
+    const sat = entry.specs.saturationCurrent ?? ''
+    const rms = entry.specs.rmsCurrent ?? ''
     return (
       [
         formatPackageSummary(entry.specs.size ?? ''),
         formatReactiveSummary(entry.specs.inductance ?? ''),
         entry.specs.tolerance ?? '',
-        entry.specs.dcr ?? '',
-        entry.specs.ratedCurrent ?? ''
+        dcr ? formatResistanceSummary(dcr) : '',
+        rated,
+        sat ? `Isat ${sat}` : '',
+        rms ? `Irms ${rms}` : ''
       ]
         .filter(Boolean)
         .join(' ') || entry.description
     )
+  }
   const { size: rawSize = '', power: rawPower = '', tolerance = '' } = entry.specs
   const size = order === 'display' ? formatPackageSummary(rawSize) : rawSize
   const power = order === 'display' ? formatPowerSummary(rawPower) : rawPower
@@ -258,6 +378,26 @@ export function formatReactiveSummary(value: string): string {
   return shiftDecimal(scalar, -power) + prefix[power] + match[3]
 }
 
+/** Resistor rule IDs whose part number directly encodes rated power (not package-table derived). */
+const ENCODED_RESISTOR_POWER_RULES = new Set(['uniohm-std', 'cr-13-series'])
+
+/**
+ * Whether a candidate's resistor power value comes from package-table derivation rather than
+ * a verified catalog record or an explicit power code in the part number itself.
+ */
+export function isDerivedResistorPowerFact(
+  fact: Pick<BusinessFact, 'source' | 'entry' | 'evidence'>
+): boolean {
+  if (fact.entry.category !== 'resistor') return false
+  if (isUnknownField(fact.entry.specs.power ?? '')) return false
+  if (fact.source === 'rule-generated') return true
+  if (fact.source === 'rule-parsed') {
+    const ruleId = (fact.evidence.match as { ruleId?: string } | undefined)?.ruleId
+    return !ruleId || !ENCODED_RESISTOR_POWER_RULES.has(ruleId)
+  }
+  return false
+}
+
 /** Description projection only. Never mutate source facts or synthesize a rating from a request. */
 export function partDescription(entry: PartDatabaseEntry, source?: BusinessFact['source']): string {
   const ruleDerived = source === 'rule-generated' || source === 'rule-parsed'
@@ -266,8 +406,6 @@ export function partDescription(entry: PartDatabaseEntry, source?: BusinessFact[
   const known = Object.fromEntries(
     Object.entries(entry.specs).filter(([, value]) => !isUnknownField(value))
   )
-  // Rule-generated and rule-parsed power is derived from package tables, not a verified rating.
-  if (ruleDerived) delete known.power
   const summary = buildEntrySummary({ ...entry, description: '', specs: known })
   if (summary) return summary
   if (entry.category !== 'resistor' && entry.category !== 'mlcc' && entry.category !== 'inductor')
@@ -279,12 +417,10 @@ export function partDescription(entry: PartDatabaseEntry, source?: BusinessFact[
     partNumber: entry.partNumber,
     category: entry.category
   })
-  if (!parsed || !parsed.complete || parsed.status !== 'matched' || parsed.matches.length !== 1)
+  if (!parsed || !parsed.complete || parsed.status !== 'matched' || parsed.matches.length === 0)
     return ''
   const match = parsed.matches[0]
   if (resolveManufacturerId(match.manufacturer, match.category) !== manufacturer) return ''
-  // The matched rule has no per-field provenance for derived ratings. Keep
-  // the encoded identifiers and main value only, not power/current/voltage.
   const specs = parsedBusinessFact(match).entry.specs
   const main =
     entry.category === 'resistor'
@@ -296,7 +432,9 @@ export function partDescription(entry: PartDatabaseEntry, source?: BusinessFact[
     formatPackageSummary(specs.size ?? ''),
     main,
     specs.tolerance ?? '',
-    entry.category === 'mlcc' ? (specs.dielectric ?? '') : ''
+    entry.category === 'resistor' && specs.power ? formatPowerSummary(specs.power) : '',
+    entry.category === 'mlcc' ? (specs.voltage ?? '') : '',
+    entry.category === 'mlcc' && specs.dielectric ? normalizeDielectricKey(specs.dielectric) : ''
   ]
     .filter((value) => !isUnknownField(value))
     .join(' ')

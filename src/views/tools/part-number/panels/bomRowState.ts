@@ -132,7 +132,9 @@ export function projectBomRowState(
                     : verified && completed
                       ? 'materials.bom-status-verified'
                       : selection?.trust === 'unverified'
-                        ? 'materials.bom-status-draft'
+                        ? selection.manual
+                          ? 'materials.bom-status-selected-unverified'
+                          : 'materials.bom-status-draft'
                         : selection?.trust === 'history-only'
                           ? 'materials.source-history-record'
                           : completed

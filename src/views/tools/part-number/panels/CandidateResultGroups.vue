@@ -62,6 +62,8 @@ function groupLabel(key: CandidateGroupKey): string {
       return t('materials.group-compatible')
     case 'reference':
       return t('materials.group-reference')
+    case 'example':
+      return t('materials.group-example')
     case 'preference-excluded':
       return t('materials.group-preference-excluded')
   }
@@ -85,6 +87,7 @@ function groupLabel(key: CandidateGroupKey): string {
       >
         <span aria-hidden="true">{{ expanded.has(group.key) ? '▾' : '▸' }}</span>
         <span>{{ groupLabel(group.key) }}</span>
+        <small v-if="group.key === 'example'">{{ t('materials.example-reference-only') }}</small>
         <span
           >（{{
             complete

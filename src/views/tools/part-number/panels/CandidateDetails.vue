@@ -109,6 +109,13 @@ watch(
       <div class="cd-section">
         <div class="cd-section-title">{{ t('materials.specification-summary') }}</div>
         <div class="cd-summary-box" data-testid="candidate-unified-summary">{{ view.summary }}</div>
+        <div
+          v-if="view.powerReferenceNote"
+          class="cd-power-ref-note"
+          data-testid="candidate-power-reference-note"
+        >
+          {{ view.powerReferenceNote }}
+        </div>
       </div>
 
       <div class="cd-section">
@@ -326,7 +333,11 @@ watch(
           <div v-else class="cd-missing">{{ missingText() }}</div>
         </div>
 
-        <div class="cd-section">
+        <div
+          v-if="view.description"
+          class="cd-section"
+          data-testid="candidate-original-description"
+        >
           <div class="cd-section-title">{{ t('materials.original-description') }}</div>
           <div class="cd-text">{{ view.description }}</div>
         </div>
@@ -363,6 +374,12 @@ watch(
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
   border-radius: var(--tool-radius-sm, 4px);
   overflow-wrap: anywhere;
+}
+
+.cd-power-ref-note {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--tool-wb-text-secondary, var(--el-text-color-secondary));
 }
 
 .cd-relation-warning,

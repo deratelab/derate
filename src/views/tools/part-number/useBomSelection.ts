@@ -1,9 +1,12 @@
+import { ElMessageBox } from 'element-plus'
 import {
   candidateReadFeedback,
   materialRawError,
   materialOutputDiagnostic,
   materialErrorCode
 } from './materialFeedback'
+import { structuredReviewKey } from '@/features/materials/bom-review-groups'
+import { isAutomaticBomDraft } from '@/features/materials/selection-output'
 import { isBomSourceRow } from '@/features/materials/bom-row-review'
 import { placementPreventsSelection } from '@/features/materials/part-number/bom-placement'
 import { categoryText } from './materialPresentation'
@@ -30,6 +33,7 @@ import { currentBomRun, projectBomRowState, resolvedByManualChoice } from './pan
 import { canSelectBomRow, type BomCandidateOption, type BomRowView } from './panels/ui-run'
 import { type SelectionActions } from './selectionActions'
 
+import type { BomGroupPreview } from '@/features/materials/material-selection'
 import type { BomRowReason } from '@/features/materials/material-application'
 import {
   matchNotice,
@@ -81,26 +85,26 @@ export function useBomSelection(
     }
     return ''
   }
-  function bomDesignator(row: (typeof document.value.rows)[number]): string {
+  function bomSourceField(
+    row: (typeof document.value.rows)[number],
+    role: 'referenceDesignator' | 'quantity' | 'manufacturerPartNumber'
+  ): string {
     const cells = row.source.cells as AuditedEdaRow['cells'] | undefined
     const roles = row.source.columnRoles as AuditedEdaRow['columnRoles']
     const preset = (row.source.eda as AuditedEdaRow | undefined)?.preset
     return (
       cells
-        ?.filter(
-          (cell) =>
-            (roles?.[cell.column] ?? edaColumnRole(cell.name, preset)) === 'referenceDesignator'
-        )
+        ?.filter((cell) => (roles?.[cell.column] ?? edaColumnRole(cell.name, preset)) === role)
         .map((cell) => cell.display)
         .filter(Boolean)
         .join(' ') ?? ''
     )
   }
-  function bomCategoryOf(row: (typeof document.value.rows)[number]): string | null {
+  function bomCategoryOf(row: (typeof document.value.rows)[number]) {
     const category = row.request?.category
-    if (category) return categoryText(category)
+    if (category) return category
     const input = row.source.input as BusinessInput | undefined
-    if (input?.kind === 'bom' && input.input.category) return categoryText(input.input.category)
+    if (input?.kind === 'bom' && input.input.category) return input.input.category
     return null
   }
   const rowsById = computed(() => new Map(document.value.rows.map((row) => [row.id, row])))
@@ -204,6 +208,7 @@ export function useBomSelection(
     )
   }
   const liveBomRows = computed<BomRowView[]>(() => {
+    const sourceNames = new Map(document.value.sources.map((source) => [source.id, source.name]))
     return document.value.rows.filter(isBomSourceRow).map((row, index) => {
       const selection = row.selection
       const category = bomCategoryOf(row)
@@ -220,9 +225,20 @@ export function useBomSelection(
         ...state,
         id: row.id,
         ordinal: typeof row.source.rowNumber === 'number' ? row.source.rowNumber : index + 1,
-        designator: bomDesignator(row),
+        designator: bomSourceField(row, 'referenceDesignator'),
+        quantity: bomSourceField(row, 'quantity'),
+        source: sourceNames.get(String(row.source.artifactId ?? '')) ?? '',
+        sourcePartNumber: bomSourceField(row, 'manufacturerPartNumber'),
+        get structuredGroupKey() {
+          return structuredReviewKey(row)
+        },
+        relatedGroupKey:
+          row.request?.coreValue === undefined
+            ? null
+            : JSON.stringify([row.request.category, row.request.coreValue]),
         raw: bomRaw(row),
-        category: category ?? t('materials.unrecognized'),
+        category: category ? categoryText(category) : t('materials.unrecognized'),
+        categoryId: category ?? 'unknown',
         recognized: category !== null,
         status,
         reviewReasons,
@@ -233,6 +249,7 @@ export function useBomSelection(
         matchedPartNumber: selection?.fact.entry.partNumber ?? '',
         selectionIdentity: selection?.fact.identity ?? '',
         selectionTrust: selection?.trust ?? null,
+        autoDraft: isAutomaticBomDraft(selection),
         matchedDescription: selection
           ? partDescription(
               selection.fact.entry,
@@ -288,8 +305,31 @@ export function useBomSelection(
             },
             { flush: 'sync' }
           )
-          const batch = await application.runBomBatch(text, category, imported).finally(stop)
-          if (!isSessionCurrent()) return
+          const batch = await application
+            .runBomBatch(text, category, imported, {
+              replacePasteBatch: true,
+              async confirmReplacement(total, affected) {
+                try {
+                  await ElMessageBox.confirm(
+                    t('materials.bom-replace-warning', {
+                      total: String(total),
+                      affected: String(affected)
+                    }),
+                    t('materials.bom-replace-title'),
+                    {
+                      confirmButtonText: t('materials.replace-and-match'),
+                      cancelButtonText: t('materials.cancel'),
+                      type: 'warning'
+                    }
+                  )
+                  return isCurrent() && isSessionCurrent() && sessionView.bomDraft.text === text
+                } catch {
+                  return false
+                }
+              }
+            })
+            .finally(stop)
+          if (!isSessionCurrent() || (batch.cancelled && !batch.rowIds.length)) return
           const { rowIds, summary, failure, textCount } = batch
           const matched = { summary, textCount }
           if (!summary.complete) {
@@ -507,6 +547,26 @@ export function useBomSelection(
       'bom'
     )
   }
+  async function adoptBomDrafts(ids: readonly string[]): Promise<void> {
+    if (busy.value) return
+    const eligible = new Map(liveBomRows.value.filter(canSelectBomRow).map((row) => [row.id, row]))
+    const targetIds = [...new Set(ids)].filter((id) => eligible.get(id)?.autoDraft)
+    if (!targetIds.length) return
+    await act(
+      async (isCurrent) => {
+        const adopted = await application.adoptBomDrafts(targetIds)
+        if (!isCurrent() || !adopted) return
+        bomNotice.value = () =>
+          t('materials.bom-drafts-added-to-results', { count: String(adopted) })
+      },
+      (reason) => (bomError.value = reason),
+      'bom'
+    )
+  }
+  function adoptBomDraft(rowId: string): Promise<void> {
+    return adoptBomDrafts([rowId])
+  }
+
   async function autoBomSelected(ids: string[]): Promise<void> {
     if (busy.value) return
     await act(
@@ -533,6 +593,96 @@ export function useBomSelection(
           (skipped ? ' · ' + t('materials.bom-unmatched-skipped', { count: String(skipped) }) : '')
       },
       (reason) => (bomError.value = reason),
+      'bom'
+    )
+  }
+  const groupPreview = shallowRef<BomGroupPreview | null>(null)
+  const groupProgress = ref<number | null>(null)
+  const groupUndoAvailable = ref(false)
+  let groupController: AbortController | null = null
+  function cancelBomGroup(): void {
+    groupController?.abort()
+    application.cancelBomGroupPreview()
+    groupPreview.value = null
+  }
+  watch(
+    document,
+    () => {
+      if (!application.hasGroupUndo && groupUndoAvailable.value) {
+        groupUndoAvailable.value = false
+        cancelBomGroup()
+      }
+    },
+    { flush: 'sync' }
+  )
+  onScopeDispose(cancelBomGroup)
+  async function previewBomGroup(ids: readonly string[], partNumber: string): Promise<void> {
+    if (busy.value || groupController) return
+    const controller = new AbortController()
+    groupController = controller
+    groupPreview.value = null
+    groupProgress.value = 0
+    try {
+      await act(
+        async (isCurrent) => {
+          const result = await application.previewBomGroup(
+            ids,
+            partNumber,
+            controller.signal,
+            (done) => {
+              groupProgress.value = done
+            }
+          )
+          if (isCurrent() && !controller.signal.aborted) groupPreview.value = result
+        },
+        (reason) => {
+          if (!controller.signal.aborted) bomError.value = reason
+        },
+        'bom'
+      )
+    } finally {
+      groupProgress.value = null
+      groupController = null
+    }
+  }
+  async function confirmBomGroup(token: string): Promise<void> {
+    if (busy.value || groupController || groupPreview.value?.token !== token) return
+    const controller = new AbortController()
+    groupController = controller
+    groupProgress.value = 0
+    try {
+      await act(
+        async (isCurrent) => {
+          const count = await application.confirmBomGroup(token, controller.signal)
+          if (isCurrent()) {
+            groupUndoAvailable.value = count > 0
+            bomNotice.value = () => t('materials.bom-group-applied', { length: String(count) })
+          }
+        },
+        (reason) => {
+          if (!controller.signal.aborted) bomError.value = reason
+        },
+        'bom'
+      )
+    } finally {
+      groupPreview.value = null
+      groupProgress.value = null
+      groupController = null
+    }
+  }
+  async function undoBomGroup(): Promise<void> {
+    if (busy.value || !groupUndoAvailable.value) return
+    await act(
+      async (isCurrent) => {
+        const count = await application.undoBomGroup()
+        if (isCurrent()) {
+          groupUndoAvailable.value = false
+          bomNotice.value = () => t('materials.bom-group-undone', { length: String(count) })
+        }
+      },
+      (reason) => {
+        bomError.value = reason
+      },
       'bom'
     )
   }
@@ -679,6 +829,15 @@ export function useBomSelection(
     closeBomCandidates,
     autoBomRow,
     autoBomSelected,
+    adoptBomDraft,
+    adoptBomDrafts,
+    groupPreview,
+    groupProgress,
+    groupUndoAvailable,
+    previewBomGroup,
+    confirmBomGroup,
+    cancelBomGroup,
+    undoBomGroup,
     clearBomTarget,
     applyBomCandidate,
     manualApplyBom,

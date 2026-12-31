@@ -6,6 +6,7 @@ import type { localizedNoticeRef } from './materialFeedback'
 import type { BusinessInput } from '@/features/materials/engine'
 import type { MaterialWorkspaceTarget } from './materialWorkspaceNavigation'
 import { useSelectionDrafts } from './useSelectionDrafts'
+import { normalizedSpecFormInput, validateSpecForm } from './panels/spec-form-input'
 
 export function useSelectionQueries(
   { sessionView, application, busy, act, loadRun, currentRun }: SelectionActions,
@@ -18,53 +19,27 @@ export function useSelectionQueries(
   const { recordCategoryRecent, recordSmartRecent, formSummary } = drafts
 
   function formInput(category: PartCategory): BusinessInput {
-    const form = forms[category]
-    const common = { package: form.pkg, tolerance: form.tolerance, raw: '' }
-    if (category === 'resistor')
-      return {
-        kind: 'form',
-        input: {
-          category,
-          fields: {
-            ...common,
-            resistance: form.resistance,
-            power: form.power,
-            voltage: form.voltage,
-            series: form.series as '' | 'GR' | 'AG'
-          }
-        }
-      }
-    if (category === 'mlcc')
-      return {
-        kind: 'form',
-        input: {
-          category,
-          fields: {
-            ...common,
-            capacitance: form.capacitance,
-            voltage: form.voltage,
-            dielectric: form.dielectric
-          }
-        }
-      }
-    return {
-      kind: 'form',
-      input: {
-        category,
-        fields: {
-          ...common,
-          inductance: form.inductance,
-          dcr: form.dcr,
-          current: form.current
-        }
-      }
-    }
+    return { kind: 'form', input: normalizedSpecFormInput(category, forms[category]) }
   }
 
   async function submitCategoryForm(
     category: PartCategory,
     options?: { skipRecent?: boolean }
   ): Promise<void> {
+    if (busy.value) return
+    const validation = validateSpecForm(category, forms[category])
+    if (validation.fields.size || validation.missing) {
+      categoryErrors[category].match = validation.missing
+        ? 'input-spec-missing-core'
+        : 'input-spec-invalid-field'
+      return
+    }
+    for (const key of Object.keys(forms[category]) as (keyof (typeof forms)[typeof category])[]) {
+      if (key in validation.input.fields)
+        Object.assign(forms[category], {
+          [key]: validation.input.fields[key as keyof typeof validation.input.fields]
+        })
+    }
     categoryErrors[category].match = ''
     await act(
       async (isCurrent) => {

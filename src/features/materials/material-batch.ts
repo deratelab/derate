@@ -51,7 +51,8 @@ export async function executeMaterialBatch(
     isDisposed
   }: BatchDependencies,
   rowIds: readonly string[],
-  added: readonly BusinessRow[]
+  added: readonly BusinessRow[],
+  removedIds: readonly string[] = []
 ): Promise<BatchResult> {
   const generation = workspace.generationToken
   if (!rowIds.length || rowIds.length > 20_000) throw new Error('batch-identities-invalid')
@@ -66,6 +67,8 @@ export async function executeMaterialBatch(
     return { id, input: row.source.input as BusinessInput }
   })
   if (workspace.hasRunningRows(membership, document)) throw new Error('row-run-active')
+  if (removedIds.length && workspace.hasRunningRows(new Set(removedIds), document))
+    throw new Error('row-run-active')
   const id = crypto.randomUUID()
   const context = captureContext()
   const completedRuns = new Map<string, string>()
@@ -211,14 +214,27 @@ export async function executeMaterialBatch(
     return { summary, completedRuns, cancelled: aborted, ...(failure ? { failure } : {}) }
   }
   try {
-    await workspace.update((doc) => ({
-      ...doc,
-      rows: added.length ? [...doc.rows, ...added] : doc.rows,
-      jobs: [
-        ...doc.jobs,
-        { id, rowIds: [...rowIds], state: 'running', summary: evidence(summarize(), 0) }
-      ]
-    }))
+    const removed = removedIds.length ? new Set(removedIds) : null
+    await workspace.update((doc) => {
+      const baseRows = removed ? doc.rows.filter((row) => !removed.has(row.id)) : doc.rows
+      const baseJobs = removed
+        ? doc.jobs.flatMap((job) => {
+            const kept = job.rowIds.filter((rowId) => !removed.has(rowId))
+            return kept.length ? [{ ...job, rowIds: kept }] : []
+          })
+        : doc.jobs
+      return {
+        ...doc,
+        rows: added.length ? [...baseRows, ...added] : baseRows,
+        jobs: [
+          ...baseJobs,
+          { id, rowIds: [...rowIds], state: 'running', summary: evidence(summarize(), 0) }
+        ]
+      }
+    })
+    if (removedIds.length) {
+      await Promise.allSettled(removedIds.map((oldId) => pools.releaseRow(oldId)))
+    }
     for (const row of originals) {
       if (aborted) break
       current = id + ':' + (processed + pending.size)

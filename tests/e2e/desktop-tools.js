@@ -145,7 +145,8 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
   await specView.waitFor()
   assert.equal(await specView.getAttribute('data-category'), 'mlcc')
   assert.equal(await specView.getByTestId('spec-category-mlcc').getAttribute('aria-checked'), 'true')
-  assert.equal(await specView.getByPlaceholder('如 100nF / 10uF / 100pF').inputValue(), '10uF')
+  assert.equal(await specView.getByPlaceholder('如 100nF / 10uF / 100pF').inputValue(), '10')
+  assert.equal(await specView.locator('[data-quantity-field="capacitance"] select').inputValue(), 'μF')
   // 补选常见封装 0805 触发离线 MLCC 规则候选生成，验证联动会话内带回精准落回 Boost 快速纹波
   await specView.locator('.el-form-item').filter({ hasText: '封装' }).locator('.el-select__wrapper').click()
   await page.getByRole('option', { name: '0805', exact: true }).click()
@@ -254,7 +255,8 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
   await page.waitForFunction(() => location.pathname === '/tools/part-number/selector' && location.search === '?view=inductor')
   await page.getByTestId('calculator-linkage-banner').waitFor()
   assert.equal(await specView.getAttribute('data-category'), 'inductor')
-  assert.equal(await specView.getByPlaceholder('如 10uH / 4.7uH / 100nH').inputValue(), '10uH')
+  assert.equal(await specView.getByPlaceholder('如 10uH / 4.7uH / 100nH').inputValue(), '10')
+  assert.equal(await specView.locator('[data-quantity-field="inductance"] select').inputValue(), 'μH')
   assert.match(await specView.getByPlaceholder('如 0.85A').inputValue(), /Isat .*Irms /)
   assert.equal(await specView.getByTestId('category-recent-queries').count(), 0)
   await page.getByTestId('linkage-return-calculator').click()
@@ -275,7 +277,8 @@ module.exports = async function verifyDesktopTools(page, receipt, open) {
   await page.getByTestId('calculator-linkage-banner').waitFor()
   await page.waitForFunction(() => {
     const input = document.querySelector('[data-testid="material-view-spec"][data-category="resistor"] input[placeholder="如 10k / 4.7k / 100R"]')
-    return input && input.value === '16Ω'
+    const unit = document.querySelector('[data-testid="material-view-spec"][data-category="resistor"] [data-quantity-field="resistance"] select')
+    return input && unit && input.value === '16' && unit.value === 'Ω'
   })
   const powerValue = await page.evaluate(async () => {
     const service = window.__wbGetService()

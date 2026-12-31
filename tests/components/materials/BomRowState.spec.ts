@@ -103,13 +103,14 @@ it.each([
   }
 )
 
-it('distinguishes draft, history, clean evaluated, unprocessed and assembly restrictions', () => {
-  for (const [trust, statusKey] of [
-    ['unverified', 'materials.bom-status-draft'],
-    ['history-only', 'materials.source-history-record']
+  it('distinguishes draft, history, clean evaluated, unprocessed and assembly restrictions', () => {
+  for (const [trust, manual, statusKey] of [
+    ['unverified', false, 'materials.bom-status-draft'],
+    ['unverified', true, 'materials.bom-status-selected-unverified'],
+    ['history-only', false, 'materials.source-history-record']
   ] as const) {
     expect(
-      projectBomRowState({ ...row, selection: { ...selection, trust } }, view, false, true)
+      projectBomRowState({ ...row, selection: { ...selection, trust, manual } }, view, false, true)
     ).toMatchObject({ statusKey, pending: true, abnormal: false })
   }
   expect(projectBomRowState({ ...row, selection: null }, view, false, true)).toMatchObject({

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
 import { categoryText } from '../materialPresentation'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { CatalogDetail } from '@/features/materials/catalog-association'
 import type {
   LocalCatalogDetail,
@@ -42,6 +42,12 @@ const props = withDefaults(
 const emit = defineEmits<{ page: [offset: number] }>()
 
 const copied = ref('')
+watch(
+  () => props.page,
+  () => {
+    copied.value = ''
+  }
+)
 
 function stateLabel(state: string): string {
   switch (state) {

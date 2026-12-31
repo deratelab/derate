@@ -191,10 +191,12 @@ export function selectionModesCases(): void {
         expect(view.forms.inductor).toEqual(original)
         expect(mocks.computation.run).not.toHaveBeenCalled()
       } else {
-        expect(view.forms.inductor).toEqual({ ...original, inductance: '10uH', pkg: '' })
+        // The selection consumer canonicalizes the submitted unit, never the calculator handoff.
+        expect(handoff.formFields.inductance).toBe('10uH')
+        expect(view.forms.inductor).toEqual({ ...original, inductance: '10μH', pkg: '' })
         expect(mocks.computation.run).toHaveBeenCalledTimes(1)
         expect(mocks.computation.run.mock.calls[0][0].input).toMatchObject({
-          kind: 'form', input: { category: 'inductor', fields: { inductance: '10uH', package: '' } }
+          kind: 'form', input: { category: 'inductor', fields: { inductance: '10μH', package: '' } }
         })
       }
     } finally {

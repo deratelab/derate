@@ -21,6 +21,7 @@ import type {
 import type { ImportedSheet } from './files/parser'
 import type { PartCategory } from '@/domain/part-number'
 import { readSelectionImport, type SelectionImportReport } from './selection-import'
+import { isActiveSelectionResult } from './selection-output'
 import type {
   PreferenceCapture,
   BusinessRecommendation,
@@ -99,6 +100,7 @@ export class MaterialApplication extends MaterialSelection {
   }
   private detachAllPools(): readonly Promise<void>[] {
     this.clearAutomatic()
+    this.clearGroupState()
     this.bomTextBatch = null
     this.activeBomBatch = null
     this.capturedContext = null
@@ -137,7 +139,11 @@ export class MaterialApplication extends MaterialSelection {
   async runBomBatch(
     text: string,
     category: PartCategory | null,
-    importedIds: readonly string[]
+    importedIds: readonly string[],
+    options?: {
+      replacePasteBatch?: boolean
+      confirmReplacement?: (total: number, affected: number) => Promise<boolean>
+    }
   ): Promise<BomBatchResult> {
     this.assertOpen()
     if (this.activeBomBatch) {
@@ -197,11 +203,23 @@ export class MaterialApplication extends MaterialSelection {
         )
     const pasted = reuse ? previous.rowIds : rows.map((row) => row.id)
     const rowIds = [...pasted, ...importedIds]
-    if (!rowIds.length)
+    const retiredIds: string[] = []
+    let affected = 0
+    if (rows.length && options?.replacePasteBatch && previous) {
+      for (const id of previous.rowIds) {
+        const row = this.workspace.row(id, document)
+        if (row?.entry !== 'bom') continue
+        retiredIds.push(id)
+        if (isActiveSelectionResult(row.selection) || row.selectionHistory?.length) affected++
+      }
+    }
+    const cancelled =
+      affected > 0 && !(await options?.confirmReplacement?.(retiredIds.length, affected))
+    if (!rowIds.length || cancelled)
       return {
-        rowIds,
+        rowIds: [],
         textCount: 0,
-        cancelled: false,
+        cancelled,
         completedRuns: new Map(),
         summary: {
           total: 0,
@@ -214,8 +232,14 @@ export class MaterialApplication extends MaterialSelection {
           complete: false
         }
       }
+    if (affected) {
+      this.assertOpen()
+      if (this.workspace.current.rows !== document.rows || this.bomTextBatch !== previous)
+        throw new Error('session-selection-superseded')
+    }
+    if (retiredIds.length) this.clearGroupState()
     const generation = this.workspace.generationToken
-    const pending = this.executeRows(rowIds, rows).then((result) => ({
+    const pending = this.executeRows(rowIds, rows, retiredIds).then((result) => ({
       ...result,
       rowIds,
       textCount: pasted.length
@@ -402,7 +426,8 @@ export class MaterialApplication extends MaterialSelection {
   }
   private executeRows(
     rowIds: readonly string[],
-    added: readonly BusinessRow[] = []
+    added: readonly BusinessRow[] = [],
+    removedIds: readonly string[] = []
   ): Promise<BatchResult> {
     this.assertOpen()
     return executeMaterialBatch(
@@ -416,7 +441,8 @@ export class MaterialApplication extends MaterialSelection {
         isDisposed: () => this.disposed
       },
       rowIds,
-      added
+      added,
+      removedIds
     )
   }
   cancelAll(): void {

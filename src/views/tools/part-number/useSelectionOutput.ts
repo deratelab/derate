@@ -5,7 +5,10 @@ import type { SelectionColumnKey } from '@/features/materials/part-number/select
 import type { MaterialService } from '@/features/materials'
 import { inductorDcrWarning } from '@/domain/part-number'
 import { dcrWarningText } from './panels/businessCandidateDisplay'
-import { businessSelectionOutput } from '@/features/materials/selection-output'
+import {
+  businessSelectionOutput,
+  isActiveSelectionResult
+} from '@/features/materials/selection-output'
 import type { useDesktopSettingsStoreWithOut } from '@/features/settings/desktopSettings'
 import { writeTextToClipboard } from '@/infrastructure/desktop/clipboard'
 import type { SelectionActions } from './selectionActions'
@@ -29,7 +32,9 @@ export function useSelectionOutput({
   const resultColumnKeys = computed<SelectionColumnKey[]>(() => [
     ...document.value.settings.columns
   ])
-  const selectionCount = computed(() => document.value.rows.filter((row) => row.selection).length)
+  const selectionCount = computed(
+    () => document.value.rows.filter((row) => isActiveSelectionResult(row.selection)).length
+  )
 
   // ── 选型集合（WorkbenchSession 唯一 owner） ──
   async function updateColumns(value: SelectionColumnKey[]): Promise<void> {
@@ -68,7 +73,7 @@ export function useSelectionOutput({
     return [
       ...new Set(
         document.value.rows.flatMap((row) =>
-          row.selection
+          isActiveSelectionResult(row.selection)
             ? [
                 inductorDcrWarning(
                   row.selection.fact.entry,

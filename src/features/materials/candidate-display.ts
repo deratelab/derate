@@ -1,5 +1,6 @@
 import type { CandidateRequest, ManufacturerId, PartCategory } from '@/domain/part-number'
 import { judgePermitted, type PoolJudgment } from './part-number/candidate-ranking'
+import type { LocalCatalogItem } from '@/features/catalog-records/local-catalog'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { lifecycleAllowsAutoRecommendation } from '@/features/catalog-records/record-facts'
 import type { BusinessDecision } from './part-number/candidate-evaluation'
@@ -73,7 +74,8 @@ export const CANDIDATE_GROUPS = [
   { key: 'exact', label: '显式条件相等' },
   { key: 'compatible', label: '偏好范围内候选' },
   { key: 'reference', label: '参考候选' },
-  { key: 'preference-excluded', label: '偏好未纳入' }
+  { key: 'preference-excluded', label: '偏好未纳入' },
+  { key: 'example', label: '内置示例' }
 ] as const
 export type CandidateGroupKey = (typeof CANDIDATE_GROUPS)[number]['key']
 export type CandidateGroupOffsets = Readonly<Partial<Record<CandidateGroupKey, number>>>
@@ -84,6 +86,13 @@ export function candidateGroupKey(
   allowed: boolean,
   category: PartCategory | null
 ): CandidateGroupKey {
+  const record = decision.fact.evidence.localCatalogItem as LocalCatalogItem | undefined
+  if (
+    decision.fact.source === 'catalog-local' &&
+    record?.origin === 'embedded' &&
+    record.usage === 'reference'
+  )
+    return 'example'
   if (!allowed) return 'preference-excluded'
   if (category !== 'mlcc') return 'compatible'
   const explicit = (decision.comparison.specMatch?.breakdown ?? []).filter(

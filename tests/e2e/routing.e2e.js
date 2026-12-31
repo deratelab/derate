@@ -570,7 +570,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
         await page.getByRole('option', { name: /^±20%/ }).click()
       }
       await inductor.getByRole('button', { name: '匹配选型', exact: true }).click()
-      await inductor.getByTestId('spec-source').locator(`button[aria-label*=${JSON.stringify(value)}]`).waitFor()
+      await inductor.getByTestId('spec-source').locator(`button[aria-label*=${JSON.stringify(value.replace("uH", "μH"))}]`).waitFor()
       assert.equal(
         await inductor.locator('.spec-mode [data-testid="candidate-results"] tbody tr').count(),
         0
@@ -580,8 +580,11 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
         true,
         '电感规格匹配 0 条候选时加入选型结果按钮必须禁用'
       )
-      assert.equal(await form.getByPlaceholder('如 240mΩ').inputValue(), dcr)
-      assert.equal(await form.getByPlaceholder('如 0.85A').inputValue(), '1A')
+      assert.match(await inductor.getByTestId('spec-diagnostics').innerText(), /封装: 规格字段无效/)
+      assert.equal(await form.getByPlaceholder('如 240mΩ').inputValue(), dcr.replace('mΩ', ''))
+      assert.equal(await form.locator('[data-quantity-field="dcr"] select').inputValue(), 'mΩ')
+      assert.equal(await form.getByPlaceholder('如 0.85A').inputValue(), '1')
+      assert.equal(await form.locator('[data-quantity-field="current"] select').inputValue(), 'A')
       progress('inductor-spec:' + value)
       receipt.cases.push({
         entry: value === '2.2uH' ? 'inductor-spec-2.2uH' : 'inductor-spec-10uH',
@@ -699,7 +702,8 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     const [complete, partial, blocked, failed, cancelled, unprocessed] = counts.slice(1).map(Number)
     assert.equal(complete + partial + blocked + failed + cancelled + unprocessed, 11)
     assert.deepEqual([complete, partial, blocked, failed, cancelled, unprocessed], [9, 0, 2, 0, 0, 0])
-    await bom.getByTestId('bom-apply-verified-selected').filter({ hasText: '应用已核验 (0)' }).waitFor()
+    await bom.getByTestId('bom-apply-verified-selected').filter({ hasText: '应用已核验' }).waitFor()
+    assert.equal(await bom.getByTestId('bom-apply-verified-selected').isDisabled(), true)
     progress('structured-rows-complete')
     const imported = (index) => bomRows.nth(6 + index)
     for (let index = 0; index < 11; index++) {
@@ -944,7 +948,7 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
       visibleRows.some(
         (row) =>
           row[2] === 'RC0603FR-0710KL' &&
-          row[3] === '0603 10kΩ ±1%' &&
+          row[3] === '0603 10kΩ ±1% 1/10W' &&
           row[4] === '10kΩ 0603 ±1% 1/10W' &&
           row[6] === '5' &&
           row[8] === '2'
@@ -1012,8 +1016,22 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
     const rows = Array.from({ length: sheet.rowCount }, (_, i) =>
       expectedHeaders.map((_header, j) => sheet.getCell(i + 1, j + 1).value ?? '')
     )
-    assert.deepEqual(rows, [expectedHeaders, ...visibleRows])
-    const expectedCsv = [expectedHeaders, ...visibleRows]
+    const selectionScores = await page.evaluate(async () => {
+      const { getMaterialService } = await import('/src/features/materials/application-service.ts')
+      const { isActiveSelectionResult } = await import('/src/features/materials/selection-output.ts')
+      return getMaterialService().workspace.current.rows.filter(row => isActiveSelectionResult(row.selection)).map(row => {
+        const match = row.selection.comparison?.specMatch
+        const explicit = match?.breakdown.filter(item => item.explicitlySubmitted) ?? []
+        return {
+          score: match?.score == null ? '' : match.score.toFixed(2),
+          conditions: explicit.length ? explicit.filter(item => item.status === 'met').length + '/' + explicit.length + ' 项满足' : '未评估'
+        }
+      })
+    })
+    assert.deepEqual(visibleRows.map(row => row[5]), selectionScores.map(row => row.conditions))
+    const expectedOutputRows = visibleRows.map((row, i) => row.map((cell, j) => j === 5 ? selectionScores[i].score : cell))
+    assert.deepEqual(rows, [expectedHeaders, ...expectedOutputRows])
+    const expectedCsv = [expectedHeaders, ...expectedOutputRows]
       .map((row) => row.map((cell) => '"' + cell.replace(/"/g, '""') + '"').join(','))
       .join('\r\n')
     assert.equal(csv, expectedCsv)
@@ -1052,7 +1070,18 @@ test('routing: resistor, MLCC, inductor, BOM and structured Worker export', asyn
       return { trust: row.selection?.trust, manual: row.selection?.manual, recommended: row.selection?.recommended }
     })
     assert.deepEqual(automatic, { trust: 'unverified', manual: false, recommended: false })
-    receipt.cases.push({ entry: 'complete-bom-default', partNumber: 'GR0201F29K4TBG00', ...automatic })
+    assert.equal(await page.getByTestId('selection-drawer-count').count(), 0, 'inline automatic BOM draft must not auto-add to Selection Results')
+    assert.equal(await page.getByTestId('selection-drawer-toggle').isDisabled(), true)
+    await bomRows.first().locator('[data-testid^="bom-adopt-draft-"]').click()
+    await page.getByTestId('selection-drawer-count').filter({ hasText: '1' }).waitFor()
+    assert.equal(await bomRows.first().locator('[data-testid^="bom-adopt-draft-"]').count(), 0)
+    const adopted = await page.evaluate(async () => {
+      const { getMaterialService } = await import('/src/features/materials/application-service.ts')
+      const row = getMaterialService().workspace.current.rows[0]
+      return { trust: row.selection?.trust, manual: row.selection?.manual, recommended: row.selection?.recommended }
+    })
+    assert.deepEqual(adopted, { trust: 'unverified', manual: true, recommended: false })
+    receipt.cases.push({ entry: 'complete-bom-default', partNumber: 'GR0201F29K4TBG00', ...automatic, adopted })
     assert.deepEqual(diagnostics, [])
     assert.equal(await page.locator('vite-error-overlay').count(), 0)
     receipt.diagnostics = diagnostics
@@ -1182,6 +1211,36 @@ test('routing: stable specification grid retains clear and keyboard focus', asyn
       await input.blur()
     }
   }
+  // Visible unit changes reinterpret bare magnitudes; explicit units settle only on blur.
+  const cap = form.locator('[data-quantity-field="capacitance"]')
+  const capInput = cap.locator('input')
+  const capUnit = cap.locator('select')
+  await capUnit.selectOption('nF')
+  await capInput.fill('100')
+  await capUnit.selectOption('μF')
+  assert.equal(await capInput.inputValue(), '100')
+  await capInput.fill('10')
+  await capInput.fill('10u')
+  assert.equal(await capInput.inputValue(), '10u')
+  await capInput.fill('10uF')
+  assert.equal(await capInput.inputValue(), '10uF')
+  await capInput.blur()
+  assert.equal(await capInput.inputValue(), '10')
+  assert.equal(await capUnit.inputValue(), 'μF')
+  const voltage = form.locator('[data-quantity-field="voltage"]')
+  const voltageInput = voltage.locator('input')
+  await voltageInput.fill('500mv')
+  await form.getByRole('button', { name: '匹配选型', exact: true }).click()
+  assert.equal(await voltageInput.getAttribute('aria-invalid'), 'true')
+  assert.equal(await capInput.inputValue(), '10')
+  assert.equal(await page.getByTestId('spec-source').count(), 0)
+  await voltageInput.fill('0.5kV')
+  await voltageInput.blur()
+  assert.equal(await voltage.locator('select').inputValue(), 'kV')
+  assert.equal(await voltageInput.inputValue(), '0.5')
+  assert.notEqual(await voltageInput.getAttribute('aria-invalid'), 'true')
+  await form.getByRole('button', { name: '匹配选型', exact: true }).click()
+  await page.getByTestId('spec-source').waitFor()
   // Verify mode tabs vs category strip visual hierarchy and el-select + error focus states
   const hierarchy = await page.evaluate(() => {
     const mode = getComputedStyle(document.querySelector('.ps-workspace-nav [aria-selected="true"]'))
@@ -1223,4 +1282,136 @@ test('routing: stable specification grid retains clear and keyboard focus', asyn
   assert.notEqual(errorHalo.errorOutline, errorHalo.normalOutline)
   assert.notEqual(errorHalo.errorShadow, errorHalo.normalShadow)
   assert.deepEqual(diagnostics, [])
+})
+
+test('routing: BOM review groups use explicit visible rows and atomic confirmation', async ({ page, baseURL, tauriMock }) => {
+  const source = require('../../src-tauri/resources/catalog/seed-source.json')
+  const original = source.parts.find(row => row.schemaKey === 'resistor')
+  const record = { ...original, mfr: 'giantohm', manufacturerName: 'GiantOhm', series: 'gr',
+    seriesName: 'GR', mpn: 'GROUP-SYNTHETIC-10K', lifecycleStatus: 'active',
+    specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 },
+    specsSummary: 'Synthetic test only', verification: { verifiedAt: '2026-12-19T00:00:00Z', verifiedBy: 'synthetic-reviewer' },
+    evidence: [{ docId: 'group-doc', pageNo: 1, locatorText: 'Synthetic parameters',
+      coveredFields: ['physical.lengthMm','physical.widthMm','specs.resistanceOhm','specs.tolerancePercent','specs.ratedPowerW'], needsRecheck: false }]
+  }
+  const document = { ...source.documents[0], id: 'group-doc', mfr: 'giantohm', title: 'Synthetic group test', fileSha256: 'e'.repeat(64) }
+  const csv = 'Reference,Qty,Value,Footprint,Tolerance,Power\n' +
+    Array.from({ length: 53 }, (_, index) => 'R' + (index + 1) + ',1,10kΩ,0603,±1%,' + (index === 52 ? '1/4W' : '1/10W')).join('\n')
+  const bytes = Buffer.from(csv)
+  const meta = Buffer.from(JSON.stringify({name: 'group-test.csv', format: 'csv', sha256: createHash('sha256').update(bytes).digest('hex')}))
+  const frame = Buffer.alloc(8 + meta.length + bytes.length)
+  frame.write('PBF1')
+  frame.writeUInt32LE(meta.length, 4)
+  meta.copy(frame, 8)
+  bytes.copy(frame, 8 + meta.length)
+  await tauriMock(({record, document, frame}) => {
+    const {evidence, verification, ...slim} = record
+    const partKey = record.mfr + ':' + record.mpn
+    const packageId = 'synthetic-group', version = '1', archiveSha256 = 'd'.repeat(64)
+    const part = {partKey, packageId, version, archiveSha256, usage: 'selection', origin: 'external', record: slim}
+    const projectionBytes = new TextEncoder().encode(JSON.stringify(part)).length
+    const summary = {protocolVersion:'derate.catalog/1.0', generation:1,snapshotKey:'synthetic-group',
+      projectionBytes, mounts:[{packageId,version,archiveSha256,sourceId:packageId,usage:'selection',enabled:true,priority:0,generatedAt:'2026-12-19T00:00:00Z',partCount:1,origin:'external'}],
+      history:[], counts:{draft:0,verified:1,tombstone:0}}
+    let grant = false
+    return {async invoke(cmd,args) {
+      if(cmd==='catalog_local_summary') return structuredClone(summary)
+      if(cmd==='catalog_local_parts') return {generation:1,total:1,offset:0,projectionBytes,parts:[structuredClone(part)]}
+      if(cmd==='catalog_local_hold') return 'synthetic-group-lease'
+      if(cmd==='catalog_local_release') return null
+      if(cmd==='catalog_local_part') {
+        if(args.partKey!==partKey || args.expectedGeneration!==1) throw {code:'stale-generation'}
+        return {...part,record:{...slim,evidence,verification},documents:[document]}
+      }
+      if(cmd==='material_file_choose') {grant=true; return 'synthetic-group-grant'}
+      if(cmd==='material_file_consume') {
+        if(!grant || args.token!=='synthetic-group-grant') throw Error('invalid test grant')
+        grant=false; return new Uint8Array(frame).buffer
+      }
+      return null
+    }}
+  },{record,document,frame:[...frame]})
+  const errors=[]
+  page.on('pageerror', error=>errors.push(error.message))
+  page.setDefaultTimeout(90000)
+  await page.setViewportSize({width:1440,height:1000})
+  await page.goto(baseURL+'/tools/part-number-routing/browser.html?view=bom',{waitUntil:'commit'})
+  await page.waitForFunction(()=>window.__routingReady===true)
+  await page.getByTestId('material-tab-bom').click()
+  const bom=page.getByTestId('material-view-bom')
+  await bom.getByTestId('bom-select-file').click()
+  const rows=bom.locator('.bom-table .el-table__body-wrapper tbody tr')
+  await rows.first().waitFor()
+  assert.equal(await rows.count(),50)
+  assert.equal(await bom.getByTestId('bom-page-range').innerText(),'1–50 / 53')
+  await bom.locator('.bom-paging .btn-next').click()
+  assert.equal(await rows.count(),3)
+  await bom.locator('.bom-paging .btn-prev').click()
+  await bom.getByTestId('bom-batch-match').click()
+  const session=()=>page.evaluate(async()=>{
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    return getMaterialService().workspace.current.rows.map(row=>({id:row.id,request:row.request,run:row.lastRun?.state,selection:row.selection?.fact.entry.partNumber??null,trust:row.selection?.trust??null}))
+  })
+  await page.waitForFunction(async()=>{
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    return getMaterialService().workspace.current.rows.length===53 &&
+      getMaterialService().workspace.current.rows.every(row=>row.lastRun?.state==='completed')
+  },null,{timeout:120000})
+  // A completed run precedes automatic publication; wait for the real batch
+  // action to become available and every fixture selection to be committed.
+  await page.waitForFunction(async () => {
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    const rows=getMaterialService().workspace.current.rows
+    return rows.length===53 && rows.every(row=>row.selection?.trust==='catalog-verified') &&
+      !document.querySelector('[data-testid=bom-batch-match]')?.disabled
+  },null,{timeout:120000})
+  // Empty two explicit targets, retain all other drafts/selections.
+  for(let i=0;i<2;i++){
+    const clear=rows.nth(i).locator('[data-testid^="bom-clear-target-"]')
+    await clear.waitFor()
+    await clear.click()
+    await clear.waitFor({state:'hidden'})
+    await page.waitForFunction(()=>!document.querySelector('[data-testid=bom-batch-match]')?.disabled)
+  }
+  const before=await session()
+  assert.equal(before[0].selection,null)
+  assert.equal(before[1].selection,null)
+  await bom.getByText('一致需求', {exact:true}).click()
+  await bom.locator('.bom-review-groups button').first().click()
+  await rows.nth(0).locator('label.el-checkbox').click()
+  await rows.nth(1).locator('label.el-checkbox').click()
+  // Search hides the second explicitly selected row; it must not enter the write set.
+  await bom.getByTestId('bom-search').fill('R1')
+  await bom.getByTestId('bom-group-target').fill(record.mpn)
+  await bom.getByTestId('bom-group-preview-action').click()
+  const preview=bom.getByTestId('bom-group-preview')
+  await preview.waitFor()
+  assert.equal(await preview.locator('li').count(),1)
+  assert.match(await preview.innerText(),/可应用 1/)
+  assert.match(await preview.innerText(),/排除隐藏 1/)
+  await bom.getByTestId('bom-group-confirm').click()
+  await bom.getByTestId('bom-group-undo').waitFor()
+  const after=await session()
+  assert.equal(after[0].selection, record.mpn)
+  assert.equal(after[0].trust, 'catalog-verified')
+  assert.deepEqual(after.slice(1),before.slice(1))
+  await bom.getByTestId('bom-group-undo').click()
+  const undone=await session()
+  assert.deepEqual(undone,before)
+  // Switch back to row-by-row and verify full-set CSV export preserves all selected rows, structured raw cells, and zero UI placeholder text.
+  await bom.getByText('逐行', {exact:true}).click()
+  await bom.getByTestId('bom-search').fill('')
+  const exported = await page.evaluate(async () => {
+    const { getMaterialService } = await import('/src/features/materials/application-service.ts')
+    const { businessSelectionOutput } = await import('/src/features/materials/selection-output.ts')
+    const output = businessSelectionOutput(getMaterialService().workspace.current)
+    return { headers: output.headers, count: output.rows.length, first: output.rows[0], last: output.rows.at(-1) }
+  })
+  assert.equal(exported.count, 51)
+  const rawIdx = exported.headers.indexOf('原始描述')
+  const descIdx = exported.headers.indexOf('料号描述')
+  assert.ok(exported.first[rawIdx].includes('R3') && exported.first[rawIdx].includes('10kΩ'))
+  assert.ok(exported.last[rawIdx].includes('R53') && exported.last[rawIdx].includes('1/4W'))
+  assert.ok(!exported.first[descIdx].includes('暂无描述'))
+  assert.deepEqual(errors,[])
 })

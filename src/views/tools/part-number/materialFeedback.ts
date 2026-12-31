@@ -118,6 +118,8 @@ const messages: Readonly<Record<string, PlainLocaleMessageKey>> = {
   'input-full-part-number-required': 'materials.enter-a-full-part-number',
   'input-query-required': 'materials.feedback-query-required',
   'input-smart-required': 'materials.enter-a-full-part-number-specification-or-description',
+  'input-spec-missing-core': 'materials.diagnostic-missing-core',
+  'input-spec-invalid-field': 'materials.diagnostic-invalid-field',
   'copy-failed': 'materials.copy-failed-retry-or-copy-manually',
   cancelled: 'materials.bom-status-cancelled',
   'batch-failed': 'materials.batch-failed'

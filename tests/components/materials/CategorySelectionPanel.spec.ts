@@ -19,6 +19,7 @@ import { createCandidateGroupView, type UiRun } from '@/views/tools/part-number/
 const componentStubs = {
   SegmentedRadioGroup: false,
   ElButton: clickButtonStub(['text']),
+  ElAutocomplete: true,
   ElInput: true,
   ElIcon: true,
   ElTooltip: {

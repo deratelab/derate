@@ -8,7 +8,8 @@ import { categoryText, selectionColumnText } from '../materialPresentation'
  * 通过 `businessSelectionOutput` 得到与复制/CSV/XLSX 相同的实际有效列投影。
  * 不持有第二套 Selection 集合，不把移除误做成会话清空。
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { explicitRequirementCounts } from '@/features/materials/part-number/candidate-ranking'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { ArrowDown, CopyDocument } from '@element-plus/icons-vue'
@@ -17,7 +18,13 @@ import DisplaySettingsStatus from './DisplaySettingsStatus.vue'
 import { dcrWarningText, selectionTone } from './businessCandidateDisplay'
 import { comparisonMatchState, inductorDcrWarning } from '@/domain/part-number'
 import type { WorkbenchSnapshot } from '@/features/materials/workbench-session'
-import { businessSelectionOutput } from '@/features/materials/selection-output'
+import {
+  businessSelectionOutput,
+  isActiveSelectionResult,
+  selectionSourceField,
+  selectionSourceRaw
+} from '@/features/materials/selection-output'
+import { partDescription } from '@/features/materials/part-number/part-summary'
 import {
   columnAvailable,
   defaultColumnSelection,
@@ -33,6 +40,7 @@ defineOptions({ name: 'SelectionResultPanel' })
 const props = defineProps<{
   document: WorkbenchSnapshot
   embedded?: boolean
+  expanded?: boolean
   visibleColumns?: SelectionColumnKey[]
 }>()
 const emit = defineEmits<{
@@ -40,14 +48,61 @@ const emit = defineEmits<{
   (e: 'confirm', rowId: string): void
   (e: 'clear'): void
   (e: 'copy'): void
+  (e: 'toggle-expanded'): void
   (e: 'update:visibleColumns', value: SelectionColumnKey[]): void
   (e: 'export', format: 'csv' | 'xlsx'): void
 }>()
 
-const selections = computed(() => props.document.rows.filter((row) => row.selection))
-const count = computed(() => selections.value.length)
+const allSelections = computed(() =>
+  props.document.rows.filter((row) => isActiveSelectionResult(row.selection))
+)
+const count = computed(() => allSelections.value.length)
+const search = ref('')
+const page = ref(1)
+const pageSize = ref(50)
+type SelectedRow = (typeof allSelections.value)[number]
+const designators = (row: SelectedRow) => selectionSourceField(row, 'referenceDesignator')
+const quantities = (row: SelectedRow) => selectionSourceField(row, 'quantity')
+const filtered = computed(() => {
+  const query = search.value.trim().toLowerCase()
+  return query
+    ? allSelections.value.filter((row) =>
+        [
+          row.selection?.fact.entry.partNumber,
+          row.selection?.fact.entry.manufacturer,
+          row.selection
+            ? partDescription(
+                row.selection.fact.entry,
+                row.selection.trust === 'history-only' ? 'history-only' : row.selection.fact.source
+              )
+            : '',
+          selectionSourceRaw(row),
+          designators(row)
+        ].some((value) => typeof value === 'string' && value.toLowerCase().includes(query))
+      )
+    : allSelections.value
+})
+const pageCount = computed(() => Math.max(1, Math.ceil(filtered.value.length / pageSize.value)))
+watch(
+  [search, pageSize],
+  () => {
+    page.value = 1
+  },
+  { flush: 'sync' }
+)
+watch(
+  pageCount,
+  (max) => {
+    page.value = Math.min(page.value, max)
+  },
+  { flush: 'sync' }
+)
+const selections = computed(() =>
+  filtered.value.slice((page.value - 1) * pageSize.value, page.value * pageSize.value)
+)
+
 const hasBomSnapshot = computed(() =>
-  props.document.rows.some((row) => row.selection && typeof row.source.rowNumber === 'number')
+  allSelections.value.some((row) => typeof row.source.rowNumber === 'number')
 )
 const currentColumns = computed<SelectionColumnKey[]>(() =>
   resolveEffectiveColumnKeys(
@@ -59,7 +114,22 @@ const outputColumns = computed<SelectionColumnKey[]>(() =>
   currentColumns.value.filter((key) => key !== 'actions')
 )
 const configurableDefs = computed(() => SELECTION_COLUMN_DEFS.filter((column) => !column.fixed))
-const matrix = computed(() => businessSelectionOutput(props.document))
+const matrix = computed(() =>
+  businessSelectionOutput(
+    { ...props.document, settings: { ...props.document.settings, columns: currentColumns.value } },
+    new Set(selections.value.map((row) => row.id))
+  )
+)
+function conditionsText(index: number): string {
+  const selection = selections.value[index]?.selection
+  if (!selection) return t('materials.not-evaluated')
+  if (selection.trust === 'history-only')
+    return [t('materials.original-record'), cellValue(index, 'score')].filter(Boolean).join(' · ')
+  const { met, required } = explicitRequirementCounts(selection)
+  return required
+    ? t('materials.requirements-count', { met: String(met), required: String(required) })
+    : t('materials.not-evaluated')
+}
 
 function isVisible(key: SelectionColumnKey): boolean {
   return currentColumns.value.includes(key)
@@ -124,8 +194,22 @@ function selectionWarning(index: number): string {
       )
     : ''
 }
-const hasSelectionWarnings = computed(() =>
-  selections.value.some((_, index) => Boolean(selectionWarning(index)))
+const warningCount = computed(
+  () =>
+    allSelections.value.filter(
+      (row) =>
+        row.selection &&
+        inductorDcrWarning(
+          row.selection.fact.entry,
+          row.selection.fact.evidence.invalidDcr === true
+        )
+    ).length
+)
+const hasSelectionWarnings = computed(() => warningCount.value > 0)
+const offPageWarnings = computed(
+  () =>
+    warningCount.value >
+    selections.value.filter((_, index) => Boolean(selectionWarning(index))).length
 )
 function selectionTrustTone(index: number) {
   return selectionTone(selections.value[index]?.selection)
@@ -206,6 +290,15 @@ function isHistory(index: number): boolean {
         <span class="count">{{ count }} {{ t('materials.items') }}</span>
       </div>
       <div class="panel-actions">
+        <el-button
+          v-if="embedded"
+          size="small"
+          data-testid="selection-expand"
+          :aria-expanded="expanded"
+          @click="emit('toggle-expanded')"
+        >
+          {{ t(expanded ? 'materials.selection-compact' : 'materials.selection-expand') }}
+        </el-button>
         <el-popover
           placement="bottom-end"
           :width="220"
@@ -272,6 +365,9 @@ function isHistory(index: number): boolean {
       }}
     </p>
 
+    <p v-if="!isVisible('partNumber') && offPageWarnings" class="selection-warning">{{
+      t('materials.selection-warning-count', { count: String(warningCount) })
+    }}</p>
     <ul v-if="!isVisible('partNumber') && hasSelectionWarnings" class="selection-warning">
       <template v-for="(row, index) in selections" :key="row.id">
         <li v-if="selectionWarning(index)"
@@ -280,10 +376,27 @@ function isHistory(index: number): boolean {
       </template>
     </ul>
     <DisplaySettingsStatus />
+    <div v-if="count" class="selection-pagination">
+      <el-input
+        v-model="search"
+        clearable
+        :placeholder="t('materials.selection-search')"
+        data-testid="selection-filter"
+      />
+      <el-pagination
+        v-model:current-page="page"
+        v-model:page-size="pageSize"
+        :page-sizes="[20, 50, 100, 200]"
+        :total="filtered.length"
+        layout="total, sizes, prev, pager, next, jumper"
+        data-testid="selection-pagination"
+      />
+    </div>
 
     <el-table
       v-if="count > 0"
       :data="selections"
+      row-key="id"
       size="small"
       border
       max-height="calc(100vh - 160px)"
@@ -297,7 +410,7 @@ function isHistory(index: number): boolean {
         fixed="left"
       >
         <template #default="{ $index }"
-          ><span class="wb-tabular">{{ $index + 1 }}</span></template
+          ><span class="wb-tabular">{{ cellValue($index, 'rowNumber') }}</span></template
         >
       </el-table-column>
       <el-table-column v-if="isVisible('category')" :label="t('materials.category')" width="72">
@@ -342,6 +455,14 @@ function isHistory(index: number): boolean {
             class="selection-trust wb-trust-badge"
             :data-trust-tone="selectionTrustTone($index)"
             >{{ selectionTrustText($index) }}</small
+          >
+          <small v-if="designators(selections[$index])" class="selection-designators">{{
+            designators(selections[$index])
+          }}</small>
+          <small
+            v-if="!isVisible('qty') && quantities(selections[$index])"
+            class="selection-designators"
+            >{{ t('materials.quantity') }}: {{ quantities(selections[$index]) }}</small
           >
           <p v-if="selectionWarning($index)" class="selection-warning">{{
             selectionWarning($index)
@@ -389,12 +510,14 @@ function isHistory(index: number): boolean {
           </span>
         </template>
       </el-table-column>
-      <el-table-column v-if="isVisible('score')" :label="t('materials.match-score')" width="120">
+      <el-table-column
+        v-if="isVisible('score')"
+        :label="t('materials.explicit-requirements-met')"
+        width="120"
+      >
         <template #default="{ $index }">
           <div class="score-cell">
-            <span class="score-text wb-tabular">{{
-              cellValue($index, 'score') || t('materials.not-evaluated')
-            }}</span>
+            <span class="score-text wb-tabular">{{ conditionsText($index) }}</span>
             <el-tag
               v-if="!isVisible('recommended') && selectionRecommended($index)"
               size="small"
@@ -591,6 +714,24 @@ function isHistory(index: number): boolean {
   display: flex;
   flex-direction: column;
   gap: 4px;
+}
+
+.selection-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-block: 8px;
+}
+
+.selection-pagination .el-input {
+  max-width: 320px;
+}
+
+.selection-designators {
+  display: block;
+  color: var(--el-text-color-secondary);
+  overflow-wrap: anywhere;
 }
 
 .result-table {

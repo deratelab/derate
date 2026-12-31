@@ -288,6 +288,7 @@ function runRecent(item: CategoryRecentQuery): void {
           <SpecForm
             :category="category"
             :form="form"
+            :busy="busy"
             @field="(key, value) => emit('field', key, value)"
             @reset="emit('reset-form')"
             @match="emit('submit-form')"

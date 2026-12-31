@@ -151,7 +151,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
           />
         </template>
       </el-table-column>
-      <el-table-column :label="t('materials.part-number')" column-key="part-number" min-width="185">
+      <el-table-column :label="t('materials.part-number')" column-key="part-number" min-width="175">
         <template #default="{ row }">
           <span class="pn-copy">
             <el-tooltip
@@ -162,7 +162,6 @@ function scoreTitle(row: BusinessCandidateRow): string {
               <span
                 class="pn-cell wb-tabular"
                 :data-testid="`pn-cell-${row.decision.fact.entry.partNumber}`"
-                :title="t('materials.double-click-to-copy-full-part-number')"
                 @dblclick.stop="copyPartNumber(row)"
                 >{{ row.decision.fact.entry.partNumber }}</span
               >
@@ -185,20 +184,20 @@ function scoreTitle(row: BusinessCandidateRow): string {
           </span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('materials.manufacturer')" min-width="168" show-overflow-tooltip>
+      <el-table-column :label="t('materials.manufacturer')" min-width="128" show-overflow-tooltip>
         <template #default="{ row }">
           <span class="manufacturer-cell" :title="manufacturerOf(row)">{{
             manufacturerOf(row)
           }}</span>
         </template>
       </el-table-column>
-      <el-table-column :label="t('materials.specification-summary')" min-width="210">
+      <el-table-column :label="t('materials.specification-summary')" min-width="180">
         <template #default="{ row }">
           <span class="summary-cell">{{
             summaryOf(row) || t('materials.description-unavailable')
           }}</span>
           <span
-            v-for="relation in candidateRelationRows(row.decision)"
+            v-for="relation in candidateRelationRows(row.decision, true)"
             :key="relation.field"
             class="candidate-relation"
             :data-relation-tone="relation.tone"
@@ -215,7 +214,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
       </el-table-column>
       <el-table-column
         :label="t('materials.explicit-requirements-met-candidate-results')"
-        width="145"
+        width="112"
       >
         <template #default="{ row }">
           <div class="spec-score-cell wb-tabular">
@@ -258,7 +257,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
           </div>
         </template>
       </el-table-column>
-      <el-table-column :label="t('materials.source-status')" min-width="145">
+      <el-table-column :label="t('materials.source-status')" min-width="136">
         <template #default="{ row }">
           <span
             class="status-cell wb-trust-badge"
@@ -293,7 +292,7 @@ function scoreTitle(row: BusinessCandidateRow): string {
       </el-table-column>
       <el-table-column
         :label="t('materials.actions')"
-        :width="allowBringBack ? 248 : 148"
+        :width="allowBringBack ? 248 : 136"
         fixed="right"
       >
         <template #default="{ row }">

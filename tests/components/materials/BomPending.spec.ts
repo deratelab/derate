@@ -54,14 +54,14 @@ describe('BOM pending navigation', () => {
       global: { stubs: {
         ElDialog: true, ElDropdown: true, ElDropdownItem: true, ElDropdownMenu: true,
         ElEmpty: true, ElIcon: true, ElInput: true, ElOption: true,
-        ElPagination: true, ElPopover: true, ElSelect: true, ElTableColumn: true, ElTag: true, ElTooltip: true,
+        ElPagination: true, ElRadioGroup: true, ElRadioButton: true, ElPopover: true, ElSelect: true, ElTableColumn: true, ElTag: true, ElTooltip: true,
         ElButton: { template: '<button><slot /></button>' },
         ElCheckbox: { props: ['modelValue'], emits: ['update:modelValue'], template: '<button @click="$emit(\'update:modelValue\', !modelValue)"><slot /></button>' },
         ElTable: { props: ['data'], template: '<div><span v-for="row in data" :key="row.id" :data-bom-issue-id="row.id" tabindex="-1">{{row.id}}</span></div>' }
       }}
     })
     try {
-      expect(wrapper.emitted('visible-rows')?.at(-1)?.[0]).toHaveLength(100)
+      expect(wrapper.emitted('visible-rows')?.at(-1)?.[0]).toHaveLength(50)
       await wrapper.get('[data-testid=bom-next-issue]').trigger('click')
       await nextTick()
       expect(wrapper.emitted('visible-rows')?.at(-1)?.[0]).toEqual(['row-100','row-101'])
@@ -102,7 +102,7 @@ it('keeps selected zero DCR warning visible when both remark and part-number col
     global: { stubs: {
       ElButton: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElIcon: true,
       ElPopover: true, ElCheckbox: true, ElTable: true, ElTableColumn: true, ElTag: true, ElEmpty: true,
-      ElProgress: true, ElTooltip: true
+      ElProgress: true, ElTooltip: true, ElInput: true, ElPagination: true
     }}
   })
   try {
@@ -136,7 +136,7 @@ it('omits the hidden-column warning list when no selection carries a DCR warning
     global: { stubs: {
       ElButton: true, ElDropdown: true, ElDropdownMenu: true, ElDropdownItem: true, ElIcon: true,
       ElPopover: true, ElCheckbox: true, ElTable: true, ElTableColumn: true, ElTag: true, ElEmpty: true,
-      ElProgress: true, ElTooltip: true
+      ElProgress: true, ElTooltip: true, ElInput: true, ElPagination: true
     }}
   })
   try {

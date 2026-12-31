@@ -269,10 +269,7 @@ const pnIdentity = computed<ParsedIdentityView | null>(() =>
 )
 // 空描述表示四字段全缺，不回退到厂家、系列或包装参数。
 const pnSummary = computed(
-  () =>
-    pnIdentity.value?.resistorDescription?.text ??
-    pnIdentity.value?.params.map((item) => item.value).join(' ') ??
-    ''
+  () => pnIdentity.value?.resistorDescription?.text ?? pnIdentity.value?.summary ?? ''
 )
 const parseIdentity = computed<ParsedIdentityView | null>(() =>
   props.intent === 'parse' ? extractParsedIdentity(props.run, props.rows) : null
@@ -651,7 +648,7 @@ function addChecked(): void {
         />
         <ParsedParameters
           :identity="parseIdentity"
-          :summary="parseIdentity?.resistorDescription?.text"
+          :summary="parseIdentity?.resistorDescription?.text ?? parseIdentity?.summary ?? ''"
           actions="none"
         />
         <SpecUnderstandingDetails

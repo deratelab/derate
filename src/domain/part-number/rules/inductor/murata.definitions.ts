@@ -54,13 +54,13 @@ function parseLqwInductance(code: string): number | null {
   const upper = code.toUpperCase()
   if (upper.includes('N')) {
     const decimal = upper.endsWith('N') ? upper.slice(0, -1) : upper.replace('N', '.')
-    const value = Number(decimal)
-    return Number.isFinite(value) && value > 0 ? value * 1e-9 : null
+    const value = Number(`${decimal}e-9`)
+    return Number.isFinite(value) && value > 0 ? value : null
   }
   if (upper.includes('R')) {
     const decimal = upper.startsWith('R') ? `0.${upper.slice(1)}` : upper.replace('R', '.')
-    const value = Number(decimal)
-    return Number.isFinite(value) && value > 0 ? value * 1e-6 : null
+    const value = Number(`${decimal}e-6`)
+    return Number.isFinite(value) && value > 0 ? value : null
   }
   return null
 }
@@ -119,8 +119,9 @@ const murataGeneral: ManufacturerRule = {
 function parseInductanceCode(code: string): string {
   // R 记法：R 作为小数点（4R7 → 4.7μH、R47 → 0.47μH）
   if (/R/i.test(code)) {
-    const val = parseFloat(code.toUpperCase().replace('R', '.'))
-    if (!isNaN(val)) return formatInductance(val * 1e-6)
+    const decimal = code.toUpperCase().replace('R', '.')
+    const val = Number(`${decimal}e-6`)
+    if (!Number.isNaN(val)) return formatInductance(val)
     return `? ${code}`
   }
   const val = parseInt(code)
@@ -129,8 +130,7 @@ function parseInductanceCode(code: string): string {
     // 三位编码：前两位为有效数字，末位为 10 的幂（单位 μH），如 100 → 10μH、470 → 47μH、101 → 100μH
     const mantissa = Math.floor(val / 10)
     const exponent = val % 10
-    const lVal = mantissa * Math.pow(10, exponent) // μH
-    return formatInductance(lVal * 1e-6)
+    return formatInductance(Number(`${mantissa}e${exponent - 6}`))
   }
   return `${val} μH`
 }

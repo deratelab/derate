@@ -578,7 +578,7 @@ describe('电路计算器双向联动、局部合并与反例守护', () => {
       hasPrevious: false,
       groupView: {
         resetKey: 'run-1',
-        pageByGroup: { exact: 0, compatible: 0, reference: 0, 'preference-excluded': 0 },
+        pageByGroup: { exact: 0, compatible: 0, reference: 0, 'preference-excluded': 0, example: 0 },
         expanded: new Set(['exact'])
       },
       manualChecks: new Map(),

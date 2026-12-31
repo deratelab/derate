@@ -1,13 +1,18 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
+import { ref } from 'vue'
+import { setLocale } from '@/composables/useLocale'
 import { catalogFactFixture, catalogFactsFromPairs, catalogPairFixture } from '../catalog/record-fixture'
 import { evaluateBusinessPool } from '@/features/materials/part-number/candidate-evaluation'
 import { createAllEnabledPolicySnapshot } from '@/domain/part-number/manufacturer-policy'
-import { recommendationState } from '@/features/materials/candidate-display'
+import { candidateGroupKey, recommendationState } from '@/features/materials/candidate-display'
+import { useCandidateDetails } from '@/views/tools/part-number/useCandidateDetails'
 import {
   candidateDetailsView,
   candidateRelationRows,
+  engineeringDisplayValue,
   explicitRequirementText,
   specMatchScoreText,
+  specMatchTooltipText,
   candidateDcrWarningText,
   candidateSourceTone,
   dcrWarningText,
@@ -196,4 +201,151 @@ it('keeps an authoritative source badge independent from an unmatched candidate 
   const candidate = { ...active, fact: { ...fact, entry: { ...fact.entry, catalogInductorFacts: { dcrOhm: 0 } } } }
   expect(candidateDcrWarningText(candidate)).toContain('0 Ω')
   expect(candidateDcrWarningText({ ...candidate, fact: { ...candidate.fact, entry: { ...candidate.fact.entry, catalogInductorFacts: { dcrOhm: null } } } })).toBe('')
+})
+
+it('formats only known engineering dimensions without changing recorded values', () => {
+  expect(engineeringDisplayValue('resistor','value','10000')).toBe('10kΩ')
+  expect(engineeringDisplayValue('mlcc','value','1e-7')).toBe('100nF')
+  expect(engineeringDisplayValue('inductor','dcr','0.05')).toBe('50mΩ')
+  expect(engineeringDisplayValue('resistor','partNumber','10000')).toBe('10000')
+  expect(engineeringDisplayValue('mlcc','value','1e100000')).toBe('1e100000')
+  expect(candidateRelationRows(active,true).every(row => !row.text.includes('相等'))).toBe(true)
+})
+
+it('isolates embedded reference provenance, not an MPN prefix, from ordinary groups', () => {
+  const item = active.fact.evidence.localCatalogItem as import('@/features/catalog-records/local-catalog').LocalCatalogItem
+  const reference = { ...active, fact: { ...active.fact, evidence: { ...active.fact.evidence, localCatalogItem: { ...item, origin: 'embedded', usage: 'reference' } } } }
+  const external = { ...active, fact: { ...active.fact, entry: { ...active.fact.entry, partNumber: 'DERATE-DEMO-EXTERNAL' } } }
+  expect(candidateGroupKey(reference, true, 'resistor')).toBe('example')
+  expect(candidateGroupKey(reference, false, 'resistor')).toBe('example')
+  expect(candidateGroupKey(external, true, 'resistor')).toBe('compatible')
+  expect(recommendationState(reference, true)).toBe('ineligible')
+  expect(reference.comparison).toBe(active.comparison)
+})
+
+
+it('preserves five fulfilled explicit requirements and an independent recorded 0.89 specification score', () => {
+  const score = active.comparison.specMatch!
+  const met = score.breakdown.find(item=>item.status==='met')!
+  const breakdown = ['value','package','tolerance','power','voltage'].map(field=>({
+    ...met, field, requested:true, explicitlySubmitted:true, status:'met' as const, relation:'equal' as const
+  }))
+  const snapshot = {...active,comparison:{...active.comparison,specMatch:{...score,score:0.89,breakdown}}}
+  expect(explicitRequirementText(snapshot)).toBe('5/5')
+  expect(specMatchScoreText(snapshot)).toBe('89%')
+  expect(candidateRelationRows(snapshot,true)).toEqual([])
+  expect(candidateRelationRows(snapshot)).toHaveLength(5)
+  expect(candidateDetailsView(snapshot,preference)?.specMatchScore).toBe('89%')
+  expect(snapshot.comparison.specMatch.score).toBe(0.89)
+})
+
+it('collapses equivalent catalog resistor power and inductor current without leaking Chinese into English UI', () => {
+  const score = active.comparison.specMatch!
+  const met = score.breakdown.find((item) => item.status === 'met')!
+  const resistorEqual = {
+    ...active,
+    comparison: {
+      ...active.comparison,
+      specMatch: {
+        ...score,
+        breakdown: [
+          {
+            ...met,
+            field: 'power' as const,
+            requested: true,
+            explicitlySubmitted: true,
+            status: 'met' as const,
+            relation: undefined,
+            required: '1/10W',
+            actual: '0.1W'
+          },
+          {
+            ...met,
+            field: 'tolerance' as const,
+            requested: true,
+            explicitlySubmitted: true,
+            status: 'met' as const,
+            relation: undefined,
+            required: '1%',
+            actual: '±1%'
+          }
+        ]
+      }
+    }
+  }
+  expect(candidateRelationRows(resistorEqual, true)).toEqual([])
+
+  const inductorFact = catalogFactFixture('inductor').fact
+  const inductorDecision = {
+    ...active,
+    fact: inductorFact,
+    comparison: {
+      ...active.comparison,
+      capabilityReasons: [{ field: 'dcr', actual: '0.08Ω', required: '0.05Ω', text: 'dcr > limit' }],
+      specMatch: {
+        ...score,
+        breakdown: [
+          {
+            ...met,
+            field: 'current' as const,
+            requested: true,
+            explicitlySubmitted: true,
+            status: 'met' as const,
+            relation: undefined,
+            required: 'rated=1A',
+            actual: '满足'
+          }
+        ]
+      }
+    }
+  }
+  try {
+    setLocale('en-US')
+    expect(candidateRelationRows(inductorDecision, true)).toEqual([])
+    const full = candidateRelationRows(inductorDecision, false)
+    expect(full[0].actual).toBe('Met')
+    expect(full[0].text).not.toContain('满足')
+    expect(specMatchTooltipText(inductorDecision)).not.toContain('满足')
+    const detail = candidateDetailsView(inductorDecision, preference)!
+    expect(detail.referenceReasons[0]).toEqual({
+      field: 'DCR',
+      actual: '80mΩ',
+      required: '50mΩ',
+      text: ''
+    })
+  } finally {
+    setLocale('zh-CN')
+  }
+})
+
+it('resets candidate detail state across switches and restores scroll position on close', async () => {
+  const rowId = ref('row-1')
+  const catalogState = ref({
+    summary: null,
+    factsState: 'idle' as const,
+    mounts: [],
+    error: null
+  })
+  const catalogDetails = vi.fn().mockRejectedValueOnce(new Error('catalog-unavailable'))
+  const details = useCandidateDetails({
+    application: { catalogDetails },
+    currentRowId: rowId,
+    catalogState: catalogState as never
+  })
+  const firstRow = { decision: active, checked: false, recommendation: preference }
+  const secondRow = {
+    decision: { ...active, fact: { ...active.fact, identity: 'second-identity' } },
+    checked: false,
+    recommendation: preference
+  }
+  details.openDetail(firstRow)
+  await Promise.resolve()
+  const keyA = details.detailKey.value
+  rowId.value = ''
+  details.openDetail(secondRow)
+  expect(details.detailKey.value).not.toBe(keyA)
+  expect(details.detailCatalogError.value).toBe('')
+  expect(details.detailCatalogLoading.value).toBe(false)
+  details.closeDetail()
+  expect(details.detailOpen.value).toBe(false)
 })

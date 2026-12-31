@@ -3,10 +3,81 @@ import { partDescription } from './part-number/part-summary'
 import { partToRow } from './part-number/selection-row'
 import { resolveBomFieldRole } from './part-number/bom-field-roles'
 import { SELECTION_COLUMN_DEFS, resolveEffectiveColumnKeys } from './part-number/selection-columns'
-import type { BusinessSelection, BusinessEntry, WorkbenchSnapshot } from './workbench-session'
+import type {
+  BusinessRow,
+  BusinessSelection,
+  BusinessEntry,
+  WorkbenchSnapshot
+} from './workbench-session'
 import type { SourceCell } from './files/parser'
-export function businessSelectionOutput(document: WorkbenchSnapshot) {
-  const selections = document.rows.filter((row) => row.selection)
+import { edaColumnRole, type AuditedEdaRow } from './files/eda-bom'
+
+/** Preserve the actual accepted column role, including manually mapped headers. */
+export function selectionSourceField(
+  row: BusinessRow,
+  role: ReturnType<typeof resolveBomFieldRole>
+): string {
+  const cells = (Array.isArray(row.source.cells) ? row.source.cells : []) as readonly SourceCell[]
+  const roles = row.source.columnRoles as AuditedEdaRow['columnRoles'] | undefined
+  const preset = (row.source.eda as AuditedEdaRow | undefined)?.preset
+  return cells
+    .filter((cell) => (roles?.[cell.column] ?? edaColumnRole(cell.name, preset)) === role)
+    .map((cell) => cell.display)
+    .join(' ')
+}
+
+/** Resolve original row text across text, form, and structured CSV/XLSX imports. */
+export function selectionSourceRaw(row: BusinessRow): string {
+  if (typeof row.source.originalRaw === 'string') return row.source.originalRaw
+  const input = row.source.input as
+    | {
+        kind?: string
+        text?: string
+        partNumber?: string
+        input?: {
+          text?: string
+          fields?: { raw?: string } | readonly { name: string; value: string }[]
+        }
+      }
+    | undefined
+  const fields = input?.input?.fields
+  const fieldRaw = fields && !Array.isArray(fields) && 'raw' in fields ? fields.raw : undefined
+  const explicit =
+    input?.text ??
+    input?.partNumber ??
+    input?.input?.text ??
+    fieldRaw ??
+    selectionSourceField(row, 'description')
+  if (explicit) return explicit
+  if (Array.isArray(row.source.cells) && row.source.cells.length) {
+    return (row.source.cells as readonly SourceCell[])
+      .map((cell) =>
+        cell && typeof cell === 'object' && 'display' in cell ? String(cell.display) : ''
+      )
+      .filter((text) => text.trim().length > 0)
+      .join('\t')
+  }
+  return ''
+}
+/** Whether a row selection is an inline BOM automatic unverified draft (not yet adopted into Selection Results). */
+export function isAutomaticBomDraft(
+  selection: BusinessSelection | null | undefined
+): selection is BusinessSelection {
+  return Boolean(selection && selection.trust === 'unverified' && selection.manual === false)
+}
+
+/** Whether a row selection is included in Selection Results, badge count, copy, and export. */
+export function isActiveSelectionResult(
+  selection: BusinessSelection | null | undefined
+): selection is BusinessSelection {
+  return Boolean(selection && !isAutomaticBomDraft(selection))
+}
+
+export function businessSelectionOutput(
+  document: WorkbenchSnapshot,
+  displayRowIds?: ReadonlySet<string>
+) {
+  const selections = document.rows.filter((row) => isActiveSelectionResult(row.selection))
   const keys = resolveEffectiveColumnKeys(
     document.settings.columns,
     selections.some((row) => typeof row.source.rowNumber === 'number')
@@ -14,31 +85,13 @@ export function businessSelectionOutput(document: WorkbenchSnapshot) {
   const headers = keys.map(
     (key) => SELECTION_COLUMN_DEFS.find((column) => column.key === key)!.label
   )
-  const rows = selections.map((row, index) => {
+  const rows = selections.flatMap((row, index) => {
+    if (displayRowIds && !displayRowIds.has(row.id)) return []
     const selection = row.selection!
     const entry = selection.fact.entry
-    const cells = (Array.isArray(row.source.cells) ? row.source.cells : []) as readonly SourceCell[]
     const sourceValue = (role: ReturnType<typeof resolveBomFieldRole>) =>
-      cells
-        .filter((cell) => resolveBomFieldRole(cell.name) === role)
-        .map((cell) => cell.display)
-        .join(' ')
-    const input = row.source.input as
-      | {
-          kind?: string
-          text?: string
-          partNumber?: string
-          input?: { text?: string; fields?: { raw?: string } }
-        }
-      | undefined
-    const raw =
-      typeof row.source.originalRaw === 'string'
-        ? row.source.originalRaw
-        : (input?.text ??
-          input?.partNumber ??
-          input?.input?.text ??
-          input?.input?.fields?.raw ??
-          sourceValue('description'))
+      selectionSourceField(row, role)
+    const raw = selectionSourceRaw(row)
     const values = partToRow({
       category: entry.category,
       partNumber: entry.partNumber,
@@ -109,7 +162,7 @@ export function businessSelectionOutput(document: WorkbenchSnapshot) {
           : ''
     if (warningText && !projected.remark.includes(warningText))
       projected.remark = [projected.remark, warningText].filter(Boolean).join('；')
-    return keys.map((key) => projected[key] ?? '')
+    return [keys.map((key) => projected[key] ?? '')]
   })
   return { headers, rows }
 }
