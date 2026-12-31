@@ -16,8 +16,10 @@ vi.mock('@tauri-apps/api/core', () => ({
   })
 }))
 
+import { businessSelectionOutput } from '@/features/materials/selection-output'
 import { MaterialApplication } from '@/features/materials/material-application'
 import { bomRowReviewIssues } from '@/features/materials/bom-row-review'
+import { structuredReviewKey } from '@/features/materials/bom-review-groups'
 import { WorkbenchSession } from '@/features/materials/workbench-session'
 import { BusinessEngine } from '@/features/materials/engine'
 import type { BusinessComputationPort } from '@/features/materials/worker-client'
@@ -592,6 +594,17 @@ describe('Workspace selection rows support restored multi-target and removal', (
     expect(derived.every((row) => !('receiptId' in (row.selection??{})))).toBe(true)
     expect(derived.map((row) => row.selection?.fact.identity)).toEqual(list.map((d) => d.fact.identity))
   })
+  it('protects confirmation history even after the pasted selection is removed', async () => {
+    const list = decisions(1)
+    const { application, workspace } = preferenceHarness({ decisions: list, namespace: catalogNamespace })
+    const { rowIds: [id] } = await application.runBomBatch('10kΩ 0603', null, [])
+    await application.saveDraft(id, list[0], '人工选择')
+    await application.applyVerified(id, list[0])
+    await application.removeSelection(id)
+    const result = await application.runBomBatch('47kΩ 0603', null, [], { replacePasteBatch: true })
+    expect(result.cancelled).toBe(true)
+    expect(workspace.row(id)?.selectionHistory).toHaveLength(1)
+  })
   it('removes a draft selection row but keeps the source query and a verified selection history', async () => {
     const list = decisions(1)
     const h = preferenceHarness({ decisions: list, namespace: catalogNamespace })
@@ -1048,6 +1061,38 @@ describe('candidate pool ownership and delayed selections', () => {
     await h.application.runRow(replacedRow)
     await expect(h.application.applyStoredVerifiedSelection(replacedRow)).rejects.toThrow('candidate-not-in-pool')
     expect(h.workspace.current.rows.find((row) => row.id === replacedRow)?.selection?.trust).toBe('unverified')
+  })
+
+  it('does not authorize a BOM draft against the retained pool after a failed replacement', async () => {
+    const decision=target()
+    const h=preferenceHarness({decisions:[decision],facts:[decision.fact],namespace:catalogNamespace})
+    const {rowId}=await h.application.submit({kind:'bom',input:{context:'FULL_BOM_ROW',category:'resistor',text:'10kΩ 0603'}})
+    const derived=await h.application.addSelection(rowId,decision,'derived BOM candidate')
+    const old=h.application.view(rowId)
+    let rejectRun!: (reason: Error)=>void
+    const held=new Promise<BusinessRunView>((_,reject)=>{rejectRun=reject})
+    const fail=vi.spyOn(h.computation,'run').mockImplementationOnce(()=>held)
+    const replacement=h.application.runRow(rowId)
+    const failed=expect(replacement).rejects.toThrow('worker-replacement-failed')
+    await vi.waitFor(()=>expect(h.workspace.runningJobs(rowId)).toHaveLength(1))
+    expect(await h.application.defaultIdentity(rowId)).toBeUndefined()
+    expect(await h.application.autoApply(rowId)).toMatchObject({outcome:'blocked'})
+    await expect(h.application.applyStoredVerifiedSelection(derived)).rejects.toThrow('session-selection-superseded')
+    rejectRun(new Error('worker-replacement-failed'))
+    await failed
+    fail.mockRestore()
+    expect(h.application.view(rowId)).toBe(old)
+    expect(await h.application.page(rowId,0,8)).toContainEqual(decision) // historical explanation remains
+    expect(await h.application.defaultIdentity(rowId)).toBeUndefined()
+    expect(await h.application.autoApply(rowId)).toMatchObject({outcome:'blocked'})
+    await expect(h.application.applyStoredVerifiedSelection(derived)).rejects.toThrow('session-selection-superseded')
+    await expect(h.application.saveDraft(rowId,decision,'old target')).rejects.toThrow('session-selection-superseded')
+    expect(h.workspace.row(derived)?.selection?.trust).toBe('unverified')
+    expect(h.workspace.row(rowId)?.selection).toBeNull()
+    await h.application.runRow(rowId)
+    await expect(h.application.applyStoredVerifiedSelection(derived)).rejects.toThrow('selection-source-run-unavailable')
+    await h.application.applyVerified(rowId,decision)
+    expect(h.workspace.row(rowId)?.selection?.trust).toBe('catalog-verified')
   })
 
   it('releases retained results on disposal and rejects late target verification', async () => {
@@ -1644,10 +1689,10 @@ it('preserves the missing comparison field for both the first notice and the BOM
 
 it('reports per-row pending reasons from applyBomRows without mutating persisted row snapshots', async () => {
   const { fact: zeroCoil } = catalogFactFixture('inductor', 0, { overrides: {
-    mpn: 'COIL-ZERO-ROW', specs: { inductanceH: 1e-6, dcrOhm: 0 }
+    mpn: 'COIL-ZERO-ENTRY', specs: { inductanceH: 1e-6, dcrOhm: 0 }
   } })
   const { fact: capNoV } = catalogFactFixture('mlcc', 0, { overrides: {
-    mpn: 'CAP-NOV-ROW', packageCode: '0603', specs: { capacitanceF: 1e-7, dielectric: 'X7R', ratedVoltageV: 16, tolerancePercent: 10 }
+    mpn: 'CAP-NOV-ENTRY', packageCode: '0603', specs: { capacitanceF: 1e-7, dielectric: 'X7R', ratedVoltageV: 16, tolerancePercent: 10 }
   } })
   const h = harness(undefined, undefined, undefined, [zeroCoil, capNoV], materialRules)
   const batch = await h.application.runBomBatch('1uH DCR 100mΩ\n100nF 0603 X7R', null, [])
@@ -1914,4 +1959,321 @@ it('rechecks live context and replacement state even after a successful cached d
   expect(await pending).toBeUndefined()
   expect(await h.application.autoApply(id)).toMatchObject({ outcome: 'blocked' })
   expect(h.workspace.row(id)?.selection).toBeNull()
+})
+
+it('preserves candidate review but blocks both automatic modes and batch output when designators repeat or cannot be counted', async()=>{
+  const h=harness(undefined,undefined,undefined,[],materialRules)
+  const sheet=await parseImport(new TextEncoder().encode('Reference,Qty,Value,Footprint,Comment\n"R1-R3,R3",3,10kΩ,0603,check\n"R01,R1",2,10kΩ,0603,check\nR4-R6,2,10kΩ,0603,check'), 'csv')
+  const original=await h.application.importSheet({...source,id:'designators-comment'},sheet,'resistor',undefined,'kicad')
+  const ids=await h.application.importSheet({...source,id:'designators-confirmed'},sheet,'resistor',{4:'remark'},'kicad')
+  expect(bomRowReviewIssues(h.workspace.row(original[0])!)).toEqual(['comment-role-ambiguous','reference-designator-duplicate'])
+  expect(ids.map(id=>bomRowReviewIssues(h.workspace.row(id)!))).toEqual([['reference-designator-duplicate'],['reference-designator-unresolved'],['quantity-reference-conflict']])
+  for(const id of ids){
+    const view=await h.application.runRow(id)
+    expect(view.blocked).toBe(false)
+    expect(view.availableCount).toBeGreaterThan(0)
+    expect(await h.application.defaultIdentity(id)).toBeUndefined()
+    for(const mode of ['catalog-verified','bom-default'] as const) expect(await h.application.autoApply(id,mode)).toMatchObject({outcome:'blocked',reason:bomRowReviewIssues(h.workspace.row(id)!)[0]})
+    expect(h.workspace.row(id)?.selection).toBeNull()
+  }
+  const result=await h.application.applyBomRows(ids)
+  expect(result.blocked).toBe(ids.length)
+  expect(result.rowReasons).toEqual(Object.fromEntries(ids.map(id=>[id,{reason:bomRowReviewIssues(h.workspace.row(id)!)[0]}])))
+  expect(ids.map(id=>h.workspace.row(id)?.source.cells)).toEqual(sheet.rows.map(row=>row.cells))
+})
+
+
+describe('structured group application remains atomic and explicitly scoped', () => {
+  async function groupFixture() {
+    const { fact, pair } = catalogFactFixture('resistor', 0, {
+      hydrated: false,
+      overrides: {
+        mpn: 'GROUP-SYNTHETIC-10000',
+        packageCode: '0603',
+        specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 }
+      }
+    })
+    const detailKey = `${pair.item.partKey}:${pair.item.packageId}:${pair.item.version}:${pair.item.archiveSha256}`
+    nativeDetails.set(detailKey, pair.detail)
+    const h = harness(undefined, undefined, undefined, [fact])
+    const imported = await parseImport(
+      new TextEncoder().encode(
+        'Reference,Qty,Value,Footprint,Tolerance,Power\nR1,1,10kΩ,0603,±1%,1/10W\nR2,1,10kΩ,0603,±1%,1/10W\nR3,1,10kΩ,0603,±1%,1/10W\nR4,1,10kΩ,0603,±1%,1/4W\nR5,1,10kΩ,0603,±1%,'
+      ), 'csv'
+    )
+    const ids = await h.application.importSheet(source, imported, 'resistor')
+    await h.application.runRows(ids)
+    return { ...h, ids, detailKey, detail: pair.detail }
+  }
+
+  it('publishes only explicitly previewed empty targets and undo does not overwrite a later edit', async () => {
+    const h = await groupFixture()
+    const signal = new AbortController().signal
+    const preview = await h.application.previewBomGroup(h.ids.slice(0, 2), 'GROUP-SYNTHETIC-10000', signal, () => {})
+    expect(preview.rows).toEqual(h.ids.slice(0,2).map(id => ({id, status:'ready'})))
+    expect(h.workspace.current.rows.every(row => row.selection === null)).toBe(true)
+    expect(await h.application.confirmBomGroup(preview.token, signal)).toBe(2)
+    expect(h.workspace.current.rows.map(row => row.selection?.trust ?? null)).toEqual(['catalog-verified','catalog-verified',null,null,null])
+    await h.application.removeSelection(h.ids[1])
+    const later = (await h.application.page(h.ids[1],0,100))[0]
+    await h.application.saveDraft(h.ids[1], later, 'later independent choice')
+    expect(await h.application.undoBomGroup()).toBe(1)
+    expect(h.workspace.row(h.ids[0])?.selection).toBeNull()
+    expect(h.workspace.row(h.ids[1])?.selection?.reason).toBe('later independent choice')
+    expect(h.workspace.row(h.ids[0])?.selectionHistory).toHaveLength(1)
+  })
+
+  it('rejects mismatched or missing critical constraints and retains existing drafts', async () => {
+    const h = await groupFixture()
+    const signal = new AbortController().signal
+    await expect(h.application.previewBomGroup([h.ids[0],h.ids[3]], 'GROUP-SYNTHETIC-10000', signal, () => {})).rejects.toThrow('candidate-confirmation-ineligible')
+    await expect(h.application.previewBomGroup([h.ids[0],h.ids[4]], 'GROUP-SYNTHETIC-10000', signal, () => {})).rejects.toThrow('candidate-confirmation-ineligible')
+    const candidate = (await h.application.page(h.ids[1],0,100))[0]
+    await h.application.saveDraft(h.ids[1], candidate, 'existing draft')
+    const preview = await h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',signal,()=>{})
+    expect(preview.rows.map(row=>row.status)).toEqual(['ready','selected'])
+    await h.application.confirmBomGroup(preview.token,signal)
+    expect(h.workspace.row(h.ids[1])?.selection?.reason).toBe('existing draft')
+    expect(h.workspace.row(h.ids[1])?.selection?.trust).toBe('unverified')
+  })
+
+  it('refuses stale, cancelled and failed authorizations with no partial publication', async () => {
+    const h = await groupFixture()
+    const signal = new AbortController().signal
+    const preview = await h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',signal,()=>{})
+    await h.application.runRow(h.ids[1])
+    await expect(h.application.confirmBomGroup(preview.token,signal)).rejects.toThrow('session-selection-superseded')
+    expect(h.workspace.current.rows.every(row => row.selection === null)).toBe(true)
+    const next = await h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',signal,()=>{})
+    const controller = new AbortController()
+    controller.abort()
+    await expect(h.application.confirmBomGroup(next.token,controller.signal)).rejects.toThrow('cancelled')
+    expect(h.workspace.current.rows.every(row => row.selection === null)).toBe(true)
+    const latest = await h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',signal,()=>{})
+    h.setRecommendation({ revision: 7, config: defaultAutoRecommendationConfig() })
+    await expect(h.application.confirmBomGroup(latest.token,signal)).rejects.toThrow()
+    expect(h.workspace.current.rows.every(row => row.selection === null)).toBe(true)
+  })
+
+  it('cancels preview after first checked row and rechecks existing selections before atomic publish', async () => {
+    const h = await groupFixture()
+    const controller = new AbortController()
+    await expect(h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',controller.signal,() => controller.abort())).rejects.toThrow('cancelled')
+    expect(h.workspace.current.rows.every(row => row.selection === null)).toBe(true)
+    const signal = new AbortController().signal
+    const preview = await h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',signal,()=>{})
+    const candidate = (await h.application.page(h.ids[1],0,100))[0]
+    await h.application.saveDraft(h.ids[1],candidate,'later choice')
+    await expect(h.application.confirmBomGroup(preview.token,signal)).rejects.toThrow('session-selection-superseded')
+    expect(h.workspace.row(h.ids[0])?.selection).toBeNull()
+    expect(h.workspace.row(h.ids[1])?.selection?.reason).toBe('later choice')
+  })
+
+  it('fails closed when current Catalog changes or atomic publication fails', async () => {
+    const h = await groupFixture()
+    const signal = new AbortController().signal
+    const preview = await h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',signal,()=>{})
+    const {projection} = catalogFactsFromPairs([catalogPairFixture('resistor')])
+    h.setCatalogRules(projection.rules)
+    await expect(h.application.confirmBomGroup(preview.token,signal)).rejects.toThrow('catalog-local-refresh-required')
+    expect(h.workspace.current.rows.every(row => row.selection === null)).toBe(true)
+    h.setCatalogRules(undefined)
+    const latest = await h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',signal,()=>{})
+    vi.spyOn(h.workspace, 'applyVerifiedGroup').mockRejectedValueOnce(new Error('session-limit'))
+    await expect(h.application.confirmBomGroup(latest.token,signal)).rejects.toThrow('session-limit')
+    expect(h.workspace.current.rows.every(row => row.selection === null)).toBe(true)
+  })
+
+
+  it('captures undo receipt before listener microtasks can independently replace a published target', async () => {
+    const h = await groupFixture()
+    const signal = new AbortController().signal
+    const preview = await h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',signal,()=>{})
+    let later: Promise<void> | undefined
+    const dispose = h.workspace.subscribe(() => {
+      if (later || !h.workspace.row(h.ids[1])?.selection) return
+      later = h.workspace.update(doc => ({
+        ...doc,
+        rows: doc.rows.map(row => row.id !== h.ids[1] || !row.selection ? row : ({
+          ...row,
+          selectionHistory: [...(row.selectionHistory ?? []), row.selection],
+          selection: {...row.selection, trust: 'unverified', manual: true, recommended: false, reason: 'listener later edit'}
+        }))
+      }))
+    })
+    expect(await h.application.confirmBomGroup(preview.token,signal)).toBe(2)
+    await later
+    dispose()
+    expect(h.workspace.row(h.ids[1])?.selection?.reason).toBe('listener later edit')
+    expect(await h.application.undoBomGroup()).toBe(1)
+    expect(h.workspace.row(h.ids[1])?.selection?.reason).toBe('listener later edit')
+  })
+
+  it('invalidates overlapping and explicitly cancelled previews', async () => {
+    const h = await groupFixture()
+    const signal = new AbortController().signal
+    let latest: ReturnType<typeof h.application.previewBomGroup> | undefined
+    const first = h.application.previewBomGroup(h.ids.slice(0,2),'GROUP-SYNTHETIC-10000',signal,() => {
+      latest ??= h.application.previewBomGroup(h.ids.slice(0,1),'GROUP-SYNTHETIC-10000',signal,()=>{})
+    })
+    await expect(first).rejects.toThrow('cancelled')
+    const result = await latest!
+    h.application.cancelBomGroupPreview()
+    await expect(h.application.confirmBomGroup(result.token,signal)).rejects.toThrow('session-selection-superseded')
+    expect(h.workspace.current.rows.every(row=>row.selection === null)).toBe(true)
+  })
+
+  it('separates rows with different Grade (AEC-Q200 vs Commercial) or Manufacturer even under EDA presets and column overrides', async () => {
+    const { fact } = catalogFactFixture('resistor', 0, {
+      hydrated: false,
+      overrides: {
+        mpn: 'GROUP-SYNTHETIC-10000',
+        packageCode: '0603',
+        specs: { resistanceOhm: 10000, tolerancePercent: 1, ratedPowerW: 0.25 }
+      }
+    })
+    const h = harness(undefined, undefined, undefined, [fact])
+    const sheet = await parseImport(
+      new TextEncoder().encode(
+        'Reference,Qty,Value,Footprint,Tolerance,Power,Grade,Manufacturer\n' +
+          'R1,1,10kΩ,0603,±1%,1/10W,AEC-Q200,Yageo\n' +
+          '"R2,R3",2,10kΩ,0603,±1%,1/10W,AEC-Q200,Yageo\n' +
+          'R4,1,10kΩ,0603,±1%,1/10W,Commercial,Yageo\n' +
+          'R5,1,10kΩ,0603,±1%,1/10W,AEC-Q200,Vishay'
+      ),
+      'csv'
+    )
+    // EDA preset drops unknown Grade column from structured fields; column override keeps explicit mapping.
+    const ids = await h.application.importSheet(source, sheet, 'resistor', { 6: 'unknown' }, 'kicad')
+    await h.application.runRows(ids)
+    const keys = ids.map((id) => structuredReviewKey(h.workspace.row(id)!))
+    expect(keys[0]).toBeTruthy()
+    expect(keys[0]).toBe(keys[1])
+    expect(keys[2]).not.toBe(keys[0])
+    expect(keys[3]).not.toBe(keys[0])
+    const signal = new AbortController().signal
+    await expect(
+      h.application.previewBomGroup([ids[0], ids[2]], 'GROUP-SYNTHETIC-10000', signal, () => {})
+    ).rejects.toThrow('candidate-confirmation-ineligible')
+    await expect(
+      h.application.previewBomGroup([ids[0], ids[3]], 'GROUP-SYNTHETIC-10000', signal, () => {})
+    ).rejects.toThrow('candidate-confirmation-ineligible')
+  })
+
+  it('clears group undo availability when workspace is cleared', async () => {
+    const h = await groupFixture()
+    const signal = new AbortController().signal
+    const preview = await h.application.previewBomGroup(h.ids.slice(0, 2), 'GROUP-SYNTHETIC-10000', signal, () => {})
+    expect(await h.application.confirmBomGroup(preview.token, signal)).toBe(2)
+    expect(h.application.hasGroupUndo).toBe(true)
+    await h.application.clear()
+    expect(h.application.hasGroupUndo).toBe(false)
+  })
+
+  it('replaces the previous paste batch instead of appending duplicates when edited BOM text is re-matched', async () => {
+    const { workspace, application } = harness()
+    const imported = (await application.importSheet(source, await sheet(), 'resistor')).slice(0, 1)
+    const first = await application.runBomBatch(
+      '电阻 0402 10k 1%\n电阻 0402 4.7k 1%',
+      null,
+      imported,
+      { replacePasteBatch: true }
+    )
+    expect(first.textCount).toBe(2)
+    expect(workspace.current.rows.filter((row) => row.entry === 'bom')).toHaveLength(2)
+    expect(workspace.current.rows.filter((row) => row.entry === 'import')).toHaveLength(3)
+
+    const second = await application.runBomBatch(
+      '电阻 0402 10k 1%\n电阻 0402 4.7k 1%\n100nF 0603 X7R 50V ±10%',
+      null,
+      imported,
+      { replacePasteBatch: true }
+    )
+    expect(second.textCount).toBe(3)
+    const bomRows = workspace.current.rows.filter((row) => row.entry === 'bom')
+    expect(bomRows).toHaveLength(3)
+    expect(bomRows.map((row) => row.source.rowNumber)).toEqual([1, 2, 3])
+    expect(workspace.current.rows.filter((row) => row.entry === 'import')).toHaveLength(3)
+
+    // Clearing text to run only imported rows keeps prior rows intact
+    const importedOnly = await application.runBomBatch('', null, imported, { replacePasteBatch: true })
+    expect(importedOnly.textCount).toBe(0)
+    expect(workspace.current.rows.filter((row) => row.entry === 'bom')).toHaveLength(3)
+  })
+
+  it('replaces inline drafts silently but requires consent for adopted rows and rejects stale consent', async () => {
+    const { workspace, application } = harness()
+    const text = '电阻 0402 10k 1%\n电阻 0402 4.7k 1%'
+    const edited = text + '\n100nF 0603 X7R 50V ±10%'
+    const prompts: number[][] = []
+    const run = (input: string, consent: () => Promise<boolean>) =>
+      application.runBomBatch(input, null, [], {
+        replacePasteBatch: true,
+        async confirmReplacement(total, affected) {
+          prompts.push([total, affected])
+          return consent()
+        }
+      })
+    const cancel = async () => false
+    const initial = await run(edited, cancel)
+    await application.applyBomRows(initial.rowIds, initial)
+    const batch = await run(text, cancel)
+    expect(batch.textCount).toBe(2)
+    await application.applyBomRows(batch.rowIds, batch)
+    expect(await application.adoptBomDrafts([batch.rowIds[0]])).toBe(1)
+    expect((await run(text, cancel)).rowIds).toEqual(batch.rowIds)
+    expect(prompts).toEqual([])
+    const before = workspace.current
+    expect((await run(edited, cancel)).cancelled).toBe(true)
+    expect(workspace.current).toEqual(before)
+    expect(prompts).toEqual([[2, 1]])
+    await expect(run(edited, async () => {
+      await application.adoptBomDrafts([batch.rowIds[1]])
+      return true
+    })).rejects.toThrow('session-selection-superseded')
+    expect(businessSelectionOutput(workspace.current).rows).toHaveLength(2)
+    const replaced = await run(edited, async () => true)
+    expect(prompts).toEqual([[2, 1], [2, 1], [2, 2]])
+    expect(replaced.textCount).toBe(3)
+    expect(workspace.current.rows.map(row => row.id)).toEqual(replaced.rowIds)
+    expect(businessSelectionOutput(workspace.current).rows).toHaveLength(0)
+  })
+
+  it('keeps automatic BOM drafts out of selection results until adopted, and clearSelections leaves unadopted drafts untouched', async () => {
+    const { workspace, application } = harness()
+    const batch = await application.runBomBatch(
+      '电阻 0402 10k 1%\n电阻 0402 4.7k 1%',
+      null,
+      [],
+      { replacePasteBatch: true }
+    )
+    const applied = await application.applyBomRows(batch.rowIds, batch)
+    expect(applied.drafted).toBe(2)
+    expect(businessSelectionOutput(workspace.current).rows).toHaveLength(0)
+
+    const [firstId, secondId] = batch.rowIds
+    expect(await application.adoptBomDrafts([firstId])).toBe(1)
+    expect(workspace.row(firstId)?.selection).toMatchObject({
+      trust: 'unverified',
+      manual: true,
+      recommended: false
+    })
+    expect(businessSelectionOutput(workspace.current).rows).toHaveLength(1)
+
+    // Clearing Selection Results clears only the adopted row, preserving the second row's inline draft
+    const cleared = await application.clearSelections()
+    expect(cleared).toEqual({ removed: 1, retained: 0 })
+    expect(workspace.row(firstId)?.selection).toBeNull()
+    expect(workspace.row(secondId)?.selection).toMatchObject({
+      trust: 'unverified',
+      manual: false
+    })
+    expect(businessSelectionOutput(workspace.current).rows).toHaveLength(0)
+
+    // Re-adopting the remaining draft promotes it cleanly; repeating is a no-op
+    expect(await application.adoptBomDrafts([firstId, secondId])).toBe(1)
+    expect(await application.adoptBomDrafts([secondId])).toBe(0)
+    expect(businessSelectionOutput(workspace.current).rows).toHaveLength(1)
+  })
+
 })

@@ -29,6 +29,7 @@ import { MaterialApplication } from '@/features/materials/material-application'
 import { WorkbenchSession } from '@/features/materials/workbench-session'
 import type { BusinessComputationPort } from '@/features/materials/worker-client'
 import {
+  nativeProjectionBytes,
   syntheticCatalogSnapshot,
   syntheticDraftResistorCohort,
   syntheticVerifiedResistorCohort
@@ -55,7 +56,7 @@ const summary: LocalCatalogSummary = {
     sourceId: 'external:stable-source', usage: 'selection', enabled: true,
     priority: 0, generatedAt: '2025-01-01T00:00:00Z', partCount: 1
   }],
-  history: [], counts: { draft: 0, tombstone: 0, verified: 1 }
+  history: [], counts: { draft: 0, tombstone: 0, verified: 1 }, projectionBytes: nativeProjectionBytes([item])
 }
 const detail: LocalCatalogDetail = {
   ...item,
@@ -86,22 +87,53 @@ describe('Catalog 1.0 Workbench boundary', () => {
   })
   it('rejects a partial generation and a row that supplies embedded evidence in the Worker page', async () => {
     const stale = mock((cmd) => cmd === 'catalog_local_summary' ? summary
-      : { generation: 8, total: 1, offset: 0, parts: [item] })
+      : { generation: 8, total: 1, offset: 0, parts: [item], projectionBytes: nativeProjectionBytes([item]) })
     await expect(readLocalCatalogSnapshot(stale)).rejects.toThrow('stale-generation')
-    const leaked = mock((cmd) => cmd === 'catalog_local_summary' ? summary
-      : { generation: 7, total: 1, offset: 0, parts: [detail] })
+    const leaked = mock((cmd) => cmd === 'catalog_local_summary' ? { ...summary, projectionBytes: nativeProjectionBytes([detail]) }
+      : { generation: 7, total: 1, offset: 0, parts: [detail], projectionBytes: nativeProjectionBytes([detail]) })
     await expect(readLocalCatalogSnapshot(leaked)).rejects.toThrow('catalog-local-invalid')
   })
   it('rejects duplicate canonical keys and a claimed snapshot larger than the full-mode ceiling', async () => {
     const duplicate = mock((cmd) => cmd === 'catalog_local_summary'
-      ? { ...summary, counts: { ...summary.counts, verified: 2 } }
-      : { generation: 7, total: 2, offset: 0, parts: [item, item] })
+      ? { ...summary, counts: { ...summary.counts, verified: 2 }, projectionBytes: nativeProjectionBytes([item,item]) }
+      : { generation: 7, total: 2, offset: 0, parts: [item, item], projectionBytes: nativeProjectionBytes([item,item]) })
     await expect(readLocalCatalogSnapshot(duplicate)).rejects.toThrow('catalog-local-invalid')
     const oversized = mock((cmd) => {
       expect(cmd).toBe('catalog_local_summary')
       return { ...summary, counts: { ...summary.counts, verified: 20_001 } }
     })
     await expect(readLocalCatalogSnapshot(oversized)).rejects.toThrow('catalog-local-projection-limit')
+  })
+  it('uses exact native projection byte receipts instead of re-serializing parsed numbers', async () => {
+    const raw = JSON.stringify(item).replace('29400', '29400.0').replace('0.05', '5e-2')
+    const native = JSON.parse(raw)
+    const projectionBytes = new TextEncoder().encode(raw).length
+    expect(projectionBytes).not.toBe(nativeProjectionBytes([native]))
+    const observed = { ...summary, projectionBytes }
+    const page = { generation: 7, total: 1, offset: 0, projectionBytes, parts: [native] }
+    await expect(readLocalCatalogSnapshot(mock(cmd => cmd === 'catalog_local_summary' ? observed : page)))
+      .resolves.toMatchObject({ summary: observed, parts: [item] })
+    for (const invalid of [undefined, -1, 1.5, 0, 4 * 1024 * 1024 + 1, Number.NaN]) {
+      await expect(readLocalCatalogSnapshot(mock(cmd => cmd === 'catalog_local_summary' ? observed : { ...page, projectionBytes: invalid })))
+        .rejects.toThrow('catalog-local-invalid')
+    }
+    await expect(readLocalCatalogSnapshot(mock(cmd => cmd === 'catalog_local_summary' ? observed : { ...page, projectionBytes: projectionBytes - 1 })))
+      .rejects.toThrow('catalog-local-invalid')
+    await expect(readLocalCatalogSnapshot(mock(cmd => cmd === 'catalog_local_summary' ? observed : { ...page, projectionBytes: projectionBytes + 1 })))
+      .rejects.toThrow('catalog-local-projection-limit')
+    let reads = 0
+    await expect(readLocalCatalogSnapshot(mock(cmd => cmd === 'catalog_local_summary' ? { ...observed, projectionBytes: projectionBytes + Number(reads++ !== 0) } : page)))
+      .rejects.toThrow('stale-generation')
+  })
+  it('retains summary and rejects an oversized native snapshot before issuing a page request', async () => {
+    const observed = { ...summary, projectionBytes: 16 * 1024 * 1024 + 1 }
+    expect(localCatalogSummary(observed)).toEqual(observed)
+    const call = vi.fn(() => observed)
+    await expect(readLocalCatalogSnapshot(mock(call))).rejects.toThrow('catalog-local-projection-limit')
+    expect(call.mock.calls).toEqual([['catalog_local_summary', undefined]])
+    for (const invalid of [undefined, -1, 1.1, NaN, 0]) {
+      expect(() => localCatalogSummary({ ...summary, projectionBytes: invalid })).toThrow('catalog-local-invalid')
+    }
   })
   it('requires an exact original source, full field coverage and matching projected values', async () => {
     const fact = projectLocalCatalog({ summary, parts: [item], blockedKeys: [] }).facts[0]
@@ -424,7 +456,7 @@ describe('Catalog 1.0 synthetic resistor cohorts and evidence gates', () => {
       mounts: [baseMount],
       history: [],
       counts: { verified: 1, draft: 0, tombstone: 0 },
-      snapshotKey: 'k'
+      snapshotKey: 'k', projectionBytes: 200
     }
     expect(localCatalogSummary({ ...baseSummary, legacyDetected: true }).legacyDetected).toBe(true)
     expect(() =>

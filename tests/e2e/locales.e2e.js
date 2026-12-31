@@ -18,7 +18,7 @@ test('locales: mounted language/theme switching, keyboard, search and BOM', asyn
           if (cmd === 'diagnostics_export') return 'exported'
           if (cmd === 'catalog_local_hold') return 'fixture-empty-lease'
           if (cmd === 'catalog_local_summary') return {
-            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
             mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
           }
           return null
@@ -260,7 +260,8 @@ test('locales: mounted language/theme switching, keyboard, search and BOM', asyn
     const zhBanner = await banner.innerText()
     assert.match(zhBanner, /输出电容 Cout/)
     const capacitance = spec.getByPlaceholder('如 100nF / 10uF / 100pF')
-    assert.equal(await capacitance.inputValue(), '10uF')
+    assert.equal(await capacitance.inputValue(), '10')
+    assert.equal(await page.locator('[data-quantity-field="capacitance"] select').inputValue(), 'μF')
     await spec.locator('.el-form-item').filter({ hasText: '封装' }).locator('.el-select__wrapper').click()
     await page.getByRole('option', { name: '0805', exact: true }).click()
     await spec.getByRole('button', { name: '匹配选型', exact: true }).click()
@@ -361,7 +362,7 @@ test('locales: preset active-field gates, hidden drafts and native unit rollback
       if (cmd === 'plugin:app|version') return 'browser-bridge'
       if (cmd === 'catalog_local_hold') return 'fixture-empty-lease'
       if (cmd === 'catalog_local_summary') return {
-        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
         mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
       }
       return null
@@ -518,6 +519,8 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
   baseURL: base,
   tauriMock
 }, testInfo) => {
+  test.setTimeout(180_000)
+  page.setDefaultTimeout(30_000)
   await page.setViewportSize({ width: 1280, height: 800 })
   const errors = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -532,7 +535,7 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
           return {
             protocolVersion: 'derate.catalog/1.0',
             generation: 0,
-            snapshotKey: 'fixture-empty',
+            snapshotKey: 'fixture-empty', projectionBytes: 0,
             mounts: [],
             history: [],
             counts: { draft: 0, verified: 0, tombstone: 0 }
@@ -624,6 +627,29 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
     )
     return buttons.map((b) => b.selected)
   }
+  const compositionKey = async (button, key, ctrlKey = false) => {
+    // Playwright cannot activate an OS IME in a headless browser. Dispatch the
+    // actual composing KeyboardEvent to the mounted DOM and check that it is
+    // allowed to continue instead of being interpreted as group navigation.
+    const accepted = await button.evaluate(
+      (el, init) => el.dispatchEvent(new KeyboardEvent('keydown', {
+        ...init, isComposing: true, bubbles: true, cancelable: true
+      })),
+      { key, ctrlKey }
+    )
+    assert.equal(accepted, true)
+  }
+  const liveLanguage = async (group, focused, language, mode, attribute, index, expected) => {
+    const labels = await group.getByRole('radio').allInnerTexts()
+    await appearance(language === 'en-US' ? 'zh-CN' : 'en-US', mode)
+    assert.notDeepEqual(await group.getByRole('radio').allInnerTexts(), labels)
+    assert.deepEqual(await oneEntry(group, attribute, index), expected)
+    assert.equal(await focused.evaluate(el => el === document.activeElement), true)
+    await appearance(language, mode)
+    assert.deepEqual(await group.getByRole('radio').allInnerTexts(), labels)
+    assert.deepEqual(await oneEntry(group, attribute, index), expected)
+    assert.equal(await focused.evaluate(el => el === document.activeElement), true)
+  }
   const cases = []
   for (const language of ['zh-CN', 'en-US'])
     for (const mode of ['light', 'dark']) {
@@ -644,7 +670,11 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
       assert.deepEqual(await oneEntry(ldo, 'aria-checked', 0), ['true', 'false'])
       const ldoFocus = await focusVisible(fixed, true)
       await fixed.press('Control+ArrowRight')
+      await compositionKey(fixed, 'ArrowRight')
+      await fixed.press('Space')
+      await fixed.press('Enter')
       assert.deepEqual(await oneEntry(ldo, 'aria-checked', 0), ['true', 'false'])
+      await liveLanguage(ldo, ldo.getByTestId('ldo-mode-fixed'), language, mode, 'aria-checked', 0, ['true','false'])
       await fixed.press('Tab')
       assert.equal(await ldo.evaluate((el) => el.contains(document.activeElement)), false)
       await page.keyboard.press('Shift+Tab')
@@ -674,6 +704,17 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
       assert.equal(await page.locator('input[data-field="vin"]').inputValue(), '9')
       await divider.press('ArrowRight')
       assert.deepEqual(await oneEntry(resistor, 'aria-checked', 1), ['false', 'true', 'false'])
+      const limit = resistor.getByRole('radio', { name: rLabels[1], exact: true })
+      await limit.press('Shift+ArrowRight')
+      await compositionKey(limit, 'Home')
+      await limit.press('Enter')
+      await limit.press('Space')
+      assert.deepEqual(await oneEntry(resistor, 'aria-checked', 1), ['false', 'true', 'false'])
+      await liveLanguage(resistor, resistor.getByTestId('rn-mode-limit'), language, mode, 'aria-checked', 1, ['false','true','false'])
+      await limit.press('Tab')
+      assert.equal(await resistor.evaluate(el=>el.contains(document.activeElement)),false)
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await limit.evaluate(el=>el===document.activeElement),true)
 
       await open('/tools/part-number/selector?view=smart')
       await appearance(language, mode)
@@ -685,10 +726,109 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
       assert.deepEqual(await nav.getByRole('tab').allInnerTexts(), navLabels)
       const smart = nav.getByRole('tab', { name: navLabels[0], exact: true })
       const bom = nav.getByRole('tab', { name: navLabels[2], exact: true })
-      const draft = page.getByTestId('material-view-smart').getByRole('textbox').first()
+      const smartView = page.getByTestId('material-view-smart')
+      const draft = smartView.getByRole('textbox').first()
+      const intent = smartView.getByTestId('smart-intent-group')
+      const fuzzy = smartView.getByTestId('smart-fuzzy-category-group')
+      const parse = smartView.getByTestId('smart-parse-category-group')
+      const passiveLabels = language==='zh-CN' ? ['电阻','电容 (MLCC)','电感'] : ['Resistor','Capacitor (MLCC)','Inductor']
+      const intentLabels = language==='zh-CN' ? ['自动识别','品类模糊','料号解析'] : ['Auto detect','Category fuzzy search','Part number parsing']
+      const parseLabels = [language==='zh-CN'?'不限品类':'Any category',...passiveLabels]
+      assert.equal(await intent.getAttribute('aria-label'),language==='zh-CN'?'查询意图':'Query intent')
+      assert.deepEqual(await intent.getByRole('radio').allInnerTexts(),intentLabels)
+      const intentAuto=intent.getByTestId('smart-intent-auto')
+      const intentFuzzy=intent.getByTestId('smart-intent-fuzzy')
+      const intentParse=intent.getByTestId('smart-intent-parse')
+      assert.deepEqual(await oneEntry(intent,'aria-checked',0),['true','false','false'])
       await draft.fill('keyboard draft 10kΩ')
+      await compositionKey(draft,'Enter',true)
+      assert.equal(await draft.inputValue(),'keyboard draft 10kΩ')
+      assert.equal(await smartView.getByTestId('smart-outcome').count(),0)
+      // A physical Tab from the actual text input enters the selected intent.
+      await draft.press('Tab')
+      assert.equal(await intentAuto.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('ArrowRight')
+      assert.deepEqual(await oneEntry(intent,'aria-checked',1),['false','true','false'])
+      const intentFocus=await focusVisible(intentFuzzy)
+      assert.equal(await fuzzy.getAttribute('aria-label'),language==='zh-CN'?'模糊检索品类':'Fuzzy search category')
+      assert.deepEqual(await fuzzy.getByRole('radio').allInnerTexts(),passiveLabels)
+      assert.equal(await parse.count(),0)
+      const fuzzyResistance=fuzzy.getByTestId('smart-fuzzy-cat-resistor')
+      const fuzzyCap=fuzzy.getByTestId('smart-fuzzy-cat-mlcc')
+      const fuzzyInd=fuzzy.getByTestId('smart-fuzzy-cat-inductor')
+      assert.deepEqual(await oneEntry(fuzzy,'aria-checked',0),['true','false','false'])
+      await page.keyboard.press('Tab')
+      assert.equal(await fuzzyResistance.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('End')
+      assert.deepEqual(await oneEntry(fuzzy,'aria-checked',2),['false','false','true'])
+      const fuzzyFocus=await focusVisible(fuzzyInd)
+      await page.keyboard.press('ArrowDown')
+      assert.deepEqual(await oneEntry(fuzzy,'aria-checked',0),['true','false','false'])
+      await page.keyboard.press('ArrowDown')
+      assert.deepEqual(await oneEntry(fuzzy,'aria-checked',1),['false','true','false'])
+      await draft.fill('fuzzy capacitor keyboard draft')
+      await fuzzyCap.focus()
+      await fuzzyCap.press('Alt+ArrowRight')
+      await compositionKey(fuzzyCap,'ArrowRight')
+      await fuzzyCap.press('Space')
+      await fuzzyCap.press('Enter')
+      assert.deepEqual(await oneEntry(fuzzy,'aria-checked',1),['false','true','false'])
+      assert.deepEqual(await oneEntry(intent,'aria-checked',1),['false','true','false'])
+      await liveLanguage(fuzzy,fuzzyCap,language,mode,'aria-checked',1,['false','true','false'])
+      assert.equal(await draft.inputValue(),'fuzzy capacitor keyboard draft')
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await intentFuzzy.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('ArrowRight')
+      assert.deepEqual(await oneEntry(intent,'aria-checked',2),['false','false','true'])
+      assert.equal(await fuzzy.count(),0)
+      assert.equal(await parse.getAttribute('aria-label'),language==='zh-CN'?'解析品类范围':'Parsing category range')
+      assert.deepEqual(await parse.getByRole('radio').allInnerTexts(),parseLabels)
+      const parseAuto=parse.getByTestId('smart-parse-cat-auto')
+      const parseResistance=parse.getByTestId('smart-parse-cat-resistor')
+      const parseInd=parse.getByTestId('smart-parse-cat-inductor')
+      assert.deepEqual(await oneEntry(parse,'aria-checked',0),['true','false','false','false'])
+      await intentParse.press('Tab')
+      assert.equal(await parseAuto.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('ArrowUp')
+      assert.deepEqual(await oneEntry(parse,'aria-checked',3),['false','false','false','true'])
+      const parseFocus=await focusVisible(parseInd)
+      await page.keyboard.press('Home')
+      assert.deepEqual(await oneEntry(parse,'aria-checked',0),['true','false','false','false'])
+      await page.keyboard.press('ArrowRight')
+      assert.deepEqual(await oneEntry(parse,'aria-checked',1),['false','true','false','false'])
+      await draft.fill('parse resistor keyboard draft')
+      await parseResistance.focus()
+      await parseResistance.press('Meta+ArrowRight')
+      await compositionKey(parseResistance,'End')
+      await parseResistance.press('Space')
+      await parseResistance.press('Enter')
+      assert.deepEqual(await oneEntry(parse,'aria-checked',1),['false','true','false','false'])
+      assert.deepEqual(await oneEntry(intent,'aria-checked',2),['false','false','true'])
+      await liveLanguage(parse,parseResistance,language,mode,'aria-checked',1,['false','true','false','false'])
+      assert.equal(await draft.inputValue(),'parse resistor keyboard draft')
+      await page.keyboard.press('Tab')
+      assert.equal(await parse.evaluate(el=>el.contains(document.activeElement)),false)
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await parseResistance.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await intentParse.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('ArrowLeft')
+      assert.deepEqual(await oneEntry(fuzzy,'aria-checked',1),['false','true','false'])
+      assert.equal(await draft.inputValue(),'fuzzy capacitor keyboard draft')
+      await page.keyboard.press('ArrowRight')
+      assert.deepEqual(await oneEntry(parse,'aria-checked',1),['false','true','false','false'])
+      assert.equal(await draft.inputValue(),'parse resistor keyboard draft')
+      await page.keyboard.press('Home')
+      assert.deepEqual(await oneEntry(intent,'aria-checked',0),['true','false','false'])
+      assert.equal(await draft.inputValue(),'keyboard draft 10kΩ')
+      assert.equal(await fuzzy.count(),0)
+      assert.equal(await parse.count(),0)
       const original = await page.evaluate(() => location.search)
       await smart.focus()
+      await compositionKey(smart,'ArrowLeft')
+      await smart.press('Control+ArrowLeft')
+      assert.deepEqual(await oneEntry(nav,'aria-selected',0),['true','false','false'])
+      assert.equal(await page.evaluate(()=>location.search),original)
       await smart.press('ArrowLeft')
       assert.deepEqual(await oneEntry(nav, 'aria-selected', 2), ['true', 'false', 'false'])
       const materialFocus = await focusVisible(bom)
@@ -705,12 +845,99 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
       assert.equal(await smart.getAttribute('aria-selected'), 'true')
       assert.equal(await draft.inputValue(), 'keyboard draft 10kΩ')
       assert.deepEqual(await oneEntry(nav, 'aria-selected', 0), ['true', 'false', 'false'])
+
+      const spec=nav.getByRole('tab',{name:navLabels[1],exact:true})
+      await spec.click()
+      const specView=page.getByTestId('material-view-spec')
+      const passive=specView.locator('.spec-category-group[role="radiogroup"]')
+      const reserved=specView.getByTestId('spec-category-reserved-ics')
+      assert.equal(await passive.getAttribute('aria-label'),language==='zh-CN'?'无源器件品类':'Passive components')
+      assert.deepEqual(await passive.getByRole('radio').allInnerTexts(),passiveLabels)
+      assert.deepEqual(await oneEntry(passive,'aria-checked',0),['true','false','false'])
+      assert.equal(await reserved.getByRole('radio').count(),0)
+      for(const key of ['mcu','charger']){
+        const disabled=reserved.getByTestId('spec-category-reserved-'+key)
+        assert.equal(await disabled.getAttribute('aria-disabled'),'true')
+        assert.equal(await disabled.evaluate(el=>el.tabIndex),0)
+        const label = await disabled.getAttribute('aria-label')
+        assert.ok(label)
+        const tip = page.locator('.el-popper[role="tooltip"]').filter({ hasText: label }).first()
+        await disabled.hover()
+        await tip.waitFor({ state: 'visible' })
+        await page.mouse.move(0, 0)
+        await tip.waitFor({ state: 'hidden' })
+        await disabled.focus()
+        await tip.waitFor({ state: 'visible' })
+        await page.keyboard.press('Enter')
+        await page.keyboard.press('Space')
+        assert.ok(await tip.isVisible())
+        await disabled.blur()
+        await tip.waitFor({ state: 'hidden' })
+        assert.equal(await specView.getByTestId('power-spec-panel').count(),0)
+        assert.deepEqual(await oneEntry(passive,'aria-checked',0),['true','false','false'])
+      }
+      const dcdc=reserved.getByTestId('spec-category-reserved-dcdc')
+      const powerLdo=reserved.getByTestId('spec-category-reserved-ldo')
+      const resistance=passive.getByTestId('spec-category-resistor')
+      const capacitor=passive.getByTestId('spec-category-mlcc')
+      const inductor=passive.getByTestId('spec-category-inductor')
+      await resistance.focus()
+      await resistance.press('ArrowLeft')
+      assert.deepEqual(await oneEntry(passive,'aria-checked',2),['false','false','true'])
+      const categoryFocus=await focusVisible(inductor)
+      await inductor.press('ArrowRight')
+      assert.deepEqual(await oneEntry(passive,'aria-checked',0),['true','false','false'])
+      await resistance.press('ArrowRight')
+      assert.deepEqual(await oneEntry(passive,'aria-checked',1),['false','true','false'])
+      await compositionKey(capacitor,'End')
+      await capacitor.press('Control+ArrowRight')
+      await liveLanguage(passive,capacitor,language,mode,'aria-checked',1,['false','true','false'])
+      await capacitor.press('Tab')
+      assert.equal(await dcdc.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('Enter')
+      await specView.getByTestId('power-spec-panel').waitFor()
+      assert.equal(await dcdc.getAttribute('aria-pressed'),'true')
+      assert.deepEqual(await oneEntry(passive,'aria-checked',1),['false','false','false'])
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await capacitor.evaluate(el=>el===document.activeElement),true)
+      // Same-value activation from a power filter must reselect the passive
+      // fallback, although the model value has not changed.
+      await page.keyboard.press('Space')
+      await specView.getByTestId('power-spec-panel').waitFor({state:'hidden'})
+      assert.deepEqual(await oneEntry(passive,'aria-checked',1),['false','true','false'])
+      await page.keyboard.press('Tab')
+      assert.equal(await dcdc.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('Tab')
+      assert.equal(await powerLdo.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('Tab')
+      assert.equal(await reserved.getByTestId('spec-category-reserved-mcu').evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('Tab')
+      assert.equal(await reserved.getByTestId('spec-category-reserved-charger').evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await powerLdo.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('Space')
+      assert.equal(await powerLdo.getAttribute('aria-pressed'),'true')
+      assert.deepEqual(await oneEntry(passive,'aria-checked',1),['false','false','false'])
+      await page.keyboard.press('Shift+Tab')
+      await page.keyboard.press('Shift+Tab')
+      assert.equal(await capacitor.evaluate(el=>el===document.activeElement),true)
+      await page.keyboard.press('Home')
+      assert.deepEqual(await oneEntry(passive,'aria-checked',0),['true','false','false'])
+      await specView.getByTestId('power-spec-panel').waitFor({state:'hidden'})
+      await resistance.press('End')
+      assert.deepEqual(await oneEntry(passive,'aria-checked',2),['false','false','true'])
       cases.push({
         entry: 'keyboard-modes-' + language + '-' + mode,
         ok: true,
         ldoFocus,
         resistorFocus,
-        materialFocus
+        materialFocus,
+        intentFocus,
+        fuzzyFocus,
+        parseFocus,
+        categoryFocus,
+        checks: ['single-tab-stop','arrow-home-end-wrap','space-enter','modifier-and-composing-event','live-language-and-draft-preserved','scope-isolation','power-fallback-and-disabled-reserved','manual-tab-activation']
       })
     }
   await open('/tools/settings')
@@ -732,4 +959,111 @@ test('locales: radio modes and manual material tabs preserve drafts with keyboar
     path.join(receiptDirectory(testInfo), 'browser-keyboard-modes-receipt.json'),
     JSON.stringify({ verdict: 'PASS', cases, pageErrors: errors }, null, 2)
   )
+})
+
+test('locales: calculator session drafts across navigation and slot return', async ({page,baseURL:base,tauriMock},testInfo)=>{
+  test.setTimeout(150_000)
+  page.setDefaultTimeout(30000)
+  const cases=[],errors=[]
+  page.on('pageerror',e=>errors.push(e.message))
+  await page.setViewportSize({width:1440,height:900})
+  await tauriMock(()=>{
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
+    return {invoke:async cmd=>{
+      if(cmd==='plugin:app|version')return 'browser-bridge'
+      if(cmd==='plugin:event|listen')return 1
+      if(cmd==='catalog_local_hold')return 'fixture-empty'
+      if(cmd==='catalog_local_release')return null
+      if(cmd==='catalog_local_summary')return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',projectionBytes:0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      return null
+    }}
+  })
+  const root=base+'/tools/part-number-routing/workbench.html?route='
+  await page.goto(root+encodeURIComponent('/tools/circuit-calc/buck'),{waitUntil:'commit'})
+  await page.waitForFunction(()=>window.__wbReady===true)
+  const origin=await page.evaluate(()=>performance.timeOrigin)
+  const go=async route=>{
+    await page.evaluate(async route=>{
+      const router=document.querySelector('#app').__vue_app__.config.globalProperties.$router
+      const failure=await router.push(route)
+      if(failure)throw failure
+    },route)
+    assert.equal(await page.evaluate(()=>performance.timeOrigin),origin)
+  }
+  const plans=[
+    ['buck-design','/tools/circuit-calc/buck','input[data-field="vin"]','converter-validity-error'],
+    ['boost-design','/tools/circuit-calc/boost','input[data-field="vinMin"]','converter-validity-error'],
+    ['buck-ripple','/tools/circuit-calc/buck?mode=ripple','[data-field="vin"] .input-number input','calculator-validity-error'],
+    ['boost-ripple','/tools/circuit-calc/boost?mode=ripple','[data-field="vin"] .input-number input','calculator-validity-error'],
+    ['lc','/tools/circuit-calc/lc-filter','[data-field="l"] .input-number input','calculator-validity-error'],
+    ['rc','/tools/circuit-calc/rc-snubber','[data-field="fr"] .input-number input','calculator-validity-error'],
+    ['ldo','/tools/circuit-calc/ldo','input[data-field="iout"]','calculator-validity-error'],
+    ['resistor-network','/tools/circuit-calc/resistor-network','input[data-field="vin"]','calculator-validity-error'],
+    ['class-d','/tools/circuit-calc/class-d-lc','input[aria-label="设计负载"]',null]
+  ]
+  for(const [index,[name,route,selector,error]] of plans.entries()){
+    if(index>0)await go(route)
+    const input=page.locator(selector)
+    await input.waitFor()
+    const raw=(index+1)+'e-'
+    await input.fill(raw)
+    await (error?page.getByTestId(error):page.locator('.error[role="alert"]')).waitFor()
+    assert.equal(await input.inputValue(),raw,name)
+  }
+  await go('/tools/settings')
+  for(const [index,[name,route,selector,error]] of plans.entries()){
+    await go(route)
+    const input=page.locator(selector)
+    await input.waitFor()
+    const raw=(index+1)+'e-'
+    assert.equal(await input.inputValue(),raw,name)
+    await (error?page.getByTestId(error):page.locator('.error[role="alert"]')).waitFor()
+    cases.push({entry:'same-session-remount',context:name,raw,valid:false})
+  }
+  await go('/tools/circuit-calc/boost?mode=ripple')
+  const boost=page.getByTestId('ripple-workbench-boost')
+  await boost.waitFor()
+  await page.getByTestId('calc-preset-menu-trigger').click()
+  await page.getByTestId('calc-preset-reset').click()
+  const vin=boost.locator('[data-field="vin"] .input-number input')
+  await vin.fill('6.00')
+  await boost.locator('[data-field="cout"] .input-number input').fill('10.000')
+  await boost.getByTestId('ripple-link-cout').click()
+  await page.getByTestId('calculator-linkage-banner').waitFor()
+  await page.getByTestId('linkage-return-calculator').click()
+  await boost.waitFor()
+  assert.equal(await vin.inputValue(),'6.00')
+  assert.equal(await boost.locator('[data-field="cout"] .input-number input').inputValue(),'10.000')
+  cases.push({entry:'return-without-application-preserves-spelling'})
+  await boost.getByTestId('ripple-link-cout').click()
+  const spec=page.getByTestId('material-view-spec')
+  await page.getByTestId('calculator-linkage-banner').waitFor()
+  await spec.locator('.el-form-item').filter({hasText:'封装'}).locator('.el-select__wrapper').click()
+  await page.getByRole('option',{name:'0805',exact:true}).click()
+  await spec.getByRole('button',{name:'匹配选型',exact:true}).click()
+  await spec.getByTestId('candidate-bring-back').first().waitFor()
+  await spec.getByTestId('candidate-bring-back').first().click()
+  await boost.waitFor()
+  assert.equal(await vin.inputValue(),'6.00')
+  await boost.getByTestId('bound-part-mpn-cout').waitFor()
+  const bound=await boost.getByTestId('bound-part-mpn-cout').innerText()
+  await boost.locator('[data-field="cout"] .input-number input').fill('11.00')
+  await boost.getByTestId('bound-part-decoupled-cout').waitFor()
+  await go('/tools/settings')
+  await go('/tools/circuit-calc/boost?mode=ripple')
+  await boost.waitFor()
+  assert.equal(await vin.inputValue(),'6.00')
+  assert.equal(await boost.locator('[data-field="cout"] .input-number input').inputValue(),'11.00')
+  await boost.getByTestId('bound-part-decoupled-cout').waitFor()
+  assert.equal(await page.evaluate(()=>Object.keys(localStorage).filter(k=>k.startsWith('calc-preset:')).length),0)
+  cases.push({entry:'real-worker-slot-return-once',bound,untouched:'6.00',edited:'11.00'})
+  await page.goto(root+encodeURIComponent('/tools/circuit-calc/boost?mode=ripple'),{waitUntil:'commit'})
+  await page.getByTestId('ripple-workbench-boost').waitFor()
+  await page.waitForFunction(()=>window.__wbReady===true)
+  assert.equal(await page.locator('[data-field="vin"] .input-number input').inputValue(),'5')
+  assert.equal(await page.locator('[data-field="cout"] .input-number input').inputValue(),'47')
+  assert.equal(await page.getByTestId('bound-part-decoupled-cout').count(),0)
+  cases.push({entry:'document-restart-clears-memory-draft'})
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-calculator-session-drafts.json'),JSON.stringify({verdict:'PASS',cases,errors},null,2))
 })

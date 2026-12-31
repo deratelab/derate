@@ -2,6 +2,7 @@
 import { provide, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useDesktopTheme } from '@/composables/useDesktopTheme'
+import { resolveConverterSubmode } from '@/features/calculator/converter-mode'
 import { openToolSearchKey, useGlobalShortcuts } from './useGlobalShortcuts'
 import {
   registerLinkageNavigator,
@@ -33,7 +34,7 @@ provide(openToolSearchKey, openSearch)
 watch(
   () => [route.path, route.query.view, route.query.fn, route.query.section, route.query.mode],
   () => {
-    syncLinkageWithRoute(route.path)
+    syncLinkageWithRoute(route.path, resolveConverterSubmode(route.query.mode))
   },
   { immediate: true }
 )

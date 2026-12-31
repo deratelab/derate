@@ -89,6 +89,25 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
             await window.__reportCatalogViolation('Retired Catalog IPC: ' + cmd)
             throw new Error('Retired Catalog IPC: ' + cmd)
           }
+          const projectionBytes = (parts) => parts.reduce((sum, part) => sum + new TextEncoder().encode(JSON.stringify(part)).length, 0)
+          const projectionPart = () => {
+            const mount = state.mounts.find(item => item.packageId === 'library')
+            if (!mount?.enabled) return null
+            return {
+                  partKey: 'samsung:Exact-01+T',
+                  packageId: 'library',
+                  version: mount.version,
+                  archiveSha256: mount.archiveSha256,
+                  usage: mount.usage,
+                  origin: mount.origin,
+                  record: {
+                    mfr: 'samsung',
+                    mpn: 'Exact-01+T',
+                    schemaKey: 'mlcc',
+                    status: 'tombstone'
+                  }
+                }
+          }
           if (cmd === 'catalog_local_summary')
             return structuredClone({
               protocolVersion: 'derate.catalog/1.0',
@@ -100,7 +119,8 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
                 versions: item.versions.length,
                 versionIds: item.versions
               })),
-              counts: { draft: 0, verified: 0, tombstone: 1 }
+              projectionBytes: projectionPart() ? projectionBytes([projectionPart()]) : 0,
+              counts: { draft: 0, verified: 0, tombstone: projectionPart() ? 1 : 0 }
             })
           if (cmd === 'catalog_local_preview') {
             check(args.expectedGeneration)
@@ -217,27 +237,14 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
           // The only additional query permitted from background consumers is an isolated page.
           if (cmd === 'catalog_local_parts') {
             check(args.expectedGeneration)
-            const mount = state.mounts.find(item => item.packageId === 'library')
+            const part = projectionPart()
+            const parts = part ? [part] : []
             return {
               generation: args.expectedGeneration,
               offset: args.offset,
-              total: 1,
-              parts: [
-                {
-                  partKey: 'samsung:Exact-01+T',
-                  packageId: 'library',
-                  version: mount.version,
-                  archiveSha256: mount.archiveSha256,
-                  usage: mount.usage,
-                  origin: mount.origin,
-                  record: {
-                    mfr: 'samsung',
-                    mpn: 'Exact-01+T',
-                    schemaKey: 'mlcc',
-                    status: 'tombstone'
-                  }
-                }
-              ]
+              total: parts.length,
+              parts,
+              projectionBytes: projectionBytes(parts)
             }
           }
           throw new Error('Unimplemented browser IPC: ' + cmd)
@@ -442,10 +449,10 @@ test('catalog: maintenance lifecycle and validation shell isolation', async ({ p
       ]
       window.__TAURI_INTERNALS__.invoke = async (cmd,args) => {
         if (cmd === 'catalog_local_summary') return { protocolVersion:'derate.catalog/1.0',
-          generation, snapshotKey:'pref-fixture', mounts:[mount], history:[],
+          generation, snapshotKey:'pref-fixture', mounts:[mount], history:[], projectionBytes:parts.reduce((sum, part) => sum+new TextEncoder().encode(JSON.stringify(part)).length,0),
           counts:{verified:3,draft:0,tombstone:0} }
         if (cmd === 'catalog_local_parts') return {generation, offset:args.offset, total:parts.length,
-          parts:parts.slice(args.offset,args.offset + args.limit)}
+          parts:parts.slice(args.offset,args.offset + args.limit), projectionBytes:parts.slice(args.offset,args.offset + args.limit).reduce((sum, part) => sum+new TextEncoder().encode(JSON.stringify(part)).length,0)}
         if (cmd === 'catalog_local_hold') return 'pref-fixture-hold'
         if (cmd === 'catalog_local_release') return null
         return invoke(cmd,args)

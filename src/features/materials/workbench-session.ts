@@ -503,19 +503,53 @@ export class WorkbenchSession {
     candidate?: BusinessSelection,
     beforePublish?: () => void
   ): Promise<void> {
+    await this.publishVerified([{ intent, candidate }], false, beforePublish)
+  }
+
+  /** Atomic group publication. Empty targets only; never upgrades a draft or replaces a selection. */
+  async applyVerifiedGroup(
+    entries: readonly { intent: BusinessConfirmationIntent; candidate: BusinessSelection }[],
+    beforePublish: () => void
+  ): Promise<ReadonlyMap<string, BusinessSelection>> {
+    return this.publishVerified(entries, true, beforePublish)
+  }
+
+  private async publishVerified(
+    entries: readonly { intent: BusinessConfirmationIntent; candidate?: BusinessSelection }[],
+    requireEmpty: boolean,
+    beforePublish?: () => void
+  ): Promise<ReadonlyMap<string, BusinessSelection>> {
     if (this.closed) throw new Error('session-closed')
-    const payload = this.current,
-      row = this.row(intent.rowId, payload)
-    const selection = candidate ?? row?.selection
-    if (
-      !row ||
-      !selection ||
-      selection.fact.identity !== intent.factIdentity ||
-      row.lastRun?.id !== intent.runId
-    )
-      throw new Error('session-selection-superseded')
-    if (row.lastRun.state !== 'completed' || row.lastRun.summary.complete !== true)
-      throw new Error('session-selection-incomplete')
+    if (!entries.length || entries.length > SESSION_LIMITS.rows)
+      throw new Error('batch-identities-invalid')
+    const payload = this.current
+    const targets = new Map<string, BusinessRow>()
+    for (const { intent, candidate } of entries) {
+      const row = this.row(intent.rowId, payload)
+      const selection = candidate ?? row?.selection
+      if (
+        !row ||
+        targets.has(intent.rowId) ||
+        (requireEmpty && row.selection) ||
+        !selection ||
+        selection.fact.identity !== intent.factIdentity ||
+        row.lastRun?.id !== intent.runId
+      )
+        throw new Error('session-selection-superseded')
+      if (row.lastRun.state !== 'completed' || row.lastRun.summary.complete !== true)
+        throw new Error('session-selection-incomplete')
+      const history =
+        candidate && row.selection?.trust === 'catalog-verified'
+          ? [...(row.selectionHistory ?? []), row.selection]
+          : row.selectionHistory
+      if (history && history.length > SELECTION_HISTORY_LIMIT)
+        throw new Error('selection-history-limit')
+      targets.set(row.id, {
+        ...row,
+        ...(history ? { selectionHistory: history } : {}),
+        selection: { ...selection, trust: 'catalog-verified', manual: !intent.automatic }
+      })
+    }
     const generation = this.generation,
       revision = this.revision
     await Promise.resolve()
@@ -527,29 +561,29 @@ export class WorkbenchSession {
     )
       throw new Error('session-selection-superseded')
     beforePublish?.()
-    const history =
-      candidate && row.selection?.trust === 'catalog-verified'
-        ? [...(row.selectionHistory ?? []), row.selection]
-        : row.selectionHistory
-    if (history && history.length > SELECTION_HISTORY_LIMIT)
-      throw new Error('selection-history-limit')
+    if (
+      this.closed ||
+      generation !== this.generation ||
+      revision !== this.revision ||
+      !equal(this.current.settings, payload.settings)
+    )
+      throw new Error('session-selection-superseded')
     this.document = validateSnapshot(
       {
         ...payload,
-        rows: payload.rows.map((item) =>
-          item.id === row.id
-            ? {
-                ...item,
-                ...(history ? { selectionHistory: history } : {}),
-                selection: { ...selection, trust: 'catalog-verified', manual: !intent.automatic }
-              }
-            : item
-        )
+        rows: payload.rows.map((row) => targets.get(row.id) ?? row)
       },
       indexRows(payload.rows)
     )
+    const published = new Map<string, BusinessSelection>()
+    for (const id of targets.keys()) {
+      const selection = this.row(id)?.selection
+      if (!selection) throw new Error('session-selection-superseded')
+      published.set(id, selection)
+    }
     this.revision++
     this.notify()
+    return published
   }
   dispose(): void {
     this.listeners.clear()

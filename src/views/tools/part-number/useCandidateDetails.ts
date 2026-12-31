@@ -1,4 +1,4 @@
-import { computed, ref, shallowRef, type Ref } from 'vue'
+import { computed, nextTick, ref, shallowRef, type Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { t } from '@/composables/useLocale'
 import type { CatalogApplicationState } from '@/features/catalog'
@@ -34,11 +34,73 @@ export function useCandidateDetails({
   const detailOpen = computed(
     () => detailRow.value !== null || detailOpaque.value !== null || detailPower.value !== null
   )
+  const detailKey = computed(() => {
+    if (detailRow.value) return `row:${detailSourceRowId}:${detailRow.value.decision.fact.identity}`
+    if (detailOpaque.value) return `opaque:${detailSourceRowId}:${detailOpaque.value.identity}`
+    if (detailPower.value)
+      return `power:${detailPower.value.partKey}:${detailPower.value.version}:${detailPower.value.archiveSha256}`
+    return ''
+  })
   const detailWide = ref(false)
   const detailDrawerOpen = ref(false)
   let detailMediaQuery: MediaQueryList | null = null
   let detailMediaHandler: ((event: MediaQueryListEvent) => void) | null = null
   let detailUserClosing = false
+  let detailTrigger: HTMLElement | null = null
+  let detailScrollSnapshots: { target: Element; top: number; left: number }[] = []
+  let detailWindowScroll: { x: number; y: number } | null = null
+  function captureScrollPositions(anchor: HTMLElement | null): void {
+    detailScrollSnapshots = []
+    if (typeof window !== 'undefined') {
+      detailWindowScroll = { x: window.scrollX, y: window.scrollY }
+    } else {
+      detailWindowScroll = null
+    }
+    if (typeof document === 'undefined') return
+    const seen = new Set<Element>()
+    const record = (el: Element | null) => {
+      if (!el || seen.has(el)) return
+      if (el.scrollHeight > el.clientHeight || el.scrollWidth > el.clientWidth) {
+        seen.add(el)
+        detailScrollSnapshots.push({ target: el, top: el.scrollTop, left: el.scrollLeft })
+      }
+    }
+    for (let cur: Element | null = anchor; cur; cur = cur.parentElement) record(cur)
+    document.querySelectorAll('.ps-main, .el-scrollbar__wrap').forEach((el) => record(el))
+  }
+  function restoreScrollPositions(
+    snapshots: readonly { target: Element; top: number; left: number }[],
+    win: { x: number; y: number } | null
+  ): void {
+    const apply = () => {
+      for (const item of snapshots) {
+        if (item.target.isConnected) {
+          item.target.scrollTop = item.top
+          item.target.scrollLeft = item.left
+        }
+      }
+      if (win && typeof window !== 'undefined' && typeof window.scrollTo === 'function') {
+        window.scrollTo(win.x, win.y)
+      }
+    }
+    apply()
+    if (typeof requestAnimationFrame === 'function') {
+      requestAnimationFrame(() => {
+        if (!detailOpen.value) apply()
+      })
+    }
+  }
+  function rememberDetailTrigger(): void {
+    if (typeof document === 'undefined') return
+    const active = document.activeElement
+    const trigger = active instanceof HTMLElement && active !== document.body ? active : null
+    if (!detailOpen.value) {
+      detailTrigger = trigger
+      captureScrollPositions(trigger)
+    } else if (trigger) {
+      detailTrigger = trigger
+    }
+  }
 
   const detailCatalog = shallowRef<CatalogApplicationDetails | null>(null)
   const detailCatalogLoading = ref(false)
@@ -81,22 +143,29 @@ export function useCandidateDetails({
     }
   }
   function openDetail(row: BusinessCandidateRow): void {
+    rememberDetailTrigger()
+    detailCatalogRevision++
     detailCatalog.value = null
+    detailCatalogLoading.value = false
+    detailErrorCode.value = ''
     detailOpaque.value = null
+    detailPower.value = null
     detailSourceRowId = currentRowId.value
     detailRow.value = row
     void loadDetailCatalog()
     detailDrawerOpen.value = !detailWide.value
   }
   function openOpaqueDetail(fact: BusinessFact): void {
-    closeDetail()
+    resetDetail(false)
+    rememberDetailTrigger()
     detailSourceRowId = currentRowId.value
     detailOpaque.value = fact
     detailDrawerOpen.value = !detailWide.value
     void loadDetailCatalog()
   }
   function openPowerDetail(item: LocalCatalogItem, generation: number): void {
-    closeDetail()
+    resetDetail(false)
+    rememberDetailTrigger()
     detailPower.value = item
     detailDrawerOpen.value = !detailWide.value
     const revision = ++detailCatalogRevision
@@ -147,6 +216,15 @@ export function useCandidateDetails({
       })
   }
   function closeDetail(): void {
+    resetDetail(true)
+  }
+  function resetDetail(restoreFocus: boolean): void {
+    const trigger = detailTrigger
+    const snapshots = detailScrollSnapshots
+    const winScroll = detailWindowScroll
+    detailTrigger = null
+    detailScrollSnapshots = []
+    detailWindowScroll = null
     detailCatalogRevision++
     detailSourceRowId = ''
     detailCatalog.value = null
@@ -156,6 +234,12 @@ export function useCandidateDetails({
     detailOpaque.value = null
     detailPower.value = null
     detailDrawerOpen.value = false
+    if (restoreFocus)
+      void nextTick(() => {
+        if (detailOpen.value) return
+        if (trigger?.isConnected) trigger.focus({ preventScroll: true })
+        restoreScrollPositions(snapshots, winScroll)
+      })
   }
   function syncDetailWide(wide: boolean): void {
     detailWide.value = wide
@@ -198,6 +282,7 @@ export function useCandidateDetails({
     detailRow,
     detailOpaque,
     detailOpen,
+    detailKey,
     detailWide,
     detailDrawerOpen,
     detailCatalog,

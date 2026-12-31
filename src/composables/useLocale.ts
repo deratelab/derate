@@ -34,6 +34,31 @@ export type LocaleMessageKey = {
 }[Namespace]
 
 export interface LocaleMessageValues {
+  'materials.bom-group-undone': { length: string }
+  'materials.bom-group-applied': { length: string }
+  'materials.bom-replace-warning': { total: string; affected: string }
+  'materials.bom-group-preview-summary': {
+    ready: string
+    selected: string
+    conflict: string
+    hidden: string
+  }
+  'materials.bom-group-calculating': { done: string; total: string }
+  'materials.bom-group-preview-scope': { total: string; quantity: string }
+  'materials.bom-group-preview-filter-hidden': { count: string }
+  'materials.rows-summary-base': { total: string; recognized: string }
+  'materials.rows-summary-draft': { draft: string }
+  'materials.rows-summary-verified': { verified: string }
+  'materials.add-drafts-to-results': { length: string }
+  'materials.bom-drafts-added-to-results': { count: string }
+  'materials.bom-group-progress': { length: string }
+  'materials.bom-group-selected': { length: string; quantity: string }
+  'materials.selection-warning-count': { count: string }
+  'materials.bom-page-range': { start: string; end: string; total: string }
+  'materials.bom-hidden-selection': { length: string }
+  'materials.requirements-count': { met: string; required: string }
+  'catalog.projection-bytes': { bytes: string; limit: string }
+  'catalog.select-source-for-disable': { packageId: string }
   'materials.bom-filter-all': { count: string }
   'materials.bom-filter-pending': { count: string }
   'materials.bom-filter-abnormal': { count: string }
@@ -278,6 +303,7 @@ export interface LocaleMessageValues {
   'settings.diagnostic-events-dropped': { count: number }
   'calculator.copy-value': { value: string }
   'materials.rows-summary': { total: number; recognized: number; draft: number; verified: number }
+  'materials.power-package-reference-note': { power: string }
   'catalog.error-record-identity': { packageId: string; partKey: string }
   'catalog.error-member-line': { member: string; row: number }
   'catalog.error-member': { member: string }

@@ -57,11 +57,40 @@
     border: 1px solid var(--tool-wb-control-border);
   }
 
-  .el-input .el-input__inner:focus-visible,
-  .el-textarea .el-textarea__inner:focus-visible,
-  .el-select .el-select__wrapper:focus-visible {
+  .el-input__wrapper:focus-within,
+  .el-select__wrapper:focus-within {
+    outline: 1px solid var(--tool-wb-accent);
+    outline-offset: 0;
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tool-wb-accent) 18%, transparent);
+  }
+
+  .el-input__wrapper:has(input:focus-visible),
+  .el-select__wrapper:has(input:focus-visible),
+  .el-select__wrapper:focus-visible {
+    outline-width: 2px;
+  }
+
+  .el-form-item.is-error .el-input__wrapper:focus-within,
+  .el-form-item.is-error .el-select__wrapper:focus-within {
+    outline-color: var(--tool-wb-danger);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--tool-wb-danger) 18%, transparent);
+  }
+
+  .el-input__wrapper .el-input__inner:focus-visible,
+  .el-select__wrapper input:focus-visible {
+    outline: none;
+  }
+
+  .el-textarea .el-textarea__inner:focus-visible {
     outline: 2px solid var(--tool-wb-accent);
     outline-offset: 2px;
+  }
+
+  @media (forced-colors: active) {
+    .el-input__wrapper:focus-within,
+    .el-select__wrapper:focus-within {
+      outline-color: Highlight;
+    }
   }
 
   // ── 表格：淡表头、行分隔、低对比 hover；横滚由容器负责 ──

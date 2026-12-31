@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createMemoryHistory, createRouter, isNavigationFailure, NavigationFailureType } from 'vue-router'
 import { locale, setLocale, t } from '@/composables/useLocale'
+import { resolveConverterSubmode } from '@/features/calculator/converter-mode'
 import {
   clearCalculatorLinkage,
   commitCandidateBackToCalculator,
@@ -8,6 +10,8 @@ import {
   consumeSelectionReturn,
   extractReversePassiveData,
   getActiveCalculatorLinkage,
+  peekCalculatorSnapshot,
+  returnToCalculatorWithoutApply,
   startCalculatorToSelectionLinkage,
   syncLinkageWithRoute
 } from '@/features/materials/calculator-linkage'
@@ -374,4 +378,205 @@ it('preserves explicit zero catalog DCR and never substitutes a malformed rule v
   expect(returned.binding.dcrWarning).toBe('zero-applied')
   expect(extractReversePassiveData(measured, ['dcr'], []).binding.dcrWarning).toBe('zero-reference')
   expect(extractReversePassiveData(malformed, ['dcr']).patch.dcrOhm).toBeUndefined()
+})
+
+
+const calculatorPath = '/tools/circuit-calc/buck'
+const selectionPath = '/tools/part-number/selector'
+
+async function navigationFixture() {
+  const component = { render: () => null }
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [
+      { path: calculatorPath, component },
+      { path: selectionPath, component },
+      { path: '/tools/settings', component },
+      { path: '/tools/communication/serial-port', component }
+    ]
+  })
+  router.onError(() => {})
+  router.afterEach((to, _from, failure) => {
+    if (!failure) syncLinkageWithRoute(to.path, resolveConverterSubmode(to.query.mode))
+  })
+  await router.push(calculatorPath)
+  return router
+}
+
+function forwardOptions(navigator: Parameters<typeof startCalculatorToSelectionLinkage>[0]['navigator'], vin = '24') {
+  return {
+    calculatorId: 'buck-calculator' as const,
+    calculatorName: 'Buck',
+    calculatorRoute: calculatorPath,
+    sourceTopology: 'buck' as const,
+    sourceSubmode: 'design' as const,
+    slotKey: 'l',
+    slotLabel: 'L',
+    category: 'inductor' as const,
+    formFields: { inductance: '10uH' },
+    expectedReverseFields: ['inductance'] as const,
+    summaryNote: 'L',
+    snapshot: {
+      calculatorId: 'buck-calculator' as const,
+      savedAt: 1,
+      conditions: { vin },
+      chip: {},
+      parts: { l: '10' },
+      boundParts: {}
+    },
+    navigator
+  }
+}
+
+const buckDesign = { topology: 'buck', submode: 'design' } as const
+
+describe('navigation attempts cannot leave a latent calculator return', () => {
+  it('cleans a forward snapshot on a real resolved navigation abort and allows an explicit retry', async () => {
+    const router = await navigationFixture()
+    const unguard = router.beforeEach((to) => to.path === selectionPath ? false : undefined)
+    const failed = startCalculatorToSelectionLinkage(forwardOptions((to) => router.push(to)))
+    await expect(failed).rejects.toSatisfy((error: unknown) =>
+      isNavigationFailure(error, NavigationFailureType.aborted)
+    )
+    expect(router.currentRoute.value.path).toBe(calculatorPath)
+    expect(getActiveCalculatorLinkage()).toBeNull()
+    expect(peekCalculatorSnapshot('buck-calculator', buckDesign)).toBeNull()
+    unguard()
+    const retry = await startCalculatorToSelectionLinkage(forwardOptions((to) => router.push(to), '36'))
+    expect(router.currentRoute.value.path).toBe(selectionPath)
+    expect(consumePendingForwardHandoff()).toBe(retry)
+    expect(consumeCalculatorSnapshot('buck-calculator', buckDesign)?.conditions).toEqual({ vin: '36' })
+  })
+
+  it.each(['aborted', 'rejected'] as const)('keeps the source session retryable but removes the return patch on %s navigation', async (failure) => {
+    const router = await navigationFixture()
+    const session = await startCalculatorToSelectionLinkage(forwardOptions((to) => router.push(to)))
+    expect(consumePendingForwardHandoff()).toBe(session)
+    const unguard = router.beforeEach((to) => {
+      if (to.path !== calculatorPath) return
+      if (failure === 'rejected') throw Error('route refused')
+      return false
+    })
+    const result = commitCandidateBackToCalculator(makeCatalogInductorDecision(), (to) => router.push(to))
+    if (failure === 'aborted') {
+      await expect(result).rejects.toSatisfy((error: unknown) =>
+        isNavigationFailure(error, NavigationFailureType.aborted)
+      )
+    } else {
+      await expect(result).rejects.toThrow('route refused')
+    }
+    expect(router.currentRoute.value.path).toBe(selectionPath)
+    expect(getActiveCalculatorLinkage()).toBe(session)
+    expect(consumePendingForwardHandoff()).toBeNull()
+    expect(consumeSelectionReturn('buck-calculator', buckDesign)).toBeNull()
+    expect(peekCalculatorSnapshot('buck-calculator', buckDesign)?.conditions).toEqual({ vin: '24' })
+
+    unguard()
+    await router.push(calculatorPath)
+    expect(consumeSelectionReturn('buck-calculator', buckDesign)).toBeNull()
+    const restored = consumeCalculatorSnapshot('buck-calculator', buckDesign)
+    expect(restored?.conditions).toEqual({ vin: '24' })
+  })
+
+  it('cancelled return without apply keeps a consumed handoff retryable and never creates a patch', async () => {
+    const router = await navigationFixture()
+    const session = await startCalculatorToSelectionLinkage(forwardOptions((to) => router.push(to)))
+    consumePendingForwardHandoff()
+    const unguard = router.beforeEach((to) => to.path === calculatorPath ? false : undefined)
+    expect(await returnToCalculatorWithoutApply((to) => router.push(to))).toBe(false)
+    expect(getActiveCalculatorLinkage()).toBe(session)
+    expect(consumePendingForwardHandoff()).toBeNull()
+    expect(consumeSelectionReturn('buck-calculator', buckDesign)).toBeNull()
+    unguard()
+    expect(await returnToCalculatorWithoutApply((to) => router.push(to))).toBe(true)
+    expect(router.currentRoute.value.path).toBe(calculatorPath)
+    expect(consumeCalculatorSnapshot('buck-calculator', buckDesign)?.conditions).toEqual({ vin: '24' })
+  })
+
+  it('late rejected forward navigation cannot retire a newer handoff and snapshot for the same context', async () => {
+    let reject!: (reason: Error) => void
+    const old = startCalculatorToSelectionLinkage(forwardOptions(() => new Promise((_resolve, fail) => { reject = fail })))
+    const observed = expect(old).rejects.toThrow('old attempt')
+    const latest = await startCalculatorToSelectionLinkage(forwardOptions(vi.fn(), '48'))
+    reject(Error('old attempt'))
+    await observed
+    expect(getActiveCalculatorLinkage()).toBe(latest)
+    expect(consumeCalculatorSnapshot('buck-calculator', buckDesign)?.conditions).toEqual({ vin: '48' })
+  })
+
+  it('late rejected return cannot revive an old handoff or clobber a newer snapshot', async () => {
+    await startCalculatorToSelectionLinkage(forwardOptions(vi.fn()))
+    let reject!: (reason: Error) => void
+    const old = commitCandidateBackToCalculator(makeCatalogInductorDecision(), () => new Promise((_resolve, fail) => { reject = fail }))
+    const observed = expect(old).rejects.toThrow('old return')
+    const latest = await startCalculatorToSelectionLinkage(forwardOptions(vi.fn(), '48'))
+    reject(Error('old return'))
+    await observed
+    expect(getActiveCalculatorLinkage()).toBe(latest)
+    expect(consumeSelectionReturn('buck-calculator', buckDesign)).toBeNull()
+    expect(consumeCalculatorSnapshot('buck-calculator', buckDesign)?.conditions).toEqual({ vin: '48' })
+  })
+
+  it('a real redirect to the other converter mode invalidates the unconsumed return', async () => {
+    const router = await navigationFixture()
+    await startCalculatorToSelectionLinkage(forwardOptions((to) => router.push(to)))
+    const unguard = router.beforeEach((to) => {
+      if (to.path === calculatorPath && to.query.mode !== 'ripple')
+        return { path: calculatorPath, query: { mode: 'ripple' } }
+    })
+    await commitCandidateBackToCalculator(makeCatalogInductorDecision(), (to) => router.push(to))
+    expect(router.currentRoute.value.fullPath).toBe(calculatorPath + '?mode=ripple')
+    expect(consumeSelectionReturn('buck-calculator', { topology: 'buck', submode: 'ripple' })).toBeNull()
+    unguard()
+    await router.push(calculatorPath)
+    expect(consumeSelectionReturn('buck-calculator', buckDesign)).toBeNull()
+  })
+
+  it('duplicate mode redirect is not the requested ripple return and cannot revive on canonical navigation', async () => {
+    const router = await navigationFixture()
+    const options = forwardOptions((to) => router.push(to))
+    const ripple = { topology: 'buck', submode: 'ripple' } as const
+    await startCalculatorToSelectionLinkage({
+      ...options,
+      calculatorId: 'ripple-estimator',
+      calculatorRoute: calculatorPath + '?mode=ripple',
+      sourceSubmode: 'ripple',
+      snapshot: { ...options.snapshot, calculatorId: 'ripple-estimator' }
+    })
+    const unguard = router.beforeEach((to) => {
+      if (to.path === calculatorPath && to.query.mode === 'ripple')
+        return { path: calculatorPath, query: { mode: ['ripple', 'design'] } }
+    })
+    await commitCandidateBackToCalculator(makeCatalogInductorDecision(), (to) => router.push(to))
+    expect(router.currentRoute.value.query.mode).toEqual(['ripple', 'design'])
+    expect(consumeSelectionReturn('ripple-estimator', { topology: 'buck', submode: 'design' })).toBeNull()
+    unguard()
+    await router.push(calculatorPath + '?mode=ripple')
+    expect(consumeSelectionReturn('ripple-estimator', ripple)).toBeNull()
+  })
+
+  it('an explicitly retried return after a real abort reaches the matching context once', async () => {
+    const router = await navigationFixture()
+    await startCalculatorToSelectionLinkage(forwardOptions((to) => router.push(to)))
+    const unguard = router.beforeEach((to) => to.path === calculatorPath ? false : undefined)
+    await expect(commitCandidateBackToCalculator(makeCatalogInductorDecision(), (to) => router.push(to)))
+      .rejects.toSatisfy((reason: unknown) => isNavigationFailure(reason, NavigationFailureType.aborted))
+    expect(consumeSelectionReturn('buck-calculator', buckDesign)).toBeNull()
+    unguard()
+    const payload = await commitCandidateBackToCalculator(makeCatalogInductorDecision(), (to) => router.push(to))
+    expect(router.currentRoute.value.path).toBe(calculatorPath)
+    expect(consumeSelectionReturn('buck-calculator', { topology: 'buck', submode: 'ripple' })).toBeNull()
+    expect(consumeSelectionReturn('buck-calculator', buckDesign)).toBe(payload)
+    expect(consumeSelectionReturn('buck-calculator', buckDesign)).toBeNull()
+  })
+
+  it('an unrelated actual route cannot retain an unconsumed return until a later calculator visit', async () => {
+    const router = await navigationFixture()
+    await startCalculatorToSelectionLinkage(forwardOptions((to) => router.push(to)))
+    await commitCandidateBackToCalculator(makeCatalogInductorDecision(), (to) => router.push(to))
+    expect(router.currentRoute.value.path).toBe(calculatorPath)
+    await router.push('/tools/communication/serial-port')
+    await router.push(calculatorPath)
+    expect(consumeSelectionReturn('buck-calculator', buckDesign)).toBeNull()
+  })
 })

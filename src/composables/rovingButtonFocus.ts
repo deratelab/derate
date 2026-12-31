@@ -19,9 +19,10 @@ function navigateButtonGroup(event: KeyboardEvent, role: 'radio' | 'tab', activa
     return
   if (!(event.currentTarget instanceof HTMLElement) || !(event.target instanceof HTMLElement))
     return
+  const group = event.currentTarget
   const buttons = Array.from(
-    event.currentTarget.querySelectorAll<HTMLButtonElement>(`button[role="${role}"]:not(:disabled)`)
-  )
+    group.querySelectorAll<HTMLButtonElement>(`button[role="${role}"]:not(:disabled)`)
+  ).filter((button) => !activate || button.closest('[role="radiogroup"]') === group)
   const current = buttons.indexOf(event.target as HTMLButtonElement)
   if (current < 0 || !buttons.length) return
   const next =
@@ -35,7 +36,7 @@ function navigateButtonGroup(event: KeyboardEvent, role: 'radio' | 'tab', activa
           buttons.length
   event.preventDefault()
   buttons[next].focus()
-  if (activate) buttons[next].click()
+  if (activate && buttons[next].getAttribute('aria-checked') !== 'true') buttons[next].click()
 }
 
 export function navigateRadioGroup(event: KeyboardEvent): void {

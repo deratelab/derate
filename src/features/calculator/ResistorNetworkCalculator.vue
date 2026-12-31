@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { t } from '@/composables/useLocale'
-import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
+import SegmentedRadioGroup from '@/components/ui/SegmentedRadioGroup.vue'
 import CalculatorPageLayout from './CalculatorPageLayout.vue'
 import CalcPresetMenu from './CalcPresetMenu.vue'
 import CalcResultPanel from './CalcResultPanel.vue'
@@ -15,6 +15,29 @@ import {
 import { formatFeedbackDeviation } from '@/features/calculator/presentation/selection-display'
 import { useResistorNetworkCalculator } from './useResistorNetworkCalculator'
 defineOptions({ name: 'ResistorNetworkCalculator' })
+const modeOptions = [
+  {
+    id: 'divider',
+    testId: 'rn-mode-divider',
+    get label() {
+      return t('calculator.voltage-divider')
+    }
+  },
+  {
+    id: 'current-limit',
+    testId: 'rn-mode-limit',
+    get label() {
+      return t('calculator.current-limiting-resistor')
+    }
+  },
+  {
+    id: 'current-sense',
+    testId: 'rn-mode-sense',
+    get label() {
+      return t('calculator.current-sensing')
+    }
+  }
+] as const
 const {
   resUnits,
   curUnits,
@@ -74,43 +97,13 @@ const {
         data-testid="rn-layer-conditions"
       >
         <div class="card-head">
-          <div
+          <SegmentedRadioGroup
             class="mode-switch"
-            role="radiogroup"
-            @keydown="navigateRadioGroup"
+            :options="modeOptions"
+            :model-value="mode"
             :aria-label="t('calculator.resistor-calculation-mode')"
-          >
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="mode === 'divider'"
-              :tabindex="mode === 'divider' ? 0 : -1"
-              data-testid="rn-mode-divider"
-              @click="mode = 'divider'"
-            >
-              {{ t('calculator.voltage-divider') }}
-            </button>
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="mode === 'current-limit'"
-              :tabindex="mode === 'current-limit' ? 0 : -1"
-              data-testid="rn-mode-limit"
-              @click="mode = 'current-limit'"
-            >
-              {{ t('calculator.current-limiting-resistor') }}
-            </button>
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="mode === 'current-sense'"
-              :tabindex="mode === 'current-sense' ? 0 : -1"
-              data-testid="rn-mode-sense"
-              @click="mode = 'current-sense'"
-            >
-              {{ t('calculator.current-sensing') }}
-            </button>
-          </div>
+            @update:model-value="mode = $event"
+          />
           <div class="global-opts">
             <label class="inline-opt">
               <span>{{ t('calculator.standard-series') }}</span>

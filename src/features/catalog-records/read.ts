@@ -39,6 +39,7 @@ const CATALOG_ERROR_CODE_MESSAGES: ReadonlyArray<readonly [string, PlainLocaleMe
   ['package-invalid', 'catalog.error-package-invalid'],
   ['package-limit', 'catalog.error-package-limit'],
   ['catalog-local-budget', 'catalog.error-catalog-local-budget'],
+  ['catalog-local-projection-limit', 'catalog.read-restricted'],
   ['catalog-evidence-document-conflict', 'catalog.error-catalog-evidence-document-conflict'],
   ['catalog-selection-ineligible', 'catalog.error-catalog-selection-ineligible'],
   ['catalog-conflict', 'catalog.error-catalog-conflict'],

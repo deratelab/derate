@@ -123,4 +123,13 @@ describe('CCTC TCC rule core', () => {
       ...cctcRule.generateChunked(fields, { limit: 500, deadline: 1, now: () => 100 })
     ]).toEqual([])
   })
+
+  it('keeps exact IEEE-754 decimal capacitance for 10uF (106) without 9.999999999999999uF drift', () => {
+    const generated = cctcRule.generate({ packageEia: '0603', capacitanceF: 1e-5 }, { limit: 50 })
+    expect(generated.candidates.length).toBeGreaterThan(0)
+    const sample = generated.candidates.find((c) => c.partNumber === 'TCC0603X5R106J6R3CT')
+    expect(sample).toBeDefined()
+    expect(Number(sample?.fields.capacitanceF)).toBe(1e-5)
+    expect(String(sample?.fields.capacitanceF)).not.toContain('99999')
+  })
 })

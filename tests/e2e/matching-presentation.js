@@ -68,11 +68,18 @@ module.exports = async function verifyMatchingPresentation(page, receipt, out) {
         await page.screenshot({path:screenshot})
         results.push({width,language,theme,hover,focused,textBelowTarget,screenshot:path.basename(screenshot),...after})
         fs.writeFileSync(path.join(out,'presentation.json'),JSON.stringify({results},null,2))
+        await page.mouse.move(0, 0)
+        await page.waitForFunction(() =>
+          ![...document.querySelectorAll('.el-popper[role="tooltip"]')].some(el => el.getClientRects().length)
+        )
       }
     }
   }
   const relations = await smart.locator('.candidate-relation').allTextContents()
-  await smart.getByTestId('candidate-detail').first().click()
+  const detailTrigger = smart.getByTestId('candidate-detail').first()
+  await detailTrigger.focus()
+  const beforeDetail = await detailTrigger.evaluate(el => ({x:window.scrollX,y:window.scrollY,mpn:el.closest('tr')?.querySelector('.pn-cell')?.textContent}))
+  await detailTrigger.click()
   const drawer = page.locator('.el-drawer[aria-label="Candidate details"]')
   await drawer.waitFor({state:'visible',timeout:5000})
   const details = drawer.getByTestId('candidate-relation-details')
@@ -84,6 +91,8 @@ module.exports = async function verifyMatchingPresentation(page, receipt, out) {
   await close.waitFor({state:'visible',timeout:5000})
   await close.click({timeout:5000})
   await drawer.waitFor({state:'hidden',timeout:5000})
+  await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'candidate-detail')
+  assert.deepEqual(await detailTrigger.evaluate(el => ({x:window.scrollX,y:window.scrollY,mpn:el.closest('tr')?.querySelector('.pn-cell')?.textContent})),beforeDetail)
   await page.getByTestId('material-tab-bom').click({timeout:5000})
   const popups=[]
   for(const theme of ['light','dark']) {

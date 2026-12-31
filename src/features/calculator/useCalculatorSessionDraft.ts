@@ -15,7 +15,12 @@ export function useCalculatorSessionDraft<T>(
     ready = true
     persist()
   }
+  function restore(restoreOwner: () => void) {
+    ready = false
+    restoreOwner()
+    activate()
+  }
   if (sources.length) watch(sources, persist, { deep: true })
   onBeforeUnmount(persist)
-  return { persist, activate }
+  return { persist, restore }
 }

@@ -10,6 +10,7 @@ import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { Router } from 'vue-router'
 import type { SpecFormState } from './panels/spec-form-state'
+import { isQuantityField, projectSpecQuantity } from './panels/spec-form-quantity'
 import { type RuleCategory as PartCategory } from '@/domain/part-number'
 import type { MaterialWorkspaceTarget } from './materialWorkspaceNavigation'
 import {
@@ -48,7 +49,19 @@ export function useSelectionHandoff({
     const keys = Object.keys(current) as (keyof typeof current)[]
     const hasAny = keys.some((k) => current[k].trim().length > 0)
     if (!hasAny) return false
-    return keys.some((k) => current[k].trim() !== (incoming[k] ?? '').trim())
+    return keys.some((key) => {
+      const previous = current[key].trim()
+      const next = (incoming[key] ?? '').trim()
+      if (previous === next) return false
+      // Explicit unit aliases may normalize for the visible draft. Compare only
+      // fully explicit named quantities, without scaling, rounding, or assuming a
+      // unit for bare/incomplete text. Other fields retain exact draft protection.
+      const explicit = (value: string) => /[A-Za-zΩωμµ]/.test(value)
+      if (!isQuantityField(key) || !explicit(previous) || !explicit(next)) return true
+      const left = projectSpecQuantity(key, previous)
+      const right = projectSpecQuantity(key, next)
+      return !left || !right || left.composite || right.composite || left.value !== right.value
+    })
   }
 
   async function consumeCalculatorHandoffIfPending(): Promise<void> {

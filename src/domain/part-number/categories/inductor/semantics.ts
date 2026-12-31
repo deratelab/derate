@@ -114,6 +114,8 @@ export const inductorSemantics: CategoryEvaluation = {
     if (specs.size) items.push(`尺寸:${specs.size}`)
     if (specs.dcr) items.push(`DCR:${specs.dcr}`)
     if (specs.ratedCurrent) items.push(`电流:${specs.ratedCurrent}`)
+    if (specs.saturationCurrent) items.push(`饱和电流:${specs.saturationCurrent}`)
+    if (specs.rmsCurrent) items.push(`温升电流:${specs.rmsCurrent}`)
     return items
   }
 }

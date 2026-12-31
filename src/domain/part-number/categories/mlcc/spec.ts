@@ -11,10 +11,12 @@
  */
 import {
   fmtMlccSize,
+  MLCC_PACKAGE_OPTIONS,
   normalizeSpecAtomWidth,
   parseCapacitance,
   parseCapacitanceValue,
-  parseVoltage
+  parseVoltage,
+  parseVoltageValue
 } from '@/shared/units'
 
 /** MLCC 结构化规格（SI 统一：capacitance=F、voltage=V） */
@@ -73,7 +75,7 @@ function extractSize(input: string | readonly string[], wholeToken = false): str
         return match && (!wholeToken || match[0] === text) ? match : null
       })
       .find((match): match is RegExpMatchArray => match !== null)
-  const eia = findCode(/\b(01005|0201|0402|0603|0805|1206|1210|1808|1812|2010|2220|2512)\b/)
+  const eia = findCode(new RegExp(`\\b(${MLCC_PACKAGE_OPTIONS.join('|')})\\b`))
   if (eia) return eia[1]
   // metric 码可能嵌在料号内（如 C1608X7R…），\b 在 \w 内不生效，故不加边界
   const metric = findCode(/(1005|1608|2012|3216|3225|5025|6432)/)
@@ -187,7 +189,7 @@ export function specFromMlccFormFields(fields: MlccFormFields): MlccSpec | null 
   const capacitanceValid =
     capacitanceComplete && (parsedCapacitance === null || Number.isFinite(parsedCapacitance))
   const capacitance = capacitanceValid ? (parsedCapacitance ?? 0) : 0
-  const voltage = parseVoltage(widthText(fields.voltage))
+  const voltage = parseVoltageValue(fields.voltage)
   const packageValue = widthText(fields.package).trim()
   const package_ = packageValue ? extractSize(packageValue, true) : ''
   const dielectric = extractDielectric(fields.dielectric)

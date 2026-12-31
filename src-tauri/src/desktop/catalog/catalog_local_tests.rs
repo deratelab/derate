@@ -1161,3 +1161,558 @@ fn authorized_upgrade_rolls_back_on_storage_failure_and_stale_or_expired_tokens(
     assert_eq!(after["mounts"][0]["version"], "v2");
     assert_eq!(after["mounts"][0]["usage"], "reference");
 }
+
+fn budget_archive(
+    id: &str,
+    version: &str,
+    start: usize,
+    count: usize,
+    width: usize,
+) -> Cursor<Vec<u8>> {
+    let parts: Vec<_> = (start..start+count).map(|index| {
+        let mut row = json!({"mfr":"sample","mpn":format!("LIMIT-{index:06}"),"schemaKey":"resistor","status":"draft"});
+        if width > 0 { row["specsSummary"] = json!("x".repeat(width)); }
+        row
+    }).collect();
+    let utc = if version == "v1" {
+        "2024-12-01T00:00:00Z"
+    } else {
+        "2024-12-02T00:00:00Z"
+    };
+    Cursor::new(crate::desktop::catalog::catalog_store_tests::archive(
+        id,
+        version,
+        utc,
+        &[],
+        &parts,
+    ))
+}
+
+fn mount_budget_archive(
+    p: &LocalPipeline,
+    id: &str,
+    version: &str,
+    start: usize,
+    count: usize,
+    width: usize,
+    expected: u64,
+) -> u64 {
+    let mut archive = budget_archive(id, version, start, count, width);
+    let preview = p
+        .preview(&mut archive, expected, NOW, Instant::now())
+        .unwrap();
+    p.confirm(&preview.token, preview.source_changed, NOW, Instant::now())
+        .unwrap()
+}
+
+#[test]
+fn projection_replacement_counts_actual_winners_not_added_plus_old() {
+    let scratch = Scratch::new();
+    let p = scratch.open();
+    let g = mount_budget_archive(&p, "swap", "v1", 0, 20_000, 0, 0);
+    let mut incoming = budget_archive("swap", "v2", 100, 20_000, 0);
+    let preview = p.preview(&mut incoming, g, NOW, Instant::now()).unwrap();
+    assert_eq!(preview.impact.added, 100);
+    assert_eq!(preview.impact.retired_winners, 100);
+    assert_eq!(p.database.generation().unwrap(), g);
+    let next = p
+        .confirm(&preview.token, true, NOW, Instant::now())
+        .unwrap();
+    let summary = p.database.native_summary().unwrap();
+    assert_eq!(summary.counts.draft, 20_000);
+    assert!(p.lookup(next, "sample:LIMIT-000000").unwrap().is_none());
+    assert!(p.lookup(next, "sample:LIMIT-020099").unwrap().is_some());
+}
+
+#[test]
+fn projection_replacement_rejects_lower_priority_backfill_above_row_limit() {
+    let scratch = Scratch::new();
+    let p = scratch.open();
+    let g = mount_budget_archive(&p, "swap", "v1", 0, 20_000, 0, 0);
+    let g = mount_budget_archive(&p, "fallback", "v1", 0, 100, 0, g);
+    let mut incoming = budget_archive("swap", "v2", 100, 20_000, 0);
+    let error = p
+        .preview(&mut incoming, g, NOW, Instant::now())
+        .unwrap_err();
+    assert_eq!(error.code, "catalog-local-budget");
+    assert_eq!(p.database.generation().unwrap(), g);
+    assert_eq!(p.database.native_summary().unwrap().counts.draft, 20_000);
+    assert_eq!(
+        p.lookup(g, "sample:LIMIT-000000")
+            .unwrap()
+            .unwrap()
+            .package_id,
+        "swap"
+    );
+}
+
+#[test]
+fn projection_cross_package_bytes_rejected_before_new_mount() {
+    let scratch = Scratch::new();
+    let p = scratch.open();
+    let g = mount_budget_archive(&p, "west", "v1", 0, 9000, 700, 0);
+    let mut incoming = budget_archive("east", "v1", 9000, 9000, 700);
+    let error = p
+        .preview(&mut incoming, g, NOW, Instant::now())
+        .unwrap_err();
+    assert_eq!(error.code, "catalog-local-budget");
+    assert_eq!(p.database.generation().unwrap(), g);
+    assert_eq!(p.database.native_summary().unwrap().counts.draft, 9000);
+}
+
+const MIB: usize = 1024 * 1024;
+
+// Calculate the expected complete native wire row independently of production's
+// SQL winner projection/NativeRecord serializer. Padding then makes the sum exact.
+fn sized_archive(
+    id: &str,
+    version: &str,
+    start: usize,
+    count: usize,
+    bytes: usize,
+) -> Cursor<Vec<u8>> {
+    let mut parts: Vec<_> = (start..start+count).map(|index| json!({
+        "schemaKey":"resistor", "status":"draft", "mpn":format!("LIMIT-{index:06}"), "mfr":"sample",
+        "specsSummary":"中文 \"引号\" \\ path", "specs":{"resistanceOhm":1.0,"tolerancePercent":0.000001}
+    })).collect();
+    let current: usize = parts
+        .iter()
+        .map(|part| {
+            serde_json::to_vec(&json!({
+                "partKey":format!("sample:{}",part["mpn"].as_str().unwrap()),
+                "packageId":id,"version":version,"archiveSha256":"f".repeat(64),
+                "usage":"reference","origin":"external","record":part
+            }))
+            .unwrap()
+            .len()
+        })
+        .sum();
+    let padding = bytes.checked_sub(current).unwrap();
+    for (i, part) in parts.iter_mut().enumerate() {
+        part["specsSummary"] = json!(format!(
+            "{}{}",
+            part["specsSummary"].as_str().unwrap(),
+            "x".repeat(padding / count + usize::from(i < padding % count))
+        ));
+    }
+    let utc = if version == "v1" {
+        "2024-12-01T00:00:00Z"
+    } else {
+        "2024-12-02T00:00:00Z"
+    };
+    Cursor::new(crate::desktop::catalog::catalog_store_tests::archive(
+        id,
+        version,
+        utc,
+        &[],
+        &parts,
+    ))
+}
+
+fn summary_json(p: &LocalPipeline) -> serde_json::Value {
+    serde_json::to_value(p.database.native_summary().unwrap()).unwrap()
+}
+
+#[test]
+fn projection_exact_native_wire_boundary_and_one_byte_over_are_atomic() {
+    let scratch = Scratch::new();
+    let p = scratch.open();
+    let count = 12000;
+    let mut exact = sized_archive("boundary", "v1", 0, count, 16 * MIB);
+    let preview = p.preview(&mut exact, 0, NOW, Instant::now()).unwrap();
+    let g = p
+        .confirm(&preview.token, false, NOW, Instant::now())
+        .unwrap();
+    let before = summary_json(&p);
+    assert_eq!(before["projectionBytes"], 16 * MIB);
+    assert_eq!(before["counts"]["draft"], count);
+    let mut total = 0;
+    for offset in (0..count).step_by(200) {
+        let page = p.database.native_page(g, offset as u32, 200).unwrap();
+        let encoded = serde_json::to_string(&page).unwrap();
+        assert!(encoded.len() < 4 * MIB);
+        let payload: serde_json::Value = serde_json::from_str(&encoded).unwrap();
+        let rows = payload["parts"].as_array().unwrap();
+        assert_eq!(rows.len(), 200);
+        let bytes: usize = rows
+            .iter()
+            .map(|row| serde_json::to_vec(row).unwrap().len())
+            .sum();
+        assert_eq!(payload["projectionBytes"], bytes);
+        total += bytes;
+    }
+    assert_eq!(total, 16 * MIB);
+    let original = p.lookup(g, "sample:LIMIT-000000").unwrap().unwrap();
+    let mut plus = sized_archive("boundary", "v2", 0, count, 16 * MIB + 1);
+    assert_eq!(
+        p.preview(&mut plus, g, NOW, Instant::now())
+            .unwrap_err()
+            .code,
+        "catalog-local-budget"
+    );
+    let staged = StagedArchive::read(&mut plus, NOW).unwrap();
+    assert_eq!(
+        p.database
+            .apply(&staged, &Source::External("test".into()), g, NOW, true)
+            .unwrap_err()
+            .code,
+        "catalog-local-budget"
+    );
+    assert_eq!(summary_json(&p), before);
+    let identity = DetailIdentity {
+        expected_generation: g,
+        part_key: original.part_key,
+        package_id: original.package_id,
+        version: original.version,
+        archive_sha256: original.archive_sha256,
+    };
+    assert_eq!(
+        p.detail(&identity, None, Instant::now())
+            .unwrap()
+            .unwrap()
+            .part
+            .record,
+        original.record
+    );
+    assert_eq!(
+        p.database
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT count(*) FROM catalog_pack WHERE version='v2'",
+                [],
+                |r| r.get::<_, i64>(0)
+            )
+            .unwrap(),
+        0
+    );
+    drop(p);
+    assert_eq!(summary_json(&scratch.open()), before);
+}
+
+// Recreate a valid pre-budget v6 catalog using validated archive receipts,
+// raw parts, and independent priority ordering. No production bypass exists.
+fn legacy_fixture(scratch: &Scratch, archives: &mut [Cursor<Vec<u8>>]) {
+    let p = scratch.open();
+    let mut connection = p.database.lock().unwrap();
+    let tx = connection.transaction().unwrap();
+    for (priority, archive) in archives.iter_mut().enumerate() {
+        let stage = StagedArchive::read(archive, NOW).unwrap();
+        let r = &stage.receipt;
+        let (source, origin) = if r.package_id == "deratereference-seed" {
+            ("embedded".to_owned(), "embedded")
+        } else {
+            (format!("external:archive:{}", r.archive_sha256), "external")
+        };
+        tx.execute("INSERT INTO catalog_pack(package_id,version,archive_sha256,generated_at,generated_order,source_id,origin,manifest_json,part_count) VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9)",
+            params![r.package_id,r.version,r.archive_sha256,r.generated_at,crate::desktop::catalog::package::timestamp_order(&r.generated_at).unwrap(),source,origin,r.manifest.to_string(),r.part_count as i64]).unwrap();
+        tx.execute(
+            "INSERT INTO catalog_source_binding VALUES (?1,?2)",
+            params![r.package_id, source],
+        )
+        .unwrap();
+        tx.execute("INSERT INTO catalog_mount(package_id,version,source_id,usage,enabled,priority) VALUES (?1,?2,?3,'reference',1,?4)",params![r.package_id,r.version,source,priority as i64]).unwrap();
+        let mut statement = stage
+            .connection
+            .prepare("SELECT key,mfr,mpn,schema_key,status,raw FROM part")
+            .unwrap();
+        let mut rows = statement.query([]).unwrap();
+        while let Some(row) = rows.next().unwrap() {
+            let fields: Vec<String> = (0..6).map(|i| row.get(i).unwrap()).collect();
+            tx.execute("INSERT INTO catalog_pack_part(package_id,version,part_key,mfr,mpn,schema_key,status,raw_json) VALUES (?1,?2,?3,?4,?5,?6,?7,?8)",params![r.package_id,r.version,fields[0],fields[1],fields[2],fields[3],fields[4],fields[5]]).unwrap();
+            tx.execute("INSERT INTO catalog_effective_part(part_key,package_id,version,schema_key,status) VALUES (?1,?2,?3,?4,?5) ON CONFLICT(part_key) DO NOTHING",params![fields[0],r.package_id,r.version,fields[3],fields[4]]).unwrap();
+        }
+    }
+    tx.execute(
+        "UPDATE catalog_state SET generation=1 WHERE singleton=1",
+        [],
+    )
+    .unwrap();
+    tx.commit().unwrap();
+    drop(connection);
+    p.database.verify_integrity().unwrap();
+}
+
+#[test]
+fn projection_legacy_recovery_steps_and_reopen_preserve_mounts() {
+    let scratch = Scratch::new();
+    let mut seed_archive = sized_archive("deratereference-seed", "v1", 13200, 300, MIB / 2);
+    let seed = StagedArchive::read(&mut seed_archive, NOW).unwrap();
+    legacy_fixture(
+        &scratch,
+        &mut [
+            sized_archive("main", "v1", 0, 12000, 15 * MIB + MIB / 2),
+            sized_archive("half", "v1", 12000, 300, MIB / 2),
+            sized_archive("extra", "v1", 12300, 900, 3 * MIB / 2),
+            seed_archive,
+        ],
+    );
+    let p = scratch.open();
+    let before = summary_json(&p);
+    assert_eq!(before["projectionBytes"], 18 * MIB);
+    assert_eq!(
+        p.restore_seed_from(&seed, 1, NOW).unwrap_err().code,
+        "catalog-local-budget"
+    );
+    assert_eq!(summary_json(&p), before);
+    // No-op, non-recovery changes and new imports remain rejected while over limit.
+    for change in [
+        Mutation::Enabled {
+            package_id: "main".into(),
+            enabled: true,
+        },
+        Mutation::Usage {
+            package_id: "main".into(),
+            usage: Usage::Selection,
+        },
+        Mutation::Reorder(vec![
+            "extra".into(),
+            "main".into(),
+            "half".into(),
+            "deratereference-seed".into(),
+        ]),
+    ] {
+        assert_eq!(
+            p.change(1, change).unwrap_err().code,
+            "catalog-local-budget"
+        );
+        assert_eq!(summary_json(&p), before);
+    }
+    let mut new = budget_archive("new", "v1", 0, 1, 0);
+    assert_eq!(
+        p.preview(&mut new, 1, NOW, Instant::now())
+            .unwrap_err()
+            .code,
+        "catalog-local-budget"
+    );
+    assert_eq!(
+        p.change(
+            1,
+            Mutation::Enabled {
+                package_id: "extra".into(),
+                enabled: false
+            }
+        )
+        .unwrap(),
+        2
+    );
+    assert_eq!(summary_json(&p)["projectionBytes"], 16 * MIB + MIB / 2);
+    assert_eq!(
+        p.change(
+            2,
+            Mutation::Enabled {
+                package_id: "extra".into(),
+                enabled: false
+            }
+        )
+        .unwrap_err()
+        .code,
+        "catalog-local-budget"
+    );
+    assert_eq!(p.change(2, Mutation::Unmount("half".into())).unwrap(), 3);
+    let after = summary_json(&p);
+    assert_eq!(after["projectionBytes"], 16 * MIB);
+    assert_eq!(after["mounts"].as_array().unwrap().len(), 3);
+    assert_eq!(after["mounts"][1]["enabled"], false);
+    assert_eq!(p.restore_seed_from(&seed, 3, NOW).unwrap(), 3);
+    assert_eq!(summary_json(&p), after);
+    drop(p);
+    let p = scratch.open();
+    assert_eq!(summary_json(&p), after);
+    assert_eq!(p.database.native_page(3, 0, 200).unwrap().generation, 3);
+}
+
+#[test]
+fn projection_legacy_rejects_worse_backfill_and_allows_atomic_batch() {
+    let scratch = Scratch::new();
+    legacy_fixture(
+        &scratch,
+        &mut [
+            sized_archive("primary", "v1", 0, 18000, 18 * MIB),
+            sized_archive("fallback-a", "v1", 0, 8500, 25 * MIB / 2),
+            sized_archive("fallback-b", "v1", 8500, 8500, 25 * MIB / 2),
+        ],
+    );
+    let p = scratch.open();
+    let before = summary_json(&p);
+    assert_eq!(before["counts"]["draft"], 18000);
+    assert_eq!(before["projectionBytes"], 18 * MIB);
+    for change in [
+        Mutation::Enabled {
+            package_id: "primary".into(),
+            enabled: false,
+        },
+        Mutation::Unmount("primary".into()),
+        Mutation::Enabled {
+            package_id: "fallback-a".into(),
+            enabled: false,
+        },
+        Mutation::Enabled {
+            package_id: "fallback-b".into(),
+            enabled: false,
+        },
+    ] {
+        assert_eq!(
+            p.change(1, change).unwrap_err().code,
+            "catalog-local-budget"
+        );
+        assert_eq!(summary_json(&p), before);
+    }
+    assert_eq!(
+        p.change(
+            1,
+            Mutation::DisableBatch(vec!["primary".into(), "unknown".into()])
+        )
+        .unwrap_err()
+        .code,
+        "catalog-conflict"
+    );
+    assert_eq!(summary_json(&p), before);
+    p.database.lock().unwrap().execute_batch("CREATE TEMP TRIGGER interrupt_batch BEFORE UPDATE OF enabled ON catalog_mount WHEN old.package_id='fallback-b' BEGIN SELECT RAISE(ABORT,'synthetic storage error'); END;").unwrap();
+    let ids = vec!["primary".into(), "fallback-a".into(), "fallback-b".into()];
+    assert!(p.change(1, Mutation::DisableBatch(ids.clone())).is_err());
+    assert_eq!(summary_json(&p), before);
+    p.database
+        .lock()
+        .unwrap()
+        .execute_batch("DROP TRIGGER interrupt_batch")
+        .unwrap();
+    assert_eq!(
+        p.change(0, Mutation::DisableBatch(ids.clone()))
+            .unwrap_err()
+            .code,
+        "stale-generation"
+    );
+    assert_eq!(p.change(1, Mutation::DisableBatch(ids)).unwrap(), 2);
+    let after = summary_json(&p);
+    assert_eq!(after["counts"]["draft"], 0);
+    assert_eq!(after["projectionBytes"], 0);
+    assert!(after["mounts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|m| m["enabled"] == false));
+    drop(p);
+    assert_eq!(summary_json(&scratch.open()), after);
+}
+
+#[test]
+fn projection_legacy_one_excess_unchanged_other_reduced() {
+    let scratch = Scratch::new();
+    legacy_fixture(
+        &scratch,
+        &mut [
+            sized_archive("high", "v1", 0, 12000, 12 * MIB),
+            sized_archive("low", "v1", 0, 12000, 8 * MIB),
+            sized_archive("extra", "v1", 12000, 9000, 9 * MIB),
+        ],
+    );
+    let p = scratch.open();
+    let before = summary_json(&p);
+    assert_eq!(before["counts"]["draft"], 21000);
+    assert_eq!(before["projectionBytes"], 21 * MIB);
+    assert_eq!(
+        p.change(
+            1,
+            Mutation::Enabled {
+                package_id: "high".into(),
+                enabled: false
+            }
+        )
+        .unwrap(),
+        2
+    );
+    let middle = summary_json(&p);
+    assert_eq!(middle["counts"]["draft"], 21000);
+    assert_eq!(middle["projectionBytes"], 17 * MIB);
+    assert_eq!(
+        p.change(
+            2,
+            Mutation::Enabled {
+                package_id: "extra".into(),
+                enabled: false
+            }
+        )
+        .unwrap(),
+        3
+    );
+    assert_eq!(summary_json(&p)["counts"]["draft"], 12000);
+    assert_eq!(summary_json(&p)["projectionBytes"], 8 * MIB);
+}
+
+#[test]
+fn projection_normal_priority_and_enable_failures_leave_previous_snapshot() {
+    let scratch = Scratch::new();
+    let p = scratch.open();
+    let mut primary = sized_archive("primary", "v1", 0, 9000, 9 * MIB);
+    let preview = p.preview(&mut primary, 0, NOW, Instant::now()).unwrap();
+    let g = p
+        .confirm(&preview.token, false, NOW, Instant::now())
+        .unwrap();
+    let mut fallback = sized_archive("fallback", "v1", 0, 9000, 16 * MIB + 1);
+    let preview = p.preview(&mut fallback, g, NOW, Instant::now()).unwrap();
+    let g = p
+        .confirm(&preview.token, false, NOW, Instant::now())
+        .unwrap();
+    let before = summary_json(&p);
+    assert_eq!(before["counts"]["draft"], 9000);
+    assert_eq!(before["projectionBytes"], 9 * MIB);
+    let order = vec!["fallback".into(), "primary".into()];
+    for change in [
+        Mutation::Reorder(order.clone()),
+        Mutation::Enabled {
+            package_id: "primary".into(),
+            enabled: false,
+        },
+        Mutation::DisableBatch(vec!["primary".into()]),
+        Mutation::Unmount("primary".into()),
+    ] {
+        assert_eq!(
+            p.change(g, change).unwrap_err().code,
+            "catalog-local-budget"
+        );
+        assert_eq!(summary_json(&p), before);
+    }
+    let g = p
+        .change(
+            g,
+            Mutation::Enabled {
+                package_id: "fallback".into(),
+                enabled: false,
+            },
+        )
+        .unwrap();
+    let g = p.change(g, Mutation::Reorder(order)).unwrap();
+    let before = summary_json(&p);
+    assert_eq!(
+        p.change(
+            g,
+            Mutation::Enabled {
+                package_id: "fallback".into(),
+                enabled: true
+            }
+        )
+        .unwrap_err()
+        .code,
+        "catalog-local-budget"
+    );
+    assert_eq!(summary_json(&p), before);
+    // Authorization changes preserve exact bytes (both wire usages have equal length).
+    let g = p
+        .change(
+            g,
+            Mutation::Usage {
+                package_id: "primary".into(),
+                usage: Usage::Selection,
+            },
+        )
+        .unwrap();
+    let after = summary_json(&p);
+    assert_eq!(after["projectionBytes"], 9 * MIB);
+    assert_eq!(
+        p.lookup(g, "sample:LIMIT-000000").unwrap().unwrap().usage,
+        "selection"
+    );
+    drop(p);
+    assert_eq!(summary_json(&scratch.open()), after);
+}

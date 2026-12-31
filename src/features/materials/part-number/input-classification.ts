@@ -1,11 +1,11 @@
 import {
-  PACKAGE_SIZES,
   type CurrentRequest,
   type PartCategory,
   type RequestError,
   type TcrValue,
   type TemperatureRequest
 } from '@/domain/part-number'
+import { MLCC_PACKAGE_TOKENS, RESISTOR_PACKAGE_TOKENS } from '@/shared/units'
 import type { SearchQuery, SeriesRegistry, RowTokens } from './search-query'
 
 /** 三个输入上下文（与语料 schema `tests/part-number/corpus/case-schema.ts` 的保留枚举逐字一致） */
@@ -123,12 +123,19 @@ export interface Draft {
   manufacturerIndex: ReadonlySet<string>
   /** 仅记录、不参与候选匹配的能力字段 */
   capabilityExtra: { tcr?: string; temperature?: string; voltage?: number }
+  invalidVoltage?: boolean
   specParts: string[]
   packageCandidates: PackageCandidate[]
 }
 
-/** 合法封装集合：唯一权威来源 package-config */
-export const LEGAL_PACKAGES: ReadonlySet<string> = new Set(PACKAGE_SIZES)
+/** Explicit input size recognition is not a resistor power/series capability. */
+const oldChipCodes: ReadonlySet<string> = new Set(
+  RESISTOR_PACKAGE_TOKENS.filter((code) => code !== '01005')
+)
+const mlccChipCodes: ReadonlySet<string> = new Set(MLCC_PACKAGE_TOKENS)
+export function isInputPackageCode(category: PartCategory, value: string): boolean {
+  return (category === 'mlcc' ? mlccChipCodes : oldChipCodes).has(value)
+}
 
 /** 进入 specText 的字段（TCR / 温度 / 耐压仅记录、不参与候选匹配，不进入） */
 const SPEC_TEXT_FIELDS: ReadonlySet<string> = new Set([

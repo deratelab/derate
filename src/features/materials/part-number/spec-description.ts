@@ -18,7 +18,8 @@ import {
   normalizeSpecAtomWidth,
   parsePower,
   parseCapacitance,
-  parseInductance
+  parseInductance,
+  parseVoltageValue
 } from '@/shared/units'
 import {
   applyCurrentRequest,
@@ -266,6 +267,7 @@ export function walkDescription(
   let pendingDcr = false
   let negativeCoreSeen = false
   let invalidCoreExpressionSeen = false
+  let invalidVoltageSeen = false
 
   const recordStructured = (field: SpecFieldName, display: string): void => {
     walk.fieldOrigins.push({ field, source: 'description', display })
@@ -324,6 +326,19 @@ export function walkDescription(
 
   for (let i = 0; i < tokens.length; i++) {
     const token = tokens[i]
+    const evidence = fieldEvidence?.get(i)
+    if (evidence?.role === 'voltage' && (category === 'resistor' || category === 'mlcc')) {
+      const voltage = parseVoltageValue(evidence.value)
+      if (voltage > 0) {
+        applyScalar('voltage', token, { voltage }, () => {
+          query.voltage = voltage
+        })
+      } else {
+        invalidField('voltage', token)
+        invalidVoltageSeen = true
+      }
+      continue
+    }
     // Underscore is legal inside source identifiers, but malformed fragments
     // in a category-led specification are not joined into a valid value.
     // The tokenizer preserves these spans so the field reader can reject them.
@@ -460,7 +475,6 @@ export function walkDescription(
 
     // BOM 规格列列名标签（`功率:…`／`Isat:…`／`DCR:…`）——字段身份由列名角色
     // 直接决定；非法明确值停止（不降级为残余）；不适用类别的角色按原 token 语义保留。
-    const evidence = fieldEvidence?.get(i)
     // 自由描述仍支持既有标签语法；结构化列直接使用绑定的字段角色与值。
     const bomLabeled = evidence ? null : token.match(/^([^\s:：=]{1,12})[:：=](.*)$/)
     if (evidence || bomLabeled) {
@@ -679,6 +693,10 @@ export function walkDescription(
     query.unitlessValue = undefined
     walk.hasCoreValue = false
     walk.fieldOrigins = walk.fieldOrigins.filter((origin) => origin.field !== 'value')
+  }
+  if (invalidVoltageSeen) {
+    query.voltage = undefined
+    walk.fieldOrigins = walk.fieldOrigins.filter((origin) => origin.field !== 'voltage')
   }
   return walk
 }

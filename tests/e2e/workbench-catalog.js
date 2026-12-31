@@ -19,7 +19,7 @@ module.exports = async function verifyCatalog(page, receipt) {
     const { evidence, verification, ...slim } = record
     const part = { partKey, packageId, version, archiveSha256, usage: 'reference', origin: 'embedded', record: slim }
     const summary = {
-      protocolVersion: 'derate.catalog/1.0', generation: 3, snapshotKey: 'fixture-seed',
+      protocolVersion: 'derate.catalog/1.0', generation: 3, snapshotKey: 'fixture-seed', projectionBytes: new TextEncoder().encode(JSON.stringify(part)).length,
       mounts: [{ packageId, version, archiveSha256, sourceId: packageId, usage: 'reference',
         enabled: true, priority: 0, generatedAt, partCount: 1, origin: 'embedded' }],
       history: [], counts: { draft: 0, verified: 1, tombstone: 0 }
@@ -28,7 +28,7 @@ module.exports = async function verifyCatalog(page, receipt) {
       if (!command.startsWith('catalog_')) return prior(command, args)
       state.calls.push({command, args})
       if (command === 'catalog_local_summary') return structuredClone(summary)
-      if (command === 'catalog_local_parts') return {generation: 3, total: 1, offset: 0, parts: [structuredClone(part)]}
+      if (command === 'catalog_local_parts') return {generation: 3, total: 1, offset: 0, projectionBytes: summary.projectionBytes, parts: [structuredClone(part)]}
       if (command === 'catalog_local_hold') return 'fixture-snapshot'
       if (command === 'catalog_local_release') return null
       if (command === 'catalog_local_part') {
@@ -51,6 +51,10 @@ module.exports = async function verifyCatalog(page, receipt) {
     await input.fill('10k 0603 ±1%')
     await input.press('Control+Enter')
     await smart.getByTestId('smart-outcome').waitFor({timeout: 35000})
+    const example = smart.getByTestId('candidate-group-example')
+    await example.waitFor()
+    assert.equal(await example.getAttribute('aria-expanded'), 'false')
+    await example.click()
     const rows = smart.getByTestId('candidate-results').locator('tbody tr').filter({hasText: fixture.record.mpn})
     await rows.first().waitFor({timeout: 15000})
     await rows.first().getByRole('button').filter({hasText:/证据|详情/}).first().click()

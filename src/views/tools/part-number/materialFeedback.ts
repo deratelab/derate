@@ -89,7 +89,6 @@ const messages: Readonly<Record<string, PlainLocaleMessageKey>> = {
   'policy-changed-rerun-required': 'materials.feedback-settings-changed',
   'context-changed-rerun-required': 'materials.feedback-settings-changed',
   'placement-state-ambiguous': 'materials.placement-review',
-  'placement-state-conflict': 'materials.placement-review',
   'candidate-confirmation-ineligible': 'materials.feedback-candidate-ineligible',
   'selection-input-unresolved': 'materials.feedback-candidate-ineligible',
   'target-request-mismatch': 'materials.feedback-candidate-ineligible',
@@ -119,6 +118,8 @@ const messages: Readonly<Record<string, PlainLocaleMessageKey>> = {
   'input-full-part-number-required': 'materials.enter-a-full-part-number',
   'input-query-required': 'materials.feedback-query-required',
   'input-smart-required': 'materials.enter-a-full-part-number-specification-or-description',
+  'input-spec-missing-core': 'materials.diagnostic-missing-core',
+  'input-spec-invalid-field': 'materials.diagnostic-invalid-field',
   'copy-failed': 'materials.copy-failed-retry-or-copy-manually',
   cancelled: 'materials.bom-status-cancelled',
   'batch-failed': 'materials.batch-failed'

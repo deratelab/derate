@@ -19,7 +19,8 @@ import {
   type UnverifiedSourcePn,
   type SourceIdentity,
   type SpecUnderstandingOptions,
-  type InputParsePort
+  type InputParsePort,
+  type BomSpecFieldSpan
 } from './spec-understanding-model'
 import { malformedUnderscoreFieldOfToken } from './spec-recognition'
 import { walkDescription } from './spec-description'
@@ -66,6 +67,16 @@ const NOTE_LABELED = /^\s*([^\s:：]+)\s*[:：]\s*(.+?)\s*$/
 const isSourceLabel = (label: string) =>
   SOURCE_NOTE_LABELS.has(normalizeLabelKey(label)) ||
   resolveBomFieldRole(label) === 'manufacturerPartNumber'
+
+/** Remove only named voltage fields from free-text/source discovery, preserving UTF-16 offsets. */
+export function maskVoltageFields(raw: string, spans: readonly BomSpecFieldSpan[] = []): string {
+  let text = raw
+  for (const span of spans) {
+    if (span.role !== 'voltage') continue
+    text = text.slice(0, span.start) + ' '.repeat(span.end - span.start) + text.slice(span.end)
+  }
+  return text
+}
 
 /** Explicit source declarations, also outside brackets. A delimited list is not a single target. */
 export function declaredSourcePartNumbers(raw: string): string[] {

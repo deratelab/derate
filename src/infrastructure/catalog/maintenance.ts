@@ -8,6 +8,7 @@ export type Change =
   | { kind: 'enabled'; packageId: string; enabled: boolean }
   | { kind: 'unmount'; packageId: string }
   | { kind: 'reorder'; packageIds: string[] }
+  | { kind: 'disableBatch'; packageIds: string[] }
 
 /** DTO and command mapping only; confirmation and revision fences remain with the feature. */
 export const catalogMaintenanceIpc = {

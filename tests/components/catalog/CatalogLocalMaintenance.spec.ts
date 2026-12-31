@@ -3,6 +3,7 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import CatalogLocalMaintenance from '@/features/settings/CatalogLocalMaintenance.vue'
 import CatalogMaintenance from '@/features/settings/CatalogMaintenance.vue'
+import { setLocale } from '@/composables/useLocale'
 
 const api = vi.hoisted(() => ({ invoke: vi.fn(), refreshCatalog: vi.fn() }))
 vi.mock('@tauri-apps/api/core', () => ({ invoke: api.invoke }))
@@ -65,6 +66,7 @@ const nativeSummary = (
   generation,
   mounts,
   history: [{ ...history, versions: history.versions.length, versionIds: history.versions }],
+  projectionBytes: 1024,
   counts: { draft: 2, verified: 1, tombstone: 1 }
 })
 const mountedImportSummary = (
@@ -120,6 +122,80 @@ afterEach(() => {
 })
 
 describe('Catalog 1.0 maintenance through renderer IPC', () => {
+  it('keeps recovery controls available and submits selected source IDs as one atomic disable request', async () => {
+    let generation = 7
+    let bytes = 18 * 1024 * 1024
+    const mounts = [mountFixture('second', 1), mountFixture('first', 0)]
+    api.invoke.mockImplementation(async (command: string, args: any) => {
+      if (command === 'catalog_local_summary') return { ...nativeSummary(generation, mounts), projectionBytes: bytes }
+      if (command === 'catalog_local_change') {
+        expect(args).toEqual({ expectedGeneration: 7, change: { kind: 'disableBatch', packageIds: ['first', 'second'] } })
+        generation++
+        bytes = 16 * 1024 * 1024
+        return generation
+      }
+      throw new Error('Unexpected IPC: ' + command)
+    })
+    const wrapper = track(local())
+    await flushPromises()
+    expect(wrapper.get('[data-testid="catalog-local-read-restricted"]').text()).toContain('读取受限')
+    expect(wrapper.get('[data-testid="catalog-local-projection-bytes"]').text()).toContain('18874368 / 16777216')
+    expect(wrapper.get('[data-testid="catalog-local-choose"]').attributes('disabled')).toBeDefined()
+    const batch = wrapper.get('[data-testid="catalog-local-disable-batch"]')
+    expect(batch.attributes('disabled')).toBeDefined()
+    await wrapper.get('[data-testid="catalog-local-mount-first"] input[type="checkbox"]').setValue(true)
+    await wrapper.get('[data-testid="catalog-local-mount-second"] input[type="checkbox"]').setValue(true)
+    expect(batch.attributes('disabled')).toBeUndefined()
+    await batch.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="catalog-local-read-restricted"]').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="catalog-local-choose"]').attributes('disabled')).toBeUndefined()
+    expect(api.invoke.mock.calls.filter(([cmd]) => cmd === 'catalog_local_change')).toHaveLength(1)
+  })
+
+  it('keeps the reduced-but-still-over-limit state and failed batch selection without reporting success', async () => {
+    let generation = 7
+    let bytes = 18 * 1024 * 1024
+    let refuse = true
+    const mounts = [mountFixture('first', 0), mountFixture('second', 1)]
+    api.invoke.mockImplementation(async (command: string, args: { expectedGeneration: number; change: { kind: string; packageIds?: string[] } }) => {
+      if (command === 'catalog_local_summary') return { ...nativeSummary(generation, mounts), projectionBytes: bytes }
+      if (command === 'catalog_local_change') {
+        expect(args.expectedGeneration).toBe(generation)
+        if (refuse) throw { code: 'catalog-local-budget' }
+        if (args.change.kind === 'enabled') { bytes = 16.5 * 1024 * 1024; mounts[0].enabled = false }
+        else { expect(args.change.packageIds).toEqual(['second']); bytes = 16 * 1024 * 1024; mounts[1].enabled = false }
+        return ++generation
+      }
+      throw new Error('Unexpected IPC: ' + command)
+    })
+    const wrapper = track(local())
+    await flushPromises()
+    const notice = () => wrapper.get('[data-testid="catalog-local-read-restricted"]')
+    const second = () => wrapper.get('[data-testid="catalog-local-mount-second"] input[type="checkbox"]')
+    await second().setValue(true)
+    await wrapper.get('[data-testid="catalog-local-disable-batch"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(true)
+    expect((second().element as HTMLInputElement).checked).toBe(true)
+    expect(notice().text()).toContain('读取受限')
+    refuse = false
+    await wrapper.get('[data-testid="catalog-local-mount-first"]').findAll('button').find(button => button.text() === '停用')!.trigger('click')
+    await flushPromises()
+    expect(notice().text()).toContain('读取受限')
+    expect((second().element as HTMLInputElement).checked).toBe(false)
+    try {
+      setLocale('en-US')
+      await flushPromises()
+      expect(notice().text()).toContain('Mounted, but reading is restricted')
+      expect(wrapper.get('[data-testid="catalog-local-disable-batch"]').text()).toBe('Disable selected sources')
+      await second().setValue(true)
+      await wrapper.get('[data-testid="catalog-local-disable-batch"]').trigger('click')
+      await flushPromises()
+      expect(wrapper.find('[data-testid="catalog-local-read-restricted"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="catalog-local-choose"]').attributes('disabled')).toBeUndefined()
+    } finally { setLocale('zh-CN') }
+  })
   it('reports a safe member and physical row after a failed preview without attempting a write', async () => {
     stubIPC({
       catalog_local_summary: () => nativeSummary(),

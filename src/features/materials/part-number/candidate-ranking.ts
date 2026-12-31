@@ -75,10 +75,12 @@ export function isExplicitRequirement(item: SpecScoreItem) {
 }
 
 /** Count the recorded outcomes without re-evaluating the request or scoring a historical snapshot. */
-export function explicitRequirementCounts(row: BusinessDecision) {
+export function explicitRequirementCounts(row: {
+  comparison?: Pick<BusinessDecision['comparison'], 'specMatch'>
+}) {
   let required = 0,
     met = 0
-  for (const item of row.comparison.specMatch?.breakdown ?? []) {
+  for (const item of row.comparison?.specMatch?.breakdown ?? []) {
     if (!isExplicitRequirement(item)) continue
     required++
     if (item.status === 'met') met++

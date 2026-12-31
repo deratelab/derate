@@ -11,7 +11,9 @@ import {
   decodeLocalCatalogImportPreview,
   decodeLocalCatalogHistoryPreview,
   decodeLocalCatalogLookup,
+  LOCAL_CATALOG_PROJECTION_BYTE_LIMIT,
   localCatalogPartKey,
+  localCatalogReadRestricted,
   localCatalogPreviewToken,
   type LocalCatalogImportPreview,
   type LocalCatalogLookup,
@@ -31,6 +33,8 @@ const recovery = shallowRef<LocalCatalogHistoryPreview>()
 const lookup = shallowRef<LocalCatalogLookup | null>()
 const busy = ref(false)
 const notice = ref('')
+const selectedForDisable = ref<string[]>([])
+const readRestricted = computed(() => !!summary.value && localCatalogReadRestricted(summary.value))
 const error = ref('')
 const replaceConfirmed = ref(false)
 const olderConfirmed = ref(false)
@@ -109,6 +113,7 @@ async function refresh(minimum?: number) {
     summary.value?.snapshotKey !== result.snapshotKey
   ) {
     lookup.value = undefined
+    selectedForDisable.value = []
   }
   summary.value = result
 }
@@ -186,7 +191,7 @@ function refreshManually() {
 }
 
 async function choose() {
-  if (!canManage.value) return
+  if (!canManage.value || readRestricted.value) return
   await run(async () => {
     const expectedGeneration = currentGeneration()
     const result = await catalogMaintenanceIpc.preview({
@@ -248,6 +253,12 @@ function confirmImport() {
   })
 }
 
+function disableSelected() {
+  if (!readRestricted.value || selectedForDisable.value.length === 0) return
+  const ids = [...selectedForDisable.value]
+  return change({ kind: 'disableBatch', packageIds: ids })
+}
+
 function cancelImport() {
   const item = preview.value
   if (!item) return
@@ -259,6 +270,13 @@ function cancelImport() {
 
 function change(value: Change) {
   if (!canManage.value) return
+  if (
+    readRestricted.value &&
+    value.kind !== 'unmount' &&
+    value.kind !== 'disableBatch' &&
+    !(value.kind === 'enabled' && !value.enabled)
+  )
+    return
   return run(async () => {
     const generation = await commitNative(() =>
       catalogMaintenanceIpc.change({
@@ -271,7 +289,7 @@ function change(value: Change) {
 }
 
 function restoreSeed() {
-  if (!canManage.value || seedEnabled.value) return
+  if (!canManage.value || seedEnabled.value || readRestricted.value) return
   return run(async () => {
     const generation = await commitNative(() =>
       catalogMaintenanceIpc.restoreSeed({
@@ -386,10 +404,14 @@ onUnmounted(() => {
       >
         {{ t('catalog.refresh-status') }}
       </el-button>
-      <el-button :disabled="!canManage" data-testid="catalog-local-choose" @click="choose">
+      <el-button
+        :disabled="!canManage || readRestricted"
+        data-testid="catalog-local-choose"
+        @click="choose"
+      >
         {{ t('catalog.select-zip-and-preview') }}
       </el-button>
-      <el-button :disabled="!canManage || seedEnabled" @click="restoreSeed">{{
+      <el-button :disabled="!canManage || seedEnabled || readRestricted" @click="restoreSeed">{{
         t('catalog.restore-built-in-seed')
       }}</el-button>
     </div>
@@ -403,6 +425,19 @@ onUnmounted(() => {
       >
         {{ t('catalog.legacy-catalog-backup-detected-but-not-opened-the-separate-catalog') }}
       </p>
+      <p
+        v-if="readRestricted"
+        role="status"
+        class="cl-notice"
+        data-testid="catalog-local-read-restricted"
+        >{{ t('catalog.read-restricted') }}</p
+      >
+      <p v-if="readRestricted" data-testid="catalog-local-projection-bytes">{{
+        t('catalog.projection-bytes', {
+          bytes: String(summary.projectionBytes),
+          limit: String(LOCAL_CATALOG_PROJECTION_BYTE_LIMIT)
+        })
+      }}</p>
       <p data-testid="catalog-local-counts">{{
         t('catalog.effective-record-counts', {
           verified: String(summary.counts.verified),
@@ -418,6 +453,13 @@ onUnmounted(() => {
       </details>
       <section :aria-label="t('catalog.mount-order')">
         <h4>{{ t('catalog.mount-order-high-to-low') }}</h4>
+        <el-button
+          v-if="readRestricted"
+          :disabled="!canManage || selectedForDisable.length === 0"
+          data-testid="catalog-local-disable-batch"
+          @click="disableSelected"
+          >{{ t('catalog.disable-selected-sources') }}</el-button
+        >
         <p v-if="!mounts.length">{{ t('catalog.no-mounted-packages') }}</p>
         <ol v-else class="cl-records">
           <li
@@ -425,6 +467,15 @@ onUnmounted(() => {
             :key="item.packageId"
             :data-testid="'catalog-local-mount-' + item.packageId"
           >
+            <label v-if="readRestricted && item.enabled">
+              <input
+                v-model="selectedForDisable"
+                type="checkbox"
+                :value="item.packageId"
+                :disabled="!canManage"
+              />
+              {{ t('catalog.select-source-for-disable', { packageId: item.packageId }) }}
+            </label>
             <p>
               <strong>{{ index + 1 }}. {{ item.packageId }} / {{ item.version }}</strong>
               · {{ item.enabled ? t('catalog.enabled') : t('catalog.disabled') }} ·
@@ -460,19 +511,19 @@ onUnmounted(() => {
             <div class="cl-actions">
               <el-button
                 size="small"
-                :disabled="!canManage || index === 0"
+                :disabled="!canManage || readRestricted || index === 0"
                 @click="move(index, -1)"
                 >{{ t('catalog.move-up') }}</el-button
               >
               <el-button
                 size="small"
-                :disabled="!canManage || index === mounts.length - 1"
+                :disabled="!canManage || readRestricted || index === mounts.length - 1"
                 @click="move(index, 1)"
                 >{{ t('catalog.move-down') }}</el-button
               >
               <el-button
                 size="small"
-                :disabled="!canManage"
+                :disabled="!canManage || (readRestricted && !item.enabled)"
                 @click="
                   change({ kind: 'enabled', packageId: item.packageId, enabled: !item.enabled })
                 "
@@ -483,7 +534,7 @@ onUnmounted(() => {
                 <el-button
                   v-if="item.usage === 'reference'"
                   size="small"
-                  :disabled="!canManage"
+                  :disabled="!canManage || readRestricted"
                   @click="selectionConfirmation = item"
                 >
                   {{ t('catalog.authorize-selection') }}
@@ -491,7 +542,7 @@ onUnmounted(() => {
                 <el-button
                   v-else
                   size="small"
-                  :disabled="!canManage"
+                  :disabled="!canManage || readRestricted"
                   @click="change({ kind: 'usage', packageId: item.packageId, usage: 'reference' })"
                 >
                   {{ t('catalog.revoke-selection') }}

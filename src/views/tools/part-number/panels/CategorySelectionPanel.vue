@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import MaterialErrorDiagnostic from './MaterialErrorDiagnostic.vue'
 import CommittedCriteria from './CommittedCriteria.vue'
-import { navigateRadioGroup } from '@/composables/rovingButtonFocus'
+import SegmentedRadioGroup from '@/components/ui/SegmentedRadioGroup.vue'
 import { t } from '@/composables/useLocale'
 
 /**
@@ -64,9 +64,9 @@ const PASSIVE_CATEGORIES: readonly { id: PassiveWorkspaceCategory; label: string
 
 const RESERVED_IC_CATEGORIES: readonly { id: 'mcu' | 'dcdc' | 'ldo' | 'charger'; label: string }[] =
   [
-    { id: 'mcu', label: 'MCU' },
     { id: 'dcdc', label: 'DC-DC' },
     { id: 'ldo', label: 'LDO' },
+    { id: 'mcu', label: 'MCU' },
     {
       id: 'charger',
       get label() {
@@ -204,26 +204,16 @@ function runRecent(item: CategoryRecentQuery): void {
     <section class="category-card" :aria-label="t('materials.specification-matching')">
       <!-- 卡片内单行统一品类条：左侧阻/容/感规格匹配，右侧 DC-DC/LDO 器件库预筛与预留禁用品类 -->
       <div class="spec-category-strip" data-testid="spec-category-strip">
-        <div
+        <SegmentedRadioGroup
           class="spec-category-group"
-          role="radiogroup"
-          @keydown="navigateRadioGroup"
+          button-class="spec-cat-btn"
+          :options="PASSIVE_CATEGORIES"
+          :model-value="activePower ? null : category"
+          :fallback-value="category"
           :aria-label="t('materials.passive-components')"
-        >
-          <button
-            v-for="item in PASSIVE_CATEGORIES"
-            :key="item.id"
-            type="button"
-            role="radio"
-            class="spec-cat-btn"
-            :aria-checked="!activePower && category === item.id"
-            :tabindex="category === item.id ? 0 : -1"
-            :data-testid="`spec-category-${item.id}`"
-            @click="selectCategory(item.id)"
-          >
-            {{ item.label }}
-          </button>
-        </div>
+          test-id-prefix="spec-category-"
+          @update:model-value="selectCategory"
+        />
 
         <span class="spec-category-divider" aria-hidden="true"></span>
 
@@ -243,14 +233,22 @@ function runRecent(item: CategoryRecentQuery): void {
               :data-testid="`spec-category-reserved-${item.id}`"
               >{{ item.label }}</button
             >
-            <span
+            <el-tooltip
               v-else
-              class="spec-cat-btn spec-cat-btn--reserved"
-              aria-disabled="true"
-              :aria-label="t('materials.reserved-category', { category: item.label })"
-              :data-testid="`spec-category-reserved-${item.id}`"
-              >{{ item.label }}</span
+              :content="t('materials.reserved-category', { category: item.label })"
+              :trigger="['hover', 'focus']"
+              :trigger-keys="[]"
+              placement="top"
             >
+              <span
+                class="spec-cat-btn spec-cat-btn--reserved"
+                tabindex="0"
+                aria-disabled="true"
+                :aria-label="t('materials.reserved-category', { category: item.label })"
+                :data-testid="`spec-category-reserved-${item.id}`"
+                >{{ item.label }}</span
+              >
+            </el-tooltip>
           </template>
         </div>
       </div>
@@ -290,6 +288,7 @@ function runRecent(item: CategoryRecentQuery): void {
           <SpecForm
             :category="category"
             :form="form"
+            :busy="busy"
             @field="(key, value) => emit('field', key, value)"
             @reset="emit('reset-form')"
             @match="emit('submit-form')"
@@ -420,6 +419,7 @@ function runRecent(item: CategoryRecentQuery): void {
 .category-card {
   max-width: 100%;
   min-width: 0;
+  container: spec-card / inline-size;
   padding: var(--tool-card-padding);
   background: var(--tool-wb-surface, var(--el-bg-color));
   border: 1px solid var(--tool-wb-border, var(--el-border-color-light));
@@ -432,8 +432,8 @@ function runRecent(item: CategoryRecentQuery): void {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 10px;
-  padding-bottom: 12px;
-  margin-bottom: 14px;
+  padding-bottom: 4px;
+  margin-bottom: 4px;
   border-bottom: 1px solid var(--tool-wb-border, var(--el-border-color-light));
 }
 
@@ -452,7 +452,8 @@ function runRecent(item: CategoryRecentQuery): void {
   flex-shrink: 0;
 }
 
-.spec-cat-btn {
+.spec-cat-btn,
+.spec-category-group :deep(.spec-cat-btn) {
   padding: 5px 12px;
   font-size: 13px;
   line-height: 18px;
@@ -464,18 +465,22 @@ function runRecent(item: CategoryRecentQuery): void {
 }
 
 .spec-cat-btn:hover:not(:disabled),
-.spec-cat-btn:focus-visible:not(:disabled) {
+.spec-cat-btn:focus-visible:not(:disabled),
+.spec-category-group :deep(.spec-cat-btn:hover:not(:disabled)),
+.spec-category-group :deep(.spec-cat-btn:focus-visible:not(:disabled)) {
   color: var(--tool-wb-text-primary, var(--el-text-color-primary));
   background: var(--tool-wb-hover, var(--el-fill-color-light));
 }
 
-.spec-cat-btn:focus-visible:not(:disabled) {
+.spec-cat-btn:focus-visible:not(:disabled),
+.spec-category-group :deep(.spec-cat-btn:focus-visible:not(:disabled)) {
   outline: 2px solid var(--tool-wb-accent, var(--el-color-primary));
   outline-offset: 1px;
 }
 
 .spec-cat-btn[aria-checked='true'],
-.spec-cat-btn[aria-pressed='true'] {
+.spec-cat-btn[aria-pressed='true'],
+.spec-category-group :deep(.spec-cat-btn[aria-checked='true']) {
   font-weight: 600;
   color: var(--tool-wb-accent, var(--el-color-primary));
   background: var(--tool-wb-selected, var(--el-color-primary-light-9));

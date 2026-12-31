@@ -13,10 +13,16 @@ it('renders structured diagnostics in the active language without exposing unkno
   }
   const diagnostics = [
     { kind: 'FIELD_CONFLICT', field: 'value', description: '10kΩ', partNumber: '1kΩ' },
-    { kind: 'INVALID_FIELD', field: 'power', detail: 'PRIVATE-DETAIL /home/synthetic/private.xlsx' },
+    {
+      kind: 'INVALID_FIELD',
+      field: 'power',
+      detail: 'PRIVATE-DETAIL /home/synthetic/private.xlsx'
+    },
     { message: 'PRIVATE-UNKNOWN C:\\private\\data.xlsx' }
   ]
-  const wrapper = mount(SpecUnderstandingDetails, { props: { evidence, diagnostics, blocked: true } })
+  const wrapper = mount(SpecUnderstandingDetails, {
+    props: { evidence, diagnostics, blocked: true }
+  })
   try {
     expect(wrapper.text()).toContain('描述与料号规格冲突')
     expect(wrapper.text()).toContain('规格字段无效')
@@ -35,5 +41,47 @@ it('renders structured diagnostics in the active language without exposing unkno
   } finally {
     wrapper.unmount()
     setLocale('zh-CN')
+  }
+})
+
+it('renders the real structured form rejection without leaking raw text', async () => {
+  setLocale('zh-CN')
+  const wrapper = mount(SpecUnderstandingDetails, {
+    props: {
+      evidence: {},
+      blocked: true,
+      mode: 'alerts',
+      diagnostics: [{ code: 'INVALID_FORM_FIELD', field: 'package', raw: 'PRIVATE-SENTINEL' }]
+    }
+  })
+  try {
+    expect(wrapper.text()).toContain('封装: 规格字段无效')
+    expect(wrapper.text()).not.toContain('PRIVATE-SENTINEL')
+    setLocale('en-US')
+    await flushPromises()
+    expect(wrapper.text()).toContain('Package: Specification field is invalid')
+    expect(wrapper.text()).not.toContain('PRIVATE-SENTINEL')
+  } finally {
+    wrapper.unmount()
+    setLocale('zh-CN')
+  }
+})
+
+it('formats bare SI numeric conflict pairs into engineering units when category is resolved', () => {
+  setLocale('zh-CN')
+  const wrapper = mount(SpecUnderstandingDetails, {
+    props: {
+      evidence: { categoryEvidence: { resolvedCategory: 'resistor' } },
+      blocked: true,
+      mode: 'alerts',
+      diagnostics: [{ kind: 'FIELD_CONFLICT', field: 'value', description: '4.7k', partNumber: '10000' }]
+    }
+  })
+  try {
+    expect(wrapper.text()).toContain('4.7k')
+    expect(wrapper.text()).toContain('10kΩ')
+    expect(wrapper.text()).not.toContain('10000')
+  } finally {
+    wrapper.unmount()
   }
 })

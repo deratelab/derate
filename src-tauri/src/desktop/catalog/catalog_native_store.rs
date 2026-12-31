@@ -1,9 +1,11 @@
 //! Read and recovery operations for the Catalog 1.0 native boundary.
 use super::{
-    catalog_store::{check_generation, generation, CatalogDatabase},
+    catalog_store::{
+        check_generation, generation, winner_sql, CatalogDatabase, StagedArchive, ENABLED_PARTS,
+    },
     error::{CatalogError, Result},
 };
-use rusqlite::{params, Connection, OptionalExtension, Row, TransactionBehavior};
+use rusqlite::{params, Connection, OptionalExtension, Params, Row, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeSet, HashMap};
@@ -12,6 +14,38 @@ const PROTOCOL: &str = "derate.catalog/1.0";
 const PAGE_ROWS: u32 = 200;
 const PAGE_BYTES: usize = 4 * 1024 * 1024;
 const DETAIL_BYTES: usize = 4 * 1024 * 1024;
+const PROJECTION_ROWS: usize = 20_000;
+const PROJECTION_BYTES: usize = 16 * 1024 * 1024;
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ProjectionSize {
+    pub(super) rows: usize,
+    pub(super) bytes: usize,
+}
+impl ProjectionSize {
+    fn excess(self) -> (usize, usize) {
+        (
+            self.rows.saturating_sub(PROJECTION_ROWS),
+            self.bytes.saturating_sub(PROJECTION_BYTES),
+        )
+    }
+    pub(super) fn check(self, recovery_before: Option<Self>) -> Result<()> {
+        let (rows, bytes) = self.excess();
+        if rows == 0 && bytes == 0 {
+            return Ok(());
+        }
+        if let Some(before) = recovery_before {
+            let (old_rows, old_bytes) = before.excess();
+            if rows <= old_rows && bytes <= old_bytes && (rows < old_rows || bytes < old_bytes) {
+                return Ok(());
+            }
+        }
+        Err(failure(
+            "catalog-local-budget",
+            "effective projection exceeds the isolated row or byte budget",
+        ))
+    }
+}
 
 #[derive(Debug, Default, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -63,6 +97,7 @@ pub(crate) struct NativeSummary {
     mounts: Vec<NativeMount>,
     pub(super) history: Vec<RecoverablePackage>,
     pub(super) counts: NativeCounts,
+    pub(super) projection_bytes: usize,
     snapshot_key: String,
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub(super) legacy_detected: bool,
@@ -85,6 +120,7 @@ pub(crate) struct NativePage {
     pub(super) generation: u64,
     total: u64,
     offset: u32,
+    pub(super) projection_bytes: usize,
     parts: Vec<NativeRecord>,
 }
 #[derive(Debug, Serialize)]
@@ -205,8 +241,7 @@ fn recoverable_row(row: &Row<'_>) -> rusqlite::Result<RecoverablePackage> {
     })
 }
 
-const ROW_FROM: &str =
-    "FROM catalog_effective_part e JOIN catalog_pack_part r USING(package_id,version,part_key)
+const ROW_JOINS: &str = "JOIN catalog_pack_part r USING(package_id,version,part_key)
          JOIN catalog_mount m USING(package_id,version)
          JOIN catalog_pack p USING(package_id,version)";
 const FIELDS: &str = "e.part_key,e.package_id,e.version,p.archive_sha256,m.usage,p.origin";
@@ -224,6 +259,104 @@ fn native_record(row: &Row<'_>) -> rusqlite::Result<NativeRecord> {
 
 const NATIVE_PROJECTION: &str =
     "json_remove(r.raw_json,'$.documents','$.evidence','$.verification')";
+/// Measure precisely the row representation used by native snapshot paging.
+fn measure_projection(
+    connection: &Connection,
+    sql: &str,
+    parameters: impl Params,
+) -> Result<ProjectionSize> {
+    let mut statement = connection.prepare(sql)?;
+    let rows = statement.query_map(parameters, native_record)?;
+    let mut size = ProjectionSize::default();
+    for row in rows {
+        let bytes = serde_json::to_vec(&row?)?.len();
+        size.rows = size
+            .rows
+            .checked_add(1)
+            .ok_or_else(|| failure("catalog-local-budget", "projection size overflow"))?;
+        size.bytes = size
+            .bytes
+            .checked_add(bytes)
+            .ok_or_else(|| failure("catalog-local-budget", "projection size overflow"))?;
+    }
+    Ok(size)
+}
+
+pub(super) fn effective_projection_size(connection: &Connection) -> Result<ProjectionSize> {
+    measure_projection(
+        connection,
+        &format!("SELECT {FIELDS}, {NATIVE_PROJECTION} FROM catalog_effective_part e {ROW_JOINS}"),
+        [],
+    )
+}
+
+/// Prospective winners use the same ranking SQL as the committed projection.
+/// Only a transaction-local TEMP table is written; main database rows/generation
+/// are never changed by preview.
+pub(super) fn preview_projection_size(
+    connection: &Connection,
+    staged: &StagedArchive,
+    priority: i64,
+    insert_before_seed: bool,
+    enabled: bool,
+    usage: &str,
+) -> Result<ProjectionSize> {
+    connection.execute_batch(
+        "CREATE TEMP TABLE catalog_preview_parts (
+           part_key TEXT PRIMARY KEY, schema_key TEXT, status TEXT, raw_json TEXT
+         ) STRICT;",
+    )?;
+    {
+        let mut source = staged
+            .connection
+            .prepare("SELECT key,schema_key,status,raw FROM part ORDER BY key")?;
+        let mut rows = source.query([])?;
+        let mut insert =
+            connection.prepare("INSERT INTO catalog_preview_parts VALUES(?1,?2,?3,?4)")?;
+        while let Some(row) = rows.next()? {
+            insert.execute(params![
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?
+            ])?;
+        }
+    }
+    let candidates = format!(
+        "SELECT a.part_key,a.package_id,a.version,a.schema_key,a.status,
+                a.priority + CASE WHEN ?5 AND a.priority>=?4 THEN 1 ELSE 0 END AS priority
+           FROM ({ENABLED_PARTS}) a WHERE a.package_id<>?1
+         UNION ALL
+         SELECT part_key,?1,?2,schema_key,status,?4 FROM catalog_preview_parts WHERE ?6"
+    );
+    let winners = winner_sql(&candidates);
+    let sql = format!(
+        "WITH winners AS ({winners})
+         SELECT {FIELDS}, {NATIVE_PROJECTION} FROM winners e {ROW_JOINS}
+           WHERE e.package_id<>?1
+         UNION ALL
+         SELECT e.part_key,e.package_id,e.version,?3,?7,'external',{NATIVE_PROJECTION}
+           FROM winners e JOIN catalog_preview_parts r USING(part_key)
+           WHERE e.package_id=?1"
+    );
+    let r = &staged.receipt;
+    let size = measure_projection(
+        connection,
+        &sql,
+        params![
+            r.package_id,
+            r.version,
+            r.archive_sha256,
+            priority,
+            insert_before_seed,
+            enabled,
+            usage
+        ],
+    )?;
+    connection.execute_batch("DROP TABLE catalog_preview_parts")?;
+    Ok(size)
+}
+
 const PUBLIC_EVIDENCE_PROJECTION: &str = "CASE WHEN json_type(r.raw_json,'$.evidence')='array' THEN
        EXISTS(SELECT 1 FROM json_each(r.raw_json,'$.evidence') ev
        WHERE CASE WHEN ev.type='object' THEN json_type(ev.value,'$.needsRecheck')='true' ELSE 0 END) ELSE 0 END";
@@ -247,7 +380,7 @@ fn read_page_rows<T: Serialize>(
     limit: u32,
     projection: &str,
     mapper: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
-) -> Result<(u64, Vec<T>)> {
+) -> Result<(u64, Vec<T>, usize)> {
     if !(1..=PAGE_ROWS).contains(&limit) {
         return Err(failure(
             "query-invalid",
@@ -264,16 +397,17 @@ fn read_page_rows<T: Serialize>(
             "page offset is beyond the snapshot",
         ));
     }
-    let parts = {
+    let (parts, projection_bytes) = {
         let query = format!(
             "SELECT {FIELDS},
                {projection}
-               {ROW_FROM} ORDER BY e.part_key LIMIT ?1 OFFSET ?2"
+               FROM catalog_effective_part e {ROW_JOINS} ORDER BY e.part_key LIMIT ?1 OFFSET ?2"
         );
         let mut stmt = tx.prepare(&query)?;
         let rows = stmt.query_map(params![limit, offset], mapper)?;
         let mut parts = Vec::new();
         let mut bytes = 256;
+        let mut projection_bytes = 0usize;
         for row in rows {
             let row = row?;
             let size = serde_json::to_vec(&row)?.len();
@@ -287,11 +421,12 @@ fn read_page_rows<T: Serialize>(
                 break;
             }
             bytes += size + 1;
+            projection_bytes += size;
             parts.push(row);
         }
-        parts
+        (parts, projection_bytes)
     };
-    Ok((total, parts))
+    Ok((total, parts, projection_bytes))
 }
 
 pub(super) fn read_effective_page(
@@ -300,7 +435,7 @@ pub(super) fn read_effective_page(
     offset: u32,
     limit: u32,
 ) -> Result<NativePage> {
-    let (total, parts) = read_page_rows(
+    let (total, parts, projection_bytes) = read_page_rows(
         tx,
         expected_generation,
         offset,
@@ -312,6 +447,7 @@ pub(super) fn read_effective_page(
         generation: expected_generation,
         total,
         offset,
+        projection_bytes,
         parts,
     })
 }
@@ -322,7 +458,7 @@ pub(super) fn read_public_page(
     offset: u32,
     limit: u32,
 ) -> Result<Value> {
-    let (total, parts) = read_page_rows(
+    let (total, parts, _) = read_page_rows(
         tx,
         expected_generation,
         offset,
@@ -399,7 +535,7 @@ pub(super) fn read_public_summary(tx: &Connection, legacy_detected: bool) -> Res
 
 fn read_effective_lookup(tx: &Connection, part_key: &str) -> Result<Option<NativeRecord>> {
     check_part_key(part_key)?;
-    let query = format!("SELECT {FIELDS}, {NATIVE_PROJECTION} {ROW_FROM} WHERE e.part_key=?1");
+    let query = format!("SELECT {FIELDS}, {NATIVE_PROJECTION} FROM catalog_effective_part e {ROW_JOINS} WHERE e.part_key=?1");
     Ok(tx.query_row(&query, [part_key], native_record).optional()?)
 }
 
@@ -416,7 +552,7 @@ pub(super) fn read_public_lookup(tx: &Connection, expected: u64, keys: &[String]
         .collect::<Vec<_>>()
         .join(",");
     let query = format!(
-        "SELECT {FIELDS}, {NATIVE_PROJECTION}, {PUBLIC_EVIDENCE_PROJECTION} {ROW_FROM}
+        "SELECT {FIELDS}, {NATIVE_PROJECTION}, {PUBLIC_EVIDENCE_PROJECTION} FROM catalog_effective_part e {ROW_JOINS}
          WHERE e.part_key IN ({placeholders})"
     );
     let mut stmt = tx.prepare(&query)?;
@@ -466,6 +602,13 @@ impl CatalogDatabase {
             rows.collect::<rusqlite::Result<_>>()?
         };
         let counts = read_counts(&tx, &mounts)?;
+        let projection = effective_projection_size(&tx)?;
+        if projection.rows as u64 != counts.draft + counts.verified + counts.tombstone {
+            return Err(failure(
+                "database-recovery-required",
+                "Unexpected Catalog projection size",
+            ));
+        }
         // Array tuples prevent delimiter ambiguities in package/version IDs.
         let identity: Vec<_> = mounts
             .iter()
@@ -489,6 +632,7 @@ impl CatalogDatabase {
             mounts,
             history,
             counts,
+            projection_bytes: projection.bytes,
             snapshot_key,
             legacy_detected: self.legacy_detected(),
         })
@@ -572,7 +716,7 @@ impl CatalogDatabase {
         let mut connection = self.lock()?;
         let tx = connection.transaction()?;
         check_generation(&tx, identity.expected_generation)?;
-        let query = format!("SELECT {FIELDS},r.raw_json {ROW_FROM} WHERE e.part_key=?1");
+        let query = format!("SELECT {FIELDS},r.raw_json FROM catalog_effective_part e {ROW_JOINS} WHERE e.part_key=?1");
         let part = tx
             .query_row(&query, [&identity.part_key], native_record)
             .optional()?;

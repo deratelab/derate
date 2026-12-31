@@ -133,7 +133,7 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
         if (cmd === 'catalog_local_release') return null
         if (cmd === 'catalog_local_summary')
           return {
-            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+            protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
             mounts: [], history: [], counts: {draft: 0, verified: 0, tombstone: 0}
           }
         if (cmd === 'material_file_export') {
@@ -801,7 +801,9 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
       .map((value) => value.trim())
       .filter((value) => value !== '操作')
     const expectedHeaders = ['行号', '类别', '料号', '料号描述', '原始描述', '匹配度', '来源']
-    assert.deepEqual(headers, expectedHeaders, '显示列使用当前独立设置和同一输出矩阵')
+    assert.deepEqual(headers, expectedHeaders.map(label => label === '匹配度' ? '明确要求满足' : label),
+      '显示列使用当前独立设置，条件满足数与旧导出评分分别展示')
+    assert.equal((await table.locator('.score-text').first().innerText()).trim(),'3/3 项满足')
     const exportDocument = await page.evaluate(() => performance.timeOrigin)
     await result.getByTestId('export-button').click()
     await page.getByRole('menuitem', { name: 'CSV', exact: true }).click()
@@ -834,6 +836,7 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
       expectedHeaders.map((value) => '"' + value + '"').join(',')
     )
     assert.ok(exported.text.includes(selected.pn), '导出包含实际选用料号')
+    assert.match(exported.text, /,"0\.89",/, '导出保留同一快照真实评分而非条件满足数')
     assert.match(exported.text, /规则生成.*已选用.*未核验/, '导出明确规则来源与可信状态')
     await page.getByText('已导出 csv', { exact: true }).waitFor()
     assert.deepEqual(diagnostics, [], '工作台无未处理浏览器错误或 HTTP 错误')
@@ -863,8 +866,16 @@ test('workbench: ' + scope, async ({ page, browser, baseURL, tauriMock }, testIn
       )
     })
     await page.waitForFunction(() =>
+      document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr').length === 50
+    )
+    const longBom = page.getByTestId('material-view-bom')
+    assert.equal(await longBom.getByTestId('bom-page-range').innerText(),'1–50 / 101')
+    await longBom.locator('.bom-paging .el-pagination__sizes .el-select').click()
+    await page.getByRole('option',{name:/100.*页/}).click()
+    await page.waitForFunction(() =>
       document.querySelectorAll('.bom-table .el-table__body-wrapper tbody tr').length === 100
     )
+    assert.equal(await longBom.getByTestId('bom-page-range').innerText(),'1–100 / 101')
     const workspaceScroll = page.locator('.tool-content-scroll > .el-scrollbar__wrap')
     assert.equal(await page.locator('.ps-selection-summary').count(), 0)
     assert.equal(await page.getByRole('button', { name: /^查看选型结果/, exact: false }).count(), 0)
@@ -1122,7 +1133,7 @@ test('workbench: smart recent queries align with the hero card across geometry, 
           return {
             protocolVersion: 'derate.catalog/1.0',
             generation: 0,
-            snapshotKey: 'fixture-empty',
+            snapshotKey: 'fixture-empty', projectionBytes: 0,
             mounts: [],
             history: [],
             counts: { draft: 0, verified: 0, tombstone: 0 }
@@ -1538,6 +1549,39 @@ test('workbench: smart recent queries align with the hero card across geometry, 
 })
 
 
+test('workbench: BOM paste replacement protects adopted drafts without appending old rows', async ({ page, baseURL }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.setDefaultTimeout(40_000)
+  await page.goto(baseURL + '/tools/part-number-routing/workbench.html', { waitUntil: 'commit' })
+  await page.waitForFunction(() => window.__wbReady === true)
+  await page.getByTestId('material-tab-bom').click()
+  const bom = page.getByTestId('material-view-bom')
+  const input = bom.getByRole('textbox', { name: 'BOM 文本输入' })
+  const original = '电阻 0402 10k 1%\n电阻 0402 4.7k 1%'
+  const edited = original + '\n电阻 0402 1k 1%'
+  await input.fill(original)
+  await input.press('Control+Enter')
+  const drafts = bom.locator('[data-testid^="bom-adopt-draft-"]')
+  await drafts.nth(1).waitFor()
+  await drafts.first().click()
+  await drafts.nth(1).waitFor({ state: 'detached' })
+  if (!await input.isVisible()) await bom.getByRole('button', { name: '展开输入区' }).click()
+  await input.fill(edited)
+  await input.press('Control+Enter')
+  const dialog = page.locator('.el-message-box')
+  await dialog.getByText(/上次粘贴的 2 行.*其中 1 行/).waitFor()
+  await dialog.getByRole('button', { name: '取消' }).click()
+  await dialog.waitFor({ state: 'hidden' })
+  assert.equal(await input.inputValue(), edited)
+  assert.equal(await drafts.count(), 1)
+  await input.press('Control+Enter')
+  await dialog.getByRole('button', { name: '替换并匹配' }).click()
+  await drafts.nth(2).waitFor()
+  assert.equal(await bom.locator('.el-table__body tr.el-table__row').count(), 3)
+  assert.deepEqual(errors, [])
+})
+
 test('workbench: BOM row page and filter selection scope, target clear and late run fencing', async ({ page, browser, baseURL, tauriMock }, testInfo) => {
   const cases = []
   const errors = []
@@ -1553,7 +1597,7 @@ test('workbench: BOM row page and filter selection scope, target clear and late 
       if (cmd === 'catalog_local_hold') return 'fixture-empty'
       if (cmd === 'catalog_local_release') return null
       if (cmd === 'catalog_local_summary') return {
-        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
         mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
       }
       return null
@@ -1607,12 +1651,17 @@ test('workbench: BOM row page and filter selection scope, target clear and late 
   await test.step('102 source rows, explicit eligibility and cross-page checks',async()=>{
     assert.equal(ids.length,102)
     await checkbox(0).waitFor()
+    assert.equal(await bom.getByTestId('bom-page-range').innerText(),'1–50 / 102')
+    await bom.locator('.bom-paging .el-pagination__sizes .el-select').click()
+    await page.getByRole('option',{name:/100.*页/}).click()
+    assert.equal(await bom.getByTestId('bom-page-range').innerText(),'1–100 / 102')
     assert.equal(await target(0),'SYNTHETIC-RESISTOR-100')
     assert.equal(await checkbox(1).locator('input').isDisabled(),true)
     assert.equal(await checkbox(2).locator('input').isDisabled(),true)
     assert.match(await row(1).innerText(),/R2/)
     assert.match(await row(2).innerText(),/R3/)
     await checkbox(0).click()
+    assert.equal(await bom.getByTestId('bom-apply-verified-selected').evaluate(el=>el.classList.contains('el-button--primary')),true)
     assert.equal(await header.locator('.el-checkbox__input').evaluate(el=>el.classList.contains('is-indeterminate')),true)
     await header.click()
     const firstPage=ids.slice(0,100).filter((_,i)=>i!==1&&i!==2)
@@ -1629,7 +1678,7 @@ test('workbench: BOM row page and filter selection scope, target clear and late 
   })
   await test.step('filter outsiders and exact runnable selected IDs',async()=>{
     await bom.getByTestId('bom-pending-only').click()
-    await bom.getByText(/当前筛选外已选 1 行/).waitFor()
+    await bom.getByTestId('bom-selection-actions').getByText(/当前筛选外已选 1 行/).waitFor()
     const all=bom.getByRole('button',{name:'选择全部筛选结果（99）'})
     await all.waitFor()
     await header.click()
@@ -1641,6 +1690,8 @@ test('workbench: BOM row page and filter selection scope, target clear and late 
     assert.deepEqual(await page.evaluate(()=>window.__rowApplyIds.at(-1)),[ids[0],ids[3]])
     await bom.getByRole('button',{name:'清除勾选',exact:true}).click()
     assert.deepEqual(await selected(),[])
+    assert.equal(await bom.getByTestId('bom-apply-verified-selected').isDisabled(),true)
+    assert.equal(await bom.getByTestId('bom-apply-verified-selected').evaluate(el=>el.classList.contains('el-button--primary')),false)
     assert.equal(await target(0),'SYNTHETIC-RESISTOR-100')
     await bom.getByTestId('bom-filter-all').click()
     cases.push({entry:'filter-outsiders-runnable-id-fence-and-clear-checks',submitted:[ids[0],ids[3]],skipped:98})
@@ -1718,7 +1769,7 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
       if(cmd==='plugin:event|listen') return 1
       if(cmd==='catalog_local_hold') return 'fixture-empty'
       if(cmd==='catalog_local_release') return null
-      if(cmd==='catalog_local_summary') return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      if(cmd==='catalog_local_summary') return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty', projectionBytes: 0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
       return null
     }}
   })
@@ -1732,7 +1783,7 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
     const {catalogPairFixture}=await import('/tests/features/catalog/record-fixture.ts')
     const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
     const fixture=syntheticCatalogSnapshot([catalogPairFixture('resistor',0,{
-      mpn:'SYNTHETIC-RESISTOR-100',specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
+      mpn:'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001',specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
     })],{generation:4,snapshotKey:'page-ui-fixture'})
     const prior=window.__TAURI_INTERNALS__.invoke
     window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
@@ -1753,7 +1804,7 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
     const {parseImport}=await import('/src/features/materials/files/parser.ts')
     const input='Reference,Value,MPN,Package,Tolerance,Power\n'+Array.from({length:102},(_,i)=>
       i===3 ? ['R4','','UNKNOWN-NO-FACTS','','',''].join(',') :
-      ['R'+(i+1),i<2?'100Ω':'10kΩ',i===0?'SYNTHETIC-RESISTOR-100':'','0603','±1%','0.1W'].join(',')
+      ['R'+(i+1),i<2?'100Ω':'10kΩ',i===0?'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001':'','0603','±1%','0.1W'].join(',')
     ).join('\n')
     const sheet=await parseImport(new TextEncoder().encode(input),'csv')
     const ids=await app.importSheet({id:'page-ui',name:'synthetic.csv',sha256:'d'.repeat(64),format:'csv',evidence:{}},sheet,'resistor')
@@ -1776,7 +1827,20 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
   })
   await test.step('first view and focus/Tab read zero; fallback selection cannot become manual MPN',async()=>{
     await input(0).waitFor()
+    assert.equal(await bom.getByTestId('bom-page-range').innerText(),'1–50 / 102')
+    await bom.locator('.bom-paging .el-pagination__sizes .el-select').click()
+    await page.getByRole('option',{name:/100.*页/}).click()
+    assert.equal(await bom.getByTestId('bom-page-range').innerText(),'1–100 / 102')
     await settle()
+    const selectedLabel=row(0).locator('.bom-selected-label')
+    assert.equal(await selectedLabel.innerText(),'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001')
+    const selectedGeometry=await selectedLabel.evaluate(el=>{
+      const label=el.getBoundingClientRect(),wrapper=el.closest('.el-select__wrapper').getBoundingClientRect()
+      return {labelTop:label.top,labelBottom:label.bottom,wrapperTop:wrapper.top,wrapperBottom:wrapper.bottom,scroll:el.scrollWidth,width:el.clientWidth}
+    })
+    assert.ok(selectedGeometry.labelTop>=selectedGeometry.wrapperTop && selectedGeometry.labelBottom<=selectedGeometry.wrapperBottom,'selected long MPN must fit wrapper height')
+    assert.ok(selectedGeometry.labelTop-selectedGeometry.wrapperTop<=10,'selected label must not be pushed down by an empty input row')
+
     assert.deepEqual(await calls(),[])
     await input(0).focus()
     await page.keyboard.press('Tab')
@@ -1786,10 +1850,10 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
     assert.deepEqual(await calls(),[])
     await wrapper(0).click()
     await page.waitForFunction(()=>typeof window.__pageOptionProbe.held==='function')
-    const fallback=popper().getByRole('option',{name:'SYNTHETIC-RESISTOR-100',exact:true})
+    const fallback=popper().getByRole('option',{name:'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001',exact:true})
     await fallback.waitFor()
     await fallback.click()
-    assert.equal(await target(0),'SYNTHETIC-RESISTOR-100')
+    assert.equal(await target(0),'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001')
     assert.deepEqual(await page.evaluate(()=>window.__pageOptionProbe.manual),[])
     await page.evaluate(()=>{const done=window.__pageOptionProbe.held;window.__pageOptionProbe.held=null;done()})
     await settle()
@@ -1805,15 +1869,15 @@ test('workbench: lazy BOM dropdowns and typed target identities', async ({ page,
     await page.keyboard.press('ArrowDown')
     await popper().getByRole('option').first().waitFor()
     await page.waitForFunction(id=>window.__pageOptionProbe.pages.some(c=>c[0]===id),ids[1])
-    const picked=popper().getByRole('option').filter({hasText:'SYNTHETIC-RESISTOR-100'}).first()
+    const picked=popper().getByRole('option').filter({hasText:'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001'}).first()
     await picked.waitFor()
     await picked.click()
     await waitIdle()
-    assert.equal(await target(1),'SYNTHETIC-RESISTOR-100')
+    assert.equal(await target(1),'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001')
     const recorded=await page.evaluate(()=>window.__pageOptionProbe.drafts)
     assert.equal(recorded.length,1)
     assert.equal(recorded[0][0],ids[1])
-    assert.notEqual(recorded[0][1],'SYNTHETIC-RESISTOR-100')
+    assert.notEqual(recorded[0][1],'SYNTHETIC-RESISTOR-100-REFERENCE-PART-WITH-LONG-IDENTITY-EXACT-001')
     assert.deepEqual(await page.evaluate(()=>window.__pageOptionProbe.manual),[])
     await wrapper(2).click()
     await popper().getByRole('option').first().waitFor()
@@ -1886,7 +1950,7 @@ test('workbench: BOM result-first container, source copy and detail keyboard ret
       if (cmd === 'catalog_local_hold') return 'fixture-empty'
       if (cmd === 'catalog_local_release') return null
       if (cmd === 'catalog_local_summary') return {
-        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty',
+        protocolVersion: 'derate.catalog/1.0', generation: 0, snapshotKey: 'fixture-empty', projectionBytes: 0,
         mounts: [], history: [], counts: { draft: 0, verified: 0, tombstone: 0 }
       }
       return null
@@ -1968,15 +2032,36 @@ test('workbench: BOM result-first container, source copy and detail keyboard ret
       assert.equal(state.scrollLeft,0)
       assert.ok(state.cols.every(c=>c.left>=state.wrapLeft-1&&c.right<=state.wrapRight+1),JSON.stringify(state))
       assert.ok(state.controls.length>=2&&state.controls.every(c=>c.left>=state.wrapLeft&&c.right<=state.wrapRight),JSON.stringify(state))
-      cases.push({entry:'container-'+label,...state})
+      const primary = await bom.getByTestId('bom-next-issue').evaluate(el => {
+        const rect=el.getBoundingClientRect()
+        const actions=[...el.closest('.bom-panel').querySelectorAll('[data-testid="bom-batch-match"],[data-testid="bom-next-issue"],[data-testid="bom-apply-verified-selected"],[data-testid="bom-workspace-actions"]')].map(button=>{
+          const r=button.getBoundingClientRect()
+          return {id:button.dataset.testid,primary:button.classList.contains('el-button--primary'),left:r.left,right:r.right,width:r.width,disabled:button.disabled??false}
+        })
+        const sidebar=document.querySelector('.ws-sidebar').getBoundingClientRect()
+        return {primary:el.classList.contains('el-button--primary'),x:rect.x,sidebarWidth:sidebar.width,actions}
+      })
+      assert.equal(primary.primary,true,JSON.stringify(primary))
+      assert.equal(primary.actions.length,4,JSON.stringify(primary))
+      assert.ok(primary.actions.every(button=>button.width>0&&button.left>=0&&button.right<=viewport.width+1),JSON.stringify(primary))
+      assert.equal(primary.actions.find(action=>action.id==='bom-apply-verified-selected').primary,false)
+      assert.equal(primary.actions.find(action=>action.id==='bom-apply-verified-selected').disabled,true)
+      assert.equal(primary.actions.find(action=>action.id==='bom-batch-match').primary,false)
+      cases.push({entry:'container-'+label,...state,phase:primary})
+      await page.screenshot({path:path.join(receiptDirectory(testInfo),'bom-'+label+'.png')})
     }
-    await measure('1024',{width:1024,height:680},'en-US','dark')
-    await measure('1280',{width:1280,height:800},'zh-CN','light')
-    await measure('1281-expanded',{width:1281,height:800},'zh-CN','light')
+    const appearances = async (label, viewport) => {
+      for (const locale of ['zh-CN','en-US'])
+        for (const theme of ['light','dark'])
+          await measure(label+'-'+locale+'-'+theme, viewport, locale, theme)
+    }
+    await appearances('1024',{width:1024,height:680})
+    await appearances('1280',{width:1280,height:800})
+    await appearances('1281-expanded',{width:1281,height:800})
     await page.locator('.ws-sidebar .ws-toggle').click()
-    await measure('1281-collapsed',{width:1281,height:800},'en-US','dark')
+    await appearances('1281-collapsed',{width:1281,height:800})
     await page.locator('.ws-sidebar .ws-toggle').click()
-    await measure('1440',{width:1440,height:1000},'en-US','dark')
+    await appearances('1440',{width:1440,height:1000})
   })
   await test.step('honest filters, keyboard menu and exact long source/MPN copy', async () => {
     assert.match(await bom.getByTestId('bom-filter-all').innerText(),/4/)
@@ -1996,8 +2081,11 @@ test('workbench: BOM result-first container, source copy and detail keyboard ret
     await menu.press('Enter')
     const full = page.getByRole('menuitem',{name:'View full source and part number'})
     await full.waitFor()
-    await full.focus()
-    await full.press('Enter')
+    await page.waitForFunction(()=>['menu','menuitem'].includes(document.activeElement?.getAttribute('role')))
+    await page.keyboard.press('End')
+    await page.waitForFunction(()=>document.activeElement?.textContent.trim()==='View full source and part number')
+    assert.equal(await full.evaluate(el=>el===document.activeElement),true)
+    await page.keyboard.press('Enter')
     const dialog = page.getByRole('dialog',{name:'View full source and part number'})
     await dialog.waitFor()
     assert.equal(await dialog.getByTestId('bom-full-raw').textContent(),rawCells.join('\t'))
@@ -2043,6 +2131,11 @@ test('workbench: BOM result-first container, source copy and detail keyboard ret
     await textarea.fill('100Ω 0603 ±1% 0.1W')
     await page.evaluate(()=>window.__bomLayoutProbe.hold=true)
     await bom.getByRole('button',{name:'Batch match',exact:true}).click()
+    const replaceDialog = page.getByRole('dialog',{name:'Replace pasted BOM rows and match again?'})
+    await replaceDialog.waitFor()
+    assert.match(await replaceDialog.innerText(), /1 previously pasted rows.*clear selections or confirmation history on 1/)
+    await replaceDialog.getByRole('button',{name:'Replace and match'}).click()
+    await replaceDialog.waitFor({state:'hidden'})
     await page.waitForFunction(()=>Boolean(window.__bomLayoutProbe.held))
     await textarea.fill('New unsubmitted draft')
     await page.evaluate(()=>window.__bomLayoutProbe.held())
@@ -2054,4 +2147,542 @@ test('workbench: BOM result-first container, source copy and detail keyboard ret
   })
   assert.deepEqual(errors,[])
   fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-workbench-bom-layout-receipt.json'),JSON.stringify({verdict:'PASS',...browserIdentity(browser),cases,pageErrors:errors},null,2))
+})
+
+test('workbench: physical MLCC form and CSV through real Worker', async ({page, browser, baseURL, tauriMock}, testInfo) => {
+  const errors = []
+  page.on('pageerror', e=>errors.push(e.message))
+  page.setDefaultTimeout(40000)
+  test.setTimeout(180000)
+  await page.setViewportSize({width:1440,height:1000})
+  await tauriMock(()=>{
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
+    return {invoke:async cmd=>{
+      if(cmd==='plugin:app|version') return 'browser-bridge'
+      if(cmd==='plugin:event|listen') return 1
+      if(cmd==='catalog_local_hold') return 'fixture-empty'
+      if(cmd==='catalog_local_release') return null
+      if(cmd==='catalog_local_summary') return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',projectionBytes:0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      return null
+    }}
+  })
+  await page.goto(baseURL+'/tools/part-number-routing/workbench.html?route='+encodeURIComponent('/tools/part-number/selector?view=mlcc'),{waitUntil:'commit'})
+  const spec=page.getByTestId('material-view-spec')
+  await spec.waitFor()
+  const packages=['0603','1808','2220','01005']
+  await page.evaluate(async packages=>{
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    const {getCatalogApplication}=await import('/src/features/catalog/index.ts')
+    const {catalogPairFixture}=await import('/tests/features/catalog/record-fixture.ts')
+    const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
+    const fixture=syntheticCatalogSnapshot(packages.map((pkg,index)=>catalogPairFixture('mlcc',index,{
+      mpn:'SYNTHETIC-CAP-'+pkg,packageCode:pkg,lifecycleStatus:'active',
+      specs:{capacitanceF:1e-7,tolerancePercent:10,ratedVoltageV:50,dielectric:'X7R'}
+    })),{generation:4,snapshotKey:'size-fixture'})
+    const prior=window.__TAURI_INTERNALS__.invoke
+    window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
+    await getCatalogApplication().loadFacts(true)
+    window.__sizeService=getMaterialService()
+    const {materialSessionView}=await import('/src/views/tools/part-number/sessionView.ts')
+    window.__sizeRun=()=>materialSessionView(window.__sizeService.workspace).categoryRuns.mlcc.match?.view
+  },packages)
+  const results=[]
+  await spec.getByPlaceholder('如 100nF / 10uF / 100pF').fill('100nF')
+  for (const pkg of packages) {
+    await spec.locator('.el-form-item').filter({hasText:'封装'}).locator('.el-select__wrapper').click()
+    await page.getByRole('option',{name:pkg,exact:true}).click()
+    await spec.getByRole('button',{name:'匹配选型',exact:true}).click()
+    await page.waitForFunction(pkg=>window.__sizeRun()?.request?.package===pkg && window.__sizeRun()?.complete===true,pkg)
+    const rows=spec.getByTestId('candidate-results')
+    await rows.getByText('SYNTHETIC-CAP-'+pkg,{exact:true}).waitFor()
+    for(const other of packages.filter(v=>v!==pkg)) assert.equal(await rows.getByText('SYNTHETIC-CAP-'+other,{exact:true}).count(),0)
+    const run=await page.evaluate(()=>window.__sizeRun())
+    assert.equal(run.blocked,false)
+    results.push({kind:'real-form-worker',pkg,request:run.request.package,matchingFixture:'SYNTHETIC-CAP-'+pkg})
+  }
+  const csv=await page.evaluate(async packages=>{
+    const {parseImport}=await import('/src/features/materials/files/parser.ts')
+    const sheet=await parseImport(new TextEncoder().encode('Reference,Value,Footprint\n'+packages.map((pkg,i)=>'C'+(i+1)+',100nF,'+pkg).join('\n')),'csv')
+    const app=window.__sizeService.application
+    const ids=await app.importSheet({id:'size-browser',name:'synthetic.csv',sha256:'e'.repeat(64),format:'csv',evidence:{}},sheet,'mlcc')
+    const output=[]
+    for(const id of ids){
+      const view=await app.runRow(id)
+      const row=window.__sizeService.workspace.row(id)
+      const page=await app.page(id,0,200)
+      output.push({request:view.request?.package,committed:row.request?.package,blocked:view.blocked,fixtures:page.filter(d=>d.fact.entry.partNumber.startsWith('SYNTHETIC-CAP-')).map(d=>d.fact.entry.partNumber)})
+    }
+    return output
+  },packages)
+  assert.deepEqual(csv,packages.map(pkg=>({request:pkg,committed:pkg,blocked:false,fixtures:['SYNTHETIC-CAP-'+pkg]})))
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-size-receipt.json'),JSON.stringify({...browserIdentity(browser),results,csv},null,2))
+})
+
+test('workbench: BOM current attempt, retained target and complete review reasons', async ({page,browser,baseURL,tauriMock},testInfo)=>{
+  test.setTimeout(180000)
+  page.setDefaultTimeout(30000)
+  await page.setViewportSize({width:1440,height:1000})
+  const errors=[],cases=[]
+  page.on('pageerror',error=>errors.push(error.message))
+  await tauriMock(()=>{
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
+    window.__rowReviewExports=[]
+    return {invoke:async(cmd,args)=>{
+      if(cmd==='plugin:app|version')return 'browser-bridge'
+      if(cmd==='plugin:event|listen')return 1
+      if(cmd==='catalog_local_hold')return 'fixture-empty'
+      if(cmd==='catalog_local_release')return null
+      if(cmd==='catalog_local_summary')return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',projectionBytes:0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      if(cmd==='material_file_export'){
+        window.__rowReviewExports.push(Array.from(args instanceof Uint8Array?args:new Uint8Array(args)))
+        return true
+      }
+      return null
+    }}
+  })
+  await page.goto(baseURL+'/tools/part-number-routing/workbench.html?route='+encodeURIComponent('/tools/part-number/selector?view=bom'),{waitUntil:'commit'})
+  const bom=page.getByTestId('material-view-bom')
+  await bom.waitFor()
+  const ids=await page.evaluate(async()=>{
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    const {getCatalogApplication}=await import('/src/features/catalog/index.ts')
+    const {catalogPairFixture}=await import('/tests/features/catalog/record-fixture.ts')
+    const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
+    const fixture=syntheticCatalogSnapshot([catalogPairFixture('resistor',0,{
+      mpn:'SYNTHETIC-REVIEW-100',specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
+    })],{generation:3,snapshotKey:'row-review-fixture'})
+    const prior=window.__TAURI_INTERNALS__.invoke
+    window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
+    await getCatalogApplication().loadFacts(true)
+    const service=window.__reviewService=getMaterialService()
+    const {parseImport}=await import('/src/features/materials/files/parser.ts')
+    const source='Reference,Qty,Value,Footprint,Comment,MPN\nR1,1,100Ω,0603,,SYNTHETIC-REVIEW-100\nR2,1,100Ω,0603,,SYNTHETIC-REVIEW-100\n"R3,R3",3,10k,0603,unmapped,\nR5-R4,2,10k,0603,,'
+    const sheet=await parseImport(new TextEncoder().encode(source),'csv')
+    window.__reviewSource=sheet.rows
+    const ids=await service.application.importSheet({id:'row-review',name:'fixture.csv',sha256:'a'.repeat(64),format:'csv',evidence:{}},sheet,'resistor',{},'kicad')
+    for (const id of ids.slice(0,2)){
+      await service.application.runRow(id)
+      const chosen=await service.application.autoApply(id)
+      if(chosen.outcome!=='selected')throw new Error('verified fixture must select '+JSON.stringify(chosen))
+    }
+    return ids
+  })
+  const row=i=>bom.locator('tbody tr').filter({has:page.locator('[data-bom-issue-id="'+ids[i]+'"]')})
+  const state=i=>row(i).locator('.bom-status')
+  for(const i of [0,1])assert.equal(await state(i).getAttribute('data-trust-tone'),'verified')
+  const singleFailure=await page.evaluate(async id=>{
+    const app=window.__reviewService.application,port=app.computation
+    const original=port.run.bind(port)
+    port.run=()=>Promise.reject(new Error('synthetic-single-worker-failure'))
+    try {await app.runRow(id);throw new Error('expected single-row failure')}
+    catch(error){return error.message}
+    finally{port.run=original}
+  },ids[0])
+  assert.equal(singleFailure,'synthetic-single-worker-failure')
+  await page.waitForFunction(id=>document.querySelector('[data-bom-issue-id="'+id+'"]')?.getAttribute('data-trust-tone')==='warning',ids[0])
+  assert.equal(await state(0).getAttribute('data-bom-abnormal'),'true')
+  assert.match(await state(0).innerText(),/保留/)
+  assert.equal(await row(0).locator('.bom-candidate-count').count(),0)
+  await bom.getByTestId('bom-pending-only').click()
+  await row(0).waitFor()
+  await bom.getByTestId('bom-filter-all').click()
+  await page.evaluate(async id=>{await window.__reviewService.application.runRow(id)},ids[0])
+  await page.waitForFunction(id=>document.querySelector('[data-bom-issue-id="'+id+'"]')?.getAttribute('data-trust-tone')==='verified',ids[0])
+  cases.push({entry:'single-worker-failure-keeps-prior-target-and-retry'})
+  const failed=await page.evaluate(async ids=>{
+    const app=window.__reviewService.application
+    const port=app.computation
+    const original=port.run.bind(port)
+    let reject=true
+    port.run=(...args)=>{if(reject){reject=false;return Promise.reject(new Error('synthetic-worker-transport-failure'))}return original(...args)}
+    try {return (await app.runBomBatch('',null,ids.slice(0,2))).summary}
+    finally{port.run=original}
+  },ids)
+  assert.equal(failed.failed,1);assert.equal(failed.unprocessed,1)
+  await page.waitForFunction(ids=>ids.slice(0,2).every(id=>document.querySelector('[data-bom-issue-id="'+id+'"]')?.getAttribute('data-trust-tone')==='warning'),ids)
+  for(const i of [0,1]){
+    assert.equal(await state(i).getAttribute('data-bom-abnormal'),'true')
+    assert.match(await state(i).innerText(),/保留/)
+    assert.match(await row(i).innerText(),/SYNTHETIC-REVIEW-100/)
+    assert.equal(await row(i).locator('.bom-candidate-count').count(),0)
+  }
+  await bom.getByTestId('bom-pending-only').click()
+  assert.equal(await bom.locator('tbody tr').count(),4)
+  await bom.getByTestId('bom-filter-abnormal').click()
+  assert.equal(await bom.locator('tbody tr').count(),4)
+  cases.push({entry:'failed-unprocessed-old-verified-pending-abnormal',summary:failed})
+  await page.evaluate(ids=>{
+    const app=window.__reviewService.application,port=app.computation
+    const original=port.run.bind(port)
+    port.run=async (...args)=>{
+      const result=await original(...args)
+      await new Promise(resolve=>{window.__rowCancelRelease=resolve})
+      return result
+    }
+    window.__rowCancelled=app.runBomBatch('',null,ids.slice(0,2)).finally(()=>{port.run=original})
+  },ids)
+  await page.waitForFunction(()=>typeof window.__rowCancelRelease==='function')
+  const cancelled=await page.evaluate(async id=>{
+    window.__reviewService.application.cancel(id)
+    window.__rowCancelRelease()
+    return (await window.__rowCancelled).summary
+  },ids[0])
+  assert.equal(cancelled.cancelled,2)
+  await page.waitForFunction(ids=>ids.slice(0,2).every(id=>document.querySelector('[data-bom-issue-id="'+id+'"]')?.textContent.includes('已取消')),ids)
+  for(const i of [0,1])assert.equal(await state(i).getAttribute('data-trust-tone'),'warning')
+  cases.push({entry:'cancelled-old-verified',summary:cancelled})
+  await page.evaluate(async ids=>{
+    const app=window.__reviewService.application
+    for(const id of ids.slice(0,2))await app.runRow(id)
+    const {setLocale}=await import('/src/composables/useLocale.ts')
+    setLocale('en-US')
+  },ids)
+  await page.waitForFunction(ids=>ids.slice(0,2).every(id=>!document.querySelector('[data-bom-issue-id="'+id+'"]')),ids)
+  assert.equal(await bom.locator('tbody tr').count(),2)
+  await bom.getByTestId('bom-filter-all').click()
+  for(const i of [0,1])assert.equal(await state(i).getAttribute('data-trust-tone'),'verified')
+  cases.push({entry:'successful-retry-clears-attempt-warning'})
+  await row(2).getByRole('button',{name:'More actions',exact:true}).click()
+  await page.getByRole('menuitem',{name:'View full source and part number',exact:true}).click()
+  const reasons=page.getByTestId('bom-full-review-reasons')
+  await reasons.waitFor()
+  assert.match(await reasons.innerText(),/Comment column mapping/)
+  assert.match(await reasons.innerText(),/Duplicate or overlapping reference designators/)
+  assert.match(await reasons.innerText(),/Quantity conflicts/)
+  assert.match(await page.getByTestId('bom-full-raw').innerText(),/R3,R3/)
+  await page.keyboard.press('Escape')
+  await reasons.waitFor({state:'hidden'})
+  await row(3).getByRole('button',{name:'More actions',exact:true}).click()
+  await page.getByRole('menuitem',{name:'View full source and part number',exact:true}).click()
+  await reasons.waitFor()
+  assert.match(await reasons.innerText(),/Reference designator format/)
+  await page.keyboard.press('Escape')
+  await reasons.waitFor({state:'hidden'})
+  await bom.getByTestId('bom-workspace-actions').click()
+  await page.getByRole('menuitem',{name:'Export review sheet',exact:true}).click()
+  await page.waitForFunction(()=>window.__rowReviewExports.length===1)
+  const exported=await page.evaluate(async()=>{
+    const bytes=Uint8Array.from(window.__rowReviewExports[0])
+    const len=new DataView(bytes.buffer).getUint32(4,true)
+    const {parseImport}=await import('/src/features/materials/files/parser.ts')
+    const sheet=await parseImport(bytes.subarray(8+len),'csv')
+    const cell=(row,name)=>row.cells.find(cell=>cell.name===name)?.display
+    return {rows:sheet.rows.map(row=>({reasons:cell(row,'Review Reasons'),raw:JSON.parse(cell(row,'Source Cells'))})),source:window.__reviewSource.map(row=>row.cells)}
+  })
+  assert.equal(exported.rows.length,4)
+  assert.match(exported.rows[2].reasons,/comment-role-ambiguous/)
+  assert.match(exported.rows[2].reasons,/reference-designator-duplicate/)
+  assert.match(exported.rows[2].reasons,/quantity-reference-conflict/)
+  assert.match(exported.rows[3].reasons,/reference-designator-unresolved/)
+  assert.deepEqual(exported.rows.map(r=>r.raw),exported.source)
+  cases.push({entry:'specific-visible-all-source-reasons-and-export',codes:exported.rows.map(r=>r.reasons)})
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-current-attempt-receipt.json'),JSON.stringify({...browserIdentity(browser),cases,errors},null,2))
+})
+
+// Exercise the visible BOM workflow through native IPC frames and actual Workers.
+test('workbench: BOM toolbar actions and native review journey', async ({page,browser,baseURL,tauriMock},testInfo)=>{
+  test.setTimeout(180_000)
+  page.setDefaultTimeout(20_000)
+  const errors=[],cases=[]
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.setViewportSize({width:1024,height:680})
+  await page.emulateMedia({reducedMotion:'reduce'})
+  await tauriMock(()=>{
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
+    const probe=window.__bomUiProbe={choices:[],frames:{},chosen:0,consumed:[],exports:[],copies:[],workers:[]}
+    const NativeWorker=window.Worker
+    window.Worker=class extends NativeWorker {
+      constructor(url,options){super(url,options);probe.workers.push(String(url))}
+    }
+    Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText:async value=>{probe.copies.push(value)}}})
+    return {invoke:async(cmd,args)=>{
+      if(cmd==='plugin:app|version')return 'browser-bridge'
+      if(cmd==='plugin:event|listen')return 1
+      if(cmd==='catalog_local_hold')return 'fixture-empty'
+      if(cmd==='catalog_local_release')return null
+      if(cmd==='catalog_local_summary')return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',projectionBytes:0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      if(cmd==='material_file_choose'){probe.chosen++;return probe.choices.shift()??null}
+      if(cmd==='material_file_consume'){probe.consumed.push(args.token);return probe.frames[args.token]}
+      if(cmd==='material_file_export'){probe.exports.push(Array.from(args instanceof Uint8Array?args:new Uint8Array(args)));return true}
+      return null
+    }}
+  })
+  await page.goto(baseURL+'/tools/part-number-routing/workbench.html?route='+encodeURIComponent('/tools/part-number/selector?view=bom'),{waitUntil:'commit'})
+  const bom=page.getByTestId('material-view-bom')
+  await bom.waitFor()
+  await page.waitForFunction(()=>window.__wbReady===true)
+  const mpn='BOM-TOOLBAR-100R-LONG-PART-NUMBER-0001'
+  const designator='R1234567890123456789012345678901234567890'
+  const rawCells=[designator,'100Ω',mpn,'0603','±1%','0.1W','yes','no','Exact source; long designator and part number']
+  await page.evaluate(async({mpn,rawCells})=>{
+    const {setLocale}=await import('/src/composables/useLocale.ts')
+    const {setTheme}=await import('/src/composables/useDesktopTheme.ts')
+    const {encodeFileFrame}=await import('/src/infrastructure/material-files/frame.ts')
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    const {getCatalogApplication}=await import('/src/features/catalog/index.ts')
+    const {catalogPairFixture}=await import('/tests/features/catalog/record-fixture.ts')
+    const {syntheticCatalogSnapshot}=await import('/tests/features/catalog/native-fixture.ts')
+    const fixture=syntheticCatalogSnapshot([catalogPairFixture('resistor',0,{
+      mpn,specs:{resistanceOhm:100,tolerancePercent:1,ratedPowerW:0.1,tcrPpmPerC:100}
+    })],{generation:3,snapshotKey:'bom-toolbar-fixture'})
+    const prior=window.__TAURI_INTERNALS__.invoke
+    window.__TAURI_INTERNALS__.invoke=(cmd,args)=>cmd.startsWith('catalog_local_')?fixture.call(cmd,args):prior(cmd,args)
+    await getCatalogApplication().loadFacts(true)
+    const probe=window.__bomUiProbe
+    probe.service=getMaterialService()
+    const add=async(token,text)=>{
+      const bytes=new TextEncoder().encode(text)
+      const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))).map(x=>x.toString(16).padStart(2,'0')).join('')
+      probe.frames[token]=encodeFileFrame({name:token+'.csv',format:'csv',sha256:hash},bytes).buffer
+    }
+    await add('board',['Reference,Value,MPN,Package,Tolerance,Power,Fitted,DNP,Description',
+      rawCells.join(','),'R2,10kΩ,,0603,±1%,0.1W,yes,no,ordinary draft','R3,10kΩ,,0603,±1%,0.1W,no,yes,excluded'].join('\n'))
+    await add('history','类别,料号,原始描述\n电阻,HISTORY-ONLY-100,original historical query')
+    setLocale('en-US');setTheme('light')
+  },{mpn,rawCells})
+  const initial=await bom.locator('.bom-toolbar').evaluate(toolbar=>[...toolbar.querySelectorAll('button')].map(button=>({text:button.textContent.trim(),primary:button.classList.contains('el-button--primary')})))
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-toolbar-initial.json'),JSON.stringify(initial,null,2))
+  const batch=bom.getByTestId('bom-batch-match')
+  const menu=bom.getByTestId('bom-workspace-actions')
+  const primary=locator=>locator.evaluate(el=>el.classList.contains('el-button--primary'))
+  const choose=token=>page.evaluate(token=>window.__bomUiProbe.choices.push(token),token)
+  const openAction=async name=>{
+    await menu.focus()
+    await menu.press('Enter')
+    const item=page.getByRole('menuitem',{name,exact:true})
+    await item.waitFor()
+    assert.equal(await item.isVisible(),true)
+    await page.waitForFunction(()=>['menu','menuitem'].includes(document.activeElement?.getAttribute('role')))
+    await page.keyboard.press('Home')
+    await page.waitForFunction(()=>document.activeElement?.textContent.trim()==='Custom import')
+    if(name==='Import selection results')await page.keyboard.press('ArrowDown')
+    if(name==='Export review sheet')await page.keyboard.press('End')
+    await page.waitForFunction(name=>document.activeElement?.textContent.trim()===name,name)
+    assert.equal(await item.evaluate(el=>document.activeElement===el),true)
+    await page.keyboard.press('Enter')
+  }
+  const input=bom.getByRole('textbox',{name:'BOM text input'})
+  const results=bom.getByTestId('bom-results')
+  await test.step('empty input primary and keyboard-accessible low-frequency commands',async()=>{
+    assert.equal(await input.inputValue(),'')
+    assert.equal(await results.count(),0)
+    assert.equal(await primary(batch),true)
+    assert.equal(await bom.getByRole('button',{name:'Custom import',exact:true}).count(),0)
+    await menu.focus()
+    await menu.press('Enter')
+    await page.getByRole('menuitem',{name:'Custom import',exact:true}).waitFor()
+    assert.equal(await page.getByRole('menuitem',{name:'Import selection results',exact:true}).isVisible(),true)
+    await page.keyboard.press('Escape')
+    await page.getByRole('menuitem',{name:'Custom import',exact:true}).waitFor({state:'hidden'})
+    assert.equal(await menu.evaluate(el=>document.activeElement===el),true)
+    cases.push({entry:'empty-input-primary-workspace-menu-keyboard-exit',initial})
+  })
+  await test.step('actual native custom import and both FileService and matching Workers',async()=>{
+    await choose('board')
+    await openAction('Custom import')
+    const layout=page.getByRole('dialog',{name:'Read file layout'})
+    await layout.getByLabel('EDA preset').selectOption('kicad')
+    await layout.getByRole('button',{name:'Confirm',exact:true}).click()
+    const mapping=page.getByRole('dialog',{name:'Confirm BOM column roles'})
+    await mapping.getByTestId('bom-import-confirm').click()
+    await bom.getByRole('status').filter({hasText:'Rows imported 3'}).waitFor()
+    assert.equal(await input.isVisible(),true)
+    assert.equal(await primary(batch),true)
+    assert.deepEqual(await page.evaluate(()=>window.__bomUiProbe.consumed),['board'])
+    assert.ok(await page.evaluate(()=>window.__bomUiProbe.workers.some(url=>url.includes('/materials/files/'))))
+    await batch.click()
+    await page.waitForFunction(()=>{
+      const rows=window.__bomUiProbe.service.workspace.current.rows
+      return rows.length===3&&rows[0].lastRun?.state==='completed'&&rows[1].lastRun?.state==='completed'&&rows[0].selection!==null
+    })
+    await page.waitForFunction(async()=>{
+      const {materialSessionView}=await import('/src/views/tools/part-number/sessionView.ts')
+      return materialSessionView(window.__bomUiProbe.service.workspace).activeActions.value===0
+    })
+    assert.ok(await page.evaluate(()=>window.__bomUiProbe.workers.some(url=>url.includes('/materials/worker'))))
+    if(await input.isVisible())await bom.getByRole('button',{name:'Collapse input',exact:true}).click()
+    await input.waitFor({state:'hidden'})
+    assert.equal(await primary(batch),false)
+    assert.equal(await primary(bom.getByTestId('bom-next-issue')),true)
+    assert.equal(await bom.getByTestId('bom-apply-verified-selected').isDisabled(),true)
+    assert.equal(await primary(bom.getByTestId('bom-apply-verified-selected')),false)
+    cases.push({entry:'native-frame-mapped-file-real-match-workflow',workers:await page.evaluate(()=>window.__bomUiProbe.workers),rows:await page.evaluate(()=>window.__bomUiProbe.service.workspace.current.rows.map(r=>({state:r.lastRun?.state,trust:r.selection?.trust,excluded:r.source.eda?.excluded})))})
+  })
+  const ids=await page.evaluate(()=>window.__bomUiProbe.service.workspace.current.rows.map(r=>r.id))
+  const row=i=>bom.locator('tbody tr').filter({has:page.locator('[data-bom-issue-id="'+ids[i]+'"]')})
+  await test.step('selection scope, next issue and exact independent long-field copy',async()=>{
+    await row(0).locator('label[aria-label^="Select source row"]').click()
+    const apply=bom.getByTestId('bom-apply-verified-selected')
+    assert.equal(await primary(apply),true)
+    await bom.getByTestId('bom-pending-only').click()
+    await bom.getByTestId('bom-selection-actions').getByText('1 selected outside current filter',{exact:false}).waitFor()
+    await apply.click()
+    await page.waitForFunction(()=>window.__bomUiProbe.service.workspace.current.rows[0].selection?.trust==='catalog-verified')
+    await bom.getByRole('button',{name:'Clear checked rows',exact:true}).click()
+    assert.equal(await primary(apply),false)
+    const next=bom.getByTestId('bom-next-issue')
+    await next.focus()
+    await next.press('Enter')
+    assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute('data-bom-issue-id')),ids[1])
+    await bom.getByTestId('bom-filter-all').click()
+    const actions=row(0).getByRole('button',{name:'More actions',exact:true})
+    await actions.focus()
+    await actions.press('Enter')
+    const full=page.getByRole('menuitem',{name:'View full source and part number',exact:true})
+    await full.waitFor()
+    await page.waitForFunction(()=>['menu','menuitem'].includes(document.activeElement?.getAttribute('role')))
+    await page.keyboard.press('End')
+    await page.waitForFunction(()=>document.activeElement?.textContent.trim()==='View full source and part number')
+    assert.equal(await full.evaluate(el=>el===document.activeElement),true)
+    await page.keyboard.press('Enter')
+    const dialog=page.getByRole('dialog',{name:'View full source and part number'})
+    await dialog.waitFor()
+    assert.equal(await dialog.getByTestId('bom-full-designator').textContent(),designator)
+    assert.equal(await dialog.getByTestId('bom-full-raw').textContent(),rawCells.join('\t'))
+    assert.equal(await dialog.getByTestId('bom-full-mpn').textContent(),mpn)
+    await dialog.getByTestId('bom-copy-designator').click()
+    await dialog.getByTestId('bom-copy-raw').click()
+    await dialog.getByTestId('bom-copy-mpn').click()
+    assert.deepEqual(await page.evaluate(()=>window.__bomUiProbe.copies),[designator,rawCells.join('\t'),mpn])
+    await page.keyboard.press('Escape')
+    await dialog.waitFor({state:'hidden'})
+    await page.waitForFunction(()=>document.activeElement?.hasAttribute('data-bom-menu-id'))
+    assert.equal(await actions.evaluate(el=>document.activeElement===el),true)
+    cases.push({entry:'selected-scope-keyboard-next-full-designator-source-mpn-return',designator,mpn})
+  })
+  await test.step('low-frequency review and historical-import use real file IO without granting trust',async()=>{
+    await openAction('Export review sheet')
+    await page.waitForFunction(()=>window.__bomUiProbe.exports.length===1)
+    const review=await page.evaluate(async()=>{
+      const {decodeFileFrame}=await import('/src/infrastructure/material-files/frame.ts')
+      const {parseImport}=await import('/src/features/materials/files/parser.ts')
+      const {bytes}=decodeFileFrame(Uint8Array.from(window.__bomUiProbe.exports[0]).buffer)
+      const sheet=await parseImport(bytes,'csv')
+      return sheet.rows.map(row=>({
+        designator:row.cells.find(cell=>cell.name==='Designator')?.display,
+        raw:JSON.parse(row.cells.find(cell=>cell.name==='Source Cells').display).map(cell=>cell.display)
+      }))
+    })
+    assert.deepEqual(review.map(r=>r.designator),[designator,'R2','R3'])
+    assert.deepEqual(review[0].raw,rawCells)
+    await choose('history')
+    await openAction('Import selection results')
+    await bom.getByText(/History only. Readable 1, unsupported 0/).waitFor()
+    const history=await page.evaluate(()=>window.__bomUiProbe.service.workspace.current.rows.filter(r=>r.selection?.trust==='history-only').map(r=>r.selection.fact.entry.partNumber))
+    assert.deepEqual(history,['HISTORY-ONLY-100'])
+    assert.deepEqual(await page.evaluate(()=>window.__bomUiProbe.consumed),['board','history'])
+    cases.push({entry:'actual-review-export-and-history-import-untrusted',review,history})
+  })
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-bom-workflow-journey.json'),JSON.stringify({verdict:'PASS',...browserIdentity(browser),cases,pageErrors:errors},null,2))
+})
+
+
+test('workbench: selection workspace pagination, filtered export and stable row identity', async ({page,browser,baseURL,tauriMock},testInfo)=>{
+  test.setTimeout(180000)
+  page.setDefaultTimeout(40000)
+  const errors=[]
+  page.on('pageerror',error=>errors.push(error.message))
+  await page.setViewportSize({width:1440,height:1000})
+  await tauriMock(()=>{
+    window.__TAURI_EVENT_PLUGIN_INTERNALS__={unregisterListener(){}}
+    window.__workspaceSaved=[]
+    return {invoke:async (cmd,args)=>{
+      if(cmd==='plugin:app|version')return 'browser-bridge'
+      if(cmd==='plugin:event|listen')return 1
+      if(cmd==='catalog_local_hold')return 'fixture-empty'
+      if(cmd==='catalog_local_release')return null
+      if(cmd==='catalog_local_summary')return {protocolVersion:'derate.catalog/1.0',generation:0,snapshotKey:'fixture-empty',projectionBytes:0,mounts:[],history:[],counts:{draft:0,verified:0,tombstone:0}}
+      if(cmd==='material_file_export'){
+        const bytes=ArrayBuffer.isView(args)?Array.from(new Uint8Array(args.buffer,args.byteOffset,args.byteLength)):Array.isArray(args)?args:[]
+        if(!bytes.length)throw Error('expected real PBF1 export frame')
+        window.__workspaceSaved.push(bytes)
+        return true
+      }
+      return null
+    }}
+  })
+  await page.goto(baseURL+'/tools/part-number-routing/workbench.html?route='+encodeURIComponent('/tools/part-number/selector?view=bom'),{waitUntil:'commit'})
+  await page.waitForFunction(()=>window.__wbReady===true)
+  const expected=await page.evaluate(async()=>{
+    const {getMaterialService}=await import('/src/features/materials/application-service.ts')
+    const {businessSelectionOutput}=await import('/src/features/materials/selection-output.ts')
+    const {getCatalogApplication}=await import('/src/features/catalog/index.ts')
+    const {useDesktopSettingsStoreWithOut}=await import('/src/features/settings/desktopSettings.ts')
+    const {defaultManufacturerConfig}=await import('/src/domain/part-number/manufacturer-policy.ts')
+    const s=getMaterialService()
+    await getCatalogApplication().loadFacts(true)
+    useDesktopSettingsStoreWithOut().applyConfig(defaultManufacturerConfig())
+    await s.application.clear()
+    const result=await s.application.runBomBatch(Array.from({length:51},()=> '电阻 1kΩ 0603 ±1% 0.1W').join('\n'),null,[])
+    if(result.summary.completed!==51) throw Error('real Worker BOM did not complete: '+JSON.stringify(result.summary))
+    const sourceRows=[...s.workspace.current.rows]
+    for(const row of sourceRows){
+      if(row.selection)continue
+      const decisions=await s.application.page(row.id,0,8)
+      if(!decisions.length)throw Error('real Worker produced no selectable draft for '+row.id)
+      await s.application.saveDraft(row.id,decisions[0],'synthetic explicit per-row review')
+    }
+    const ids=s.workspace.current.rows.filter(row=>row.selection).map(row=>row.id)
+    return {ids,summary:result.summary,output:businessSelectionOutput(s.workspace.current)}
+  })
+  assert.equal(expected.ids.length,51)
+  assert.equal(expected.output.rows.length,51)
+  await page.getByTestId('selection-drawer-toggle').click()
+  const panel=page.getByTestId('selection-result-panel')
+  const uiRows=panel.locator('.el-table__body-wrapper tbody tr')
+  await uiRows.first().waitFor()
+  assert.equal(await uiRows.count(),50)
+  const scroller=panel.locator('.el-table__body-wrapper .el-scrollbar__wrap')
+  const initialScroll=await scroller.evaluate(el=>{el.scrollTop=96;return el.scrollTop})
+  assert.ok(initialScroll>0)
+  await panel.getByTestId('selection-expand').click()
+  await scroller.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))))
+  assert.equal(await scroller.evaluate(el=>el.scrollTop),initialScroll)
+  await panel.getByTestId('selection-expand').click()
+  assert.equal(await scroller.evaluate(el=>el.scrollTop),initialScroll)
+  await panel.getByTestId('selection-pagination').locator('.btn-next').click()
+  await page.waitForFunction(()=>document.querySelectorAll('[data-testid="selection-result-panel"] .el-table__body-wrapper tbody tr').length===1)
+  const finalText=await uiRows.first().innerText()
+  assert.match(finalText,/51/)
+  await panel.getByTestId('selection-expand').click()
+  assert.equal(await panel.getByTestId('selection-expand').getAttribute('aria-expanded'),'true')
+  assert.equal(await uiRows.first().innerText(),finalText)
+  const filter=panel.getByTestId('selection-filter')
+  await filter.fill('NO-SUCH-SELECTION-ENTRY')
+  await uiRows.first().waitFor({state:'detached'})
+  const exported={}
+  for(const format of ['csv','xlsx']){
+    const beforeSave=await page.evaluate(()=>window.__workspaceSaved.length)
+    await panel.getByTestId('export-button').click()
+    await page.locator('.el-dropdown-menu__item:visible').filter({hasText:format.toUpperCase()}).first().click()
+    await page.waitForFunction(n=>window.__workspaceSaved.length===n+1,beforeSave)
+    exported[format]=await page.evaluate(async format=>{
+      const {decodeFileFrame}=await import('/src/infrastructure/material-files/frame.ts')
+      const {parseImport}=await import('/src/features/materials/files/parser.ts')
+      const {metadata,bytes}=decodeFileFrame(Uint8Array.from(window.__workspaceSaved.at(-1)).buffer)
+      const sheet=await parseImport(bytes,format,{headerRow:1})
+      return {name:metadata.name,bytes:bytes.byteLength,header:sheet.header,rows:sheet.rows.map(row=>row.cells.map(cell=>cell.display))}
+    },format)
+    assert.equal(exported[format].name,'选型清单.'+format)
+    assert.equal(exported[format].rows.length,51,JSON.stringify({format,bytes:exported[format].bytes,header:exported[format].header,rows:exported[format].rows.length}))
+    assert.deepEqual(exported[format].header,expected.output.headers)
+    assert.deepEqual(exported[format].rows,expected.output.rows)
+  }
+  await filter.fill('')
+  await uiRows.first().waitFor()
+  assert.equal(await uiRows.count(),50)
+  await panel.getByTestId('selection-pagination').locator('.btn-next').click()
+  await page.waitForFunction(()=>document.querySelectorAll('[data-testid="selection-result-panel"] .el-table__body-wrapper tbody tr').length===1)
+  await uiRows.first().getByRole('button',{name:'移除',exact:true}).click()
+  await page.waitForFunction(()=>document.querySelectorAll('[data-testid="selection-result-panel"] .el-table__body-wrapper tbody tr').length===50)
+  const remaining=await page.evaluate(async()=>{const {getMaterialService}=await import('/src/features/materials/application-service.ts');return getMaterialService().workspace.current.rows.filter(row=>row.selection).map(row=>row.id)})
+  assert.deepEqual(remaining,expected.ids.slice(0,50))
+  await panel.getByTestId('selection-expand').click()
+  await page.getByRole('dialog',{name:'选型结果',exact:true}).locator('.el-drawer__close-btn').click()
+  await page.evaluate(async()=>{const {getMaterialService}=await import('/src/features/materials/application-service.ts');await getMaterialService().application.clear()})
+  assert.deepEqual(errors,[])
+  fs.writeFileSync(path.join(receiptDirectory(testInfo),'browser-workbench-selection-workspace-receipt.json'),JSON.stringify({verdict:'PASS',...browserIdentity(browser),cases:[{entry:'selection-workspace-51-rows-expand-filter-export-all-delete-last-page',initialScroll,rows:51,exported:Object.fromEntries(Object.entries(exported).map(([format,value])=>[format,{bytes:value.bytes,rows:value.rows.length}])),remaining:remaining.length}]},null,2))
 })

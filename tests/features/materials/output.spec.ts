@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { businessSelectionOutput } from '@/features/materials/selection-output'
+import {
+  businessSelectionOutput,
+  selectionSourceField,
+  selectionSourceRaw
+} from '@/features/materials/selection-output'
 import { parsedBusinessFact } from '@/features/materials/part-number/candidate-sources'
 import {
   emptyWorkbenchSnapshot,
@@ -51,7 +55,7 @@ function workspaceWithParsedSelection(hasSourceRow = true) {
         selection: {
           userSelection: 'selected',
           trust: 'unverified',
-          manual: false,
+          manual: true,
           fact: parsedBusinessFact(parsed.matches[0]),
           reason: '等待用户确认',
           recommended: false
@@ -85,7 +89,7 @@ describe('V2 workspace export projection', () => {
         '1',
         '电阻',
         pn,
-        '厂商=GaintOhm (鼎声);系列=GR 厚膜电阻;封装=0603 (1.6×0.8mm);功率=1/10W;精度=±1%;阻值=10 kΩ;包装=卷装(T/R);特性=标准品;TCR=00',
+        '0603 10kΩ ±1% 1/10W',
         '原始中文描述 10kΩ ±1%',
         '',
         'GaintOhm (鼎声)',
@@ -201,7 +205,7 @@ describe('V2 workspace export projection', () => {
           selection: {
             userSelection: 'selected',
             trust: 'unverified',
-            manual: false,
+            manual: true,
             fact: decision.fact,
             reason: '等待用户确认',
             comparison: {
@@ -348,4 +352,152 @@ it('exports zero and invalid catalog DCR diagnostics in existing remarks without
     const original = businessSelectionOutput(base).rows[0][matrix.headers.indexOf('备注')]; expect(remark).toBe(warning ? original + '；' + warning : original)
     expect(JSON.stringify(document)).toBe(before)
   }
+})
+
+it('selection page projection preserves complete output, stable ordinals and duplicate PN source identity', () => {
+  const base = workspaceWithParsedSelection()
+  const first = base.rows[0]
+  const rows = Array.from({length: 101}, (_, i) => ({
+    ...first, id: 'selection-' + i,
+    source: { ...first.source, rowNumber: i + 2, originalRaw: ' R' + i + ' "0007"\nΩ ' }
+  }))
+  const doc = { ...base, rows }
+  const complete = businessSelectionOutput(doc)
+  const page = businessSelectionOutput(doc, new Set(['selection-50', 'selection-100']))
+  expect(complete.rows).toHaveLength(101)
+  expect(page.headers).toEqual(complete.headers)
+  expect(page.rows).toEqual([complete.rows[50], complete.rows[100]])
+  expect(page.rows.map(row => row[0])).toEqual(['51','101'])
+  expect(page.rows.map(row => row[page.headers.indexOf('来源行号')])).toEqual(['52','102'])
+  expect(page.rows.map(row => row[page.headers.indexOf('数量')])).toEqual(['007','007'])
+  expect(page.rows.map(row => row[page.headers.indexOf('原始描述')])).toEqual([' R50 "0007"\nΩ ', ' R100 "0007"\nΩ '])
+  expect(businessSelectionOutput(doc)).toEqual(complete)
+})
+
+it('retains explicitly mapped nonstandard BOM headers instead of guessing a role from their text', () => {
+  const base = workspaceWithParsedSelection()
+  const row = { ...base.rows[0], source: { ...base.rows[0].source,
+    columnRoles: {0:'quantity', 1:'referenceDesignator'},
+    cells: [
+      {column:0,name:'A',rawValue:'0007',display:'0007',empty:false},
+      {column:1,name:'B',rawValue:'R101',display:'R101',empty:false}
+    ]
+  }}
+  expect(selectionSourceField(row,'referenceDesignator')).toBe('R101')
+  const output = businessSelectionOutput({...base,rows:[row]})
+  expect(output.rows[0][output.headers.indexOf('数量')]).toBe('0007')
+})
+
+it('preserves structured CSV/XLSX source cells in raw export when Description column is absent and never exports UI empty placeholder', () => {
+  const base = workspaceWithParsedSelection()
+  const baseRow = base.rows[0]
+  const noDescriptionRow = {
+    ...baseRow,
+    source: {
+      rowNumber: 2,
+      input: {
+        kind: 'bom',
+        input: {
+          context: 'STRUCTURED_BOM_FIELDS',
+          fields: [
+            { name: 'referenceDesignator', value: 'R1' },
+            { name: 'value', value: '10kΩ' },
+            { name: 'package', value: '0603' }
+          ]
+        }
+      },
+      cells: [
+        { column: 0, name: 'Reference', rawValue: 'R1', display: 'R1', empty: false },
+        { column: 1, name: 'Qty', rawValue: '2', display: '2', empty: false },
+        { column: 2, name: 'Value', rawValue: '10kΩ', display: '10kΩ', empty: false },
+        { column: 3, name: 'Footprint', rawValue: '0603', display: '0603', empty: false }
+      ]
+    },
+    selection: {
+      ...baseRow.selection!,
+      fact: {
+        ...baseRow.selection!.fact,
+        source: 'manual-unverified' as const,
+        entry: {
+          ...baseRow.selection!.fact.entry,
+          partNumber: 'CUSTOM-UNPARSED-001',
+          description: '',
+          specs: {}
+        },
+        evidence: {
+          kind: 'manual-input',
+          original: {
+            kind: 'manual',
+            partNumber: 'CUSTOM-UNPARSED-001',
+            manufacturer: baseRow.selection!.fact.entry.manufacturer,
+            category: baseRow.selection!.fact.entry.category
+          },
+          skuVerified: false
+        }
+      }
+    }
+  }
+  expect(selectionSourceRaw(noDescriptionRow)).toBe('R1\t2\t10kΩ\t0603')
+  const output = businessSelectionOutput({ ...base, rows: [noDescriptionRow] })
+  expect(output.rows[0][output.headers.indexOf('原始描述')]).toBe('R1\t2\t10kΩ\t0603')
+  const desc = output.rows[0][output.headers.indexOf('料号描述')]
+  expect(desc).toBe('')
+  expect(desc).not.toContain('暂无描述')
+  expect(desc).not.toContain('No description')
+})
+
+it('excludes automatic unverified BOM drafts from selection output while keeping manual, verified, and history selections', () => {
+  const base = workspaceWithParsedSelection()
+  const baseRow = base.rows[0]
+  const autoDraftRow = {
+    ...baseRow,
+    id: 'bom-auto-draft',
+    entry: 'bom' as const,
+    selection: {
+      ...baseRow.selection!,
+      trust: 'unverified' as const,
+      manual: false,
+      fact: {
+        ...baseRow.selection!.fact,
+        source: 'rule-generated' as const,
+        entry: { ...baseRow.selection!.fact.entry, partNumber: 'AUTO-UNVERIFIED-PN' }
+      }
+    }
+  }
+  const manualDraftRow = {
+    ...baseRow,
+    id: 'bom-manual-draft',
+    entry: 'bom' as const,
+    selection: {
+      ...baseRow.selection!,
+      trust: 'unverified' as const,
+      manual: true,
+      fact: {
+        ...baseRow.selection!.fact,
+        source: 'rule-generated' as const,
+        entry: { ...baseRow.selection!.fact.entry, partNumber: 'MANUAL-ADOPTED-PN' }
+      }
+    }
+  }
+  const historyRow = {
+    ...baseRow,
+    id: 'history-import',
+    entry: 'import' as const,
+    selection: {
+      ...baseRow.selection!,
+      trust: 'history-only' as const,
+      manual: false,
+      fact: {
+        ...baseRow.selection!.fact,
+        source: 'history-only' as const,
+        entry: { ...baseRow.selection!.fact.entry, partNumber: 'HISTORY-PN' }
+      }
+    }
+  }
+  const output = businessSelectionOutput({
+    ...base,
+    rows: [autoDraftRow, manualDraftRow, historyRow]
+  })
+  const pns = output.rows.map((row) => row[output.headers.indexOf('料号')])
+  expect(pns).toEqual(['MANUAL-ADOPTED-PN', 'HISTORY-PN'])
 })

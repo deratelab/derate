@@ -8,6 +8,7 @@
  * - 真实保留候选的来源与三态信任（`catalog-verified` / `unverified` / `history-only`），绝不将草稿或规则候选伪装为原厂核验。
  */
 import { shallowRef, type ShallowRef } from 'vue'
+import { isNavigationFailure } from 'vue-router'
 import type { BusinessDecision } from '@/features/materials/part-number/candidate-evaluation'
 import { getCatalogApplication, hasNativeCatalog } from '@/features/catalog'
 import { hydrateCurrentCatalogFact } from '@/features/catalog/read'
@@ -199,6 +200,49 @@ let registeredNavigator: LinkageNavigator | null = null
 const activeSessionRef: ShallowRef<CalculatorLinkageSession | null> = shallowRef(null)
 const pendingReturnRef: ShallowRef<SelectionReturnPayload | null> = shallowRef(null)
 const calculatorSnapshots = new Map<string, CalculatorContextSnapshot>()
+// While the router is settling, the target may mount and consume the payload.
+// Keep ownership of precisely this attempt so a failed older navigation cannot
+// clear or revive a newer handoff.
+let returnAttempt: {
+  session: CalculatorLinkageSession
+  payload: SelectionReturnPayload | null
+} | null = null
+
+async function navigateOrFail(
+  navigator: LinkageNavigator | null,
+  to: Parameters<LinkageNavigator>[0]
+): Promise<void> {
+  const result = await navigator?.(to)
+  if (result instanceof Error && isNavigationFailure(result)) throw result
+}
+
+function abandonReturn(): void {
+  returnAttempt = null
+  pendingReturnRef.value = null
+}
+
+async function navigateBack(
+  session: CalculatorLinkageSession,
+  payload: SelectionReturnPayload | null,
+  navigator: LinkageNavigator | null
+): Promise<void> {
+  const attempt = { session, payload }
+  returnAttempt = attempt
+  pendingReturnRef.value = payload
+  activeSessionRef.value = null
+  try {
+    await navigateOrFail(navigator, session.calculatorRoute)
+  } catch (reason) {
+    if (returnAttempt === attempt) {
+      abandonReturn()
+      // No route transition or newer handoff superseded this one. Preserve its
+      // consumed status and snapshot, so the user can explicitly retry.
+      activeSessionRef.value = session
+    }
+    throw reason
+  }
+  if (!payload && returnAttempt === attempt) returnAttempt = null
+}
 
 function snapshotStorageKey(calculatorId: CalculatorId, context?: LinkageSourceContext): string {
   const topology = context?.topology ?? ''
@@ -299,7 +343,7 @@ export async function startCalculatorToSelectionLinkage(
     ...(options.sourceSubmode !== undefined ? { sourceSubmode: options.sourceSubmode } : {})
   }
   saveCalculatorSnapshot(snapshotWithContext)
-  pendingReturnRef.value = null
+  abandonReturn()
   // Retain only presentation descriptors over immutable handoff values, not the options
   // object (which also owns the navigation callback and source context snapshot).
   const { calculatorName, slotLabel, summaryNote, advisoryNote } = options
@@ -328,12 +372,19 @@ export async function startCalculatorToSelectionLinkage(
     consumed: false
   }
   activeSessionRef.value = session
-  const navigate = options.navigator ?? registeredNavigator
-  if (navigate) {
-    await navigate({
+  try {
+    await navigateOrFail(options.navigator ?? registeredNavigator, {
       path: '/tools/part-number/selector',
       query: { view: options.category }
     })
+  } catch (reason) {
+    const key = snapshotStorageKey(snapshotWithContext.calculatorId, {
+      topology: snapshotWithContext.sourceTopology,
+      submode: snapshotWithContext.sourceSubmode
+    })
+    if (calculatorSnapshots.get(key) === snapshotWithContext) calculatorSnapshots.delete(key)
+    if (activeSessionRef.value === session) activeSessionRef.value = null
+    throw reason
   }
   return session
 }
@@ -352,26 +403,36 @@ export async function returnToCalculatorWithoutApply(
 ): Promise<boolean> {
   const session = activeSessionRef.value
   if (!session) return false
-  const route = session.calculatorRoute
-  activeSessionRef.value = null
-  const navigate = navigator ?? registeredNavigator
-  if (navigate) await navigate(route)
-  return true
+  try {
+    await navigateBack(session, null, navigator ?? registeredNavigator)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** 关闭联动条并清理关联内存状态 */
 export function clearCalculatorLinkage(clearSnapshots = false): void {
   activeSessionRef.value = null
-  pendingReturnRef.value = null
+  abandonReturn()
   if (clearSnapshots) calculatorSnapshots.clear()
 }
 
 /** 路由离开物料选型与设置时自动清理未完成的联动横幅，防止常态页面残留联动按钮 */
-export function syncLinkageWithRoute(path: string): void {
-  const session = activeSessionRef.value
-  if (!session) return
-  if (path === '/tools/part-number/selector' || path === '/tools/settings') return
-  activeSessionRef.value = null
+export function syncLinkageWithRoute(path: string, submode?: LinkageSubmode): void {
+  // The shell supplies the same resolved mode as the converter page. A
+  // redirected or superseded return cannot linger until an independent visit.
+  if (returnAttempt) {
+    const session = returnAttempt.session
+    const targetPath = session.calculatorRoute.split('?', 1)[0]
+    if (
+      path !== targetPath ||
+      (session.sourceSubmode !== undefined && session.sourceSubmode !== submode)
+    )
+      abandonReturn()
+  }
+  if (path !== '/tools/part-number/selector' && path !== '/tools/settings')
+    activeSessionRef.value = null
 }
 
 function customCurrent(text: string): number {
@@ -750,11 +811,7 @@ export async function commitCandidateBackToCalculator(
     patch,
     binding
   }
-  pendingReturnRef.value = payload
-  const route = session.calculatorRoute
-  activeSessionRef.value = null
-  const navigate = navigator ?? registeredNavigator
-  if (navigate) await navigate(route)
+  await navigateBack(session, payload, navigator ?? registeredNavigator)
   return payload
 }
 
@@ -766,6 +823,6 @@ export function consumeSelectionReturn(
   const payload = pendingReturnRef.value
   if (!payload || payload.calculatorId !== calculatorId) return null
   if (!matchesSourceContext(payload, context)) return null
-  pendingReturnRef.value = null
+  abandonReturn()
   return payload
 }

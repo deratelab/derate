@@ -25,14 +25,21 @@ import type { BusinessDecision } from '@/features/materials/part-number/candidat
 import type { BusinessParseMatch } from '@/domain/part-number/rule-core'
 import {
   canonicalManufacturerName,
+  shiftDecimal,
   inductorDcrWarning,
   type SpecScoreItem
 } from '@/domain/part-number'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
+import { parsePower } from '@/shared/units'
 import {
-  buildEntrySummary,
+  partDescription,
+  buildPartSummary,
+  formatPowerSummary,
+  formatResistanceSummary,
+  formatReactiveSummary,
   buildResistorParseDescription,
-  missingResistorParseFields
+  missingResistorParseFields,
+  isDerivedResistorPowerFact
 } from '@/features/materials/part-number/part-summary'
 export type { CandidateGroupKey } from '@/features/materials/candidate-display'
 
@@ -52,22 +59,26 @@ export function candidateIdentity(row: BusinessCandidateRow): string {
 }
 
 export function entrySummaryFor(decision: BusinessDecision): string {
-  return buildEntrySummary(decision.fact.entry)
+  return partDescription(decision.fact.entry, decision.fact.source)
 }
 
 /** 来源只按 fact.source 映射，不从 PN/厂家/分数推断。 */
-export function sourceLabelOf(decision: BusinessDecision): string {
+export function sourceLabelOf(decision: BusinessDecision, compact = false): string {
   switch (decision.fact.source) {
     case 'catalog-local':
       return mayAuthorizeLocalCatalog(decision.fact)
         ? t('materials.source-verified-catalog')
-        : t('materials.source-local-catalog')
+        : compact
+          ? t('materials.source-local-catalog-compact')
+          : t('materials.source-local-catalog')
     case 'rule-parsed':
       return t('materials.source-rule-parsed')
     case 'rule-generated':
       return decision.fact.evidence.kind === 'rule-parsed'
         ? t('materials.source-rule-parsed')
-        : t('materials.local-rule-generated')
+        : compact
+          ? t('materials.rule-generated')
+          : t('materials.local-rule-generated')
     case 'manual-unverified':
       return t('materials.source-manual-record')
     case 'bundled-unverified':
@@ -191,28 +202,104 @@ function statusTextOf(status: 'met' | 'unmet' | 'unknown'): string {
   return t('materials.unknown')
 }
 
-function actualOf(item: SpecScoreItem): string {
-  if (item.field === 'tolerance' && item.actual && item.actual !== 'unknown')
-    return `±${item.actual.replace(/^±/, '')}`
-  return item.actual
+export function engineeringDisplayValue(
+  category: BusinessDecision['fact']['entry']['category'],
+  field: string,
+  raw: string
+): string {
+  // Only known dimension labels permit bare SI values; never infer units from description text.
+  const dimension =
+    field === 'value'
+      ? category === 'resistor'
+        ? 'Ω'
+        : category === 'mlcc'
+          ? 'F'
+          : category === 'inductor'
+            ? 'H'
+            : ''
+      : ['resistance', 'resistanceOhm', 'dcr', 'dcrOhm'].includes(field)
+        ? 'Ω'
+        : ['capacitance', 'capacitanceF'].includes(field)
+          ? 'F'
+          : ['inductance', 'inductanceH'].includes(field)
+            ? 'H'
+            : ''
+  if (!dimension) return raw
+  const match = /^(-?\d+(?:\.\d+)?)(?:[eE]([+-]?\d+))?\s*([ΩFH])?$/.exec(raw.trim())
+  if (match && (!match[3] || match[3] === dimension)) {
+    const exponent = Number(match[2] ?? 0)
+    if (!Number.isSafeInteger(exponent) || Math.abs(exponent) > 100 || match[1].length > 256)
+      return raw
+    const decimal = shiftDecimal(match[1], exponent)
+    return dimension === 'Ω'
+      ? formatResistanceSummary(decimal + dimension)
+      : formatReactiveSummary(decimal + dimension)
+  }
+  return dimension === 'Ω' ? formatResistanceSummary(raw) : formatReactiveSummary(raw)
 }
 
-function shortComparison(item: SpecScoreItem): string {
+function isEqualSpecItem(item: SpecScoreItem): boolean {
+  if (item.relation === 'equal') return true
+  if (item.relation || item.status !== 'met') return false
+  if (item.actual === item.required) return true
+  if (item.field === 'tolerance') {
+    return item.actual.replace(/^±/, '') === item.required.replace(/^±/, '')
+  }
+  if (item.field === 'power') {
+    const req = parsePower(item.required)
+    const act = parsePower(item.actual)
+    return req > 0 && act > 0 && Math.abs(req - act) <= 1e-9
+  }
+  if (item.field === 'current' && (item.actual === '满足' || item.actual === 'met')) {
+    return true
+  }
+  return false
+}
+
+function formatCapabilityValue(
+  category: BusinessDecision['fact']['entry']['category'],
+  field: string,
+  value: string
+): string {
+  if (!value) return value
+  if (value === 'unknown') return t('materials.unknown')
+  return engineeringDisplayValue(category, field, value)
+}
+
+function actualOf(
+  item: SpecScoreItem,
+  category?: BusinessDecision['fact']['entry']['category']
+): string {
+  if (item.field === 'tolerance' && item.actual && item.actual !== 'unknown')
+    return `±${item.actual.replace(/^±/, '')}`
+  if (item.status === 'met' && (item.actual === '满足' || item.actual === 'met'))
+    return t('materials.met')
+  return category ? engineeringDisplayValue(category, item.field, item.actual) : item.actual
+}
+
+function shortComparison(
+  item: SpecScoreItem,
+  category?: BusinessDecision['fact']['entry']['category']
+): string {
   const label = fieldLabelOf(item.field)
-  const actual = actualOf(item) || t('materials.unknown')
+  const actual = actualOf(item, category) || t('materials.unknown')
   switch (item.relation) {
     case 'equal':
       return t('materials.exact-match', { label: String(label) })
     case 'satisfied-different':
       return t('materials.satisfied-with-difference-req-actual', {
         label: String(label),
-        required: String(item.required),
-        value: String(actualOf(item))
+        required: String(
+          category ? engineeringDisplayValue(category, item.field, item.required) : item.required
+        ),
+        value: String(actualOf(item, category))
       })
     case 'not-satisfied':
       return t('materials.unmet-req-actual', {
         label: String(label),
-        required: String(item.required),
+        required: String(
+          category ? engineeringDisplayValue(category, item.field, item.required) : item.required
+        ),
         actual: String(actual)
       })
     case 'unknown':
@@ -223,14 +310,18 @@ function shortComparison(item: SpecScoreItem): string {
       if (item.status === 'unmet')
         return t('materials.unmet-req-actual', {
           label: String(label),
-          required: String(item.required),
+          required: String(
+            category ? engineeringDisplayValue(category, item.field, item.required) : item.required
+          ),
           actual: String(actual)
         })
-      if (item.actual && item.required && item.actual !== item.required)
+      if (!isEqualSpecItem(item) && item.actual && item.required && item.actual !== item.required)
         return t('materials.met-req-actual', {
           label: String(label),
-          required: String(item.required),
-          value: String(actualOf(item))
+          required: String(
+            category ? engineeringDisplayValue(category, item.field, item.required) : item.required
+          ),
+          value: String(actualOf(item, category))
         })
       return t('materials.met-business-candidate-display', { label: String(label) })
   }
@@ -269,34 +360,41 @@ export function candidateDcrWarningText(decision: BusinessDecision): string {
   )
 }
 
-export function candidateRelationRows(decision: BusinessDecision) {
+export function candidateRelationRows(decision: BusinessDecision, differencesOnly = false) {
+  const category = decision.fact.entry.category
+  const rank = (item: SpecScoreItem) =>
+    item.relation === 'not-satisfied' || item.status === 'unmet'
+      ? 0
+      : item.relation === 'unknown' || item.status === 'unknown'
+        ? 1
+        : isEqualSpecItem(item)
+          ? 3
+          : 2
   return (decision.comparison.specMatch?.breakdown ?? [])
     .filter(isExplicitRequirement)
+    .filter((item) => !differencesOnly || rank(item) !== 3)
+    .sort((a, b) => rank(a) - rank(b))
     .map((item) => ({
       field: fieldLabelOf(item.field),
-      required: item.required || missingText(),
-      actual: actualOf(item) || missingText(),
-      text: shortComparison(item),
-      tone:
-        item.relation === 'not-satisfied' || item.status === 'unmet'
-          ? 'danger'
-          : item.relation === 'unknown' || item.status === 'unknown'
-            ? 'warning'
-            : 'normal'
+      required: engineeringDisplayValue(category, item.field, item.required) || missingText(),
+      actual: actualOf(item, category) || missingText(),
+      text: shortComparison(item, category),
+      tone: rank(item) === 0 ? 'danger' : rank(item) === 1 ? 'warning' : 'normal'
     }))
 }
 
 export function specMatchTooltipText(decision: BusinessDecision): string {
+  const category = decision.fact.entry.category
   const fields = (decision.comparison.specMatch?.breakdown ?? []).filter(isExplicitRequirement)
   const parts = fields.length
-    ? fields.map(shortComparison)
+    ? fields.map((item) => shortComparison(item, category))
     : [t('materials.field-comparison-evidence-not-provided')]
   for (const reason of decision.comparison.capabilityReasons) {
     parts.push(
       t('materials.required-business-candidate-display', {
         value: String(fieldLabelOf(reason.field)),
-        actual: String(reason.actual),
-        required: String(reason.required)
+        actual: String(formatCapabilityValue(category, reason.field, reason.actual)),
+        required: String(formatCapabilityValue(category, reason.field, reason.required))
       })
     )
   }
@@ -363,12 +461,13 @@ export function specMatchCoverageText(decision: BusinessDecision): string {
 export function referenceSummaryOf(decision: BusinessDecision): string {
   const reasons = decision.comparison.capabilityReasons
   if (reasons.length === 0) return ''
+  const category = decision.fact.entry.category
   const first = reasons[0]
   const field = fieldLabelOf(first.field)
   const head = t('materials.actual-required', {
     field: String(field),
-    actual: String(first.actual),
-    required: String(first.required)
+    actual: String(formatCapabilityValue(category, first.field, first.actual)),
+    required: String(formatCapabilityValue(category, first.field, first.required))
   })
   return reasons.length > 1
     ? t('materials.reference-more', { head: String(head), additional: String(reasons.length - 1) })
@@ -458,6 +557,7 @@ export interface CandidateDetailsView {
   category: string
   series: string
   summary: string
+  powerReferenceNote: string
   recommended: string
   isRecommended: boolean
   compatible: boolean
@@ -486,6 +586,76 @@ export interface CandidateDetailsView {
     actual: string
   }>
   specMatchModel: string
+}
+
+const RAW_SPEC_CANONICAL_PAIR: Readonly<Record<string, string>> = {
+  resistanceOhm: 'resistance',
+  capacitanceF: 'capacitance',
+  inductanceH: 'inductance',
+  tolerancePercent: 'tolerance',
+  ratedPowerW: 'power',
+  ratedVoltageV: 'voltage',
+  dcrOhm: 'dcr',
+  ratedCurrentA: 'ratedCurrent',
+  saturationCurrentA: 'saturationCurrent',
+  rmsCurrentA: 'rmsCurrent'
+}
+
+function specRowLabel(name: string, derivedResistorPower: boolean): string {
+  switch (name) {
+    case 'size':
+      return t('materials.package')
+    case 'resistance':
+    case 'resistanceOhm':
+      return t('materials.resistance')
+    case 'capacitance':
+    case 'capacitanceF':
+      return t('materials.capacitance')
+    case 'inductance':
+    case 'inductanceH':
+      return t('materials.inductance')
+    case 'tolerance':
+    case 'tolerancePercent':
+      return t('materials.tolerance')
+    case 'power':
+    case 'ratedPowerW':
+      return derivedResistorPower ? t('materials.power-package-ref-label') : t('materials.power')
+    case 'voltage':
+    case 'ratedVoltageV':
+      return t('materials.rated-voltage')
+    case 'dielectric':
+      return t('materials.dielectric')
+    case 'dcr':
+    case 'dcrOhm':
+      return 'DCR'
+    case 'ratedCurrent':
+    case 'ratedCurrentA':
+      return t('materials.rated-current')
+    case 'saturationCurrent':
+    case 'saturationCurrentA':
+      return t('materials.saturation-current')
+    case 'rmsCurrent':
+    case 'rmsCurrentA':
+      return t('materials.rms-current')
+    case 'tcr':
+    case 'tcrPpmPerC':
+      return t('materials.tcr')
+    default:
+      return name
+  }
+}
+
+function formatSpecRowValue(
+  category: BusinessDecision['fact']['entry']['category'],
+  name: string,
+  value: string
+): string {
+  if (name === 'power' || name === 'ratedPowerW') {
+    const withUnit =
+      name === 'ratedPowerW' && !/W$/i.test(value.trim()) ? `${value.trim()}W` : value
+    return formatPowerSummary(withUnit)
+  }
+  return engineeringDisplayValue(category, name, value)
 }
 
 function voltageRows(decision: BusinessDecision): { name: string; value: string }[] {
@@ -526,12 +696,40 @@ export function candidateDetailsView(
   const match = decision.comparison.specMatch
   const fixed = match?.basis === 'resistor-fixed-90-v1' || match?.basis === 'mlcc-fixed-100-v1'
   const missing = missingText()
+  const summaryText = entrySummaryFor(decision)
+  const derivedResistorPower = isDerivedResistorPowerFact(decision.fact)
+  const powerReferenceNote =
+    derivedResistorPower && entry.specs?.power
+      ? t('materials.power-package-reference-note', {
+          power: formatPowerSummary(entry.specs.power)
+        })
+      : ''
+  const rawSpecs = entry.specs ?? {}
+  const formattedSpecs = Object.entries(rawSpecs)
+    .filter(([name]) => {
+      const canonical = RAW_SPEC_CANONICAL_PAIR[name]
+      return !canonical || rawSpecs[canonical] === undefined
+    })
+    .map(([name, value]) => ({
+      name: specRowLabel(name, derivedResistorPower),
+      value: formatSpecRowValue(entry.category, name, value)
+    }))
+  const isRuleSource =
+    decision.fact.source === 'rule-generated' || decision.fact.source === 'rule-parsed'
+  const rawOriginalDescription = isRuleSource ? '' : (entry.description ?? '').trim()
+  const originalDescription =
+    rawOriginalDescription &&
+    rawOriginalDescription !== '?' &&
+    rawOriginalDescription !== summaryText
+      ? rawOriginalDescription
+      : ''
   return {
     partNumber: entry.partNumber || missing,
     manufacturer: canonicalManufacturerName(entry.manufacturer, entry.category) || missing,
     category: categoryText(entry.category) || missing,
     series: entry.series || missing,
-    summary: entrySummaryFor(decision) || missing,
+    summary: summaryText || t('materials.description-unavailable'),
+    powerReferenceNote,
     isRecommended:
       recommendationState(decision, recommendation?.allowed !== false) === 'recommended',
     compatible: decision.compatible,
@@ -545,15 +743,26 @@ export function candidateDetailsView(
     source: sourceLabelOf(decision),
     evidence: candidateEvidenceOf(decision),
     disposition: decision.compatible ? t('materials.compatible') : t('materials.reference'),
-    matchedItems: decision.comparison.matchedItems,
+    matchedItems: decision.comparison.matchedItems.map((text) => {
+      const [label, value] = text.split(':', 2)
+      const field = (
+        { 阻值: 'resistance', 容值: 'capacitance', 感值: 'inductance', DCR: 'dcr' } as Record<
+          string,
+          string
+        >
+      )[label]
+      return field && value !== undefined
+        ? label + ':' + engineeringDisplayValue(entry.category, field, value)
+        : text
+    }),
     referenceReasons: decision.comparison.capabilityReasons.map((reason) => ({
-      field: reason.field,
-      actual: reason.actual,
-      required: reason.required,
-      text: reason.text
+      field: fieldLabelOf(reason.field),
+      actual: formatCapabilityValue(entry.category, reason.field, reason.actual),
+      required: formatCapabilityValue(entry.category, reason.field, reason.required),
+      text: ''
     })),
-    specs: Object.entries(entry.specs ?? {}).map(([name, value]) => ({ name, value })),
-    description: entry.description || missing,
+    specs: formattedSpecs,
+    description: originalDescription,
     voltageReference: voltageRows(decision),
     specMatchScore: specMatchScoreText(decision),
     specMatchScoreLabel: fixed ? t('materials.combined-score-c') : t('materials.base-spec-match'),
@@ -576,8 +785,8 @@ export function candidateDetailsView(
         item.requested === false
           ? t('materials.unspecified-business-candidate-display')
           : statusTextOf(item.status),
-      required: item.required,
-      actual: item.actual
+      required: engineeringDisplayValue(entry.category, item.field, item.required),
+      actual: actualOf(item, entry.category)
     })),
     specMatchModel: mayAuthorizeLocalCatalog(decision.fact)
       ? t('materials.score-compares-modeled-base-fields-only-catalog-inclusion-does-not')
@@ -593,6 +802,7 @@ export function isDefaultChecked(row: BusinessCandidateRow): boolean {
 
 export interface ParsedIdentityView {
   resistorDescription?: { text: string; missing: string[] }
+  summary?: string
   partNumber: string
   manufacturer: string
   category: string
@@ -614,6 +824,7 @@ export function parsedIdentityFromMatch(
             missing: missingResistorParseFields(parsed)
           }
         : undefined,
+    summary: match.category === 'resistor' ? undefined : buildPartSummary(parsed, 'display'),
     partNumber: match.partNumber,
     manufacturer: canonicalManufacturerName(match.manufacturer, match.category),
     category: categoryText(match.category),
@@ -633,6 +844,7 @@ export function parsedIdentityFromMatch(
 export function parsedIdentityFromDecision(decision: BusinessDecision): ParsedIdentityView {
   const entry = decision.fact.entry
   return {
+    summary: entrySummaryFor(decision),
     partNumber: entry.partNumber,
     manufacturer: canonicalManufacturerName(entry.manufacturer, entry.category),
     category: categoryText(entry.category),

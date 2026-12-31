@@ -23,13 +23,24 @@ export function publicationSummary({
 export function pendingReason({ reason, field }: BomRowReason): string {
   const label = field === 'power' ? t('materials.rated-power') : field && fieldLabelOf(field)
   switch (reason) {
+    case 'quantity-reference-conflict':
+      return t('materials.bom-review-quantity-conflict')
+    case 'quantity-format-unresolved':
+      return t('materials.bom-review-quantity-format')
+    case 'reference-designator-duplicate':
+      return t('materials.bom-review-designator-duplicate')
+    case 'reference-designator-unresolved':
+      return t('materials.bom-review-designator-format')
+    case 'comment-role-ambiguous':
+      return t('materials.bom-review-comment-role')
+    case 'core-required':
+      return t('materials.diagnostic-missing-core')
     case 'source-review-required':
     case 'manufacturer-value-review-required':
       return t('materials.source-identity-review')
     case 'footprint-unresolved':
       return t('materials.footprint-review')
     case 'placement-state-ambiguous':
-    case 'placement-state-conflict':
       return t('materials.placement-review')
     case 'ambiguous-core':
       return t('materials.confirm-the-resistance-unit-before-selecting')

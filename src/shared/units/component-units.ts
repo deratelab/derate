@@ -124,13 +124,9 @@ export function parseInductance(text: string): number {
   if (!text) return 0
   const m = text.match(/(\d+\.?\d*)\s*([μµu]H|mH|nH|H)/i)
   if (!m) return 0
-  const value = parseFloat(m[1])
-  // 统一 μ（U+03BC）与 µ（U+00B5）为 μ 再比较（同 parseCapacitance 的处理）
   const unit = m[2].toLowerCase().replace('µ', 'μ')
-  if (unit === 'mh') return value * 1e-3
-  if (unit === 'μh' || unit === 'uh') return value * 1e-6
-  if (unit === 'nh') return value * 1e-9
-  return value
+  const exponent = unit === 'mh' ? -3 : unit === 'μh' || unit === 'uh' ? -6 : unit === 'nh' ? -9 : 0
+  return Number(`${m[1]}e${exponent}`)
 }
 
 /** 解析 DCR 文本为 Ω（支持 mΩ/Ω，兼容「DCR：」前缀） */
@@ -228,21 +224,33 @@ export function formatCapacitance(farads: number): string {
   return `${trimNum(farads * 1e12)}pF`
 }
 
-/** 解析耐压文本为 V（支持 "50V"/"6.3V"/"1kV"/"100VDC"） */
+function voltageInVolts(digits: string, unit: string): number {
+  const value = parseFloat(digits)
+  return unit.toLowerCase() === 'kv' ? value * 1000 : value
+}
+
+/** 解析描述中的耐压文本为 V；保留既有首个匹配与自由文本语法。 */
 export function parseVoltage(text: string): number {
   if (!text) return 0
   const m = text.match(/(\d+(?:\.\d+)?)\s*(k?V)/i)
+  return m ? voltageInVolts(m[1], m[2]) : 0
+}
+
+/** 明确独立电压值：完整消费一个有限正值，不从表达式、注记或型号中截取。 */
+export function parseVoltageValue(text: string): number {
+  const atom = normalizeSpecAtomWidth(text) ?? text.trim()
+  const m = atom.match(/^(\d+(?:\.\d+)?)\s*(k?V)(?:DC)?$/i)
   if (!m) return 0
-  const value = parseFloat(m[1])
-  return m[2].toLowerCase() === 'kv' ? value * 1000 : value
+  const value = voltageInVolts(m[1], m[2])
+  return Number.isFinite(value) && value > 0 ? value : 0
 }
 
 // ═══════════════════════════════════════════════════════
 // 封装尺寸归一化（电阻/电感/MLCC 共用）
 // ═══════════════════════════════════════════════════════
 
-/** 常见 EIA 封装码（含部分 mm 码 token，供归一化比对） */
-const EIA_SIZE_CODES = [
+/** Physical chip dimensions, distinct from vendor series and resistor power tables. */
+export const MLCC_PACKAGE_OPTIONS = [
   '01005',
   '0201',
   '0402',
@@ -254,25 +262,47 @@ const EIA_SIZE_CODES = [
   '1812',
   '2010',
   '2220',
-  '2512',
-  '2520',
-  '2828',
-  '3030'
-]
+  '2512'
+] as const
+export const RESISTOR_PACKAGE_OPTIONS = MLCC_PACKAGE_OPTIONS.filter(
+  (code) => code !== '01005' && code !== '1808' && code !== '2220'
+)
+/** Legacy resistor spelling remains recognized, but is not a form option. */
+export const RESISTOR_PACKAGE_TOKENS = [
+  '01005',
+  '0100',
+  '0105',
+  ...RESISTOR_PACKAGE_OPTIONS
+] as const
+export const MLCC_PACKAGE_TOKENS = [...MLCC_PACKAGE_OPTIONS, '0100', '0105'] as const
+
+/** Explicit pair evidence only. 4520 is MLCC-specific (TDK C4520 / EIA 1808). */
+export const CHIP_EIA_METRIC_PAIRS: ReadonlyMap<string, string> = new Map([
+  ['01005', '0402'],
+  ['0201', '0603'],
+  ['0402', '1005'],
+  ['0603', '1608'],
+  ['0805', '2012'],
+  ['1206', '3216'],
+  ['1210', '3225'],
+  ['1812', '4532'],
+  ['2010', '5025'],
+  ['2220', '5750'],
+  ['2512', '6432']
+])
+export const MLCC_1808_METRIC = '4520'
+/** Existing generic recognition order (including inductor dimensions). */
+const EIA_SIZE_CODES: readonly string[] = [...MLCC_PACKAGE_OPTIONS, '2520', '2828', '3030']
 
 /**
  * metric 尺寸码 → EIA 码
  * 注：不含 '0603'（避免与 EIA 0603 歧义；metric 0603=0201 属少见写法，按 EIA 0603 优先处理）
  */
-const METRIC_TO_EIA: Record<string, string> = {
-  '1005': '0402',
-  '1608': '0603',
-  '2012': '0805',
-  '3216': '1206',
-  '3225': '1210',
-  '5025': '2010',
-  '6432': '2512'
-}
+const METRIC_TO_EIA: Readonly<Record<string, string>> = Object.fromEntries(
+  [...CHIP_EIA_METRIC_PAIRS]
+    .filter(([inch]) => !['01005', '0201', '1812', '2220'].includes(inch))
+    .map(([inch, metric]) => [metric, inch])
+)
 
 /** Murata 等厂商的两位尺寸短码 → EIA 码 */
 const SHORT_SIZE_TO_EIA: Record<string, string> = {

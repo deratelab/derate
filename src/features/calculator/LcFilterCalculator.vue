@@ -25,12 +25,14 @@ import CalcLinkButton from './CalcLinkButton.vue'
 import LcSchematic from './LcSchematic.vue'
 import LcResponseChart from './LcResponseChart.vue'
 import {
-  consumeCalculatorSnapshot,
-  consumeSelectionReturn,
   startCalculatorToSelectionLinkage,
   type BoundCalculatorPart
 } from '@/features/materials/calculator-linkage'
-import { getCalculatorSessionDraft } from './calculator-session-draft'
+import {
+  restoreCalculatorContext,
+  syncRestoredPanel,
+  type PanelSnapshotUi
+} from './calculator-restoration'
 
 defineOptions({ name: 'LcFilterCalculator' })
 
@@ -255,72 +257,77 @@ async function linkSlot(slot: 'l' | 'c') {
       },
       chip: {},
       parts: { l: ui.l, c: ui.c, unitScales: { ...unitScales } },
-      boundParts: { ...boundParts }
+      boundParts: { ...boundParts },
+      ui: { panelDraft: readDraft(), decoupledNotes: { ...decoupledNotes } }
     },
     navigator: currentNavigator()
   })
 }
 
-onMounted(() => {
-  const snapshot = consumeCalculatorSnapshot(CALCULATOR_ID)
-  let restoredRawDraft: LcSessionDraft | null = null
-  let changed = false
-  if (snapshot) {
-    Object.assign(ui, snapshot.conditions)
-    const savedParts = snapshot.parts as Record<string, unknown>
-    if (savedParts.l !== undefined) ui.l = savedParts.l as number | string
-    if (savedParts.c !== undefined) ui.c = savedParts.c as number | string
-    if (savedParts.unitScales && typeof savedParts.unitScales === 'object') {
-      Object.assign(unitScales, savedParts.unitScales)
-    }
-    Object.assign(boundParts, snapshot.boundParts)
-    changed = true
-  } else {
-    const sessionDraft = getCalculatorSessionDraft<LcSessionDraft>(CALCULATOR_ID)
-    if (sessionDraft) {
-      Object.assign(ui, sessionDraft.values)
-      Object.assign(unitScales, sessionDraft.unitScales)
+onMounted(() =>
+  draftSession.restore(() => {
+    let raw: PanelDraft | undefined
+    let restored = false
+    const updatedFields: string[] = []
+    const restoreBindings = (
+      parts: LcSessionDraft['boundParts'],
+      notes?: LcSessionDraft['decoupledNotes']
+    ) => {
       delete boundParts.l
       delete boundParts.c
       delete decoupledNotes.l
       delete decoupledNotes.c
-      Object.assign(boundParts, sessionDraft.boundParts)
-      Object.assign(decoupledNotes, sessionDraft.decoupledNotes)
-      restoredRawDraft = sessionDraft
+      Object.assign(boundParts, parts)
+      Object.assign(decoupledNotes, notes)
     }
-  }
-  const returned = consumeSelectionReturn(CALCULATOR_ID)
-  if (returned) {
-    if (returned.slotKey === 'l' && returned.patch.inductanceH !== undefined) {
-      if (ui.mode === 'calc-l') ui.mode = 'calc-fc'
-      unitScales.l = returned.patch.inductanceH >= 1e-3 ? 1e-3 : 1e-6
-      ui.l = Number((returned.patch.inductanceH / unitScales.l).toPrecision(5))
-      boundParts.l = returned.binding
-      delete decoupledNotes.l
-      changed = true
-    } else if (returned.slotKey === 'c' && returned.patch.capacitanceF !== undefined) {
-      if (ui.mode === 'calc-c') ui.mode = 'calc-fc'
-      unitScales.c = returned.patch.capacitanceF >= 1e-6 ? 1e-6 : 1e-9
-      ui.c = Number((returned.patch.capacitanceF / unitScales.c).toPrecision(5))
-      boundParts.c = returned.binding
-      delete decoupledNotes.c
-      changed = true
-    }
-  }
-  if (changed && inputPanel.value) {
-    inputPanel.value.applyExternalDraft({
-      values: { ...ui },
-      unitScales: { ...unitScales }
+    restoreCalculatorContext<LcSessionDraft>({
+      calculatorId: CALCULATOR_ID,
+      draftKey: CALCULATOR_ID,
+      restoreSnapshot(snapshot) {
+        Object.assign(ui, snapshot.conditions)
+        const savedParts = snapshot.parts as Record<string, unknown>
+        if (savedParts.l !== undefined) ui.l = savedParts.l as number | string
+        if (savedParts.c !== undefined) ui.c = savedParts.c as number | string
+        if (savedParts.unitScales && typeof savedParts.unitScales === 'object')
+          Object.assign(unitScales, savedParts.unitScales)
+        const snapshotUi = snapshot.ui as PanelSnapshotUi<'l' | 'c'> | undefined
+        raw = snapshotUi?.panelDraft
+        if (raw) {
+          Object.assign(ui, raw.values)
+          Object.assign(unitScales, raw.unitScales)
+        }
+        restoreBindings(snapshot.boundParts, snapshotUi?.decoupledNotes)
+        restored = true
+      },
+      restoreDraft(draft) {
+        Object.assign(ui, draft.values)
+        Object.assign(unitScales, draft.unitScales)
+        restoreBindings(draft.boundParts, draft.decoupledNotes)
+        raw = draft
+      },
+      applyReturn(returned) {
+        if (returned.slotKey === 'l' && returned.patch.inductanceH !== undefined) {
+          if (ui.mode === 'calc-l') ui.mode = 'calc-fc'
+          unitScales.l = returned.patch.inductanceH >= 1e-3 ? 1e-3 : 1e-6
+          ui.l = Number((returned.patch.inductanceH / unitScales.l).toPrecision(5))
+          boundParts.l = returned.binding
+          delete decoupledNotes.l
+          updatedFields.push('l')
+          restored = true
+        } else if (returned.slotKey === 'c' && returned.patch.capacitanceF !== undefined) {
+          if (ui.mode === 'calc-c') ui.mode = 'calc-fc'
+          unitScales.c = returned.patch.capacitanceF >= 1e-6 ? 1e-6 : 1e-9
+          ui.c = Number((returned.patch.capacitanceF / unitScales.c).toPrecision(5))
+          boundParts.c = returned.binding
+          delete decoupledNotes.c
+          updatedFields.push('c')
+          restored = true
+        }
+      }
     })
-  } else if (restoredRawDraft && inputPanel.value) {
-    inputPanel.value.restoreRawDraft({
-      values: { ...ui },
-      textFields: restoredRawDraft.textFields,
-      unitScales: { ...unitScales }
-    })
-  }
-  draftSession.activate()
-})
+    syncRestoredPanel(inputPanel.value, ui, unitScales, raw, updatedFields, restored)
+  })
+)
 
 function si(key: string) {
   return Number(ui[key]) * (unitScales[key] ?? 1)

@@ -3,6 +3,7 @@ import {
   parseCapacitance,
   formatCapacitance,
   parseVoltage,
+  parseVoltageValue,
   fmtMlccSize,
   normalizeSize
 } from '@/shared/units/component-units'
@@ -45,6 +46,32 @@ describe('耐压解析 parseVoltage', () => {
     expect(parseVoltage('6.3V')).toBeCloseTo(6.3, 12)
     expect(parseVoltage('1kV')).toBe(1000)
     expect(parseVoltage('')).toBe(0)
+  })
+})
+
+describe('independent voltage values vs description extraction', () => {
+  it('converts complete positive V/kV/DC values without widening legacy description extraction', () => {
+    for (const [input, expected] of [
+      ['0.5V', 0.5], ['6.3 V', 6.3], ['50VDC', 50],
+      ['  0.5 kVdc  ', 500], ['1kV', 1000], ['５０Ｖ', 50]
+    ] as const) {
+      expect(parseVoltageValue(input), input).toBe(expected)
+    }
+    expect(parseVoltage('100nF X7R 50V')).toBe(50)
+    expect(parseVoltage('6.3V / 50V')).toBe(6.3)
+    // Description extractor deliberately retains its old first-substring grammar;
+    // callers with independent field identity must use parseVoltageValue instead.
+    expect(parseVoltage('.5V')).toBe(5)
+    expect(parseVoltage('6,3V')).toBe(3)
+    expect(parseVoltage('1e2V')).toBe(2)
+  })
+
+  it('rejects absent, signed, multi-value, malformed and nonrepresentable independent values', () => {
+    for (const input of ['', '  ', '.5V', '  .5 kVdc  ', '-50V', '6.3V / 50V', '0V', '50Vfoo', '50VAC',
+      '500mV', '6,3V', '1e2V', '5.V', '1e3V', 'V', '9'.repeat(400) + 'V',
+      '9'.repeat(308) + 'kV', '0.' + '0'.repeat(400) + '1V']) {
+      expect(parseVoltageValue(input), input).toBe(0)
+    }
   })
 })
 

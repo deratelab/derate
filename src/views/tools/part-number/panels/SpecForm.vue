@@ -7,7 +7,10 @@ import { t } from '@/composables/useLocale'
  * （精度下拉显示 GR 编码后缀）。草稿由父级 controller 持有；本组件只读展示并回传
  * `field`（字段更新）、`reset`（清空条件）与 `match`（执行一次规格匹配）事件。
  */
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import SpecQuantityField from './SpecQuantityField.vue'
+import { specFieldErrorKey, validateSpecForm } from './spec-form-input'
+import { MLCC_PACKAGE_OPTIONS, RESISTOR_PACKAGE_OPTIONS } from '@/shared/units'
 import { QuestionFilled } from '@element-plus/icons-vue'
 import {
   GR_MWV_TABLE,
@@ -15,48 +18,17 @@ import {
   toleranceDisplayLabel,
   type RuleCategory as PartCategory
 } from '@/domain/part-number'
-import type { SpecFormState } from './spec-form-state'
+import { INDUCTOR_PACKAGE_OPTIONS, type SpecFormState } from './spec-form-state'
 
 defineOptions({ name: 'SpecForm' })
 
-const props = defineProps<{ category: PartCategory; form: SpecFormState }>()
+const props = defineProps<{ category: PartCategory; form: SpecFormState; busy?: boolean }>()
 
 const emit = defineEmits<{
   (e: 'field', key: keyof SpecFormState, value: string): void
   (e: 'reset'): void
   (e: 'match'): void
 }>()
-
-const packageOptions = [
-  '01005',
-  '0201',
-  '0402',
-  '0603',
-  '0805',
-  '1206',
-  '1210',
-  '1812',
-  '2010',
-  '2512'
-]
-/** 电阻封装下拉：不提供 01005；电容（MLCC）保留完整 packageOptions。 */
-const resistorPackageOptions = packageOptions.filter((p) => p !== '01005')
-/** CCTC稀疏矩阵新增 2220；只扩 MLCC 控件，不扩大电阻封装选项。 */
-const mlccPackageOptions = [...packageOptions, '2220']
-/** 电感常用封装快捷预设（可下拉选择，也可自由输入如 2.5×2.0mm）。 */
-const inductorPackageOptions = [
-  '0603',
-  '0805',
-  '1008',
-  '1210',
-  '2016',
-  '2520',
-  '3225',
-  '4018',
-  '4020',
-  '5040',
-  '6045'
-]
 
 const toleranceOptionsMap: Record<PartCategory, string[]> = {
   resistor: ['±0.5%', '±1%', '±5%', '±10%'],
@@ -85,22 +57,64 @@ const resistorVoltageOptions = [...new Set(GR_MWV_TABLE.map((row) => row.mwvV))]
 const hasAnyValue = computed(() =>
   Object.values(props.form).some((value) => typeof value === 'string' && value.trim().length > 0)
 )
+const touched = ref(new Set<keyof SpecFormState>())
+const submitted = ref(false)
+const validation = computed(() => validateSpecForm(props.category, props.form))
+const primary = computed(() =>
+  props.category === 'resistor'
+    ? 'resistance'
+    : props.category === 'mlcc'
+      ? 'capacitance'
+      : 'inductance'
+)
+function fieldError(key: keyof SpecFormState): string {
+  if (!submitted.value && !touched.value.has(key)) return ''
+  if (validation.value.fields.has(key)) return t(specFieldErrorKey(props.category, key))
+  if (submitted.value && key === primary.value && validation.value.missing)
+    return t('materials.diagnostic-missing-core')
+  return ''
+}
+function touch(key: keyof SpecFormState) {
+  touched.value.add(key)
+}
+function submit() {
+  if (props.busy) return
+  submitted.value = true
+  if (validation.value.fields.size || validation.value.missing) return
+  emit('match')
+}
+function reset() {
+  touched.value.clear()
+  submitted.value = false
+  emit('reset')
+}
+watch(
+  () => props.category,
+  () => {
+    touched.value.clear()
+    submitted.value = false
+  }
+)
 </script>
 
 <template>
-  <el-form :inline="true" size="default" class="spec-form" @submit.prevent="emit('match')">
+  <el-form label-position="top" size="default" class="spec-form" @submit.prevent="submit">
     <!-- 电阻 -->
     <template v-if="category === 'resistor'">
-      <el-form-item :label="t('materials.resistance')">
-        <el-input
-          :model-value="form.resistance"
-          clearable
+      <el-form-item :label="t('materials.resistance')" :error="fieldError('resistance')">
+        <SpecQuantityField
+          :key="category + '-resistance'"
+          :form="form"
+          field="resistance"
+          :label="t('materials.resistance')"
           :placeholder="t('materials.e-g-10k-4-7k-100r')"
-          @update:model-value="(v: string) => emit('field', 'resistance', v ?? '')"
-          @keyup.enter="emit('match')"
+          :invalid="!!fieldError('resistance')"
+          @value="(v) => emit('field', 'resistance', v)"
+          @blur="touch('resistance')"
+          @submit="submit"
         />
       </el-form-item>
-      <el-form-item :label="t('materials.package')">
+      <el-form-item :label="t('materials.package')" :error="fieldError('pkg')">
         <el-select
           :model-value="form.pkg"
           clearable
@@ -108,10 +122,10 @@ const hasAnyValue = computed(() =>
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
           <el-option :label="t('materials.any-filter')" value="" />
-          <el-option v-for="o in resistorPackageOptions" :key="o" :label="o" :value="o" />
+          <el-option v-for="o in RESISTOR_PACKAGE_OPTIONS" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
-      <el-form-item :label="t('materials.tolerance')">
+      <el-form-item :label="t('materials.tolerance')" :error="fieldError('tolerance')">
         <el-select
           :model-value="form.tolerance"
           clearable
@@ -127,19 +141,21 @@ const hasAnyValue = computed(() =>
           />
         </el-select>
       </el-form-item>
-      <el-form-item :label="t('materials.power')">
-        <el-select
-          :model-value="form.power"
-          clearable
+      <el-form-item :label="t('materials.power')" :error="fieldError('power')">
+        <SpecQuantityField
+          :key="category + '-power'"
+          :form="form"
+          field="power"
+          :label="t('materials.power')"
           :placeholder="t('materials.e-g-1-10w-1-16w')"
-          class="select-wide"
-          @update:model-value="(v: string) => emit('field', 'power', v ?? '')"
-        >
-          <el-option :label="t('materials.any-filter')" value="" />
-          <el-option v-for="o in PACKAGE_POWER_OPTIONS" :key="o" :label="o" :value="o" />
-        </el-select>
+          :presets="PACKAGE_POWER_OPTIONS"
+          :invalid="!!fieldError('power')"
+          @value="(v) => emit('field', 'power', v)"
+          @blur="touch('power')"
+          @submit="submit"
+        />
       </el-form-item>
-      <el-form-item>
+      <el-form-item :error="fieldError('voltage')">
         <template #label>
           <span class="voltage-label">
             {{ t('materials.voltage') }}
@@ -158,34 +174,38 @@ const hasAnyValue = computed(() =>
             </el-tooltip>
           </span>
         </template>
-        <el-select
-          :model-value="form.voltage"
-          filterable
-          allow-create
-          default-first-option
-          clearable
+        <SpecQuantityField
+          :key="category + '-voltage'"
+          :form="form"
+          field="voltage"
+          :label="t('materials.voltage')"
           :placeholder="t('materials.e-g-50v-75v')"
+          :presets="resistorVoltageOptions"
           data-testid="resistor-voltage"
-          @update:model-value="(v: string) => emit('field', 'voltage', v ?? '')"
-        >
-          <el-option :label="t('materials.any-filter')" value="" />
-          <el-option v-for="o in resistorVoltageOptions" :key="o" :label="o" :value="o" />
-        </el-select>
+          :invalid="!!fieldError('voltage')"
+          @value="(v) => emit('field', 'voltage', v)"
+          @blur="touch('voltage')"
+          @submit="submit"
+        />
       </el-form-item>
     </template>
 
     <!-- 电感 -->
     <template v-else-if="category === 'inductor'">
-      <el-form-item :label="t('materials.inductance')">
-        <el-input
-          :model-value="form.inductance"
-          clearable
+      <el-form-item :label="t('materials.inductance')" :error="fieldError('inductance')">
+        <SpecQuantityField
+          :key="category + '-inductance'"
+          :form="form"
+          field="inductance"
+          :label="t('materials.inductance')"
           :placeholder="t('materials.e-g-10uh-4-7uh-100nh')"
-          @update:model-value="(v: string) => emit('field', 'inductance', v ?? '')"
-          @keyup.enter="emit('match')"
+          :invalid="!!fieldError('inductance')"
+          @value="(v) => emit('field', 'inductance', v)"
+          @blur="touch('inductance')"
+          @submit="submit"
         />
       </el-form-item>
-      <el-form-item :label="t('materials.package')">
+      <el-form-item :label="t('materials.package')" :error="fieldError('pkg')">
         <el-select
           :model-value="form.pkg"
           filterable
@@ -193,22 +213,32 @@ const hasAnyValue = computed(() =>
           default-first-option
           clearable
           :placeholder="t('materials.e-g-3225-2-5-2-0mm')"
-          @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
+          @update:model-value="
+            (v: string) => {
+              touch('pkg')
+              emit('field', 'pkg', v ?? '')
+            }
+          "
+          @blur="touch('pkg')"
         >
           <el-option :label="t('materials.any-filter')" value="" />
-          <el-option v-for="o in inductorPackageOptions" :key="o" :label="o" :value="o" />
+          <el-option v-for="o in INDUCTOR_PACKAGE_OPTIONS" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
-      <el-form-item label="DCR">
-        <el-input
-          :model-value="form.dcr"
-          clearable
+      <el-form-item label="DCR" :error="fieldError('dcr')">
+        <SpecQuantityField
+          :key="category + '-dcr'"
+          :form="form"
+          field="dcr"
+          label="DCR"
           :placeholder="t('materials.e-g-240m')"
-          @update:model-value="(v: string) => emit('field', 'dcr', v ?? '')"
-          @keyup.enter="emit('match')"
+          :invalid="!!fieldError('dcr')"
+          @value="(v) => emit('field', 'dcr', v)"
+          @blur="touch('dcr')"
+          @submit="submit"
         />
       </el-form-item>
-      <el-form-item :label="t('materials.tolerance')">
+      <el-form-item :label="t('materials.tolerance')" :error="fieldError('tolerance')">
         <el-select
           :model-value="form.tolerance"
           clearable
@@ -224,29 +254,37 @@ const hasAnyValue = computed(() =>
           />
         </el-select>
       </el-form-item>
-      <el-form-item :label="t('materials.current')">
-        <el-input
-          :model-value="form.current"
-          clearable
+      <el-form-item :label="t('materials.current')" :error="fieldError('current')">
+        <SpecQuantityField
+          :key="category + '-current'"
+          :form="form"
+          field="current"
+          :label="t('materials.current')"
           :placeholder="t('materials.e-g-0-85a')"
-          @update:model-value="(v: string) => emit('field', 'current', v ?? '')"
-          @keyup.enter="emit('match')"
+          :invalid="!!fieldError('current')"
+          @value="(v) => emit('field', 'current', v)"
+          @blur="touch('current')"
+          @submit="submit"
         />
       </el-form-item>
     </template>
 
     <!-- 电容 MLCC -->
     <template v-else>
-      <el-form-item :label="t('materials.capacitance')">
-        <el-input
-          :model-value="form.capacitance"
-          clearable
+      <el-form-item :label="t('materials.capacitance')" :error="fieldError('capacitance')">
+        <SpecQuantityField
+          :key="category + '-capacitance'"
+          :form="form"
+          field="capacitance"
+          :label="t('materials.capacitance')"
           :placeholder="t('materials.e-g-100nf-10uf-100pf')"
-          @update:model-value="(v: string) => emit('field', 'capacitance', v ?? '')"
-          @keyup.enter="emit('match')"
+          :invalid="!!fieldError('capacitance')"
+          @value="(v) => emit('field', 'capacitance', v)"
+          @blur="touch('capacitance')"
+          @submit="submit"
         />
       </el-form-item>
-      <el-form-item :label="t('materials.package')">
+      <el-form-item :label="t('materials.package')" :error="fieldError('pkg')">
         <el-select
           :model-value="form.pkg"
           clearable
@@ -254,10 +292,10 @@ const hasAnyValue = computed(() =>
           @update:model-value="(v: string) => emit('field', 'pkg', v ?? '')"
         >
           <el-option :label="t('materials.any-filter')" value="" />
-          <el-option v-for="o in mlccPackageOptions" :key="o" :label="o" :value="o" />
+          <el-option v-for="o in MLCC_PACKAGE_OPTIONS" :key="o" :label="o" :value="o" />
         </el-select>
       </el-form-item>
-      <el-form-item :label="t('materials.tolerance')">
+      <el-form-item :label="t('materials.tolerance')" :error="fieldError('tolerance')">
         <el-select
           :model-value="form.tolerance"
           clearable
@@ -283,16 +321,20 @@ const hasAnyValue = computed(() =>
           </el-option-group>
         </el-select>
       </el-form-item>
-      <el-form-item :label="t('materials.rated-voltage')">
-        <el-input
-          :model-value="form.voltage"
-          clearable
+      <el-form-item :label="t('materials.rated-voltage')" :error="fieldError('voltage')">
+        <SpecQuantityField
+          :key="category + '-voltage'"
+          :form="form"
+          field="voltage"
+          :label="t('materials.rated-voltage')"
           :placeholder="t('materials.e-g-50v-16v-1kv')"
-          @update:model-value="(v: string) => emit('field', 'voltage', v ?? '')"
-          @keyup.enter="emit('match')"
+          :invalid="!!fieldError('voltage')"
+          @value="(v) => emit('field', 'voltage', v)"
+          @blur="touch('voltage')"
+          @submit="submit"
         />
       </el-form-item>
-      <el-form-item :label="t('materials.dielectric')">
+      <el-form-item :label="t('materials.dielectric')" :error="fieldError('dielectric')">
         <el-select
           :model-value="form.dielectric"
           clearable
@@ -306,10 +348,10 @@ const hasAnyValue = computed(() =>
     </template>
 
     <el-form-item class="spec-form-actions">
-      <el-button type="primary" @click="emit('match')">{{
+      <el-button type="primary" :disabled="busy" @click="submit">{{
         t('materials.match-specifications')
       }}</el-button>
-      <el-button v-if="hasAnyValue" text @click="emit('reset')">{{
+      <el-button v-if="hasAnyValue" text @click="reset">{{
         t('materials.clear-criteria')
       }}</el-button>
     </el-form-item>
@@ -317,16 +359,50 @@ const hasAnyValue = computed(() =>
 </template>
 
 <style scoped>
-.spec-form :deep(.el-select) {
-  min-width: 148px;
+.spec-form {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 16px;
 }
 
-.spec-form .select-wide {
-  min-width: 148px;
+.spec-form :deep(.el-form-item) {
+  min-width: 0;
+  margin: 0;
+}
+
+.spec-form :deep(.el-form-item__label) {
+  height: auto;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  line-height: 1.3;
+}
+
+.spec-form :deep(.el-input),
+.spec-form :deep(.el-select) {
+  width: 100%;
+  min-width: 0;
 }
 
 .spec-form-actions {
-  margin-right: 0;
+  align-self: end;
+}
+
+@container spec-card (min-width: 1120px) {
+  .spec-form {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+
+@container spec-card (max-width: 620px) {
+  .spec-form {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@container spec-card (max-width: 350px) {
+  .spec-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 
 .voltage-label {

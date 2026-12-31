@@ -8,6 +8,7 @@ import { materialErrorMessage } from '../materialFeedback'
  */
 import { computed } from 'vue'
 import type { BusinessInputEvidence } from './ui-run'
+import { engineeringDisplayValue } from './businessCandidateDisplay'
 
 defineOptions({ name: 'SpecUnderstandingDetails' })
 
@@ -92,14 +93,32 @@ function diagnosticText(value: unknown): string {
   if (!value || typeof value !== 'object')
     return t('materials.feedback-unrecognized-output-warning')
   const record = value as Record<string, unknown>
+  // Structured-form request errors use code/field/raw, not SpecDiagnostic.kind.
+  // Expose only the known localized field and correction message, never raw payload.
+  if (record.code === 'INVALID_FORM_FIELD' && typeof record.field === 'string') {
+    return fieldLabel(record.field) + ': ' + t('materials.diagnostic-invalid-field')
+  }
   const key =
     typeof record.kind === 'string' && Object.hasOwn(diagnosticKeys, record.kind)
       ? diagnosticKeys[record.kind]
       : undefined
   if (!key) return t('materials.feedback-unrecognized-output-warning')
   const field = typeof record.field === 'string' ? fieldLabel(record.field) + ': ' : ''
-  const left = safeValue(record.description ?? record.required)
-  const right = safeValue(record.partNumber ?? record.declared)
+  const leftRaw = safeValue(record.description ?? record.required)
+  const rightRaw = safeValue(record.partNumber ?? record.declared)
+  const category =
+    props.evidence.categoryEvidence?.resolvedCategory ??
+    props.evidence.inputIntent?.category ??
+    props.evidence.category
+  const formatPairValue = (raw: string | undefined) => {
+    if (raw === undefined || typeof record.field !== 'string') return raw
+    if (category === 'resistor' || category === 'mlcc' || category === 'inductor') {
+      return engineeringDisplayValue(category, record.field, raw)
+    }
+    return raw
+  }
+  const left = formatPairValue(leftRaw)
+  const right = formatPairValue(rightRaw)
   return (
     field +
     t(key) +

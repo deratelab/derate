@@ -10,7 +10,7 @@ import { calculatorError } from './calculator-error'
  * 容值贡献 + ESR 贡献 = 总纹波；宿主拓扑锁定（Buck 页固定 Buck，Boost 页固定 Boost）；
  * 实时计算、原子成功快照、非法输入立即撤销结果/复制/联动资格，沿用既有独立纹波预设命名空间。
  */
-import { reactive, computed, watch, onMounted, onDeactivated } from 'vue'
+import { reactive, computed, watch, onMounted, onActivated, onDeactivated } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   calculateRipple,
@@ -43,7 +43,12 @@ import {
   defaultRippleDraftForTopology,
   stageCrossTopologyRipplePreset
 } from './converter-mode'
-import { getCalculatorSessionDraft, type CalculatorDraftKey } from './calculator-session-draft'
+import { saveCalculatorSessionDraft, type CalculatorDraftKey } from './calculator-session-draft'
+import {
+  restoreCalculatorContext,
+  syncRestoredPanel,
+  type PanelSnapshotUi
+} from './calculator-restoration'
 
 defineOptions({ name: 'RippleEstimator' })
 
@@ -189,9 +194,9 @@ const topologyPresetField: InputField = {
 }
 const presetFields = computed<InputField[]>(() => [topologyPresetField, ...fields.value])
 
-const draftKey = computed<CalculatorDraftKey>(() =>
-  hostTopology.value === 'boost' ? 'ripple-estimator:boost' : 'ripple-estimator:buck'
-)
+const keyForTopology = (topology: Topology): CalculatorDraftKey =>
+  topology === 'boost' ? 'ripple-estimator:boost' : 'ripple-estimator:buck'
+const draftKey = computed(() => keyForTopology(hostTopology.value))
 
 interface RippleSessionDraft extends PanelDraft {
   boundParts: Partial<
@@ -234,23 +239,29 @@ const {
 
 const draftSession = useCalculatorSessionDraft<RippleSessionDraft>(
   () => draftKey.value,
-  () => {
-    const raw = readDraft()
-    return {
-      ...raw,
-      values: { ...raw.values, topology: hostTopology.value },
-      boundParts: { ...boundParts },
-      decoupledNotes: { ...decoupledNotes }
-    }
-  },
+  () => snapshotRippleDraft(hostTopology.value),
   []
 )
+function snapshotRippleDraft(topology: Topology): RippleSessionDraft {
+  const raw = readDraft()
+  return {
+    ...raw,
+    values: { ...raw.values, topology },
+    boundParts: { ...boundParts },
+    decoupledNotes: { ...decoupledNotes }
+  }
+}
 function persistRippleDraft(): void {
   draftSession.persist()
 }
 
-watch(hostTopology, (next) => {
-  ui.topology = next
+watch(hostTopology, (next, previous) => {
+  saveCalculatorSessionDraft(keyForTopology(previous), snapshotRippleDraft(previous))
+  draftSession.restore(() => {
+    clearAllBindings()
+    inputPanel.value.applyExternalDraft(defaultRippleDraftForTopology(next))
+    restorePendingContexts()
+  })
 })
 
 function si(k: string): number {
@@ -468,7 +479,8 @@ async function linkSlot(slot: 'l' | 'cout') {
     conditions: { ...ui, topology: hostTopology.value },
     chip: {},
     parts: { unitScales: { ...unitScales } },
-    boundParts: { ...boundParts }
+    boundParts: { ...boundParts },
+    ui: { panelDraft: readDraft(), decoupledNotes: { ...decoupledNotes } }
   }
 
   if (slot === 'l') {
@@ -525,17 +537,21 @@ async function linkSlot(slot: 'l' | 'cout') {
   })
 }
 
-function restorePendingContexts() {
+function restorePendingContexts(allowSessionDraft = true) {
+  const context = { topology: hostTopology.value, submode: 'ripple' as const }
   const stagedPreset = consumeCrossTopologyRipplePreset(hostTopology.value)
   if (stagedPreset) {
+    // A deliberate preset restore supersedes older handoff material for this
+    // topology only. It cannot unexpectedly reappear at the next mount.
+    consumeCalculatorSnapshot(CALCULATOR_ID, context)
+    consumeSelectionReturn(CALCULATOR_ID, context)
     clearAllBindings('calculator.restore-preset-unbound')
     const normalized: CalcPresetPayload = {
       values: { ...stagedPreset.values, topology: hostTopology.value },
       unitScales: { ...stagedPreset.unitScales }
     }
-    if (inputPanel.value) {
-      inputPanel.value.applyExternalDraft(normalized)
-    } else {
+    if (inputPanel.value) inputPanel.value.applyExternalDraft(normalized)
+    else {
       onUpdateUnitScales(normalized.unitScales)
       applyModelUpdate(normalized.values)
     }
@@ -546,72 +562,82 @@ function restorePendingContexts() {
     )
     return
   }
-
-  const context = { topology: hostTopology.value, submode: 'ripple' as const }
-  const saved = consumeCalculatorSnapshot(CALCULATOR_ID, context)
-  let changed = false
-  let restoredRawDraft: RippleSessionDraft | null = null
-  if (saved) {
-    Object.assign(ui, saved.conditions, { topology: hostTopology.value })
-    const savedParts = saved.parts as { unitScales?: Record<string, number> }
-    if (savedParts.unitScales) Object.assign(unitScales, savedParts.unitScales)
-    clearAllBindings()
-    Object.assign(boundParts, saved.boundParts)
-    changed = true
-  } else {
-    const sessionDraft = getCalculatorSessionDraft<RippleSessionDraft>(draftKey.value)
-    if (sessionDraft) {
-      Object.assign(ui, sessionDraft.values, { topology: hostTopology.value })
-      Object.assign(unitScales, sessionDraft.unitScales)
+  let raw: PanelDraft | undefined
+  let restored = false
+  const updatedFields: string[] = []
+  restoreCalculatorContext<RippleSessionDraft>({
+    calculatorId: CALCULATOR_ID,
+    draftKey: draftKey.value,
+    context,
+    allowSessionDraft,
+    restoreSnapshot(saved) {
+      Object.assign(ui, saved.conditions, { topology: hostTopology.value })
+      const savedParts = saved.parts as { unitScales?: Record<string, number> }
+      if (savedParts.unitScales) Object.assign(unitScales, savedParts.unitScales)
+      const snapshotUi = saved.ui as PanelSnapshotUi<'l' | 'cout'> | undefined
+      raw = snapshotUi?.panelDraft
+      if (raw) {
+        Object.assign(ui, raw.values, { topology: hostTopology.value })
+        Object.assign(unitScales, raw.unitScales)
+      }
       clearAllBindings()
-      Object.assign(boundParts, sessionDraft.boundParts)
-      Object.assign(decoupledNotes, sessionDraft.decoupledNotes)
-      restoredRawDraft = sessionDraft
+      Object.assign(boundParts, saved.boundParts)
+      Object.assign(decoupledNotes, snapshotUi?.decoupledNotes)
+      restored = true
+    },
+    restoreDraft(draft) {
+      Object.assign(ui, draft.values, { topology: hostTopology.value })
+      Object.assign(unitScales, draft.unitScales)
+      clearAllBindings()
+      Object.assign(boundParts, draft.boundParts)
+      Object.assign(decoupledNotes, draft.decoupledNotes)
+      raw = draft
+    },
+    applyReturn(returned) {
+      if (!raw && !restored && !allowSessionDraft) raw = readDraft()
+      if (returned.slotKey === 'l') {
+        if (returned.patch.inductanceH !== undefined) {
+          unitScales.l = returned.patch.inductanceH >= 1e-3 ? 1e-3 : 1e-6
+          ui.l = Number((returned.patch.inductanceH / unitScales.l).toPrecision(5))
+          updatedFields.push('l')
+        }
+        boundParts.l = returned.binding
+        delete decoupledNotes.l
+        restored = true
+      } else if (returned.slotKey === 'cout') {
+        if (returned.patch.capacitanceF !== undefined) {
+          unitScales.cout = returned.patch.capacitanceF >= 1e-6 ? 1e-6 : 1e-9
+          ui.cout = Number((returned.patch.capacitanceF / unitScales.cout).toPrecision(5))
+          updatedFields.push('cout')
+        }
+        if (returned.patch.esrOhm !== undefined) {
+          ui.esr = Number(returned.patch.esrOhm.toPrecision(4))
+          updatedFields.push('esr')
+        }
+        boundParts.cout = returned.binding
+        delete decoupledNotes.cout
+        restored = true
+      }
     }
-  }
-
-  const returned = consumeSelectionReturn(CALCULATOR_ID, context)
-  if (returned) {
-    if (returned.slotKey === 'l') {
-      if (returned.patch.inductanceH !== undefined) {
-        unitScales.l = returned.patch.inductanceH >= 1e-3 ? 1e-3 : 1e-6
-        ui.l = Number((returned.patch.inductanceH / unitScales.l).toPrecision(5))
-      }
-      boundParts.l = returned.binding
-      delete decoupledNotes.l
-      changed = true
-    } else if (returned.slotKey === 'cout') {
-      if (returned.patch.capacitanceF !== undefined) {
-        unitScales.cout = returned.patch.capacitanceF >= 1e-6 ? 1e-6 : 1e-9
-        ui.cout = Number((returned.patch.capacitanceF / unitScales.cout).toPrecision(5))
-      }
-      // 仅当候选明确提供 ESR 时局部更新；缺失时保留原 ESR
-      if (returned.patch.esrOhm !== undefined) {
-        ui.esr = Number(returned.patch.esrOhm.toPrecision(4))
-      }
-      boundParts.cout = returned.binding
-      delete decoupledNotes.cout
-      changed = true
-    }
-  }
-
-  if (changed && inputPanel.value) {
-    inputPanel.value.applyExternalDraft({
-      values: { ...ui, topology: hostTopology.value },
-      unitScales: { ...unitScales }
-    })
-  } else if (restoredRawDraft && inputPanel.value) {
-    inputPanel.value.restoreRawDraft({
-      values: { ...ui, topology: hostTopology.value },
-      textFields: restoredRawDraft.textFields,
-      unitScales: { ...unitScales }
-    })
-  }
+  })
+  syncRestoredPanel(
+    inputPanel.value,
+    { ...ui, topology: hostTopology.value },
+    unitScales,
+    raw,
+    updatedFields,
+    restored
+  )
 }
 
-onMounted(() => {
-  restorePendingContexts()
-  draftSession.activate()
+onMounted(() => draftSession.restore(() => restorePendingContexts()))
+let activated = false
+onActivated(() => {
+  if (!activated) {
+    activated = true
+    return
+  }
+  draftSession.restore(() => restorePendingContexts(false))
 })
 
 onDeactivated(() => {

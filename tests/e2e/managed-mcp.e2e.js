@@ -133,7 +133,7 @@ test('managed MCP: native selection, independent Catalog grant/revoke, guide and
             return {
               protocolVersion: 'derate.catalog/1.0',
               generation: 0,
-              snapshotKey: 'fixture-empty',
+              snapshotKey: 'fixture-empty', projectionBytes: 0,
               mounts: [],
               history: [],
               counts: { draft: 0, verified: 0, tombstone: 0 }

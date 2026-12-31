@@ -1,7 +1,10 @@
 import { freeze } from '@/shared/immutable'
 /** Application-lifetime owner of the native Catalog 1.0 projection. */
 import { catalogErrorCode, type CatalogSourceSummary } from '@/features/catalog-records/read'
-import type { LocalCatalogSummary } from '@/features/catalog-records/local-catalog'
+import {
+  localCatalogReadRestricted,
+  type LocalCatalogSummary
+} from '@/features/catalog-records/local-catalog'
 import { invoke } from '@tauri-apps/api/core'
 import type { LocalCatalogProjection } from '@/features/catalog-records/local-catalog-projection'
 import {
@@ -14,10 +17,19 @@ export const hasNativeCatalog = () =>
 
 function describeSummary(summary: LocalCatalogSummary): CatalogSourceSummary {
   const enabled = summary.mounts.filter((mount) => mount.enabled)
+  const restricted = localCatalogReadRestricted(summary)
   return {
-    state: !enabled.length ? 'no-active' : summary.counts.verified > 0 ? 'records' : 'no-verified',
+    state: restricted
+      ? 'unavailable'
+      : !enabled.length
+        ? 'no-active'
+        : summary.counts.verified > 0
+          ? 'records'
+          : 'no-verified',
     label: 'Catalog 1.0',
-    detail: `代数 ${summary.generation} · ${summary.counts.draft} 条草稿`
+    detail: restricted
+      ? 'catalog-local-projection-limit'
+      : `代数 ${summary.generation} · ${summary.counts.draft} 条草稿`
   }
 }
 
@@ -76,7 +88,13 @@ export class CatalogApplication {
     this.patch({ factsState: 'loading' })
     const request = (async (): Promise<LocalCatalogProjection | null> => {
       try {
-        const projection = freeze(await loadLocalCatalogProjection(this.call))
+        const observed = await readLocalCatalogSummary(this.call)
+        if (localCatalogReadRestricted(observed)) {
+          if (!this.disposed && this.localSequence === sequence)
+            this.patch({ native: observed, summary: describeSummary(observed) })
+          throw new Error('catalog-local-projection-limit')
+        }
+        const projection = freeze(await loadLocalCatalogProjection(this.call, observed))
         if (!this.disposed && this.localSequence === sequence) {
           this.local = projection
           this.patch({
@@ -156,9 +174,11 @@ export class CatalogApplication {
         return
       const prior = this.local?.snapshot.summary
       if (
+        localCatalogReadRestricted(observed) ||
         (prior &&
           (prior.generation !== observed.generation ||
-            prior.snapshotKey !== observed.snapshotKey)) ||
+            prior.snapshotKey !== observed.snapshotKey ||
+            prior.projectionBytes !== observed.projectionBytes)) ||
         (this.localLoading && observed.generation !== this.value.native?.generation)
       ) {
         this.localSequence++
@@ -168,8 +188,12 @@ export class CatalogApplication {
       this.patch({
         native: observed,
         summary: describeSummary(observed),
-        factsState: this.local ? 'ready' : 'not-loaded',
-        error: ''
+        factsState: localCatalogReadRestricted(observed)
+          ? 'failed'
+          : this.local
+            ? 'ready'
+            : 'not-loaded',
+        error: localCatalogReadRestricted(observed) ? 'catalog-local-projection-limit' : ''
       })
     } catch (reason) {
       if (this.disposed || this.localSequence !== sequence) return

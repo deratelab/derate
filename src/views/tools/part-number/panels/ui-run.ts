@@ -34,11 +34,17 @@ export interface BomRowView {
   id: string
   ordinal: number
   designator: string
+  quantity?: string
+  source?: string
+  sourcePartNumber?: string
+  structuredGroupKey?: string | null
+  relatedGroupKey?: string | null
   excluded: boolean
   hasRun: boolean
   abnormal: boolean
   raw: string
   category: string
+  categoryId?: string
   recognized?: boolean
   status: string
   matchedPartNumber: string
@@ -48,9 +54,12 @@ export interface BomRowView {
   pending?: boolean
   warning?: string
   pendingReason?: string
+  reviewReasons?: readonly string[]
+  reasonCodes?: readonly string[]
   matchedDescription: string
   candidateCount: number
   hasSelection: boolean
+  autoDraft?: boolean
   canRun: boolean
   placementBlocked?: boolean
 }
@@ -80,6 +89,9 @@ export interface BusinessSourceManufacturerView {
 }
 export interface BusinessInputEvidence {
   intent?: string
+  category?: string
+  categoryEvidence?: { resolvedCategory?: string | null }
+  inputIntent?: { category?: string | null }
   fieldOrigins?: BusinessFieldOriginView[]
   attributes?: BusinessAttributeView[]
   sourceManufacturer?: BusinessSourceManufacturerView | null
@@ -96,7 +108,7 @@ export interface CandidateGroupView {
 export function createCandidateGroupView(): CandidateGroupView {
   return {
     resetKey: null,
-    pageByGroup: { exact: 0, compatible: 0, reference: 0, 'preference-excluded': 0 },
+    pageByGroup: { exact: 0, compatible: 0, reference: 0, 'preference-excluded': 0, example: 0 },
     expanded: new Set()
   }
 }

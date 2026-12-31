@@ -484,7 +484,7 @@ function parseNegMultOhm(code: string): number | null {
   if (!m) return null
   const exp = NEG_MULT_EXP[m[2]]
   if (exp === undefined) return null
-  return parseFloat(m[1]) * Math.pow(10, -exp)
+  return Number(`${m[1]}e${-exp}`)
 }
 
 /**

@@ -27,9 +27,10 @@ export async function readLocalCatalogSummary(
 }
 
 export async function readLocalCatalogSnapshot(
-  call: typeof invoke = invoke
+  call: typeof invoke = invoke,
+  summary?: LocalCatalogSummary
 ): Promise<LocalCatalogSnapshot> {
-  const decoder = beginLocalCatalogSnapshot(await readLocalCatalogSummary(call))
+  const decoder = beginLocalCatalogSnapshot(summary ?? (await readLocalCatalogSummary(call)))
   while (decoder.nextOffset < decoder.total) {
     decoder.append(
       await call<unknown>('catalog_local_parts', {
@@ -153,6 +154,9 @@ export async function readRetainedLocalCatalogDetail(
   return readLocalCatalogDetail(identity, call, lease ? await lease.token : undefined)
 }
 
-export async function loadLocalCatalogProjection(call: typeof invoke = invoke) {
-  return projectLocalCatalog(await readLocalCatalogSnapshot(call))
+export async function loadLocalCatalogProjection(
+  call: typeof invoke = invoke,
+  summary?: LocalCatalogSummary
+) {
+  return projectLocalCatalog(await readLocalCatalogSnapshot(call, summary))
 }

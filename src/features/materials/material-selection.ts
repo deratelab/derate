@@ -1,4 +1,5 @@
-import { bomRowReviewIssues } from './bom-row-review'
+import { structuredReviewKey } from './bom-review-groups'
+import { bomRowReviewIssues, isBomInputRow, isCurrentBomRun } from './bom-row-review'
 import { placementPreventsSelection } from './part-number/bom-placement'
 import { mayAuthorizeLocalCatalog } from '@/features/catalog-records/local-catalog-projection'
 import { hydrateCurrentCatalogFact } from '@/features/catalog/read'
@@ -8,6 +9,7 @@ import { automaticAssessment } from './part-number/candidate-ranking'
 import {
   snapshot,
   SELECTION_HISTORY_LIMIT,
+  type BusinessConfirmationIntent,
   type BusinessRow,
   type BusinessSelection,
   type WorkbenchSession
@@ -24,9 +26,30 @@ import {
 } from './candidate-display'
 import type { BusinessContext } from './application-context'
 import { readCandidatePages } from './candidate-pages'
+import { isActiveSelectionResult, isAutomaticBomDraft } from './selection-output'
 
+export interface BomGroupPreview {
+  readonly token: string
+  readonly partNumber: string
+  readonly rows: readonly { id: string; status: 'ready' | 'selected' | 'conflict' }[]
+}
+interface GroupTarget {
+  row: BusinessRow
+  view: BusinessRunView
+  decision: BusinessDecision
+}
 /** Checks and publishes selections against the currently owned run and its captured evidence. */
 export abstract class MaterialSelection {
+  private groupPreviewRevision = 0
+  private groupPreview: {
+    token: string
+    targets: readonly GroupTarget[]
+    generation: number
+  } | null = null
+  private lastGroup: {
+    generation: number
+    selections: ReadonlyMap<string, BusinessSelection>
+  } | null = null
   private readonly automaticRuns = new Map<string, { aborted: boolean }>()
 
   constructor(
@@ -50,10 +73,24 @@ export abstract class MaterialSelection {
     this.automaticRuns.clear()
   }
 
-  private assertSelectionContext(rowId: string, view: BusinessRunView): void {
+  private bomAttemptUnavailable(rowId: string, view: BusinessRunView): boolean {
+    const row = this.workspace.row(rowId)
+    return (
+      isBomInputRow(row) &&
+      !isCurrentBomRun(row, view.id, this.workspace.runningJobs(rowId).length > 0)
+    )
+  }
+  private assertBomAttempt(rowId: string, view: BusinessRunView): void {
+    if (this.bomAttemptUnavailable(rowId, view)) throw new Error('session-selection-superseded')
+  }
+  private assertPoolContext(rowId: string, view: BusinessRunView): void {
     this.pools.assertOwner(rowId, view)
     const key = this.pools.get(rowId)?.catalogKey
     if (this.context().catalogRules?.key !== key) throw new Error('catalog-local-refresh-required')
+  }
+  private assertSelectionContext(rowId: string, view: BusinessRunView): void {
+    this.assertPoolContext(rowId, view)
+    this.assertBomAttempt(rowId, view)
   }
   /** Manual, derived and automatic confirmations share one transaction. */
   private async confirm(
@@ -116,9 +153,11 @@ export abstract class MaterialSelection {
     view: BusinessRunView,
     identity: string
   ): Promise<BusinessDecision | undefined> {
-    for await (const page of readCandidatePages(this.computation, view, () =>
+    this.assertBomAttempt(rowId, view)
+    for await (const page of readCandidatePages(this.computation, view, () => {
       this.pools.assertOwner(rowId, view)
-    )) {
+      this.assertBomAttempt(rowId, view)
+    })) {
       const found = page.find((candidate) => candidate.fact.identity === identity)
       if (found) return found
     }
@@ -167,6 +206,191 @@ export abstract class MaterialSelection {
         : {})
     }
   }
+  private assertGroupTarget(target: GroupTarget, generation: number): void {
+    const { row, view, decision } = target
+    if (
+      this.workspace.generationToken !== generation ||
+      this.workspace.row(row.id) !== row ||
+      row.selection ||
+      !structuredReviewKey(row) ||
+      bomRowReviewIssues(row).length ||
+      placementPreventsSelection(row.source)
+    )
+      throw new Error('session-selection-superseded')
+    this.assertSelectionContext(row.id, view)
+    const recommendation = this.recommendationFor(row.id, decision)
+    if (
+      !view.complete ||
+      view.blocked ||
+      !row.request ||
+      !decision.eligibleForVerifiedSelection ||
+      decision.fact.source !== 'catalog-local' ||
+      !mayAuthorizeLocalCatalog(decision.fact) ||
+      recommendation.revision !== this.context().recommendation.revision ||
+      !recommendation.allowed ||
+      !automaticAssessment(decision, row.request).allowed ||
+      (view.inputEvidence.automaticSourceIdentity !== undefined &&
+        view.inputEvidence.automaticSourceIdentity !== decision.fact.identity) ||
+      (row.lastRun?.summary.policy as ManufacturerPolicySnapshot | undefined)?.revision !==
+        this.context().policy.revision
+    )
+      throw new Error('candidate-confirmation-ineligible')
+  }
+
+  /** Preview a single explicit target identity, independently checked in every selected row. */
+  async previewBomGroup(
+    ids: readonly string[],
+    partNumber: string,
+    signal: AbortSignal,
+    progress: (done: number) => void
+  ): Promise<BomGroupPreview> {
+    const revision = ++this.groupPreviewRevision
+    this.groupPreview = null
+    if (!ids.length || new Set(ids).size !== ids.length || !partNumber.trim())
+      throw new Error('batch-identities-invalid')
+    const generation = this.workspace.generationToken
+    const originals = ids.map((id) => this.workspace.row(id))
+    const key = originals[0] && structuredReviewKey(originals[0])
+    if (!key || originals.some((row) => !row || structuredReviewKey(row) !== key))
+      throw new Error('candidate-confirmation-ineligible')
+    const targets: GroupTarget[] = []
+    const rows: BomGroupPreview['rows'][number][] = []
+    const guard = () => {
+      if (
+        signal.aborted ||
+        revision !== this.groupPreviewRevision ||
+        generation !== this.workspace.generationToken
+      )
+        throw new Error('cancelled')
+    }
+    let identity: string | undefined
+    for (const row of originals) {
+      guard()
+      if (!row) throw new Error('session-selection-superseded')
+      if (row.selection) rows.push({ id: row.id, status: 'selected' })
+      else {
+        const view = this.view(row.id)
+        if (!view) rows.push({ id: row.id, status: 'conflict' })
+        else {
+          let candidate: BusinessDecision | undefined
+          let ambiguous = false
+          for await (const page of readCandidatePages(this.computation, view, () => {
+            guard()
+            this.assertSelectionContext(row.id, view)
+            if (this.workspace.row(row.id) !== row) throw new Error('session-selection-superseded')
+          })) {
+            for (const decision of page) {
+              if (
+                decision.fact.entry.partNumber !== partNumber.trim() ||
+                !decision.eligibleForVerifiedSelection ||
+                !mayAuthorizeLocalCatalog(decision.fact)
+              )
+                continue
+              if (candidate && candidate.fact.identity !== decision.fact.identity) ambiguous = true
+              candidate = decision
+            }
+          }
+          if (!candidate || ambiguous || (identity && identity !== candidate.fact.identity))
+            rows.push({ id: row.id, status: 'conflict' })
+          else {
+            const target = { row, view, decision: candidate }
+            try {
+              this.assertGroupTarget(target, generation)
+              identity = candidate.fact.identity
+              targets.push(target)
+              rows.push({ id: row.id, status: 'ready' })
+            } catch {
+              rows.push({ id: row.id, status: 'conflict' })
+            }
+          }
+        }
+      }
+      progress(rows.length)
+      // Yield periodically even for cache hits so cancellation and progress reach the UI.
+      if (rows.length % 20 === 0) await new Promise<void>((resolve) => setTimeout(resolve, 0))
+    }
+    guard()
+    const token = crypto.randomUUID()
+    this.groupPreview = { token, targets, generation }
+    return { token, partNumber: partNumber.trim(), rows }
+  }
+
+  cancelBomGroupPreview(): void {
+    this.groupPreviewRevision++
+    this.groupPreview = null
+  }
+
+  get hasGroupUndo(): boolean {
+    return Boolean(this.lastGroup && this.lastGroup.generation === this.workspace.generationToken)
+  }
+
+  protected clearGroupState(): void {
+    this.groupPreviewRevision++
+    this.groupPreview = null
+    this.lastGroup = null
+  }
+
+  /** Confirm exactly the previewed ready set; no partial per-row publication. */
+  async confirmBomGroup(token: string, signal: AbortSignal): Promise<number> {
+    const preview = this.groupPreview
+    const revision = ++this.groupPreviewRevision
+    this.groupPreview = null
+    if (!preview || preview.token !== token || !preview.targets.length)
+      throw new Error('session-selection-superseded')
+    const guard = () => {
+      if (signal.aborted || revision !== this.groupPreviewRevision) throw new Error('cancelled')
+      for (const target of preview.targets) this.assertGroupTarget(target, preview.generation)
+    }
+    guard()
+    const entries: { intent: BusinessConfirmationIntent; candidate: BusinessSelection }[] = []
+    for (const target of preview.targets) {
+      if (signal.aborted || revision !== this.groupPreviewRevision) throw new Error('cancelled')
+      this.assertGroupTarget(target, preview.generation)
+      const fact = await hydrateCurrentCatalogFact(
+        target.decision.fact,
+        this.context().facts,
+        'selection'
+      )
+      this.assertGroupTarget(target, preview.generation)
+      entries.push({
+        intent: {
+          rowId: target.row.id,
+          automatic: false,
+          factIdentity: fact.identity,
+          runId: target.view.id
+        },
+        candidate: this.selectionSnapshot(
+          { ...target.decision, fact },
+          '用户确认结构化 BOM 同组目标',
+          this.recommendationFor(target.row.id, target.decision),
+          target.row.request
+        )
+      })
+    }
+    const selections = await this.workspace.applyVerifiedGroup(entries, guard)
+    this.lastGroup = { generation: preview.generation, selections }
+    return selections.size
+  }
+
+  /** Undo only this batch's still-current objects, preserving history and subsequent edits. */
+  async undoBomGroup(): Promise<number> {
+    const group = this.lastGroup
+    if (!group || group.generation !== this.workspace.generationToken)
+      throw new Error('session-selection-superseded')
+    let removed = 0
+    await this.workspace.update((doc) => ({
+      ...doc,
+      rows: doc.rows.map((row) => {
+        if (!row.selection || group.selections.get(row.id) !== row.selection) return row
+        const history = this.replacedHistory(row)
+        removed++
+        return { ...row, ...(history ? { selectionHistory: history } : {}), selection: null }
+      })
+    }))
+    this.lastGroup = null
+    return removed
+  }
+
   private replacedHistory(row: BusinessRow): readonly BusinessSelection[] | undefined {
     // 已核验选用目标退出活动集合时，按现有替换策略原样保全到 history；达到上限明确失败。
     if (row.selection?.trust !== 'catalog-verified') return row.selectionHistory
@@ -306,6 +530,7 @@ export abstract class MaterialSelection {
     if (!owner || owner.view.id !== row.lastRun?.id || owner.view.blocked)
       throw new Error('row-pool-not-loaded')
     const { view } = owner
+    this.assertBomAttempt(rowId, view)
     const expectedSelection = row.selection
     const found = await this.computation.verifyTarget(view.id, partNumber)
     this.pools.assertOwner(rowId, view)
@@ -352,16 +577,57 @@ export abstract class MaterialSelection {
     })
   }
 
-  /** 清空当前活动选型（不是 Workspace.clear）；已核验选用项原样进入 history，上限明确失败。 */
+  /** Promote inline automatic BOM drafts into active manual selections without elevating verification or recommendation. */
+  async adoptBomDrafts(rowIds: readonly string[]): Promise<number> {
+    const unique = [...new Set(rowIds)]
+    if (!unique.length) return 0
+    const expected = new Map<string, BusinessSelection>()
+    for (const rowId of unique) {
+      const row = this.workspace.row(rowId)
+      if (!row || placementPreventsSelection(row.source) || !isAutomaticBomDraft(row.selection))
+        continue
+      expected.set(rowId, row.selection)
+    }
+    if (!expected.size) return 0
+    await this.workspace.update((doc) => {
+      for (const [rowId, selection] of expected) {
+        const current = this.workspace.row(rowId, doc)
+        if (
+          !current ||
+          placementPreventsSelection(current.source) ||
+          current.selection !== selection
+        )
+          throw new Error('session-selection-superseded')
+      }
+      return {
+        ...doc,
+        rows: doc.rows.map((row) => {
+          const prior = expected.get(row.id)
+          if (!prior || !row.selection) return row
+          return {
+            ...row,
+            selection: {
+              ...row.selection,
+              manual: true,
+              reason: '用户确认采用 BOM 自动草稿；保留来源与资格'
+            }
+          }
+        })
+      }
+    })
+    return expected.size
+  }
+
+  /** 清空当前活动选型（不是 Workspace.clear）；保留未采用的 BOM 行内自动草稿，已核验选用项原样进入 history，上限明确失败。 */
   async clearSelections(): Promise<{ removed: number; retained: number }> {
     const current = this.workspace.current
-    const selected = current.rows.filter((row) => row.selection)
+    const selected = current.rows.filter((row) => isActiveSelectionResult(row.selection))
     if (selected.length === 0) return { removed: 0, retained: 0 }
     // 冻结完整目标集合与每个 selection 版本；任何并发替换/新增都拒绝整次清空。
     const expected = new Map(selected.map((row) => [row.id, row.selection]))
     const confirmed = selected.filter((row) => row.selection?.trust === 'catalog-verified').length
     await this.workspace.update((doc) => {
-      const observed = doc.rows.filter((row) => row.selection)
+      const observed = doc.rows.filter((row) => isActiveSelectionResult(row.selection))
       if (observed.length !== expected.size) throw new Error('selection-clear-superseded')
       for (const row of observed) {
         if (expected.get(row.id) !== row.selection) throw new Error('selection-clear-superseded')
@@ -369,13 +635,13 @@ export abstract class MaterialSelection {
       const rows = doc.rows
         .filter(
           (row) =>
-            !row.selection ||
+            !isActiveSelectionResult(row.selection) ||
             row.selection.trust === 'catalog-verified' ||
             Boolean(row.selectionHistory?.length) ||
             typeof row.source.selectionOf !== 'string'
         )
         .map((row) => {
-          if (!row.selection) return row
+          if (!isActiveSelectionResult(row.selection)) return row
           const history = this.replacedHistory(row)
           return {
             ...row,
@@ -473,8 +739,17 @@ export abstract class MaterialSelection {
   async defaultIdentity(rowId: string): Promise<string | undefined> {
     const view = this.view(rowId)
     const captured = this.pools.get(rowId)?.preference
-    if (!view?.complete || !view.request || view.blocked || !captured) return
-    const current = () => this.assertSelectionContext(rowId, view)
+    if (
+      !view?.complete ||
+      !view.request ||
+      view.blocked ||
+      !captured ||
+      this.bomAttemptUnavailable(rowId, view)
+    )
+      return
+    // Read-only default discovery never authorizes. Preserve the existing stale
+    // Catalog/pool checks; an obsolete BOM attempt simply has no default.
+    const current = () => this.assertPoolContext(rowId, view)
     const eligible = () => {
       const row = this.workspace.row(rowId)
       const live = this.context()
@@ -490,11 +765,11 @@ export abstract class MaterialSelection {
       )
     }
     current()
-    if (!eligible()) return
+    if (this.bomAttemptUnavailable(rowId, view) || !eligible()) return
     const { winner, judgment } = await this.choice(rowId, view, false, current)
     // The Worker can reuse a completed scan, never the live application authorization.
     current()
-    if (!eligible()) return
+    if (this.bomAttemptUnavailable(rowId, view) || !eligible()) return
     if (
       winner &&
       judgment.state !== 'pending' &&
@@ -535,7 +810,8 @@ export abstract class MaterialSelection {
     const issue = target && bomRowReviewIssues(target)[0]
     if (eda?.excluded || issue)
       return { outcome: 'blocked', checked: 0, reason: issue ?? 'placement-state-ambiguous' }
-    if (!view || !view.complete || view.blocked) return { outcome: 'blocked', checked: 0 }
+    if (!view || !view.complete || view.blocked || this.bomAttemptUnavailable(rowId, view))
+      return { outcome: 'blocked', checked: 0 }
     const lastRun = target?.lastRun
     if (
       !target?.request ||

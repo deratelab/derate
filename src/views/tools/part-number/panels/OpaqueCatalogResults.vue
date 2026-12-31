@@ -2,7 +2,7 @@
 import { t } from '@/composables/useLocale'
 import { categoryText } from '../materialPresentation'
 import { canonicalManufacturerName } from '@/domain/part-number'
-import { buildEntrySummary } from '@/features/materials/part-number/part-summary'
+import { partDescription } from '@/features/materials/part-number/part-summary'
 import type { UiRun } from './ui-run'
 import type { BusinessFact } from '@/features/materials/part-number/candidate-evaluation'
 defineProps<{ run: UiRun }>()
@@ -39,12 +39,8 @@ const emit = defineEmits<{
               {{ canonicalManufacturerName(fact.entry.manufacturer, fact.entry.category) }}
             </span>
           </div>
-          <div
-            v-if="buildEntrySummary(fact.entry)"
-            class="ps-opaque-summary"
-            data-testid="opaque-summary"
-          >
-            {{ buildEntrySummary(fact.entry) }}
+          <div class="ps-opaque-summary" data-testid="opaque-summary">
+            {{ partDescription(fact.entry, fact.source) || t('materials.description-unavailable') }}
           </div>
         </div>
         <el-button

@@ -9,7 +9,11 @@ export async function copyMaterialText(value: string, success: () => string): Pr
   else ElMessage.error(t('materials.copy-failed-retry-or-copy-manually'))
 }
 
-type FieldLabel = 'materials.raw-data' | 'materials.original-description' | 'materials.part-number'
+type FieldLabel =
+  | 'materials.raw-data'
+  | 'materials.original-description'
+  | 'materials.part-number'
+  | 'materials.reference-designator'
 
 export async function copyMaterialField(value: string, label: FieldLabel): Promise<void> {
   if (!value) return

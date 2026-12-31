@@ -45,7 +45,7 @@ import { createBomInputAssembler } from './bom-input'
 import { resolveBomFieldRole } from './bom-field-roles'
 import { sizedFootprint } from './bom-footprint'
 import { assemblyColumnRole, assessPlacement } from './bom-placement'
-import { declaredSourcePartNumbers } from './spec-source'
+import { declaredSourcePartNumbers, maskVoltageFields } from './spec-source'
 import { createRowTokens, categoryDelimitedValue, isPotentialSourcePnAtom } from './search-query'
 const core = createLexicalSpecUnderstandingCore()
 const bomAssembler = createBomInputAssembler(core.isKnownSourceWord, core.recognizeAttribute)
@@ -144,25 +144,31 @@ function prepare(
 ): PreparedBusinessInput {
   let understanding = core.understandSpecInput(raw, options, row)
   const tokens = normalizeQueryTokenSpans(raw)
-  const categoryLedDescription = tokens.some(
+  const voltageCategory = options.fixedCategory ?? understanding.category
+  const sourceText =
+    !voltageCategory || voltageCategory === 'resistor' || voltageCategory === 'mlcc'
+      ? maskVoltageFields(raw, options.bomContext?.fieldSpans)
+      : raw
+  const sourceTokens = sourceText === raw ? tokens : normalizeQueryTokenSpans(sourceText)
+  const categoryLedDescription = sourceTokens.some(
     ({ text }) => /[\u3400-\u9fff]/.test(text) && CATEGORY_SYNONYMS.get(text) !== undefined
   )
   const invalidFieldTokens = new Set(
     categoryLedDescription
-      ? tokens
+      ? sourceTokens
           .filter(({ text }) => core.malformedUnderscoreField(text) !== null)
           .map(({ text }) => text)
       : []
   )
   const sourceCandidate = (token: string) =>
     !invalidFieldTokens.has(token) && isPotentialSourcePnAtom(token, options.catalog.entries)
-  const explicitlyLabeled = declaredSourcePartNumbers(raw)
+  const explicitlyLabeled = declaredSourcePartNumbers(sourceText)
   const sourcePns = [
     ...new Set([
       ...declaredSources,
       ...explicitlyLabeled,
       ...understanding.allSourcePartNumbers,
-      ...tokens.map((token) => token.text).filter(sourceCandidate)
+      ...sourceTokens.map((token) => token.text).filter(sourceCandidate)
     ])
   ]
   const exact = trimCatalogMpn(raw)
@@ -295,7 +301,6 @@ export function prepareBusinessBom(
       : input.text.length > 16384
   )
     throw new Error('input-limit')
-  let footprintUnresolved = false
   const placement =
     input.context === 'STRUCTURED_BOM_FIELDS'
       ? assessPlacement(
@@ -305,39 +310,61 @@ export function prepareBusinessBom(
           })
         )
       : undefined
-  // Preserve original source fields in the returned intent/source. Only canonical footprint evidence
-  // may contribute a package constraint. The unresolved original remains available for review.
-  const normalized =
-    input.context === 'STRUCTURED_BOM_FIELDS'
-      ? {
-          ...input,
-          fields: input.fields.flatMap((field) => {
-            if (assemblyColumnRole(field.name)) return []
-            if (resolveBomFieldRole(field.name) !== 'package' || !field.value.trim()) return [field]
-            const size = sizedFootprint(field.value.trim())
-            if (size) return [{ ...field, value: size }]
-            footprintUnresolved = true
-            return []
-          })
-        }
-      : input
-  const assembled = bomAssembler.prepareBomUnderstandingInput(
-    normalized.context === 'STRUCTURED_BOM_FIELDS' ? normalized.fields : undefined,
-    input.context === 'FULL_BOM_ROW' ? input.text : ''
-  )
+  const normalizeFields = (targetCategory?: PartCategory) => {
+    if (input.context !== 'STRUCTURED_BOM_FIELDS') return { normalized: input, unresolved: false }
+    let unresolved = false
+    const fields = input.fields.flatMap((field) => {
+      if (assemblyColumnRole(field.name)) return []
+      if (resolveBomFieldRole(field.name) !== 'package' || !field.value.trim()) return [field]
+      const size = sizedFootprint(field.value.trim(), targetCategory)
+      if (size) return [{ ...field, value: size }]
+      unresolved = true
+      return []
+    })
+    return { normalized: { ...input, fields }, unresolved }
+  }
   const catalog = entriesOf(options.facts)
   const row = createRowTokens(catalog.entries)
-  const preliminary = prepare(
-    assembled.input.text,
-    {
-      catalog,
-      fixedCategory: input.category,
-      bomContext: { ...assembled.input, fieldSpans: assembled.fieldSpans }
-    },
-    assembled.input.sourcePns,
-    row,
-    input.context === 'FULL_BOM_ROW'
-  )
+  const prepareNormalized = (current: typeof input) => {
+    const assembled = bomAssembler.prepareBomUnderstandingInput(
+      current.context === 'STRUCTURED_BOM_FIELDS' ? current.fields : undefined,
+      input.context === 'FULL_BOM_ROW' ? input.text : ''
+    )
+    return prepare(
+      assembled.input.text,
+      {
+        catalog,
+        fixedCategory: input.category,
+        bomContext: { ...assembled.input, fieldSpans: assembled.fieldSpans }
+      },
+      assembled.input.sourcePns,
+      row,
+      input.context === 'FULL_BOM_ROW'
+    )
+  }
+  // Preserve original source fields in the returned intent/source. Only canonical footprint evidence
+  // may contribute a package constraint. The unresolved original remains available for review.
+  let { normalized, unresolved: footprintUnresolved } = normalizeFields(input.category)
+  let preliminary = prepareNormalized(normalized)
+  let category = input.category ?? preliminary.intent.category
+  if (input.context === 'STRUCTURED_BOM_FIELDS' && !input.category && category) {
+    const resolvedCategory = category
+    const footprintDiffers = input.fields.some(
+      (field) =>
+        !assemblyColumnRole(field.name) &&
+        resolveBomFieldRole(field.name) === 'package' &&
+        field.value.trim() &&
+        sizedFootprint(field.value.trim(), undefined) !==
+          sizedFootprint(field.value.trim(), resolvedCategory)
+    )
+    if (footprintDiffers) {
+      const resolved = normalizeFields(resolvedCategory)
+      normalized = resolved.normalized
+      footprintUnresolved = resolved.unresolved
+      preliminary = prepareNormalized(normalized)
+      category = preliminary.intent.category ?? resolvedCategory
+    }
+  }
   const noteOnly = new Set<string>()
   if (input.context === 'STRUCTURED_BOM_FIELDS') {
     const tokensOf = (role: 'remark' | 'description') =>
@@ -348,7 +375,6 @@ export function prepareBusinessBom(
     for (const token of tokensOf('remark')) if (!otherSource.has(token)) noteOnly.add(token)
   }
   const sourcePns = preliminary.sourcePns.filter((pn) => !noteOnly.has(pn))
-  const category = input.category ?? preliminary.intent.category
   const classification = category
     ? classifyInputWithResolver(
         { ...normalized, category },
